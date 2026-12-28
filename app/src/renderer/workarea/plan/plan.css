@@ -12,7 +12,10 @@
 .plan-page {
   display: flex;
   flex-direction: column;
-  max-width: 760px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
   padding: var(--space-4) var(--space-5) calc(2 * var(--space-5));
   overflow-wrap: anywhere;
 }

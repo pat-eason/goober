@@ -425,6 +425,10 @@ export type InboxTask = {
    * The name of the agent that suggests it.
    */
   agent: string | null;
+  /**
+   * As in `Task`.
+   */
+  after_reading?: boolean;
 };
 
 export type InboxTasks = {

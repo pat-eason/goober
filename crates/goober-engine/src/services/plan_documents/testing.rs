@@ -178,7 +178,8 @@ impl Desk {
             "channel_id": channel.value.id, "name": "Pond",
             "workspace": {"kind": "folder", "path": path},
         }));
-        let project = workspace.create_project(user, project).await.expect("made");
+        let project = workspace.create_project(None, user, project).await;
+        let project = project.expect("made");
         let project = Id::parse(&project.value.id).expect("an id");
         let session = begin_session(workspace, &project).await;
         let limits = params(json!({"burst_ask": "off", "daily_stop": "off"}));

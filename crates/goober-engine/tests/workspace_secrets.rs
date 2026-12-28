@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use common::{
     Engine, PLAY_THE_ENGINE, data_dir, is_of_litellm, is_of_the_chat, is_of_the_claude_plan,
-    is_of_the_decisions, is_of_the_plan_documents, is_of_the_pull_requests, is_of_the_removal,
-    is_of_the_tasks, is_of_the_work_area, is_of_the_worktrees, temp_dir,
+    is_of_the_decisions, is_of_the_plan_documents, is_of_the_pull_requests, is_of_the_reading,
+    is_of_the_removal, is_of_the_tasks, is_of_the_work_area, is_of_the_worktrees, temp_dir,
 };
 use delivery::Follower;
 use goober_engine::{describe_protocol, run_with};
@@ -437,6 +437,8 @@ fn workspace_nothing_logged() {
 
     ask("models.list", json!({"provider": word}));
     ask("models.list", json!({"provider": "openai", word: word}));
+    ask("models.list", json!({"provider": "chatgpt", "ask": word}));
+    ask("models.list", json!({"provider": "chatgpt", "ask": true}));
 
     ask("profile.purge_about", json!({}));
     ask("profile.purge_about", json!({ word: word }));
@@ -448,15 +450,16 @@ fn workspace_nothing_logged() {
     }
 
     // None was forgotten. `terminal_privacy.rs` does the same for terminals, and
-    // `search_flow.rs` for the search, `files_private.rs` for files,
-    // `agents_hooks.rs` for coding runs, `handoff_private.rs` for the handoff,
-    // `inbox_private.rs` for the inbox and `chatgpt_auth_flow.rs` for the sign-in
-    // with ChatGPT.
+    // `search_flow.rs` for the search, `files_private.rs` for files, `editors.rs`
+    // for editors, `agents_hooks.rs` for coding runs, `handoff_private.rs` for the
+    // handoff, `inbox_private.rs` for the inbox and `chatgpt_auth_flow.rs` for the
+    // sign-in with ChatGPT.
     let others = [
         "chatgpt.",
         "fake_chatgpt.",
         "coding_run.",
         "coding_tool.",
+        "editors.",
         "engine.",
         "events.",
         "files.",
@@ -471,7 +474,7 @@ fn workspace_nothing_logged() {
         .filter(|it| !others.iter().any(|other| it.starts_with(other)) && !is_of_the_decisions(it))
         .filter(|it| !is_of_the_chat(it) && !is_of_the_worktrees(it) && !is_of_the_removal(it))
         .filter(|it| !is_of_the_pull_requests(it) && !is_of_the_plan_documents(it))
-        .filter(|it| !is_of_the_claude_plan(it))
+        .filter(|it| !is_of_the_reading(it) && !is_of_the_claude_plan(it))
         .collect();
     assert_eq!(called, all);
 

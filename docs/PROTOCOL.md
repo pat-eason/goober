@@ -307,6 +307,7 @@ and answers are the types in `workspace.ts`.
 | `agent.create`, `agent.update` | `CreateAgent`, `UpdateAgent` | `Versioned<AgentDetails>` |
 | `profile.purge_about` | | `Versioned<TextPurge>` |
 | `agent.get`, `agent.archive`, `agent.restore` | `ById` | `Versioned<AgentDetails>` |
+| `agent.set_plan_documents` | `SetAgentPlanDocuments` | `Versioned<AgentDetails>` |
 | `agent.purge_persona` | `ById` | `Versioned<TextPurge>` |
 | `agent.list` | `ListAll` | `Page<Agent>` |
 | `channel.create`, `channel.set_agents` | `CreateChannel`, `SetChannelAgents` | `Versioned<ChatChannel>` |
@@ -418,7 +419,10 @@ An event about a change says what was there before: `previous_channel_id`,
 `project.set_agents` replaces the agents that are in one project beside those of
 its channel, and `agents` of a `Project` has them in the order given. A session
 that is created without `agents` gets the channel's and then the project's own,
-each once and at most 16 in all. The lead agent is the channel's.
+each once and at most 16 in all. The lead agent is the channel's. With none of them
+there it is refused with `agents_required`. With `agents: []` nobody takes part, which
+is enough to work there with a coding tool. A message in it gets `nobody_to_answer`
+until somebody has joined with `session.add_agent`.
 
 They belong to the project. They go with it into another channel, and closing,
 reopening and purging it leave them as they are. An agent that is archived keeps
@@ -596,6 +600,20 @@ The worktree goes to `<root>/<repository>/<project>` on the new branch
 `goober/rescued/` are made when a workspace with commits on no branch goes. Folders get the letters,
 digits, `-` and `_` of a name, in lower case.
 
+With `existing_branch` there is no new branch. It is the name of a branch or of a
+branch of a remote, short or in full, and `base_ref` and `branch` have to be left
+out. A branch goes before a branch of a remote. For the second kind, git makes a
+branch with the same name that follows it. Nothing is fetched. `workspace.changes`
+since the base then begins where the branch left the one that work here usually
+starts from. Goober never deletes a branch that was there before.
+
+In `RepositoryRefs`, `checked_out` says which branches have a worktree and in
+which folder. Those can't be opened, because git lets one worktree have a branch.
+`remotes` has the names of the remotes, which can have a slash in them, to tell
+what a branch of one would be called here. The one that the current branch follows
+comes first, and then `origin`. When two have a branch of the same name, a client
+should offer the one of the first.
+
 ### From `creating` to `ready`
 
 `project.create` answers when git is done. The state is then `ready`, or
@@ -615,7 +633,16 @@ how it goes on; each has the workspace as its entity:
 When `project.create` fails, nothing is left of the project, its folder or its
 branch. The one exception is `workspace.create_failed`: git could not finish, and
 what it made cannot be removed safely. Then there is an answer without an error,
-and the project stays so that the user can find the folder.
+and the project stays so that the user can find the folder. It is the same when
+something was said or done in the project by then: that stays, and the workspace is
+`missing`. A session in which nobody has said or started anything goes with the
+project, and a `session.taken_back` tells so. An engine that ends in the middle
+leaves the same state for the next one, whatever there is in the project.
+
+Such a workspace is `unmade` in its `SetupLog`. `failure` says why, and `text` has
+what git printed, with `~` for the home folder. `workspace.recover` makes it with
+the same start and branch, or with another `branch`. What git left behind with
+something in it has to go to the Trash first.
 
 After `setup_failed` the folder and the branch are there.
 `workspace.setup_retry` tries again. `setup_command_id` is that of the command
@@ -631,7 +658,8 @@ words are the same again. If the repository has another one by now, the answer i
 |---|---|
 | `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
 | `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
-| `engine_stopped` | The engine ended first |
+| `engine_stopped`, `engine_stopping` | The engine ended first |
+| those of [worktrees](#errors-of-repositories-and-worktrees), such as `checkout_filter_failed` | The workspace is `unmade` |
 | `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
 | `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
 | other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
@@ -703,6 +731,7 @@ gone.
 | `returned` | The folder was there, and worked |
 | `reattached` | The folder was there, and git knows it again. Its files are as they were. `branch_moved`: the branch has other commits than when it went |
 | `recreated` | There was no folder. A new one has the last commit of the branch, and lacks `recovered_lost`. With `setup`, wait for the setup as for a new project |
+| `made` | It was `unmade`, and now it is there. Wait for the setup in the same way |
 
 `workspace.restore_from_trash` puts the folder back first and then does the same.
 It knows the place from when the folder went, and does not look for it elsewhere.
@@ -712,7 +741,8 @@ Use `workspace.recover` after the user has put a folder back by hand.
 There is no way back, except making a new project.
 
 `workspace.delete_merged_branch` is for after the folder is gone. It deletes the
-branch if all its commits are in the branch or tag that it was made from.
+branch if all its commits are in the branch or tag that it was made from. One that
+was there before the workspace is refused with `workspace_not_ours`.
 
 | Event | State | `data` |
 |---|---|---|
@@ -747,6 +777,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `repository_busy` | Another worktree is being made from it |
 | `base_ref_invalid`, `base_ref_not_found`, `base_ref_detached` | `base_ref_detached`: there is no `base_ref`, and no branch is checked out |
 | `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
+| `branch_not_found`, `branch_checked_out`, `branch_not_followed` | About `existing_branch`. `branch_checked_out`: another worktree has it. `branch_not_followed`: git can't tell which remote it is from. The one of a remote can also give `branch_exists` and `branch_blocked` |
 | `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
 | `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
 | `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree. `checkout_filter_failed`: a filter for its files failed, or its program is missing, for example Git LFS |
@@ -826,6 +857,27 @@ At most two workspaces are watched at a time, by all connections together. Call
 `files.unwatch` when a workspace leaves the screen. A watch also ends with its
 connection. When the folder is gone, or the workspace is about to be removed,
 `files.watch_ended` comes with a `WatchEnded`, and nothing after it.
+
+### Opening it in an editor
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `editors.list` | `Empty` | `EditorList` |
+| `editors.open` | `OpenInEditor` | `Empty` |
+
+`editors.list` has the editors that Goober knows and that are where apps are
+installed. `editors.open` opens a file of a workspace in one of them, or the whole
+folder without a `path`. A folder, and a file with which this editor can open a whole
+project, is refused with `editor_may_run` until it was asked for once with `may_run`:
+the user has read then that the editor can run what is set up in there. It answers once macOS
+has taken it on, which says nothing about what the editor does with it. Only the app can call it, and it does
+so only on a click. See [SECURITY.md](SECURITY.md#opening-an-editor).
+
+Which one is the user's is the setting `tools.editor`. With `first`, and with one
+that isn't there any more, it is the first of the list.
+
+It has the errors of files, `editor_may_run` as above, `editor_not_found` when the
+editor isn't on this Mac, and `editor_did_not_open` when macOS refused or took longer than 10 seconds.
 
 ### Errors of files
 
@@ -907,10 +959,12 @@ says why there are no `hunks`, and that is no error:
 | `nested` | A repository of its own, or in one |
 | `not_downloaded` | The file is only online |
 
-A hunk has `parts`, each a run of lines of one kind. A line ends with `\n`. A last
-one without it is the end of a file that has no line break there. A link is a file
-with one line: where it leads. `secrets_hint` also goes by the name that the file
-had before.
+A hunk has `parts`, each a run of lines of one kind, with three lines around what
+has changed. Two that have five lines or fewer between them are one. With `all_lines`
+there is one hunk with every line of the file. A line ends with `\n`. A last one
+without it is the end of a file that has no line break there. A link is a file with
+one line: where it leads. `secrets_hint` also goes by the name that the file had
+before.
 
 `filters_off` is true when the settings of the repository name filters of git.
 They do not run, so a file can seem to be changed that is not. Say so.
@@ -1028,6 +1082,7 @@ about one setting, whose key is the `entity_id`.
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
 | `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
 | `tools.codex.path` | one line, up to 1023 characters | none | no | yes | no |
+| `tools.editor` | first, vscode, cursor, zed, windsurf, vscode_insiders, vscodium, sublime, intellij, webstorm, pycharm, goland, rustrover, rubymine, phpstorm, nova, bbedit, textmate, xcode | `"first"` | no | no | yes |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
@@ -1042,6 +1097,7 @@ about one setting, whose key is the `entity_id`.
 | `mcp.enabled` | on or off | `false` | no | yes | no |
 | `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
 | `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
+| `workspaces.last_choices` | for up to 200 repositories: `opens`, which is claude, codex, terminal, talk, `prefix` and `base` | `{}` | no | no | no |
 | `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
 | `litellm.address` | one line, up to 500 characters | none | no | yes | no |
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
@@ -1067,6 +1123,13 @@ The app writes `ui.last_place` by itself, a moment after the user went somewhere
 and opens there again: `session/` and the id of a session, for example. It has a
 screen and an id and never a name.
 
+`workspaces.last_choices` is how the user began the last project from each
+repository, by its id: what was to be open in it, what stood before the last slash
+in the name of its branch, such as `feature/`, and the full name of what that was
+made from. Only what the user has chosen is there. The form for the next one
+begins with it. The app writes it, and takes a repository out when the user
+removes that. Nothing starts because of it.
+
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
 error.
@@ -1089,8 +1152,8 @@ then stays as it is and is in `kept`.
 
 ### Text in settings
 
-The name and manner of the assistant, shortcuts, the place of the workspaces and
-the allowed sites are text that somebody wrote. Events have their ids only. A text
+The name and manner of the assistant, shortcuts, the place of the workspaces, what
+branches begin with and the allowed sites are text that somebody wrote. Events have their ids only. A text
 that was replaced is kept for an undo. `settings.purge` deletes every text that a
 setting has and had, and it goes back to its default. Of a setting that is
 `user_only` the text in use stays, because only its own method changes it.
@@ -1186,7 +1249,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `message.list` | `ListMessages` | `MessagePage` |
 | `message.get` | `ById` | `Versioned<Message>` |
 | `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
-| `burst.continue` | `ContinueBurst` | `Versioned<Burst>` |
+| `burst.continue`, `burst.answer_now` | `ContinueBurst` | `Versioned<Burst>` |
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
@@ -1223,9 +1286,13 @@ wait for each other, and neither do threads.
 | `message.noted` | message | The app says something: the user changed the text about themselves, or an agent was not asked again |
 | `turn.started` | message | An agent was asked. Its reply is `streaming` |
 | `message.part_saved` | message | Part of a reply was stored in case the engine dies. Nothing to do |
+| `message.went_on` | message | A request of the reply is over and there will be another one. See [Agents that read files](#agents-that-read-files). Nothing to do |
+| `agent.read` | message | What its agent has read goes out with the next request. `data` has the numbers so far, as in `reading`, and none when it was a plan document with a mark |
 | `message.completed`, `message.interrupted` | message | The reply has ended, and how is in `end` |
 | `burst.waiting` | burst | A request was held back. See [Questions](#questions) |
 | `burst.continued` | burst | The question was answered |
+| `burst.answering_now` | burst | It was answered with `burst.answer_now` |
+| `burst.let_go` | burst | Nobody has answered for 30 minutes, and what the agent had read is gone. The question is still open, without `answer_micro_usd` |
 | `burst.stopping` | burst | It was answered with a no, in the [inbox](#the-decision-inbox). The burst is `running` until `burst.stopped`, and sends nothing any more |
 | `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
 | `message.purged`, `session.purged` | message, session | Text was deleted |
@@ -1412,20 +1479,29 @@ subscribed:
 
 ```json
 { "push": "live", "kind": "message.delta", "payload": {
-  "session_id": "...", "thread_id": null, "message_id": "...", "at": 12,
-  "text": "and so on" } }
+  "session_id": "...", "thread_id": null, "message_id": "...", "round": 0,
+  "at": 12, "text": "and so on" } }
 ```
 
 `at` is how much text of this reply comes before the piece, counted as JavaScript
 counts the `length` of a string. A `streaming` message from `message.list` and
 `message.get` has the whole text so far as its `body`.
 
+`round` is 0 for every agent that reads no files. One that does can say something
+before it looks, such as "Let me read that", and what it says afterwards is a new text
+with a higher `round`, which begins at 0 again. The new text takes the place of the
+one before, and only the last one is kept. So leave the text where it is until the
+first piece of the next one comes, and nothing jumps while the agent reads. A
+`streaming` message has the `round` of its `body`, or none for the first.
+
 To join in the middle of a reply:
 
 1. Subscribe, and wait for the answer.
 2. Ask for the messages.
-3. For each piece, compare `at` with the length of the text you have. If they are
-   equal, append it. If `at` is smaller, you have the piece already.
+3. For each piece, compare its `round` with that of the text you have. A higher one
+   begins a new text, and a lower one is over. In the same round compare `at` with the
+   length of the text you have. If they are equal, append it. If `at` is smaller, you
+   have the piece already.
 
 Nothing is missed this way: the text so far and the pieces are kept together, so
 every piece is either in the answer to 2 or arrives. If `at` is ever larger, step
@@ -1464,6 +1540,11 @@ The answer comes from the very request that the agent would be sent next.
 
 Agents who are archived, and coding tools, are not in the list.
 
+An agent that can read files has the list of its tools in every request, and that is
+in what it can do. What it reads is in none of these numbers, because the next request
+begins without it. In a message that read files, `message.context` is about its first
+request.
+
 No event says that these numbers have changed. Ask again after a `turn.*`,
 `burst.*` or `message.*` event of the line, but not after `message.part_saved`,
 and after one about an agent, a profile, a project, a session, a thread or a
@@ -1481,23 +1562,30 @@ price. Leave lines alone that nobody looks at.
 | `engine_stopped` | interrupted | The engine ended first |
 | `too_long` | interrupted | Over 400,000 bytes |
 | `context_full` | interrupted | The conversation is longer than the model can read. Start a new session |
+| `reading_off` | interrupted | The user turned off reading files while the agent was at it, so nothing more was sent |
+| `documents_off` | interrupted | The user turned off plan documents for this agent while it was at it, so nothing more was written or sent |
+| `agent_changed` | interrupted | The agent got another provider, model or address after it had used a tool, so nothing more was sent |
+| `no_answer` | interrupted | The agent used tools and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
 | `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
+| `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_unreachable`, `chatgpt_off`, `chatgpt_keychain`, `chatgpt_setting_unread` | interrupted | OpenAI, or the sign-in with ChatGPT, did not let a reply on the ChatGPT plan go on. The burst waits as well. See [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27) |
+| `chatgpt_failed`, `chatgpt_incomplete` | interrupted | OpenAI ended a reply on the ChatGPT plan before it was whole |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
 request. An interrupted reply keeps the text it has. Without any, `body` is null
 and no agent is shown it. One agent's trouble does not keep the next one from its
-turn, except for the codes that begin with `plan_`.
+turn, except for the codes that begin with `plan_`, and those with `chatgpt_` after
+which the burst waits.
 
 ### After the engine ended
 
 While a reply is being written, what is new of it is stored every two seconds. So
 if the engine dies, two seconds of text are lost at most, and the next engine
 marks the reply `interrupted`. If the engine is asked to stop, it stores all of
-it first.
+it first. What an agent said before it looked at a file is never taken for its reply.
 
 Messages that were waiting go on waiting, because Goober does not spend money by
 itself when it starts. They have their turn when the user says something new in
@@ -1526,8 +1614,13 @@ one with `price.set`.
 did not report everything and the amount is the most it can have been; or
 `unknown`, without an amount, because the model has no price. It is `plan`, also
 without one, when a monthly plan of the user's has paid, and nobody has seen
-otherwise, or when the plan has refused it and nothing was answered. A reply for a plan that something else can have paid for is `unknown`: it
-can have cost money, and nobody knows how much. What a LiteLLM proxy reports is
+otherwise, or when the plan has refused it and nothing was answered. A reply for a
+plan that something else can have paid for is `unknown`: it can have cost money, and
+nobody knows how much. A reply on a ChatGPT plan is `plan_or_credits`, again without
+an amount: one of the two has paid, and OpenAI never says which. It is not counted in
+`unpriced`, because nothing is missing that somebody could enter, and the limits for
+plans hold it like any other. An app that doesn't know the word can say that the cost
+is unknown. What a LiteLLM proxy reports is
 `estimated` as well when it is more than the request could have used, and then no
 tokens are stored.
 
@@ -1607,8 +1700,8 @@ although the plan has refused it is paid with credits too.
   those in all others open.
 - It is good until `plan.resets_at` of that question or for 24 hours after the click,
   whichever is first. It ends before that when a reply says that credits don't pay any
-  more. When the plan is used up another time, the user is asked again. The engine
-  keeps it in memory only, so it is gone when that ends.
+  more, and with `session.purge`. When the plan is used up another time, the user is
+  asked again. The engine keeps it in memory only, so it is gone when that ends.
 - **No limit in dollars counts what credits cost**, because the program doesn't say it.
   Their `cost.basis` is `unknown`, and only the limits in requests hold them. A
   question about credits has to say so.
@@ -1630,6 +1723,27 @@ model was read from the provider's page. One model of each provider is `usual`,
 the one to start with. The `rates` are the user's own where they entered a price.
 They are null for `claude_plan`, whose models have no price. Its names are short
 ones, each for the newest model of its kind.
+
+For `chatgpt` OpenAI says which models there are, to whoever is signed in. The order is
+OpenAI's, none is `usual`, there are no `rates`, and `as_of` is the day on which it was
+asked.
+
+**OpenAI is asked only with `ask: true`.** Send that when the user opens the list, or
+wants to look again, and never at a start, at a new connection or for a page that is only
+looked at: the request goes out with the user's sign-in, which can be renewed for it. With
+`ask` the first call after a sign-in or a start of the engine waits for OpenAI. After that
+the answer comes from memory, and a list that is over an hour old is renewed in the
+background. Without `ask` the answer is what is known by then, however old it is, and
+nothing leaves the Mac. For every other provider `ask` changes nothing.
+
+Where there is no list, `models` is empty and `missing` has the code of why:
+`chatgpt_not_asked` when nobody has asked OpenAI yet, `plan_limits_not_set` before the
+limits for plans are chosen, one of the others with `chatgpt_`, or an error of the request
+such as `unreachable`. It is never an error of `models.list`.
+
+The assistant can't set `ask`, and a tool outside of Goober gets no list for `chatgpt` at
+all, because the answer says whether somebody is signed in. Both are refused with
+`models_not_for_tools`.
 
 An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever
@@ -1671,13 +1785,17 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `plan_off` | The user turns the plan on |
 | `plan_tool_missing`, `plan_tool_too_old`, `plan_tool_not_original`, `plan_tool_not_safe`, `plan_tool_silent` | The program that answers for the plan has to be there, and be one that Goober starts. See [the Claude plan](#the-claude-plan) |
 | `plan_signed_out`, `plan_other_sign_in`, `plan_pays_by_key`, `plan_paid_by_key` | The user signs in to the program with their plan |
+| `chatgpt_off` | The user lets agents use the ChatGPT plan again |
+| `chatgpt_signed_out`, `chatgpt_sign_in_again` | The user signs in with ChatGPT |
+| `chatgpt_unreachable`, `chatgpt_keychain`, `chatgpt_setting_unread` | The sign-in could not be renewed or read. Trying again can help |
+| `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable` | OpenAI turned the request away, see [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27). Trying again, or another model for the agent |
 | `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
 
 `plan_used_up` comes after a request was refused, and that is in the conversation
 as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
 reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
-`plan_signed_out` can also come in this way. The questions about a plan have their
-numbers in `plan` and no amounts.
+`plan_signed_out` can also come in this way, and all those with `chatgpt_`. The
+questions about a plan have their numbers in `plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
 request and up to the amount that was shown, and with a plan for as many requests as
@@ -1685,6 +1803,113 @@ were shown. If two clients answer the same
 question, one of them gets `question_answered`, and the request is sent once.
 The request can be held back again, which is a new question with a new `id`.
 `burst.stop` is the no.
+
+**A reply that can take several requests**, because its agent reads files, is asked
+about once. The question has `reply` then, `reserve_micro_usd` is the most that all the
+rest of the reply can cost, and a yes is for all of that. It never lifts the daily
+stop. There are three answers:
+
+| | |
+|---|---|
+| `burst.continue` | It goes on where it was, for up to `reserve_micro_usd` more |
+| `burst.answer_now` | It answers with what it has, for up to `reply.answer_micro_usd`. Offer it only when that is not null: otherwise the answer is `answer_not_offered` |
+| `burst.stop` | The burst ends |
+
+Say it like this: "@sage has read 5 files for $1.70. Go on for up to $4.00 more for this
+reply, answer with what it has, or stop?" The amount is the most and no estimate. A
+reply that would need more asks again before it goes on.
+
+With a plan each of its requests is one of `plan.used`, so `plan_ask_to_continue` can
+come in the middle of a reply too. `reply` has no amounts then, and there is no
+`burst.answer_now`: a yes is for `plan.more` requests, and it goes on where it was. After
+`plan_used_up` that reply is over, with what was written for it, and a yes is for a new
+one that begins with nothing.
+
+What the agent has read is kept for 30 minutes while the question is open. Then comes
+`burst.let_go`, and a yes begins the reply again, in the same message.
+
+### Agents that read files
+
+An agent can look at the files of its project: it is given three tools, and one reply can
+take several requests. [SECURITY.md](SECURITY.md#agents-reading-files) says what the
+rules are. It is not turned on yet, except in [an engine for tests](#an-engine-for-tests).
+The types are in `reading.ts`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `project.agent_reading` | `ById` | `Versioned<ProjectReading>` |
+| `project.set_agent_reading` | `SetAgentReading` | `Versioned<Project>` |
+| `agent.file_access` | `ById` | `Versioned<AgentFiles>` |
+| `agent.try_files_again` | `ById` | `Versioned<AgentFiles>` |
+| `message.files_read` | `ById`, the message | `Versioned<FilesRead>` |
+
+**Before the first time.** `agent_reading` of a `Project` is `not_told` until the user
+was asked. Agents answer without files as long as it is, so a message can be sent all the
+same. Show the `places` of `project.agent_reading`, which are all that would get what is
+read, and send the user's yes or no with `project.set_agent_reading`. Only the app's own
+connection can call that. `project.create` takes the answer as `agent_reading`, if the
+user has seen this before the project is made.
+
+> Agents in this project can read its files, but not change them. What they read is sent
+> to Anthropic. Goober leaves out files that git ignores and files that usually hold
+> secrets, and hides what looks like a key. It can't find every secret.
+
+For a proxy name its address, "which passes it on".
+
+**Whether an agent can.** `can_read` is `yes`, `no` or `unknown`. Nobody knows that of
+every model, least of all behind a proxy. An agent of whom it is not known is given the
+tools, and when they are refused it goes on without them, in the same reply and without an
+error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
+that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
+has no tools for this model on the way that Goober takes. Every agent on a
+[plan](#plans) has that for now. It is given no tools, neither for files nor for documents,
+whatever the user has said yes to, and is told that it can't look at files. What is known
+counts for one model at one address.
+
+**While it reads.** The message has `reading`, with how often the agent has looked and at
+how many files and folders. It is there from the first `agent.read` on. Get the message
+again when that comes.
+
+**Afterwards.** `message.files_read` has the names, and which lines of each. They are gone
+when the message is purged, and then `purged` is true. The numbers stay.
+
+**What was written after that.** `after_reading` is true for every message that an agent
+wrote after files were read in the same burst, by itself or by another agent, and for the
+[tasks](#tasks) and [decisions](#decisions) in it. Somebody can have put a text into a file
+to be repeated there. So open no link in such a message without asking, say it beside such a
+task or decision, and let nobody choose an answer of such a decision with a key alone.
+
+**The cost** of a message is that of all requests for its reply together. When that of one
+is `unknown`, all of it is, without an amount. It is `plan` only when the plan has paid for
+every one of them, and `plan_or_credits` when that is not known of some. When a plan and a
+key have each paid for a part, because the agent was changed while the reply waited, it is
+`unknown` too.
+
+| Event | About | When |
+|---|---|---|
+| `project.agent_reading_set` | project | The user said yes or no |
+| `model.tools_seen`, `model.tools_forgotten` | model_tools | It is known now whether the model `data.model` takes tools, or not any more. Read `agent.file_access` again |
+
+### Agents that write plan documents
+
+An agent whose `plan_documents` is true can read and write the [plan
+documents](#plan-documents) of its session while it replies.
+[SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
+`agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
+and only the app's own connection can call it. It has nothing to do with files: an agent
+can have both, and then one reply uses both. An agent on a [plan](#plans) keeps the switch
+and gets no tools for now.
+
+**What a reply wrote** is in `documents` of its message: each document once, in the order
+in which the agent began with it, with the title that it has now. `version` is the last one
+that this reply made. It is null when the reply only suggested a change, which waits for
+the user. The field is left out when there are none. It comes from what is stored and not
+from what the agent says, so show it when the reply was stopped or broke off. A stop waits
+for the document that is being written, so nothing is added after the reply has ended.
+
+| Event | About | When |
+|---|---|---|
+| `agent.plan_documents_set` | agent | The user turned it on or off. `data.on` says which |
 
 ### Names
 
@@ -1697,7 +1922,8 @@ If nothing is left, or an agent in the session has that handle, it is `user`, or
 
 ### Deleting text
 
-`message.purge` deletes what one message says, for good. `session.purge` does it
+`message.purge` deletes what one message says, for good, with the names of the files that
+its agent has read for it. `session.purge` does it
 for everything that was said in a session and its threads, with their titles. It
 also takes away how the tabs of the session were arranged, with the paths of the
 files among them. Programs that run there go on, without a tab. Messages stay in
@@ -1741,6 +1967,11 @@ with the kind `undecided`. With `copies` all but the runs lose their text too, w
 to wait until nobody is writing where one of these messages is shown. `decisions` has the
 numbers.
 
+A [plan document](#plan-documents) that an agent wrote in what is deleted, or wanted to
+change there, is listed with the kind `document`. It stays, also with `copies`: delete it
+with `docs.purge`. With a session goes its plan, and every document that was in it is in
+none then.
+
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
 
@@ -1771,6 +2002,7 @@ to a provider.
 | `limits_not_set`, `plan_limits_not_set` | The user has to choose both limits first, in dollars or for plans |
 | `paid_by_plan` | A provider with a plan has no price to set |
 | `question_answered` | The question is not open any more |
+| `answer_not_offered` | This question has no `reply.answer_micro_usd`, so there is only yes or no |
 | `session_busy`, `profile_text` | See [Deleting text](#deleting-text) |
 | `amount_too_large` | A limit or price above a million dollars |
 | `number_too_large` | A limit for plans above `CHAT_LIMITS.planRequests` |
@@ -1782,7 +2014,9 @@ to a provider.
 
 `cargo build -p goober-engine --features test-providers` makes an engine for
 end-to-end tests. It has none of the three companies and no plan, keeps API keys in memory until
-it ends, and names `fake` among its capabilities. A LiteLLM proxy it asks for real,
+it ends, and names `fake` among its capabilities. A script that saves a key looks for
+that first, or calls a method that only this engine has, such as `fake.reading`: any
+other engine uses the real Keychain. A LiteLLM proxy it asks for real,
 but only on this Mac, so a test brings a stand-in of its own. Everything else is the
 same. A
 release build has none of this, which `scripts/check-release-features.sh` makes
@@ -1797,8 +2031,11 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 |---|---|
 | `fake.script` `{provider, replies}` | Each reply is for one request, in order. A request without one fails with `bad_response` |
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
-| `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
+| `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
+| `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
+| `fake.reading` `{live, plans, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, and with `plans` those on a plan get theirs, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
+| `fake.chatgpt` `{port}` | From now on requests for `chatgpt` go to a server on this port of 127.0.0.1, which stands for OpenAI's, with the token of a sign-in. `fake_chatgpt.stub` does the same for the sign-in. Before that `chatgpt` is a fake like the others, needs no sign-in, and has no list of models |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
 | `fake.claude_plan` `{folders, ...}` | From now on a program called `claude` in one of these folders answers for `claude_plan`, whoever has signed it, and no other place is searched. Before that it is a fake like the others, and its program is missing. `crates/goober-engine/tests/fixtures/claude_plan/stand-in.sh` is one to use |
@@ -1810,18 +2047,20 @@ optional:
 {
   "text": ["Piece by ", "piece"],
   "usage": { "input": 100, "output": 10, "cache_read": 0, "cache_write": 0 },
+  "asks": [{ "tool": "read_file", "arguments": { "path": "README.md" } }],
   "stop": "max_tokens",
   "open": true,
   "error": { "code": "rate_limited", "retry_after_ms": 30000 }
 }
 ```
 
-With `open` the reply does not end, and `fake.more` with the same fields goes on
-with it. With an `error` and no text the request is refused; with text, the reply
+With `asks` the model wants to look at something after its text, and what comes of it is
+in the next request. With `open` the reply does not end, and `fake.more` with the same
+fields goes on with it. With an `error` and no text the request is refused; with text, the reply
 breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
 `rejected` and `provider_failed` take a `status`, and `plan_used_up` takes
 `resets_in_ms`. The user still has to choose limits and store a key, which can be
-anything. `claude_plan` needs no key, only the limits for plans.
+anything. `claude_plan` and `chatgpt` need no key, only the limits for plans.
 
 ## Tasks
 
@@ -2211,7 +2450,9 @@ exchange the two.
 
 **Deleting for good** works in any state, and in a closed project too. `finished` and
 `blocked_by` mean the same as when [a project is purged](#purging-a-project). There is no
-way back, so ask first.
+way back, so ask first. The answer is `session_busy` while there is a burst, running or
+waiting, in the session whose plan it is in: the next request there could have the text
+again.
 
 Show every text as text. Somebody else can have written it, and HTML in it means nothing.
 
@@ -2251,6 +2492,7 @@ None has a word of the text or the title in it.
 | `proposal_stale` | It didn't fit the text any more, and is over |
 | `name_empty`, `name_characters`, `text_too_long` | A title is empty, has a line break or a character that nobody sees, or is too long |
 | `session_not_open` | The session is closed or archived, so nothing changes in its plan |
+| `session_busy` | An agent is replying there, so the document can't be deleted for good yet |
 | `project_closed`, `project_not_found`, `session_not_found` | |
 
 Others than the user can also get `only_the_user`, `not_for_agents`, `look_only`,
@@ -2297,11 +2539,23 @@ that did not start the terminal can wait for it instead of trying to attach too
 early. One that attaches without waiting, such as the one that started it, has
 lost nothing: the snapshot has everything from the start.
 
+A coding tool says what it works on in the title that it asks for, with `ESC ] 0` or
+`ESC ] 2`. `title` in the `TerminalScreen` has that: one line of at most 200
+characters, without the sign that some tools have at its beginning, and with signs
+that are not seen written out. It is null for every other program, when a tool says
+nothing, and when it says only what its folder is called. It is in no event. When it
+changes a live message says so, at most five times in a second for each terminal, and
+it has the id and nothing else:
+
+```json
+{ "push": "live", "kind": "terminal.titled", "payload": { "id": "..." } }
+```
+
 While the connection that last used a terminal is open, every other connection
 gets `terminal_in_use` for everything but `get`, `list` and `rename`.
 
 `name` is what the user calls a terminal, and null until they do. A title that a
-program asks for never gets there. A name follows the rules of
+program asks for never gets there; that of a coding tool is in `title`. A name follows the rules of
 [other names](#names-and-other-text), but signs that are not seen are written out
 in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
 was there before, or an empty one, can always be sent back to undo it. The
@@ -3298,6 +3552,7 @@ comes from an index in the engine's own database.
 
 | Method | Parameters | Answers with |
 |---|---|---|
+| `search.add_files` | `AddFiles` | |
 | `search.query` | `SearchQuery` | `SearchResults` |
 | `search.preview` | `PreviewOf` | `Versioned<SearchPreview>` |
 | `search.rebuild` | | `SearchRebuild` |
@@ -3324,8 +3579,13 @@ can be found when it is complete.
 
 Files are those that git tracks or would offer to track, at most 20,000 for a
 workspace. They are known once somebody has asked for the
-[changes](#changes-in-a-workspace) of the workspace, and go when it is moved to
-the Trash, forgotten or purged.
+[changes](#changes-in-a-workspace) of the workspace or has called
+`search.add_files`, and go when it is moved to the Trash, forgotten or purged.
+
+`search.add_files` asks git for them and answers when they can be found. The app
+calls it when the user opens the search, for the project they are in. Within ten
+seconds of the last time it answers at once. Its errors are those of
+`workspace.changes`.
 
 ### What to type
 
@@ -3360,7 +3620,9 @@ best result of all first. `total` says how many there are beside those in `hits`
 3. Then the rest.
 
 Within each of these the better match is first, and of two that are as good the
-newer one. The same search gives the same order again.
+newer one. The same search gives the same order again. Files are in the same places
+in every copy of a repository. So `near` takes the project that the user is in, and
+its files come before the others in each of the three.
 
 `marks` say which letters match, counted as JavaScript counts the `length` of a
 string. They go around whole characters, with the accents that belong to them.

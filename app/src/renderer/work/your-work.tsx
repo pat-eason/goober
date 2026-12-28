@@ -5,9 +5,11 @@
 import { useEffect, useId, useState } from "react";
 import { useAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { recentSessions } from "../session/state.tsx";
 import { useGoingOn } from "./going-on.ts";
 import { askedOf, useKnowsRuns, useWork } from "./lines.ts";
 import { type Line, WorkLine, WorkList } from "./list.tsx";
+import { NewWork } from "./new-work.tsx";
 import { QUIET_RANK } from "./state.ts";
 import { WORK } from "./words.ts";
 
@@ -41,7 +43,10 @@ export function YourWork() {
   const asked = askedOf(shown);
   return (
     <section className="home-work" aria-labelledby={heading}>
-      <h2 id={heading}>{WORK}</h2>
+      <div className="home-work-head">
+        <h2 id={heading}>{WORK}</h2>
+        <NewWork />
+      </div>
       <div aria-busy={!isKnown}>
         <WorkList>
           {shown.map((line) => (
@@ -74,6 +79,9 @@ export function useIsBusy(): boolean | undefined {
   const [isBusy, setBusy] = useState<boolean>();
   useEffect(() => {
     if (!isKnown || isBusy !== undefined) return;
+    // A reply that has just ended still counts as one. The answer that says so is on
+    // its way then, and brings us here again.
+    if (!recentSessions.isFresh()) return;
     const all = [...projects.keys()].map((id) => goesOn(id));
     setBusy(
       all.some(({ runs, writing }) => runs.length > 0 || writing !== undefined),

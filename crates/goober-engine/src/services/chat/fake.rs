@@ -5,6 +5,7 @@
 //! test starts one.
 
 use std::collections::VecDeque;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -13,6 +14,7 @@ use goober_chat::context::Role;
 use goober_chat::provider::{
     ChatProvider, Chunk, FakeProvider, OpenReply, ProviderError, ProviderId, StopReason, Usage,
 };
+use goober_chat::rounds::Asked;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_store::Id;
 use serde::Deserialize;
@@ -20,20 +22,23 @@ use serde_json::{Value, json};
 
 use super::claude_plan::stand_in::StandIn;
 use super::clock::Clock;
-use super::providers::ClaudeRoute;
+use super::providers::{ChatGptRoute, ClaudeRoute};
+use super::reading::access::let_plans_take_tools;
 use super::till::PlanRoute;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
+use crate::services::plan_documents::hold;
 use crate::services::tasks::Fault;
 use crate::services::{decisions, tasks};
 
 /// Those that a test cannot bring itself. A proxy it can.
-const FAKES: [ProviderId; 4] = [
+const FAKES: [ProviderId; 5] = [
     ProviderId::Anthropic,
     ProviderId::OpenAi,
     ProviderId::Fireworks,
     ProviderId::ClaudePlan,
+    ProviderId::ChatGpt,
 ];
 
 pub(super) struct Providers {
@@ -42,6 +47,10 @@ pub(super) struct Providers {
     /// A test has brought a program that stands for the one of the user. Until then
     /// the plan is a fake like the others.
     has_program: AtomicBool,
+    chatgpt: Arc<ChatGptRoute>,
+    /// The same for OpenAI: a test has brought a server that stands for it. Then a
+    /// request needs a sign-in too.
+    has_openai: AtomicBool,
 }
 
 struct Fake {
@@ -51,7 +60,7 @@ struct Fake {
 }
 
 impl Providers {
-    pub(super) fn new(claude: ClaudeRoute) -> Self {
+    pub(super) fn new(claude: ClaudeRoute, chatgpt: ChatGptRoute) -> Self {
         Self {
             all: FAKES.map(|id| Fake {
                 provider: Arc::new(FakeProvider::passing_for(id)),
@@ -59,12 +68,21 @@ impl Providers {
             }),
             claude: Arc::new(claude),
             has_program: AtomicBool::new(false),
+            chatgpt: Arc::new(chatgpt),
+            has_openai: AtomicBool::new(false),
         }
     }
 
     pub(super) fn plan(&self, id: ProviderId) -> Option<Arc<dyn PlanRoute>> {
-        let is_there = id == ProviderId::ClaudePlan && self.has_program.load(Ordering::SeqCst);
-        is_there.then(|| Arc::clone(&self.claude) as _)
+        match id {
+            ProviderId::ClaudePlan if self.has_program.load(Ordering::SeqCst) => {
+                Some(Arc::clone(&self.claude) as _)
+            }
+            ProviderId::ChatGpt if self.has_openai.load(Ordering::SeqCst) => {
+                Some(Arc::clone(&self.chatgpt) as _)
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn get(&self, id: ProviderId) -> Option<Arc<dyn ChatProvider>> {
@@ -113,12 +131,22 @@ struct Reply {
     text: Vec<String>,
     /// Left out, it is the one of `FakeProvider::USAGE`.
     usage: Option<Tokens>,
+    /// What the model wants to look at after its text. That is the end of it.
+    asks: Vec<Call>,
     /// `end_turn` unless it says something else. Not together with `open`.
     stop: Option<String>,
     /// Does not end. `fake.more` goes on with it.
     open: bool,
     /// Ends with this, or refuses the request when there is no text.
     error: Option<Problem>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    tool: String,
+    /// An object. A text stands for itself, also when it is none.
+    arguments: Value,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +209,10 @@ fn unknown(what: &str) -> ErrorBody {
 
 impl Reply {
     fn chunks(self) -> Result<Vec<Chunk>, ErrorBody> {
+        let asked = match self.asks.is_empty() {
+            true => None,
+            false => Some(asked(&self.text.concat(), &self.asks)?),
+        };
         let mut chunks: Vec<_> = self.text.into_iter().map(Chunk::Text).collect();
         let usage = self.usage.map(|tokens| Usage {
             input_tokens: tokens.input,
@@ -199,6 +231,11 @@ impl Reply {
             return Ok(chunks);
         }
         chunks.push(Chunk::Usage(usage.unwrap_or(FakeProvider::USAGE)));
+        if let Some(asked) = asked {
+            chunks.push(Chunk::Asks(asked));
+            chunks.push(Chunk::Done(StopReason::ToolUse));
+            return Ok(chunks);
+        }
         chunks.push(Chunk::Done(match self.stop.as_deref() {
             None | Some("end_turn") => StopReason::EndTurn,
             Some("max_tokens") => StopReason::MaxTokens,
@@ -208,6 +245,19 @@ impl Reply {
         }));
         Ok(chunks)
     }
+}
+
+fn asked(text: &str, calls: &[Call]) -> Result<Asked, ErrorBody> {
+    let calls = calls.iter().map(|call| {
+        let arguments = match &call.arguments {
+            Value::String(text) => text.clone(),
+            object => object.to_string(),
+        };
+        (call.tool.as_str(), arguments)
+    });
+    let calls: Vec<_> = calls.collect();
+    let calls: Vec<_> = calls.iter().map(|it| (it.0, it.1.as_str())).collect();
+    Asked::scripted(text, &calls).ok_or_else(|| unknown("asks"))
 }
 
 impl Fake {
@@ -271,12 +321,21 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
                     };
                     json!({"role": role, "text": text})
                 });
+                let rounds = request.rounds.into_iter().map(|round| {
+                    let calls = round
+                        .into_iter()
+                        .map(|(tool, answer)| json!({"tool": tool, "answer": answer}));
+                    Value::from(calls.collect::<Vec<_>>())
+                });
                 json!({
                     "model": request.model,
                     "system": request.system,
                     "blocks": blocks.collect::<Vec<_>>(),
                     "breakpoints": request.breakpoints,
                     "max_tokens": request.max_tokens,
+                    "tools": request.tools,
+                    "last": request.last,
+                    "rounds": rounds.collect::<Vec<_>>(),
                 })
             });
             Value::from(seen.collect::<Vec<_>>())
@@ -289,10 +348,36 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
+    registry.method("fake.reading", move |_: AppOrigin, params: Files| {
+        let Files {
+            live,
+            holds_for_ms,
+            call_ms,
+            search_ms,
+            plans,
+        } = params;
+        let reading = &it.inner.reading;
+        reading.set(live, holds_for_ms, call_ms, search_ms);
+        let_plans_take_tools(plans);
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+    registry.method("fake.documents", |_: AppOrigin, params: Documents| {
+        let held = hold::set(params.hold);
+        async move { Ok::<_, ErrorBody>(json!({ "held": held })) }
+    });
+    let it = chat.clone();
     registry.method("fake.claude_plan", move |_: AppOrigin, params: StandIn| {
         it.inner.claude_plan.stand_in(params);
         let fakes = it.inner.till.fakes();
         fakes.has_program.store(true, Ordering::SeqCst);
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+    let it = chat.clone();
+    registry.method("fake.chatgpt", move |_: AppOrigin, params: Port| {
+        let fakes = it.inner.till.fakes();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, params.port));
+        fakes.chatgpt.use_stub(address);
+        fakes.has_openai.store(true, Ordering::SeqCst);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
@@ -319,6 +404,33 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     });
 }
 
+/// Parameters of `fake.reading`: whether agents are given tools at all, how long
+/// a reply keeps what its agent has read while it waits for an answer, how long
+/// one look at something can take, and how long a search can go through files,
+/// which is as long without a word about it. With `plans` agents on a plan are given
+/// tools too.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    live: bool,
+    #[serde(default)]
+    holds_for_ms: Option<u64>,
+    #[serde(default)]
+    call_ms: Option<u64>,
+    #[serde(default)]
+    search_ms: Option<u64>,
+    #[serde(default)]
+    plans: bool,
+}
+
+/// Parameters of `fake.documents`: whether what is about to be written into a plan
+/// document has to wait. The answer has how much of that is waiting.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Documents {
+    hold: bool,
+}
+
 /// Parameters of `fake.tasks` and `fake.decisions`: what goes wrong from now on
 /// when suggestions, or a question, are taken out of a message, and one to read
 /// now.
@@ -328,6 +440,14 @@ struct Reading {
     fault: Fault,
     #[serde(default)]
     read: Option<String>,
+}
+
+/// Parameters of `fake.chatgpt`: the port on this Mac where a test's server answers
+/// like OpenAI does for a ChatGPT plan.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Port {
+    port: u16,
 }
 
 /// Parameters of `fake.today`, and the clock that stands still there.

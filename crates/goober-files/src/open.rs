@@ -56,7 +56,7 @@ pub(crate) fn is_git(name: &str) -> bool {
 }
 
 /// One name, as it can be in a directory. The system takes a path here as well.
-fn check_name(name: &str) -> Result<(), Refused> {
+pub(crate) fn check_name(name: &str) -> Result<(), Refused> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
         return Err(Refused::Path);
     }
@@ -239,13 +239,17 @@ impl Root {
         let directory = self.walk(&parts, meanwhile)?;
         let directory = directory.as_ref().unwrap_or(&self.folder);
         let (file, stat) = open_file_while(directory, name, meanwhile)?;
-        Ok(Opened {
+        Ok(self.opened(file, &stat))
+    }
+
+    pub(crate) fn opened(&self, file: OwnedFd, stat: &Stat) -> Opened {
+        Opened {
             file,
             size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
-            is_online_only: (self.is_online_only)(&stat),
+            is_online_only: (self.is_online_only)(stat),
             is_executable: Mode::from_raw_mode(stat.st_mode).contains(Mode::XUSR),
-            id: id(&stat),
-        })
+            id: id(stat),
+        }
     }
 
     /// Open a directory. An empty path is the folder itself.
@@ -279,7 +283,7 @@ impl Root {
     }
 
     /// Looking for a name in a directory that is only online fetches it.
-    fn check_is_here(&self, directory: &OwnedFd) -> Result<(), Refused> {
+    pub(crate) fn check_is_here(&self, directory: &OwnedFd) -> Result<(), Refused> {
         if (self.is_online_only)(&fstat(directory)?) {
             return Err(Refused::NotDownloaded);
         }

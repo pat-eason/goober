@@ -2,21 +2,31 @@
 // old, and this says how old it is. Nobody is asked for a newer one.
 
 import type { ListedModel } from "@goober/protocol";
-import type { Company } from "../settings/providers.ts";
+import {
+  BEHIND,
+  type Company,
+  isPlan,
+  type PlanId,
+} from "../settings/providers.ts";
 
-/** By the company that runs them, in the order in which people see them. */
-export type KnownModels = Readonly<Record<Company, readonly ListedModel[]>>;
+/** Whoever has a list of ours: a company, or a plan of one. */
+export type Source = Company | PlanId;
 
-/** One of them, with whoever runs it. */
+/** What a plan pays for has no price. */
+export type KnownModel = Omit<ListedModel, "rates"> & {
+  rates: ListedModel["rates"] | null;
+};
+
+/** By where they come from, in the order in which people see them. */
+export type KnownModels = Readonly<
+  Partial<Record<Source, readonly KnownModel[]>>
+>;
+
+/** One of them, with where it comes from. */
 export interface Found {
-  provider: Company;
-  model: ListedModel;
+  provider: Source;
+  model: KnownModel;
 }
-
-const all = (known: KnownModels): Found[] =>
-  (Object.entries(known) as [Company, readonly ListedModel[]][]).flatMap(
-    ([provider, models]) => models.map((model) => ({ provider, model })),
-  );
 
 /** "GPT-6.2 Sol" is `["gpt", "6", "2", "sol"]`. */
 const partsOf = (text: string): string[] =>
@@ -34,44 +44,61 @@ const SHORTEST = 3;
 
 /**
  * Which model somebody means who has typed what it is called and not its id.
- * Undefined where nothing fits, and for an id that is in the list.
+ * Undefined where nothing fits, and for an id that is in the list. It is one from
+ * `sources`, and the first of these that has one: nobody is led to a plan that
+ * they don't use.
  */
 export function meantModel(
   typed: string,
   known: KnownModels,
+  sources: readonly Source[],
 ): Found | undefined {
   const text = typed.trim();
   const parts = partsOf(text);
   if (text.length < SHORTEST || parts.length === 0) return undefined;
-  const models = all(known);
-  if (models.some(({ model }) => model.id === text)) return undefined;
-  const fitting = models.filter(({ model }) =>
-    isIn(parts, partsOf(model.name)),
+  const lists = sources.map((provider) =>
+    (known[provider] ?? []).map((model): Found => ({ provider, model })),
   );
-  return (
-    // "Claude Opus 5" is one of its own, and in the name of "Claude Opus 5.5".
-    fitting.find(({ model }) => partsOf(model.name).length === parts.length) ??
-    fitting.find(({ model }) => model.usual) ??
-    fitting[0]
-  );
+  if (lists.flat().some(({ model }) => model.id === text)) return undefined;
+  for (const list of lists) {
+    const fitting = list.filter(({ model }) =>
+      isIn(parts, partsOf(model.name)),
+    );
+    const found =
+      // "Claude Opus 5" is one of its own, and in the name of "Claude Opus 5.5".
+      fitting.find(
+        ({ model }) => partsOf(model.name).length === parts.length,
+      ) ??
+      fitting.find(({ model }) => model.usual) ??
+      fitting[0];
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** What a model is called, or its id for one that Goober doesn't know. */
-export const modelName = (
+export function modelName(
   known: KnownModels | undefined,
   provider: string,
   id: string,
-): string =>
-  known?.[provider as Company]?.find((model) => model.id === id)?.name ?? id;
+): string {
+  // A plan takes the ids of its company as well, and lists only the newest.
+  const lists = [provider, ...(isPlan(provider) ? [BEHIND[provider]] : [])];
+  for (const list of lists) {
+    const model = known?.[list as Source]?.find((model) => model.id === id);
+    if (model) return model.name;
+  }
+  return id;
+}
 
-/** Rows of a company at first. More of them would only have to be read. */
+/** Rows of a group at first. More of them would only have to be read. */
 const FEW = 4;
 
 /**
  * The usual one, and the newest of each line such as Opus or Haiku. The rest is
  * one click away.
  */
-export function firstModels(models: readonly ListedModel[]): ListedModel[] {
+export function firstModels(models: readonly KnownModel[]): KnownModel[] {
   const usualFirst = models.toSorted((a, b) => +b.usual - +a.usual);
   const lines = new Set<string>();
   const first = usualFirst.filter(({ name }) => {
@@ -82,7 +109,7 @@ export function firstModels(models: readonly ListedModel[]): ListedModel[] {
 }
 
 /** The day of the newest price among them, such as `2026-12-15`. */
-export const newestDay = (models: readonly ListedModel[]): string | undefined =>
+export const newestDay = (models: readonly KnownModel[]): string | undefined =>
   models
     .map(({ as_of }) => as_of)
     .toSorted()

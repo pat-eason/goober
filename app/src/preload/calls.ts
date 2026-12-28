@@ -4,6 +4,7 @@
 import type {
   AcceptSuggestion,
   AddDecision,
+  AddFiles,
   AddRepository,
   AddSessionAgent,
   AddTask,
@@ -49,6 +50,7 @@ import type {
   DecisionList,
   DraftMerge,
   EditDecision,
+  EditorList,
   EditTask,
   Empty,
   FileContent,
@@ -105,6 +107,7 @@ import type {
   MoveTask,
   OfProject,
   OpenFileRef,
+  OpenInEditor,
   Page,
   PaletteCheck,
   PlaceMarks,
@@ -125,6 +128,7 @@ import type {
   PrRefreshed,
   PrStatus,
   PrStatusSwitch,
+  PurgeSetting,
   PurgeText,
   PutOffInboxItem,
   ReadContext,
@@ -182,6 +186,10 @@ import type {
   SetWorkspacesRoot,
   ShowCodingToolHooks,
   ShownDecision,
+  SignedOut,
+  SignInCancelled,
+  SignInNotice,
+  SignInState,
   SpawnTerminal,
   SpendLimits,
   StartCodingRun,
@@ -276,10 +284,16 @@ export interface Calls {
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;
+  // A sign-in starts in the main process: see `chatgptSignIn` in api.ts.
+  "chatgpt.sign_in_notice": Call<Empty, SignInNotice>;
+  "chatgpt.sign_in_state": Call<Empty, SignInState>;
+  "chatgpt.sign_in_cancel": Call<Empty, SignInCancelled>;
+  "chatgpt.sign_out": Call<Empty, SignedOut>;
   "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "settings.reset": Call<ResetSettings, Versioned<SettingsChanged>>;
   "settings.undo": Call<UndoSetting, Versioned<SettingsChanged>>;
+  "settings.purge": Call<PurgeSetting, Versioned<TextPurge>>;
   "settings.check_palette": Call<CheckPalette, PaletteCheck>;
   "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
@@ -306,6 +320,7 @@ export interface Calls {
   "thread.rename": Call<RenameThread, Versioned<Thread>>;
   "thread.park": Call<ById, Versioned<Thread>>;
   "thread.reopen": Call<ById, Versioned<Thread>>;
+  "search.add_files": Call<AddFiles, Empty>;
   "search.query": Call<SearchQuery, SearchResults>;
   "search.preview": Call<PreviewOf, Versioned<SearchPreview>>;
   "search.rebuild": Call<Empty, SearchRebuild>;
@@ -365,6 +380,9 @@ export interface Calls {
   "files.read": Call<ReadFile, FileContent>;
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
+  // Only for a click. It starts another app on the user's Mac.
+  "editors.list": Call<Empty, EditorList>;
+  "editors.open": Call<OpenInEditor, Empty>;
   "files.diff": Call<GetDiff, FileDiff>;
   // Only for what the user ticked. It is for the contents of that moment, and not
   // for what comes after them.

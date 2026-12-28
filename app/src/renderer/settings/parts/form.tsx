@@ -8,14 +8,24 @@ export type Problems = Readonly<Partial<Record<string, string>>>;
 
 const NONE: Problems = {};
 
-/** The first field that somebody has to type in, or the first one there is. */
+/** A button cannot be invalid in ARIA, so it says so in another way. */
+const INVALID = "[aria-invalid], [data-invalid]";
+
+/**
+ * The first field that somebody has to type in, or the first one there is. One
+ * that can stay empty has `data-optional`.
+ */
 export function firstEmpty(within: HTMLElement | null) {
   const fields = [
     ...(within?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       "input:not([type=radio], [type=checkbox]), textarea",
     ) ?? []),
   ].filter((field) => field.checkVisibility() && !field.disabled);
-  return fields.find(({ value }) => value === "") ?? fields[0];
+  return (
+    fields.find(
+      (field) => field.value === "" && !field.hasAttribute("data-optional"),
+    ) ?? fields[0]
+  );
 }
 
 /**
@@ -36,6 +46,7 @@ export function CreateForm({
   check = () => NONE,
   cancel,
   title,
+  wrong,
 }: {
   /** On the button. */
   action: string;
@@ -47,23 +58,32 @@ export function CreateForm({
   cancel?: { href: string; onClick?: () => void };
   /** As in the heading of the page. */
   title: string;
+  /** What came of it the last time, for a form that opens again after that. */
+  wrong?: unknown;
 }) {
   const [busy, setBusy] = useState(false);
   /** Set when the button was pressed and something was wrong. */
-  const [failed, setFailed] = useState<{ error?: unknown }>();
+  const [failed, setFailed] = useState<{ error?: unknown } | undefined>(
+    wrong === undefined ? undefined : { error: wrong },
+  );
   const form = useRef<HTMLFormElement>(null);
   const shown = new Set<string>();
   // Once something was wrong, each of them goes as soon as it is right.
   const found = failed ? check() : NONE;
   const field = fieldOf(failed?.error);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when it opens, once.
   useEffect(() => {
-    focusAfterOpening(firstEmpty(form.current));
+    const invalid = form.current?.querySelector<HTMLElement>(INVALID);
+    const first = firstEmpty(form.current);
+    focusAfterOpening((failed && invalid) ?? first);
+    // What is in it is a suggestion, so typing takes its place.
+    queueMicrotask(() => {
+      if (document.activeElement === first) first?.select();
+    });
   }, []);
   useEffect(() => {
-    // A button cannot be invalid in ARIA, so it says so in another way.
-    const wrong = "[aria-invalid], [data-invalid]";
-    if (failed) form.current?.querySelector<HTMLElement>(wrong)?.focus();
+    if (failed) form.current?.querySelector<HTMLElement>(INVALID)?.focus();
   }, [failed]);
 
   const inputs = fields((name) => {

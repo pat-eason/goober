@@ -486,7 +486,7 @@ test("tasks_keys: all of it without a mouse", async ({ ws }) => {
   };
   const isAt = (number: number) =>
     expect(button(plan.at, new RegExp(`^#${number}\\b`))).toBeFocused();
-  await page.getByRole("tabpanel", { name: "Payment step plan" }).focus();
+  await page.getByRole("tabpanel", { name: "Plan" }).focus();
   await keys("Tab");
   await expect(button(plan.at, /^Hand off to /)).toBeFocused();
   await keys("Tab");

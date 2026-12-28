@@ -22,8 +22,11 @@ export function nameOfTime(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-/** "is thinking", and for how long once that is worth knowing. */
-export function Thinking({ since }: { since: number }) {
+/**
+ * "is thinking", and for how long once that is worth knowing. `waits` is for one
+ * that has no place yet among the few replies that are written at once on a plan.
+ */
+export function Thinking({ since, waits }: { since: number; waits: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -32,7 +35,7 @@ export function Thinking({ since }: { since: number }) {
   const seconds = Math.floor((now - since) / 1000);
   return (
     <span className="note">
-      is thinking
+      {waits ? "waits for another reply" : "is thinking"}
       {seconds >= SOON_S && (
         <span className="thinking-time" aria-hidden="true">
           , {nameOfTime(seconds)}

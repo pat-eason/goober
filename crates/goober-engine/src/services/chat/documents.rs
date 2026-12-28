@@ -22,20 +22,21 @@ use goober_chat::speaker::escape;
 use goober_chat::tools::{Arguments, CreateDocument, DocumentEdit, EditDocument, ReadDocument};
 use goober_protocol::decisions::{DecisionWriter, DecisionWriterKind as Kind};
 use goober_protocol::plan_documents::{
-    AppendToPlanDocument, CreatePlanDocument, EditPlanDocument, GetPlanDocument, ListPlanDocuments,
-    PlanDocument, PlanDocumentEdit, PlanDocumentMarks, PlanDocumentPassage, PlanDocumentState,
-    PlanDocumentText, ReplaceInPlanDocument,
+    AppendToPlanDocument, CreatePlanDocument, EditPlanDocument, GetPlanDocument, PlanDocument,
+    PlanDocumentEdit, PlanDocumentMarks, PlanDocumentPassage, PlanDocumentText,
+    ReplaceInPlanDocument,
 };
-use goober_protocol::tasks::PlanScope;
 use goober_protocol::workspace::StoredText;
 use goober_store::{Id, StoreError};
 
 use super::look_up;
 use super::names::Names;
+use super::reading::kept::Opened;
 use crate::database::Database;
 use crate::services::plan_documents::{
-    Caller, DocumentError, HasRead, Outcome, PlanDocuments, Written, WroteIn,
+    Caller, DocumentError, HasRead, Outcome, PlanDocuments, Written, WroteIn, in_the_plan,
 };
+use crate::services::workspace::Rows;
 
 /// How often one reply can begin or change a document.
 const CHANGES: usize = 3;
@@ -54,44 +55,61 @@ const FAILED: &str = "This didn't work.";
 const KEYS_LEFT_OUT: &str = " Something in it looked like a key and was left out.";
 const CUT: &str = " (the line goes on, and the rest was left out)";
 
-/// What one agent does with documents for one reply.
+/// What there is in the plan of a session, for the end of a request and for an
+/// agent that asks.
+pub(super) fn listed(db: &impl Rows, session: &Id) -> Result<Vec<Listed>, StoreError> {
+    let all = in_the_plan(db, session)?;
+    let names = Writers::read(db, all.iter().map(|it| &it.written_by))?;
+    let listed = all.into_iter().map(|it| Listed {
+        written_by: names.of(&it.written_by),
+        after: after(it.marks),
+        title: shown(it.title),
+        id: it.id,
+        version: it.version,
+        bytes: it.bytes,
+        waiting: it.waiting,
+    });
+    Ok(listed.collect())
+}
+
+/// What one agent does with documents for one reply, also if that is begun again.
 #[derive(Debug)]
 pub(super) struct Writing {
     agent: Id,
-    project: Id,
     session: Id,
     /// The message that the reply becomes.
     message: Id,
+    /// By any agent in this conversation, documents with a mark among it.
     has_read: HasRead,
+    opened: Vec<Opened>,
     changes: usize,
     bytes: usize,
 }
 
 impl Writing {
-    /// `has_read` is what was read in this conversation before.
-    pub(super) fn new(agent: Id, project: Id, session: Id, message: Id, has_read: HasRead) -> Self {
+    pub(super) fn new(agent: Id, session: Id, message: Id) -> Self {
         Self {
             agent,
-            project,
             session,
             message,
-            has_read,
+            has_read: HasRead::default(),
+            opened: Vec::new(),
             changes: 0,
             bytes: 0,
         }
     }
 
-    /// The agent was given something else than a document. Whatever it writes from
-    /// now on says so.
+    /// The agent was given something that is not a document, or a conversation in
+    /// which this was read. Whatever it writes from now on says so.
     pub(super) fn has_seen(&mut self, more: HasRead) {
         self.has_read = self.has_read.and(more);
     }
 
-    /// What was read in this conversation by now, documents with a mark among it.
-    /// Whoever writes down what was read has to keep this too, or the next reply
-    /// doesn't know of it.
-    pub(super) fn has_read(&self) -> HasRead {
-        self.has_read
+    /// The documents with a mark that the agent has opened since the last time.
+    /// Whoever sends them has to write that down, or the next reply doesn't know
+    /// of it.
+    pub(super) fn take_opened(&mut self) -> Vec<Opened> {
+        std::mem::take(&mut self.opened)
     }
 
     fn who(&self) -> Caller {
@@ -127,50 +145,20 @@ impl Writing {
         most: usize,
     ) -> Option<Result<String, String>> {
         let done = match asks {
-            Arguments::ListDocuments(_) => self.list(database, documents).await,
+            Arguments::ListDocuments(_) => self.list(database).await,
             Arguments::ReadDocument(asks) => self.read(database, documents, asks, most).await,
             Arguments::CreateDocument(asks) => self.create(documents, asks).await,
             Arguments::EditDocument(asks) => self.edit(documents, asks).await,
-            Arguments::ListFiles(_) | Arguments::ReadFile(_) => return None,
+            Arguments::ListFiles(_) | Arguments::ReadFile(_) | Arguments::SearchFiles(_) => {
+                return None;
+            }
         };
         Some(done.map_err(|err| why(&err)))
     }
 
-    /// What there is in the plan of the session, for the end of a request and for
-    /// the agent when it asks.
-    pub(super) async fn listed(
-        &self,
-        database: &Database,
-        documents: &PlanDocuments,
-    ) -> Result<Vec<Listed>, DocumentError> {
-        let of = ListPlanDocuments {
-            project_id: self.project.to_string(),
-            scope: PlanScope::Session(self.session.to_string()),
-            state: PlanDocumentState::Active,
-            after: None,
-            limit: None,
-        };
-        let page = documents.list_for(self.who(), of).await?;
-        let writers = page.items.iter().map(|it| &it.written_by);
-        let names = Writers::read(database, writers).await?;
-        let listed = page.items.into_iter().map(|it| Listed {
-            written_by: names.of(&it.written_by),
-            after: after(it.marks),
-            title: shown(it.title),
-            id: it.id,
-            version: it.version,
-            bytes: it.bytes,
-            waiting: it.waiting,
-        });
-        Ok(listed.collect())
-    }
-
-    async fn list(
-        &self,
-        database: &Database,
-        documents: &PlanDocuments,
-    ) -> Result<String, DocumentError> {
-        let all = self.listed(database, documents).await?;
+    async fn list(&self, database: &Database) -> Result<String, DocumentError> {
+        let session = self.session.clone();
+        let all = look_up(database, move |r| listed(r, &session)).await?;
         let text = list(&all, Detail::Full);
         Ok(text.unwrap_or_else(|| NONE_YET.to_owned()))
     }
@@ -187,9 +175,21 @@ impl Writing {
             version: None,
         };
         let got = documents.get_for(self.who(), of).await?.value;
-        self.has_seen(got.document.marks.into());
-        let writers = got.passages.iter().map(|it| &it.written_by);
-        let names = Writers::read(database, writers).await?;
+        let marks = HasRead::from(got.document.marks);
+        self.has_seen(marks);
+        if marks != HasRead::default() {
+            self.opened.push(Opened {
+                document: Id::parse(&got.document.id)?,
+                version: got.version.version,
+                marks,
+            });
+        }
+        let writers: Vec<_> = got
+            .passages
+            .iter()
+            .map(|it| it.written_by.clone())
+            .collect();
+        let names = look_up(database, move |r| Writers::read(r, writers.iter())).await?;
         let page = Page {
             got: &got,
             agent: &self.agent,
@@ -341,17 +341,15 @@ fn after(marks: PlanDocumentMarks) -> After {
 struct Writers(Names);
 
 impl Writers {
-    async fn read<'a>(
-        database: &Database,
+    fn read<'a>(
+        db: &impl Rows,
         all: impl Iterator<Item = &'a DecisionWriter>,
     ) -> Result<Self, StoreError> {
-        let mut agents: Vec<_> = all.filter_map(|it| it.agent_id.clone()).collect();
+        let mut agents: Vec<_> = all.filter_map(|it| it.agent_id.as_deref()).collect();
         agents.sort_unstable();
         agents.dedup();
-        let agents: Result<Vec<_>, _> = agents.iter().map(|id| Id::parse(id)).collect();
-        let agents = agents?;
-        let names = look_up(database, move |r| Names::read(r, &agents)).await?;
-        Ok(Self(names))
+        let agents: Result<Vec<_>, _> = agents.into_iter().map(Id::parse).collect();
+        Names::read(db, &agents?).map(Self)
     }
 
     fn of(&self, writer: &DecisionWriter) -> Writer {

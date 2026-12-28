@@ -57,9 +57,8 @@ export const SETTINGS_REGISTRY: readonly Setting[] = SECTIONS.flatMap(
 export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "assistant.": "the assistant",
   "mcp.enabled": "connecting other tools",
-  "limits.plan.": "agents on a plan",
-  "providers.chatgpt.enabled": "agents on a ChatGPT plan",
-  "providers.claude_plan.enabled": "agents on a Claude plan",
   "onboarding.": "the first run",
   "ui.last_place": "nothing: the app writes it when the user goes somewhere",
+  "workspaces.last_choices":
+    "nothing: the app writes it when the user makes a project",
 };

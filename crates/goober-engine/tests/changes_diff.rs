@@ -69,6 +69,16 @@ fn diff_hunks() {
             let text = numbered(0, 40).replace("_3(", "_x(");
             text.replace("_30(", "_y(").replace("fn line_31() {}\n", "")
         }),
+        (
+            "close",
+            numbered(0, 40),
+            numbered(0, 40).replace("_3(", "_x(").replace("_15(", "_y("),
+        ),
+        (
+            "not so close",
+            numbered(0, 40),
+            numbered(0, 40).replace("_3(", "_x(").replace("_16(", "_y("),
+        ),
         ("start", numbered(0, 9), format!("new\n{}", numbered(0, 9))),
         ("end", numbered(0, 9), format!("{}new\n", numbered(0, 9))),
         ("no end", "a\nb\nc".to_owned(), "a\nb\nd".to_owned()),
@@ -109,7 +119,7 @@ fn diff_hunks() {
     fs::remove_file(tree.path.join("deleted")).expect("remove");
     for name in cases.iter().map(|it| it.0).chain(["deleted"]) {
         let diff = scene.diff(&tree.id, name, json!({}));
-        let wanted = says_git(&tree.path, &["HEAD", "--", name]);
+        let wanted = says_git(&tree.path, &["--inter-hunk-context=5", "HEAD", "--", name]);
         // The end of all of it was taken off what git says.
         assert_eq!(as_git_does(&diff).trim_end(), wanted, "{name}");
         let shown = lines(&diff);
@@ -117,6 +127,23 @@ fn diff_hunks() {
         let counted = json!({"added": count('+'), "removed": count('-')});
         assert_eq!(diff["lines"], counted, "{name}");
     }
+
+    // Five lines that nobody would see otherwise are shown, and six aren't.
+    for (name, hunks) in [("close", 1), ("not so close", 2)] {
+        let diff = scene.diff(&tree.id, name, json!({}));
+        assert_eq!(
+            diff["hunks"].as_array().map(Vec::len),
+            Some(hunks),
+            "{name}"
+        );
+    }
+
+    // All of the file, with what has changed in its place.
+    let all = scene.diff(&tree.id, "two places", json!({"all_lines": true}));
+    let wanted = says_git(&tree.path, &["-U999", "HEAD", "--", "two places"]);
+    assert_eq!(as_git_does(&all).trim_end(), wanted);
+    assert_eq!(all["hunks"][0]["new_lines"], 39);
+    assert_eq!(all["lines"], json!({"added": 2, "removed": 3}));
 
     let shown = scene.lines(&tree.id, "ends of Windows");
     assert_eq!(shown, [" a\r\n", "-b\r\n", "+c\r\n"]);

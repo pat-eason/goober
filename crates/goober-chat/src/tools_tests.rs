@@ -11,8 +11,8 @@ const ALL_SETS: [fn() -> ToolSet; 3] = [ToolSet::files, ToolSet::plan, ToolSet::
 /// All there is. A new set or a new tool changes this list, and with it
 /// somebody has to say again what its tools can do.
 #[test]
-fn plan_sets_by_constructor() {
-    let files = ["list_files", "read_file"];
+fn tool_sets_by_constructor() {
+    let files = ["list_files", "read_file", "search_files"];
     let plan = [
         "list_documents",
         "read_document",
@@ -26,8 +26,8 @@ fn plan_sets_by_constructor() {
         names(ToolSet::files_and_plan()),
         [&files[..], &plan].concat()
     );
-    assert!(!ToolSet::files().has_documents());
-    assert!(ToolSet::plan().has_documents() && ToolSet::files_and_plan().has_documents());
+    let has = ALL_SETS.map(|set| (set().has_files(), set().has_documents()));
+    assert_eq!(has, [(true, false), (false, true), (true, true)]);
     for tool in ToolSet::files_and_plan().tools() {
         // They look at what the user has. So nothing may come from strangers in
         // the same set, and nothing may leave.
@@ -37,6 +37,7 @@ fn plan_sets_by_constructor() {
         assert_eq!(tool.reads_private(), !writes, "{tool:?}");
         let is_of_files = ToolSet::files().tools().contains(tool);
         assert_eq!(tool.reads_files(), is_of_files, "{tool:?}");
+        assert_eq!(tool.is_of_documents(), !is_of_files, "{tool:?}");
         let limit = if writes { 12 } else { 2 };
         assert_eq!(tool.argument_limit(), limit * 1024, "{tool:?}");
     }
@@ -185,6 +186,24 @@ fn arguments_are_what_the_description_says() {
         assert_eq!(read(text), None, "{text}");
     }
 
+    let search = |text: &str| Tool::SearchFiles.arguments(text);
+    let found = SearchFiles {
+        repository: None,
+        query: "a.*b".to_owned(),
+        path: None,
+    };
+    let null = r#"{"query":"a.*b","path":null,"repository":null}"#;
+    assert_eq!(search(null), Some(Arguments::SearchFiles(found)));
+    for text in [
+        "",
+        "{}",
+        r#"{"path":"a"}"#,
+        r#"{"query":7}"#,
+        r#"{"query":"a","regex":true}"#,
+    ] {
+        assert_eq!(search(text), None, "{text}");
+    }
+
     // The same names, the same that is needed, and nothing else.
     for tool in ToolSet::files_and_plan().tools() {
         let takes = tool.parameters();
@@ -322,7 +341,8 @@ fn documents_say_what_tools_can_do() {
     let header = words(include_str!("lib.rs"));
     for promise in [
         "chat agents having no tools that start a program or change a file",
-        "They look at files of the project, or read and write [plan documents]",
+        "They look at [files of the project](#agents-reading-files), or read and write [plan \
+         documents](#agents-and-plan-documents), which Goober keeps.",
         "no chat agent having a tool that sends anything to anybody but the agent's own provider",
         "A change of that needs a security review first",
         "never in the text of a reply",
@@ -415,4 +435,14 @@ fn a_reply_has_room_for_so_much() {
         text: LEAST_PER_CALL,
     };
     assert_eq!(tight.per_call(&ask(1)), None, "not worth a request");
+
+    // That is known before the request, and not only once the agent has asked.
+    assert!(tight.is_used_up());
+    assert!(Room { rounds: 0, ..new }.is_used_up());
+    let enough = Room {
+        rounds: 1,
+        text: LEAST_PER_CALL + ids(1),
+    };
+    assert_eq!(enough.per_call(&ask(1)), Some(LEAST_PER_CALL));
+    assert!(!enough.is_used_up());
 }

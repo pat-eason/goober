@@ -1,15 +1,18 @@
 import { expect, test } from "vitest";
-import { defaultName, ownName } from "./names.ts";
+import { givenName } from "./names.ts";
 
-test("tab_rename: a name of the user's own shows its hidden characters", () => {
-  expect(ownName({ text: "a\u{202e}b" })).toBe("a<U+202E>b");
-  expect(ownName(null)).toBeUndefined();
-  expect(ownName("purged")).toBeUndefined();
-});
-
-test("tab_rename: one without a name goes by the number the engine gave it", () => {
-  expect(defaultName(3)).toEqual({ name: "Terminal", tail: " 3" });
-  // One from before there were numbers, or that nobody knows any more.
-  expect(defaultName(null)).toEqual({ name: "Terminal" });
-  expect(defaultName(undefined)).toEqual({ name: "Terminal" });
+test("title_cleaned_and_cut: a coding tool is called what it works on", () => {
+  const given = (title: string | null) => givenName(title, "A Tool");
+  expect(given("Round fees")).toEqual({
+    name: "Round fees",
+    given: { by: "A Tool", all: "Round fees" },
+  });
+  for (const nothing of [null, "", "  ", "a tool", "A Tool"])
+    expect(given(nothing)).toBeUndefined();
+  // The engine writes these out. If it ever forgets one, it is done here.
+  expect(given("a\u202eb")?.name).toBe("a<U+202E>b");
+  const long = `${"\u{1f600}".repeat(59)} and more`;
+  expect(given(long)?.name).toBe(`${"\u{1f600}".repeat(59)}\u2026`);
+  expect(given(long)?.given?.all).toBe(long);
+  expect(given("x".repeat(60))?.name).toBe("x".repeat(60));
 });

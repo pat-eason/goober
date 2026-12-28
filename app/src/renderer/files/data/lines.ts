@@ -2,7 +2,8 @@
 // the engine and for git.
 
 import type { DiffHunk } from "@goober/protocol";
-import { unhidden } from "../../shell/hidden.ts";
+import { type Piece, pieces, type Span } from "../../highlight/highlight.ts";
+import type { Range } from "./changed-words.ts";
 
 export type Row =
   | {
@@ -63,16 +64,52 @@ export function rowsOfHunks(hunks: readonly DiffHunk[]): Row[] {
   return rows;
 }
 
+export interface Shown extends Piece {
+  /** It is one of the words that have changed. */
+  isChanged: boolean;
+}
+
 /**
- * A line as it is shown, with hidden characters written out, and how many
- * characters of it are left out.
+ * A line as it is shown, in pieces of one colour each and with hidden characters
+ * written out, and how many characters of it are left out.
  */
-export function lineOf(text: string): [shown: string, left: number] {
-  if (text.length <= LINE) return [unhidden(text, "\t"), 0];
+export function lineOf(
+  text: string,
+  spans: readonly Span[] = [],
+  changed: readonly Range[] = [],
+): [shown: Shown[], left: number] {
+  if (text.length <= LINE) return [shownOf(text, spans, changed), 0];
   // Not in the middle of a character that is made of two halves.
   const isHalf = (text.charCodeAt(LINE - 1) & 0xfc00) === 0xd800;
   const end = isHalf ? LINE - 1 : LINE;
-  return [unhidden(text.slice(0, end), "\t"), text.length - end];
+  return [shownOf(text.slice(0, end), spans, changed), text.length - end];
+}
+
+function shownOf(
+  text: string,
+  spans: readonly Span[],
+  changed: readonly Range[],
+): Shown[] {
+  const shown: Shown[] = [];
+  let from = 0;
+  const upTo = (to: number, isChanged: boolean) => {
+    const its = spans
+      .filter(({ start, end }) => start < to && end > from)
+      .map((it) => ({ ...it, start: it.start - from, end: it.end - from }));
+    for (const it of pieces(text.slice(from, to), its, "\t"))
+      shown.push({
+        ...it,
+        isChanged,
+        text: it.isHidden ? `<${it.text}>` : it.text,
+      });
+    from = to;
+  };
+  for (const { start, end } of changed) {
+    upTo(start, false);
+    upTo(end, true);
+  }
+  upTo(text.length, false);
+  return shown;
 }
 
 /** Characters in the longest row, as far as it is shown. Never too few. */

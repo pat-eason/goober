@@ -36,7 +36,10 @@ const waiting = async (ws: Workspace): Promise<number> =>
 
 /** The one that was started last, once it takes orders. */
 async function newest(ws: Workspace, count: number): Promise<Run> {
-  await expect.poll(async () => (await runs(ws)).length).toBe(count);
+  // It is listed before its terminal is there.
+  const inTerminals = async () =>
+    (await runs(ws)).filter(({ terminal_id }) => terminal_id !== null).length;
+  await expect.poll(inTerminals).toBe(count);
   const [run] = (await runs(ws)).sort((a, b) => b.created_at - a.created_at);
   return new Run(ws, run as CodingRun).ready();
 }

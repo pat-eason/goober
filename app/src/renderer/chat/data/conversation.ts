@@ -441,7 +441,7 @@ export class Conversation {
     }
     if (seq <= this.#seq || kind === "message.part_saved") return;
     if (entity_type === "message") this.#refresh(entity_id);
-    if (entity_type === "burst") this.#refreshBurst(entity_id);
+    if (entity_type === "burst") this.refreshBurst(entity_id);
     // The message that a burst answers has its place now, and so has the one
     // that came out of a thread. What a call cost names a message as well, but
     // says nothing new about it.
@@ -490,30 +490,33 @@ export class Conversation {
   }
 
   #refresh(id: string): void {
+    this.#askFor(id, () =>
+      this.#source.message(id).then((answer) => this.put(answer)),
+    );
+  }
+
+  /** Also when something about it is new that is no event and has no number. */
+  refreshBurst(id: string): void {
+    this.#askFor(id, () =>
+      this.#source.burst(id).then((answer) => this.putBurst(answer)),
+    );
+  }
+
+  /** One at a time, so that the answer that comes last is the newest. */
+  #askFor(id: string, ask: () => Promise<void>): void {
     if (this.#asking.has(id)) {
       this.#asking.set(id, true);
       return;
     }
     this.#asking.set(id, false);
-    this.#source
-      .message(id)
-      .then(
-        (answer) => this.put(answer),
-        // It is in the line, so with it everything else is asked for.
-        () => void this.load(),
-      )
+    ask()
+      // It is in the line, so with it everything else is asked for.
+      .catch(() => void this.load())
       .finally(() => {
         const again = this.#asking.get(id);
         this.#asking.delete(id);
-        if (again) this.#refresh(id);
+        if (again) this.#askFor(id, ask);
       });
-  }
-
-  #refreshBurst(id: string): void {
-    this.#source.burst(id).then(
-      (answer) => this.putBurst(answer),
-      () => void this.load(),
-    );
   }
 
   /** Also for the answer to a question, and to stopping it. */

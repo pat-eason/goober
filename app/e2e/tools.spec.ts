@@ -628,11 +628,13 @@ test("models_and_keys_section: it holds what pays for chat, and the pickers have
     1,
   );
   await expect(nav).not.toContainText("API keys");
-  await expect(page.locator("main")).not.toContainText("API keys");
   for (const part of ["Anthropic", "OpenAI", "Fireworks", "LiteLLM"])
     await expect(page.locator("main")).toContainText(part);
   // Its models come once there is an address: see litellm.spec.ts.
-  await page.getByRole("link", { name: "Open LiteLLM" }).click();
+  await page
+    .locator('[data-place="litellm"]')
+    .getByRole("button", { name: "Set it up" })
+    .click();
   await expect(page.getByLabel("Address", { exact: true })).toBeVisible();
 
   await ws.open("settings", "tools");

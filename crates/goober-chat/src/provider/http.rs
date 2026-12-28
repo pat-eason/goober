@@ -1,10 +1,10 @@
 //! The one way out to a provider.
 //!
-//! Three addresses are constants of this file. The fourth, of a LiteLLM proxy,
+//! Four addresses are constants of this file. The fifth, of a LiteLLM proxy,
 //! is the user's own and comes as an [`Address`], which only its rules can make.
 //! Nothing outside of this file can name another one: the field that holds the
-//! address is private, and the constructor for a test server exists only when
-//! this crate itself is compiled for its own tests.
+//! address is private, and the constructors for a test server exist only when
+//! this crate is compiled for tests.
 
 use std::collections::VecDeque;
 use std::collections::hash_map::RandomState;
@@ -19,17 +19,23 @@ use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
 
 use super::address::{Address, NoLookup};
+use super::chatgpt;
 use super::sse::Parser;
 use super::{Chunk, ProviderError, ProviderId};
 
 const ANTHROPIC: &str = "https://api.anthropic.com/v1/messages";
 const OPENAI: &str = "https://api.openai.com/v1/chat/completions";
 const FIREWORKS: &str = "https://api.fireworks.ai/inference/v1/chat/completions";
+const CHATGPT: &str = "https://api.openai.com/v1/responses";
 
 /// What comes after the address of a proxy.
 const PROXY_CHAT: &str = "/v1/chat/completions";
 const PROXY_MODELS: &str = "/v1/models";
 const PROXY_ABOUT_MODELS: &str = "/v1/model/info";
+
+/// What the address for a ChatGPT plan ends with, and where its list of models is.
+const PLAN_CHAT: &str = "/v1/responses";
+const PLAN_MODELS: &str = "/v1/models";
 
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
@@ -52,6 +58,10 @@ const RETRY: Retry = Retry {
     first_wait: Duration::from_secs(1),
     longest_wait: Duration::from_secs(30),
 };
+
+/// OpenAI has asked for none on a ChatGPT plan, where more requests of the same kind
+/// only use up more of it.
+const NEVER_AGAIN: Retry = Retry { times: 0, ..RETRY };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest silence. A model can think for minutes before its first word.
@@ -121,6 +131,7 @@ impl Http {
             ProviderId::Anthropic => ANTHROPIC,
             ProviderId::OpenAi => OPENAI,
             ProviderId::Fireworks => FIREWORKS,
+            ProviderId::ChatGpt => CHATGPT,
             // Has none that is the same for everybody, or is not asked like this.
             ProviderId::LiteLlm | ProviderId::ClaudePlan => return Err(SetupError),
         };
@@ -128,7 +139,10 @@ impl Http {
             id,
             url: url.to_owned(),
             client: client(Names::OfTheWorld, true, READ_TIMEOUT)?,
-            retry: RETRY,
+            retry: match id {
+                ProviderId::ChatGpt => NEVER_AGAIN,
+                _ => RETRY,
+            },
             most: MOST,
         })
     }
@@ -162,6 +176,20 @@ impl Http {
             most: MOST,
         }
         .in_a_hurry()
+    }
+
+    /// OpenAI's part of a ChatGPT plan, played by a server of a test on this machine.
+    /// It has the paths of the real one, and is sent nothing twice either.
+    #[cfg(any(test, feature = "fake-provider"))]
+    pub(super) fn chatgpt_on_this_mac(address: std::net::SocketAddr) -> Self {
+        assert!(address.ip().is_loopback());
+        Self {
+            id: ProviderId::ChatGpt,
+            url: format!("http://{address}{PLAN_CHAT}"),
+            client: client(Names::OfThisMac, false, READ_TIMEOUT).expect("a client"),
+            retry: NEVER_AGAIN,
+            most: MOST,
+        }
     }
 
     /// Waits less before it tries again.
@@ -254,9 +282,13 @@ impl Http {
         Err(refusal(self.id, response).await)
     }
 
-    /// The list of models that a proxy has, as it sent it.
+    /// The list of models that a proxy has, or OpenAI for a plan, as it came.
     pub(super) async fn list(&self, key: &Secret) -> Result<Vec<u8>, ProviderError> {
-        self.look_up(PROXY_MODELS, key).await
+        let path = match self.id {
+            ProviderId::ChatGpt => PLAN_MODELS,
+            _ => PROXY_MODELS,
+        };
+        self.look_up(path, key).await
     }
 
     /// What a proxy knows about its models, as it sent it. Not every key may
@@ -267,7 +299,10 @@ impl Http {
 
     /// Asked for once and read up to a size that no real one has.
     async fn look_up(&self, path: &str, key: &Secret) -> Result<Vec<u8>, ProviderError> {
-        let base = self.url.strip_suffix(PROXY_CHAT);
+        let base = self.url.strip_suffix(match self.id {
+            ProviderId::ChatGpt => PLAN_CHAT,
+            _ => PROXY_CHAT,
+        });
         let url = base.ok_or(ProviderError::BadResponse)?.to_owned() + path;
         let mut request = self.client.get(url);
         if let Some((name, value)) = auth(self.id, key)? {
@@ -340,7 +375,7 @@ fn auth(id: ProviderId, key: &Secret) -> Result<Option<(HeaderName, HeaderValue)
             HeaderName::from_static("x-api-key"),
             HeaderValue::from_str(key.expose()).map_err(bad)?,
         ),
-        ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => {
+        ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm | ProviderId::ChatGpt => {
             const SCHEME: &str = "Bearer ";
             let mut text = String::with_capacity(SCHEME.len() + key.expose().len());
             text.push_str(SCHEME);
@@ -394,12 +429,12 @@ async fn refusal(id: ProviderId, mut response: Response) -> ProviderError {
     };
     // The status says most of it. What came in time is good enough.
     let _ = tokio::time::timeout(ERROR_BODY_TIMEOUT, reading).await;
-    let cause = serde_json::from_slice(&body)
-        .ok()
-        .and_then(|body: Value| match id {
-            ProviderId::LiteLlm => Cause::of_a_proxy(&body),
-            _ => Cause::of(&body),
-        });
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let cause = match id {
+        ProviderId::ChatGpt => return chatgpt::refusal(status.as_u16(), retry_after, &body),
+        ProviderId::LiteLlm => Cause::of_a_proxy(&body),
+        _ => Cause::of(&body),
+    };
     by_status(status, retry_after, cause)
 }
 
@@ -542,6 +577,11 @@ pub(super) trait Decoder: Send {
 
     /// The connection ended without a last event.
     fn end(&mut self, out: &mut VecDeque<Chunk>);
+
+    /// Whether all that came so far shows for certain that a plan has paid.
+    fn on_plan(&self) -> bool {
+        false
+    }
 }
 
 /// A reply on its way in.
@@ -596,6 +636,10 @@ impl HttpStream {
                 self.response = None;
             }
         }
+    }
+
+    pub(super) fn on_plan(&self) -> bool {
+        self.decoder.on_plan()
     }
 
     fn read(&mut self, piece: &[u8]) {

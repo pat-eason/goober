@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::context::{Body, Entry, Render, Speaker, Viewer};
 use goober_chat::mentions::Member;
 use goober_chat::provider::{ProviderId, Usage};
@@ -12,6 +11,7 @@ use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
 use super::names::Names;
+use super::reading::access::{Access, Given};
 use super::{merges, told};
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 use crate::services::{decisions, tasks};
@@ -179,6 +179,8 @@ pub(super) struct View {
     /// None before the first one that the provider took on.
     pub last_reply: Option<LastReply>,
     pub recorded: Option<Recorded>,
+    /// The tools that belong to what `render` says of them.
+    pub given: Given,
 }
 
 /// The last time that an agent had a prompt counted by the provider and for the
@@ -196,9 +198,25 @@ pub(super) struct Recorded {
 }
 
 /// The conversation as this agent is shown it now. See [`Conversation::view`].
-pub(super) fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<View>, StoreError> {
-    let conversation = conversation(db, place)?;
+pub(super) fn view(
+    db: &impl Rows,
+    place: &Place,
+    agent: &Id,
+    tools: Tools,
+) -> Result<Option<View>, StoreError> {
+    let conversation = conversation(db, place, tools)?;
     Ok(conversation.and_then(|it| it.view(agent)))
+}
+
+/// Whether agents can be given tools for what they are asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tools {
+    /// For a draft, and for a reply when others have used theirs often enough.
+    /// That is one request for one text, and the agent is told that it has only
+    /// the conversation.
+    None,
+    /// For a reply. `files` says whether the engine lets agents read files at all.
+    Given { files: bool },
 }
 
 /// Everything that the views of its agents are made of, read once for all of
@@ -210,6 +228,7 @@ pub(super) struct Conversation {
     started: i64,
     suggest_tasks: bool,
     raise_decisions: bool,
+    access: Access,
     said: Said,
     replies: Vec<Reply>,
 }
@@ -218,6 +237,7 @@ pub(super) struct Conversation {
 pub(super) fn conversation(
     db: &impl Rows,
     place: &Place,
+    tools: Tools,
 ) -> Result<Option<Conversation>, StoreError> {
     let Some(all) = participants(db, &place.session)? else {
         return Ok(None);
@@ -231,6 +251,10 @@ pub(super) fn conversation(
     Ok(Some(Conversation {
         suggest_tasks: tasks::is_on(db, &all.project)?,
         raise_decisions: decisions::is_on(db, &all.project)?,
+        access: match tools {
+            Tools::None => Access::none(),
+            Tools::Given { files } => Access::read(db, &place.session, &all, files)?,
+        },
         started: started.unwrap_or(0),
         said: said(db, place, &names)?,
         replies: replies(db, place)?,
@@ -243,13 +267,13 @@ impl Conversation {
     pub(super) fn agents(&self) -> impl Iterator<Item = &Id> {
         self.all.agents.iter().map(|agent| &agent.id)
     }
-
     /// As this agent is shown it now. None when it does not take part, is
     /// archived, or has a provider that this build does not know.
     pub(super) fn view(&self, agent: &Id) -> Option<View> {
         let mut here = self.all.agents.iter();
         let me = here.find(|it| it.id == *agent && !it.archived)?;
         let provider = ProviderId::from_name(&me.provider)?;
+        let given = self.access.of(agent);
         let viewer = Viewer {
             id: AgentId::new(agent.as_str()),
             // Its name now. After a new one its own instructions change, once,
@@ -259,9 +283,8 @@ impl Conversation {
             // With the text about them, as both were when the session started.
             user: self.names.user(self.started),
             about_user: text(self.all.profile.as_ref().map(|(_, text)| text)),
-            // Nothing gives an agent a file, so none is told that it could get one.
-            files: FileAccess::Off,
-            documents: DocumentAccess::Off,
+            files: given.files,
+            documents: given.documents,
             suggest_tasks: self.suggest_tasks,
             raise_decisions: self.raise_decisions,
         };
@@ -276,6 +299,7 @@ impl Conversation {
         Some(View {
             provider,
             model: me.model.clone(),
+            given,
             render,
             last_reply: last.map(|reply| LastReply {
                 at: reply.at,

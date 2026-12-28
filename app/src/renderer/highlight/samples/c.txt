@@ -1,0 +1,11 @@
+⟦keyword #include⟧ ⟦string <stdio.h>⟧
+⟦keyword #define⟧ ⟦call MAX⟧(a, b) ((a) > (b) ? (a) : (b))
+⟦comment /* A list */⟧
+⟦keyword typedef⟧ ⟦keyword struct⟧ ⟦type Node⟧ { ⟦keyword struct⟧ ⟦type Node⟧ *next; ⟦type unsigned⟧ ⟦type int⟧ n; } ⟦type Node⟧;
+⟦keyword template⟧ <⟦keyword typename⟧ ⟦type T⟧> ⟦keyword class⟧ ⟦type List⟧ : ⟦keyword public⟧ ⟦type Base⟧<⟦type T⟧> {
+  std::vector<⟦type int⟧> all;
+  ⟦type int⟧ ⟦call main⟧(⟦type int⟧ argc, ⟦type char⟧ **argv) {
+    ⟦keyword if⟧ (argc < ⟦number 2⟧ && a > ⟦number 3⟧) ⟦call printf⟧(⟦string "%s\n"⟧, argv[⟦number 0⟧]); ⟦comment // no⟧
+    ⟦keyword return⟧ ⟦keyword sizeof⟧(⟦type Node⟧) == ⟦string 'c'⟧ ? ⟦number 0⟧ : ⟦number nullptr⟧;
+  }
+};

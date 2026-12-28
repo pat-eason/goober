@@ -309,6 +309,7 @@ impl Desk {
             kinds: kinds.to_vec(),
             scope,
             limit: 20,
+            near: None,
         };
         search(&self.store, &query).expect("searches")
     }

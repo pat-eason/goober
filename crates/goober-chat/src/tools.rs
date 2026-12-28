@@ -50,7 +50,7 @@ pub(crate) const MOST_CALLS: usize = 16;
 
 /// The end of a request that allows no more calls.
 const LAST: &str = "No tool can be used any more for this reply. Answer now with what you have, \
-     and say what you did not get to look at.";
+     and say what you did not get to.";
 
 /// The same as the agent gets it, from the app.
 pub(crate) fn last() -> String {
@@ -62,6 +62,7 @@ pub(crate) fn last() -> String {
 pub enum Tool {
     ListFiles,
     ReadFile,
+    SearchFiles,
     ListDocuments,
     ReadDocument,
     CreateDocument,
@@ -75,6 +76,7 @@ impl Tool {
         match self {
             Self::ListFiles => "list_files",
             Self::ReadFile => "read_file",
+            Self::SearchFiles => "search_files",
             Self::ListDocuments => "list_documents",
             Self::ReadDocument => "read_document",
             Self::CreateDocument => "create_document",
@@ -82,11 +84,15 @@ impl Tool {
         }
     }
 
-    /// How long its arguments can be, in bytes. A path or an id and a few
-    /// numbers, or the text that goes into a document.
+    /// How long its arguments can be, in bytes. A path or an id, a few words and
+    /// a few numbers, or the text that goes into a document.
     pub fn argument_limit(self) -> usize {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::ListDocuments | Self::ReadDocument => 2 * 1024,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => 2 * 1024,
             Self::CreateDocument | Self::EditDocument => 12 * 1024,
         }
     }
@@ -94,7 +100,7 @@ impl Tool {
     /// Whether it opens files of the user, which takes their yes to that.
     pub fn reads_files(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile => true,
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => true,
             Self::ListDocuments
             | Self::ReadDocument
             | Self::CreateDocument
@@ -102,10 +108,25 @@ impl Tool {
         }
     }
 
+    /// Whether it is about plan documents, which takes the user's yes to that.
+    pub fn is_of_documents(self) -> bool {
+        match self {
+            Self::ListFiles | Self::ReadFile | Self::SearchFiles => false,
+            Self::ListDocuments
+            | Self::ReadDocument
+            | Self::CreateDocument
+            | Self::EditDocument => true,
+        }
+    }
+
     /// Whether it brings back something that only the user has.
     pub fn reads_private(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::ListDocuments | Self::ReadDocument => true,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => true,
             Self::CreateDocument | Self::EditDocument => false,
         }
     }
@@ -115,6 +136,7 @@ impl Tool {
         match self {
             Self::ListFiles
             | Self::ReadFile
+            | Self::SearchFiles
             | Self::ListDocuments
             | Self::ReadDocument
             | Self::CreateDocument
@@ -129,6 +151,7 @@ impl Tool {
         match self {
             Self::ListFiles
             | Self::ReadFile
+            | Self::SearchFiles
             | Self::ListDocuments
             | Self::ReadDocument
             | Self::CreateDocument
@@ -139,12 +162,17 @@ impl Tool {
     /// Whether it changes something that Goober keeps.
     pub fn writes_in_goober(self) -> bool {
         match self {
-            Self::ListFiles | Self::ReadFile | Self::ListDocuments | Self::ReadDocument => false,
+            Self::ListFiles
+            | Self::ReadFile
+            | Self::SearchFiles
+            | Self::ListDocuments
+            | Self::ReadDocument => false,
             Self::CreateDocument | Self::EditDocument => true,
         }
     }
 
-    fn description(self) -> &'static str {
+    /// What models are told that it does.
+    pub fn description(self) -> &'static str {
         match self {
             Self::ListFiles => {
                 "Lists what is in one folder of this project: the names, which of them are \
@@ -154,6 +182,13 @@ impl Tool {
                 "Reads a text file of this project and gives its lines with their numbers. A \
                  long file is cut, and the answer says where, so that from_line can go on from \
                  there."
+            }
+            Self::SearchFiles => {
+                "Looks for a text in the files of this project and gives the lines that have it, \
+                 with their files and numbers. That is the quickest way to find out where \
+                 something is. It takes a text as it is and no pattern, and capitals do not \
+                 matter. At most 50 lines are given and 100,000 files searched, and the answer \
+                 says if there is more."
             }
             Self::ListDocuments => {
                 "Lists the plan documents of this session: their ids and titles, how long they \
@@ -208,6 +243,20 @@ impl Tool {
                     "lines": number("How many lines to give."),
                 }),
                 json!(["path"]),
+            ),
+            Self::SearchFiles => (
+                json!({
+                    "repository": repository,
+                    "query": text(
+                        "The text to look for, all of it in one line, such as fn main. At most \
+                         200 characters.",
+                    ),
+                    "path": text(
+                        "The folder or the file to search in, such as src/components. Left out, \
+                         it is the whole project.",
+                    ),
+                }),
+                json!(["query"]),
             ),
             Self::ListDocuments => (json!({}), json!([])),
             Self::ReadDocument => (
@@ -275,6 +324,7 @@ impl Tool {
         match self {
             Self::ListFiles => serde_json::from_str(text).ok().map(Arguments::ListFiles),
             Self::ReadFile => serde_json::from_str(text).ok().map(Arguments::ReadFile),
+            Self::SearchFiles => serde_json::from_str(text).ok().map(Arguments::SearchFiles),
             Self::ListDocuments => serde_json::from_str(text)
                 .ok()
                 .map(Arguments::ListDocuments),
@@ -294,10 +344,26 @@ impl Tool {
 pub enum Arguments {
     ListFiles(ListFiles),
     ReadFile(ReadFile),
+    SearchFiles(SearchFiles),
     ListDocuments(ListDocuments),
     ReadDocument(ReadDocument),
     CreateDocument(CreateDocument),
     EditDocument(EditDocument),
+}
+
+impl Arguments {
+    /// Whose they are.
+    pub fn tool(&self) -> Tool {
+        match self {
+            Self::ListFiles(_) => Tool::ListFiles,
+            Self::ReadFile(_) => Tool::ReadFile,
+            Self::SearchFiles(_) => Tool::SearchFiles,
+            Self::ListDocuments(_) => Tool::ListDocuments,
+            Self::ReadDocument(_) => Tool::ReadDocument,
+            Self::CreateDocument(_) => Tool::CreateDocument,
+            Self::EditDocument(_) => Tool::EditDocument,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -320,6 +386,17 @@ pub struct ReadFile {
     pub from_line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFiles {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub query: String,
+    /// A folder or a file. All of the project if there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// Nothing: there is one plan, that of the agent's own session.
@@ -440,7 +517,7 @@ impl ToolSet {
 
     pub fn tools(self) -> &'static [Tool] {
         match self.0 {
-            Which::Files => &[Tool::ListFiles, Tool::ReadFile],
+            Which::Files => &[Tool::ListFiles, Tool::ReadFile, Tool::SearchFiles],
             Which::Plan => &[
                 Tool::ListDocuments,
                 Tool::ReadDocument,
@@ -450,6 +527,7 @@ impl ToolSet {
             Which::FilesAndPlan => &[
                 Tool::ListFiles,
                 Tool::ReadFile,
+                Tool::SearchFiles,
                 Tool::ListDocuments,
                 Tool::ReadDocument,
                 Tool::CreateDocument,
@@ -458,10 +536,15 @@ impl ToolSet {
         }
     }
 
+    /// Whether an agent with these can look at files.
+    pub fn has_files(self) -> bool {
+        self.tools().iter().any(|it| it.reads_files())
+    }
+
     /// Whether an agent with these can open a plan document. Only then is it told
     /// which there are.
-    pub(crate) fn has_documents(self) -> bool {
-        self.tools().contains(&Tool::ReadDocument)
+    pub fn has_documents(self) -> bool {
+        self.tools().iter().any(|it| it.is_of_documents())
     }
 
     pub(crate) fn find(self, name: &str) -> Option<Tool> {
@@ -556,6 +639,12 @@ impl Room {
         // Without calls there are only the answers that are given here.
         let each = text.checked_div(calls).unwrap_or(TEXT_PER_CALL);
         (each >= LEAST_PER_CALL).then_some(each.min(TEXT_PER_CALL))
+    }
+
+    /// Whether [`Room::per_call`] would say no to every call. A request that
+    /// allows calls would be paid for nothing then.
+    pub fn is_used_up(self) -> bool {
+        self.rounds == 0 || self.text <= LEAST_PER_CALL
     }
 
     /// What is left after a round. None if the round is too large, and then it

@@ -51,6 +51,12 @@ function programs(
   ];
 }
 
+/** As things are now. */
+export const programOf = (kind: string, id: string): Program | undefined =>
+  programs(terminals.all(), readRuns()).find(
+    (each) => each.kind === kind && each.id === id,
+  );
+
 const keyOf = ({ kind, id }: Pick<Program, "kind" | "id">) =>
   thingOf({ kind, ref: id });
 
@@ -136,12 +142,18 @@ export function arrange(
   };
 }
 
-export function useEverything(): Everything {
+/** In no order. */
+export function useRunning(): readonly Program[] {
   const [all, runs] = [terminals.useTerminals(), useRuns()];
+  return useMemo(() => programs(all, runs), [all, runs]);
+}
+
+export function useEverything(): Everything {
+  const runs = useRuns();
   const channels = useAll("channels");
   const known = useAll("projects");
   const sessions = useAll("sessions");
-  const running = useMemo(() => programs(all, runs), [all, runs]);
+  const running = useRunning();
   const where = useSyncExternalStore(places.watch, places.now);
   const keys = running.map(keyOf).join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each new one.

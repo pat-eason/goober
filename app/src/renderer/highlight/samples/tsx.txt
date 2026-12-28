@@ -1,0 +1,11 @@
+⟦keyword const⟧ ⟦type Row⟧ = <⟦type T⟧,>({ it }: { it: ⟦type T⟧ }) => (
+  <⟦tag li⟧ ⟦type className⟧=⟦string "row"⟧ ⟦type key⟧={it.id} ⟦type onClick⟧={() => ⟦call go⟧({ to: ⟦string "x"⟧ })}>
+    {⟦comment /* don't */⟧}
+    <⟦tag Icon.Check⟧ ⟦type aria-hidden⟧ /> It's {it.name} & more
+    {isOpen && <⟦tag b⟧>open</⟦tag b⟧>}
+    <>
+      text
+    </>
+  </⟦tag li⟧>
+);
+⟦keyword const⟧ n = a < b;

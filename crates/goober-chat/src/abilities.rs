@@ -32,6 +32,16 @@ impl FileAccess {
     }
 }
 
+/// Take back what an agent was told, for a model that turns out to take no
+/// tools. It is as if it had never been given any.
+pub(crate) fn take_back(system: &mut Vec<String>) {
+    system.retain(|it| ![WITH_DOCUMENTS, WITH_DOCUMENTS_IF_GIVEN].contains(&it.as_str()));
+    let told = |it: &&mut String| [WITH_FILES, WITH_FILES_IF_GIVEN].contains(&it.as_str());
+    for text in system.iter_mut().filter(told) {
+        WITHOUT_FILES.clone_into(text);
+    }
+}
+
 /// Whether an agent can read and write the plan documents of its session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentAccess {
@@ -51,12 +61,6 @@ impl DocumentAccess {
             Self::IfGiven => Some(WITH_DOCUMENTS_IF_GIVEN),
         }
     }
-}
-
-/// Take back what an agent was told about documents, for a model that turns out
-/// to take no tools.
-pub(crate) fn take_back_documents(system: &mut Vec<String>) {
-    system.retain(|it| ![WITH_DOCUMENTS, WITH_DOCUMENTS_IF_GIVEN].contains(&it.as_str()));
 }
 
 /// What is true of every agent that writes documents. It comes after what the
@@ -110,17 +114,18 @@ macro_rules! with_files {
 
 /// For an agent of which it is known that it can.
 pub const WITH_FILES: &str = with_files!(
-    "What you can and cannot do. With the tools list_files and read_file you can look at the \
-     files of this project, and at nothing else on the user's computer."
+    "What you can and cannot do. With the tools list_files, read_file and search_files you can \
+     look at the files of this project, and at nothing else on the user's computer."
 );
 
 /// True either way. It is the same text until the model has used a tool, or has
 /// refused them.
 pub const WITH_FILES_IF_GIVEN: &str = with_files!(
-    "What you can and cannot do. If you were given the tools list_files and read_file, you can \
-     look at the files of this project with them, and at nothing else on the user's computer. If \
-     you were not given them, you have only what is written in this conversation. Then say that \
-     you can't look at files, and ask the user to paste what you need."
+    "What you can and cannot do. If you were given the tools list_files, read_file and \
+     search_files, you can look at the files of this project with them, and at nothing else on \
+     the user's computer. If you were not given them, you have only what is written in this \
+     conversation. Then say that you can't look at files, and ask the user to paste what you \
+     need."
 );
 
 /// It names no coding tool: the user may have another one.

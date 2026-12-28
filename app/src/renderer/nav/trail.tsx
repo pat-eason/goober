@@ -23,7 +23,13 @@ export function Trail({
                 {name}
               </span>
             ) : (
-              <a href={href}>{name}</a>
+              // The last one is where the user is, and leads to more about it.
+              <a
+                href={href}
+                aria-current={at === parts.length - 1 ? "location" : undefined}
+              >
+                {name}
+              </a>
             )}
           </Fragment>
         ))}

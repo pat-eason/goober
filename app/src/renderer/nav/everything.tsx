@@ -17,6 +17,7 @@ import {
 } from "../settings/parts/parts.tsx";
 import { askedOf, useWork } from "../work/lines.ts";
 import { WorkLine, WorkList } from "../work/list.tsx";
+import { NewWork } from "../work/new-work.tsx";
 import { withoutGitHub } from "../work/words.ts";
 import { useAll } from "./data/workspace.ts";
 import { placeOf } from "./places.ts";
@@ -57,10 +58,7 @@ export function Everything() {
               <PlusIcon />
               New channel
             </ButtonLink>
-            <ButtonLink href={placeOf.newProject()}>
-              <PlusIcon />
-              New project
-            </ButtonLink>
+            <NewWork />
           </div>
         }
       >

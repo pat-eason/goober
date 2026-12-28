@@ -300,6 +300,7 @@ fn a_damaged_index_is_made_again() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     let corrupt = |err: SearchError| matches!(err, SearchError::Store(StoreError::Corrupt));
     assert!(search(&desk.store, &query).is_err_and(corrupt));
@@ -363,6 +364,7 @@ fn an_index_that_was_given_up_is_not_searched() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
     desk.store.give_up_index().expect("writes it down");
@@ -399,6 +401,14 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TABLE message_read_document;
+             ALTER TABLE agent DROP COLUMN plan_documents;
+             DROP TABLE message_read;
+             DROP TABLE model_tools;
+             ALTER TABLE burst DROP COLUMN question_message_id;
+             ALTER TABLE burst DROP COLUMN question_files;
+             ALTER TABLE burst DROP COLUMN question_answer;
+             ALTER TABLE project DROP COLUMN agent_reading;
              ALTER TABLE burst DROP COLUMN question_requests;
              ALTER TABLE burst DROP COLUMN question_requests_limit;
              ALTER TABLE burst DROP COLUMN question_requests_more;

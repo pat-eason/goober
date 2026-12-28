@@ -11,8 +11,8 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{
-    AtFlags, CWD, Mode, OFlags, RenameFlags, fstat, getpath, mkdirat, open, openat, renameat_with,
-    statat, unlinkat,
+    AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, fstat, getpath, mkdirat, open, openat,
+    renameat_with, statat, unlinkat,
 };
 use rustix::io::Errno;
 
@@ -114,6 +114,29 @@ impl Place {
             return Err(CHANGED);
         }
         Ok(place)
+    }
+
+    /// Remove the directory at `path` if it is one that [`Place::make`] can have
+    /// made just before Goober was stopped: private to the user, with nothing in
+    /// it, and through no link. The system refuses to remove one with anything in
+    /// it. Returns whether nothing is there now.
+    pub fn clear_unused(path: &Path) -> bool {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        let Ok(parent) = open(parent, NO_LINKS, Mode::empty()) else {
+            return false;
+        };
+        let itself = AtFlags::SYMLINK_NOFOLLOW;
+        let is_ours = match statat(&parent, name, itself) {
+            Err(err) => return err == Errno::NOENT,
+            Ok(it) => {
+                FileType::from_raw_mode(it.st_mode) == FileType::Directory
+                    && it.st_uid == rustix::process::geteuid().as_raw()
+                    && Mode::from_raw_mode(it.st_mode) == PRIVATE
+            }
+        };
+        is_ours && unlinkat(&parent, name, AtFlags::REMOVEDIR).is_ok()
     }
 
     /// Make the directory, and those above it that are missing.
@@ -302,6 +325,44 @@ mod tests {
 
         assert!(made.take_back());
         assert!(!root.join("repo").exists() && root.exists());
+    }
+
+    #[test]
+    fn only_an_unused_directory_is_cleared() {
+        let (_dir, real) = temp_dir();
+        let place = Place::find(&real, "repo", "one").expect("free");
+        let path = place.path();
+        assert!(!Place::clear_unused(&path), "nobody can say anything there");
+        place.make().expect("makes it");
+        assert!(Place::clear_unused(&path));
+        assert!(!path.exists() && real.join("repo").exists());
+        assert!(Place::clear_unused(&path), "it is gone already");
+
+        // Something is in it.
+        place.make().expect("makes it");
+        fs::write(path.join(".DS_Store"), "x").expect("write");
+        assert!(!Place::clear_unused(&path));
+        assert!(path.join(".DS_Store").exists());
+        fs::remove_file(path.join(".DS_Store")).expect("remove");
+
+        // Others can look into it, so somebody else has made it.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("set");
+        assert!(!Place::clear_unused(&path));
+        fs::remove_dir(&path).expect("is still there");
+
+        // A file, and a link to an empty directory.
+        fs::write(&path, "").expect("write");
+        assert!(!Place::clear_unused(&path));
+        fs::remove_file(&path).expect("is still there");
+        let away = Place::find(&real, "away", "one").expect("free");
+        away.make().expect("makes it");
+        symlink(away.path(), &path).expect("link");
+        assert!(!Place::clear_unused(&path));
+        assert!(path.is_symlink() && away.path().exists());
+        // Not through a link either.
+        symlink(real.join("away"), real.join("link")).expect("link");
+        assert!(!Place::clear_unused(&real.join("link/one")));
+        assert!(away.path().exists());
     }
 
     #[test]

@@ -274,6 +274,7 @@ export const CHECK = {
   brokeOff: (agent: string) =>
     `${agent} didn't get to the end, so nothing was taken from it.`,
   notDone: "Not compared.",
+  orLater: "compare again once your plan has usage again",
   dearer:
     "By now this can cost more than you were shown, so nothing was sent. This is the new price.",
   close: "Close",
@@ -291,7 +292,7 @@ export const SETTING = {
   unknown:
     "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
   nothing:
-    "No agent has said anything in an open session here, so changing this costs nothing.",
+    "No agent has said anything in an open session here, so changing this makes nobody read again.",
   looking: "Looking up what a change costs.",
 } as const;
 

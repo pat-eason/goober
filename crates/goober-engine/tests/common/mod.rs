@@ -38,12 +38,27 @@ pub fn is_of_the_chat(method: &str) -> bool {
     let (service, verb) = method.split_once('.').expect("service.verb");
     match service {
         _ if is_of_the_tasks(method) || is_of_the_decisions(method) => false,
+        _ if is_of_the_reading(method) || is_of_the_plan_documents(method) => false,
         _ if is_of_the_claude_plan(method) => false,
         "burst" | "context" | "fake" | "limits" | "message" => true,
         "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }
+}
+
+/// Those about agents that read files have one in `reading_private.rs`.
+pub fn is_of_the_reading(method: &str) -> bool {
+    let all = [
+        "agent.file_access",
+        "agent.try_files_again",
+        "burst.answer_now",
+        "fake.reading",
+        "message.files_read",
+        "project.agent_reading",
+        "project.set_agent_reading",
+    ];
+    all.contains(&method)
 }
 
 /// The methods about LiteLLM have one in `litellm_keys.rs`.
@@ -81,7 +96,8 @@ pub fn is_of_the_decisions(method: &str) -> bool {
 
 /// Those about plan documents have one in `plan_documents_private.rs`.
 pub fn is_of_the_plan_documents(method: &str) -> bool {
-    method.starts_with("docs.")
+    let others = ["agent.set_plan_documents", "fake.documents"];
+    method.starts_with("docs.") || others.contains(&method)
 }
 
 /// So have those about repositories and worktrees.

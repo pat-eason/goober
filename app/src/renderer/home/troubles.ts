@@ -7,7 +7,9 @@ import { useAnswer } from "../nav/data/answer.ts";
 import { useKeyChanges } from "../nav/data/keys.ts";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { useLimitOn, useModels, usePriceChanges } from "../providers/data.ts";
-import { LITELLM } from "../settings/providers.ts";
+import { useFacts } from "../providers/place-facts.ts";
+import { planAway } from "../providers/place-words.ts";
+import { isPlan, LITELLM } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import type { Trouble } from "./needs.ts";
 
@@ -36,8 +38,13 @@ export function useTroubles(
   const limitOn = useLimitOn() ?? false;
   const used = useModels();
   const prices = usePriceChanges();
+  // A plan has neither a key nor a price.
+  const paid = agents.filter(({ provider }) => !isPlan(provider));
+  const facts = useFacts({
+    look: agents.some(({ provider }) => provider === "claude_plan"),
+  });
   const wanted = JSON.stringify(
-    [...new Map(agents.map((it) => [nameOf(it.provider, it.model), it]))].map(
+    [...new Map(paid.map((it) => [nameOf(it.provider, it.model), it]))].map(
       ([, { provider, model }]) => [provider, model],
     ),
   );
@@ -62,9 +69,13 @@ export function useTroubles(
   useKeyChanges(again);
 
   const found = new Map<string, Trouble>();
+  for (const { id, provider } of agents) {
+    const trouble = isPlan(provider) && planAway(facts, provider);
+    if (trouble) found.set(id, trouble);
+  }
   if (answer.state !== "answered") return found;
   const { providers, priceless } = answer.value;
-  for (const { id, provider, model } of agents) {
+  for (const { id, provider, model } of paid) {
     const trouble =
       providers.get(provider) ??
       (provider === LITELLM && !used.includes(model)

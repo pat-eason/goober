@@ -48,7 +48,7 @@ pub struct Offered {
 }
 
 impl Offered {
-    pub(super) fn of(set: ToolSet) -> Self {
+    pub fn of(set: ToolSet) -> Self {
         let names: Vec<_> = set.tools().iter().map(|it| full_name(*it)).collect();
         Self {
             servers: json!({"mcpServers": {SERVER: {"type": "sdk", "name": SERVER}}}).to_string(),

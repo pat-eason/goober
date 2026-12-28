@@ -1,0 +1,104 @@
+/* Where agents get their models: one card for each place. */
+.places {
+  container: places / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The button is beside the words in every row, or below them in every row. */
+.place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+@container places (width < 380px) {
+  .place {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}
+
+.place-about {
+  min-width: 0;
+}
+
+.place-about h2 {
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+}
+
+/* What was found is about this Mac, and what is above it is true for everybody. */
+.place-found {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  padding-block-start: var(--space-1);
+  font-size: var(--text-interface);
+}
+
+.place-found[data-soft] {
+  color: var(--color-ink-soft);
+}
+
+.place-found > .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  height: calc(var(--text-interface) * var(--line-body));
+  color: var(--color-track);
+}
+
+/* All is well with the one above it, and not with this. */
+.place-found[data-but] > .icon {
+  color: var(--color-ink-soft);
+}
+
+.place-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* Below the row, over its whole width. */
+.place > .place-panel {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: var(--space-3);
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.chatgpt-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Each line is full before the next begins, also when a link comes after it. */
+.chatgpt-notice p {
+  text-wrap: wrap;
+}
+
+.chatgpt-notice a {
+  white-space: nowrap;
+}
+
+/* The tool's own sign-in: ten lines, and what the terminal says below them. */
+.sign-in-terminal {
+  display: flex;
+  height: calc(12 * 1.2 * var(--text-code) + 32px);
+  overflow: hidden;
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-control);
+}
+
+/* Its words begin where the cards do. */
+.places ~ .buttons > .button-quiet:first-child {
+  margin-inline-start: calc(-1 * var(--space-3));
+}

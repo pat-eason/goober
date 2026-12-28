@@ -78,12 +78,32 @@ pub(in crate::services) fn forget(
     Ok(())
 }
 
+/// An agent that replies in the session of a plan is shown the titles in it, and
+/// can have opened any of them. All of that goes out again with its next request,
+/// so it has to be done first.
+fn check_quiet(tx: &WriteTx<'_>, id: &Id) -> Result<(), DocumentError> {
+    let writing = tx.one(
+        "SELECT 1 FROM plan_document AS d JOIN burst AS b ON b.session_id = d.plan_session_id
+         WHERE d.id = ?1 AND b.state IN ('running', 'waiting') LIMIT 1",
+        [id.as_str()],
+        |_| Ok(()),
+    )?;
+    match writing {
+        Some(()) => Err(DocumentError::refused(
+            "session_busy",
+            "something is being written that this text is part of; wait or stop it first",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Wherever it is: also in the archive, and in a project that is closed.
 pub(super) fn purge(tx: &mut WriteTx<'_>, who: &Who, id: &Id) -> Result<(), DocumentError> {
     check_is_user(who)?;
     let sql = "SELECT 1 FROM plan_document WHERE id = ?1";
     let known = tx.one(sql, [id.as_str()], |_| Ok(()))?;
     known.ok_or_else(no_document)?;
+    check_quiet(tx, id)?;
     let actor = who.by().actor();
     let mut texts = BTreeSet::new();
     forget(tx, actor, std::slice::from_ref(id), &mut texts)?;

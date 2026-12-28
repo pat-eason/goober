@@ -15,6 +15,7 @@ use goober_tasks::limits;
 use super::version::{By, Line, Opinion, Version};
 use super::{DECISION, DecisionError};
 use crate::database::Database;
+use crate::services::chat::reading::{Written, was_read};
 #[cfg(feature = "test-providers")]
 use crate::services::tasks::Fault;
 use crate::services::tasks::project_is_open;
@@ -316,6 +317,10 @@ pub(super) fn insert(
     let number = last.unwrap_or(0) + 1;
     let (id, project) = (Id::new(), Id::parse(&asks.project)?);
     let writer = &asks.writer;
+    let after_reading = match writer.message() {
+        Some(message) => was_read(tx, Written::In(message))?,
+        None => false,
+    };
     let revision = 1u32;
     let decision = RowChange::insert(
         "decision",
@@ -332,6 +337,7 @@ pub(super) fn insert(
             ("agent_id", writer.agent().into()),
             ("pairing_id", writer.pairing().into()),
             ("source_message_id", writer.message().into()),
+            ("after_reading", after_reading.into()),
             ("current_revision", i64::from(revision).into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),

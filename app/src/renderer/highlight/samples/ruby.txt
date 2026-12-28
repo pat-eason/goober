@@ -1,0 +1,9 @@
+⟦comment # frozen_string_literal: true⟧
+⟦keyword require⟧ ⟦string "json"⟧
+⟦keyword class⟧ ⟦type Refund⟧ < ⟦type Base⟧
+  ⟦keyword attr_reader⟧ ⟦number :amount⟧
+  ⟦keyword def⟧ ⟦call paid?⟧(to = ⟦number nil⟧)
+    ⟦type @amount⟧.each { |x| puts ⟦string "It's ⟧#{x[⟦number :id⟧]}⟦string  of ⟧#{⟦keyword self⟧}⟦string "⟧ } ⟦keyword unless⟧ to.nil?
+    { if: ⟦number 1⟧, ⟦string "a"⟧ => ⟦number :b⟧, ⟦type Pay⟧::MAX => ⟦string 'don\'t'⟧ }
+  ⟦keyword end⟧
+⟦keyword end⟧

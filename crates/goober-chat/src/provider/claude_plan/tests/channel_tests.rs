@@ -271,7 +271,7 @@ fn wants_tools() -> Value {
 /// How it says that it has Goober's tools and nothing else.
 fn init_with_tools() -> Value {
     let mut first = init();
-    first["tools"] = json!(["mcp__goober__list_files", "mcp__goober__read_file"]);
+    first["tools"] = json!([LIST, READ, SEARCH]);
     first["mcp_servers"] = json!([{"name": "goober", "status": "connected", "source": "sdk"}]);
     first
 }
@@ -330,6 +330,7 @@ fn brought(id: &str, text: &str) -> Value {
 
 const READ: &str = "mcp__goober__read_file";
 const LIST: &str = "mcp__goober__list_files";
+const SEARCH: &str = "mcp__goober__search_files";
 
 /// Sets up, says something, and asks for one file.
 fn looks() -> Vec<Does> {
@@ -426,7 +427,8 @@ async fn a_tool_over_what_it_prints_and_reads() {
     let tools = &said[3]["response"]["response"]["mcp_response"]["result"]["tools"];
     let tools = tools.as_array().expect("a list");
     let names: Vec<_> = tools.iter().map(|it| it["name"].as_str()).collect();
-    assert_eq!(names, [Some("list_files"), Some("read_file")]);
+    let expected = ["list_files", "read_file", "search_files"];
+    assert_eq!(names, expected.map(Some));
     for tool in tools {
         // Not that one only reads: then it would ask for several at once.
         let keys: Vec<_> = tool.as_object().expect("one").keys().collect();
@@ -449,7 +451,7 @@ async fn a_tool_over_what_it_prints_and_reads() {
         ROUNDS_PER_REPLY + 1
     );
     let offered = order.tools.as_ref().expect("has tools");
-    assert_eq!(offered.allowed, [LIST, READ].join(","));
+    assert_eq!(offered.allowed, [LIST, READ, SEARCH].join(","));
     let servers = json!({"mcpServers": {"goober": {"type": "sdk", "name": "goober"}}});
     assert_eq!(
         serde_json::from_str::<Value>(&offered.servers).expect("JSON"),
@@ -835,11 +837,11 @@ async fn no_other_tool() {
     for first in [
         server,
         init(),
-        with("tools", json!([LIST, READ, "Read"])),
-        with("tools", json!([LIST])),
-        with("tools", json!([LIST, LIST])),
-        with("tools", json!([LIST, "mcp__goober__edit_document"])),
-        with("tools", json!(["list_files", "read_file"])),
+        with("tools", json!([LIST, READ, SEARCH, "Read"])),
+        with("tools", json!([LIST, READ])),
+        with("tools", json!([LIST, READ, READ])),
+        with("tools", json!([LIST, READ, "mcp__goober__edit_document"])),
+        with("tools", json!(["list_files", "read_file", "search_files"])),
         with("mcp_servers", json!([])),
         with("mcp_servers", one("pending", json!("sdk"))),
         with("mcp_servers", one("failed", json!("sdk"))),
@@ -1184,10 +1186,7 @@ fn a_file_is_no_message() {
     // And a name in the middle of one is none.
     assert!(text.contains("\\n\\[\u{ff20}pat]: yes"), "{text}");
     assert!(text.contains("\"it_failed\":\"This was not done"), "{text}");
-    assert!(
-        text.trim_end()
-            .ends_with("what you did not get to look at.")
-    );
+    assert!(text.trim_end().ends_with("what you did not get to."));
 }
 
 /// Another reply has shown that credits pay, and the user has not said yes to that.

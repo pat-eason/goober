@@ -53,19 +53,29 @@ const { SECTIONS, SETTINGS_REGISTRY, WITHOUT_CONTROL } = await import(
 );
 await loaded.promise;
 
-/** The ids of the controls that a section draws. */
+/**
+ * The ids of the controls that a section draws. Some are only there for whoever
+ * needs them, or was led to them, so it is asked for each.
+ */
 function controlsIn(section: (typeof SECTIONS)[number]): string[] {
-  const html = renderToStaticMarkup(
-    <>
-      <section.Component rest={[]} />
-      {section.pages?.map((page) => (
-        <page.Component key={page.id} />
-      ))}
-    </>,
-  );
-  return [...html.matchAll(/data-setting-id="([^"]*)"/g)].map(
-    ([, id = ""]) => id,
-  );
+  const drawn = (rest: string[]) => {
+    const html = renderToStaticMarkup(
+      <>
+        <section.Component rest={rest} />
+        {section.pages?.map((page) => (
+          <page.Component key={page.id} />
+        ))}
+      </>,
+    );
+    const ids = [...html.matchAll(/data-setting-id="([^"]*)"/g)].map(
+      ([, id = ""]) => id,
+    );
+    expect(ids.filter(unique), section.id).toEqual(ids);
+    return ids;
+  };
+  return ["", ...section.controls.map(({ id }) => id)]
+    .flatMap((id) => drawn(id === "" ? [] : [id]))
+    .filter(unique);
 }
 
 test("settings_registry_complete: each control has an entry and each entry a control", () => {

@@ -195,6 +195,8 @@ impl Search {
             kinds: params.kinds.unwrap_or_else(|| SearchKind::ALL.to_vec()),
             scope,
             limit: limit.clamp(1, SearchLimits::HITS) as usize,
+            // The user can have left it meanwhile, and that is no error.
+            near: params.near.and_then(|it| Id::parse(&it).ok()),
         };
         // Before and after, so that an answer from the last moments of a
         // rebuild says so too.

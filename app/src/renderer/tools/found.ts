@@ -31,7 +31,7 @@ export interface Look {
   readonly slow?: boolean;
 }
 
-type Looks = Readonly<Record<Runnable, Look>>;
+export type Looks = Readonly<Record<Runnable, Look>>;
 
 /** When a wait needs a word about it. A slow login shell takes one or two. */
 const SLOW = 4_000;
@@ -120,6 +120,12 @@ export function lookIfOld(tool: Runnable): void {
   const { found } = useLooks.getState()[tool];
   if (asking[tool] || Date.now() - answered[tool] < keeps(found)) return;
   void ask(tool);
+}
+
+/** Ahead of a list that only opens later. It does nothing the second time. */
+export function lookOnce(): void {
+  for (const tool of RUNNABLE)
+    if (useLooks.getState()[tool].found === undefined) lookIfOld(tool);
 }
 
 /**

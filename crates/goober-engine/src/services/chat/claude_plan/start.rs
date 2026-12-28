@@ -383,6 +383,7 @@ fn read_name(name: &str) -> Option<(i32, Ticks)> {
 #[cfg(test)]
 mod tests {
     use goober_chat::provider::Offered;
+    use goober_chat::tools::ToolSet;
 
     use super::*;
 
@@ -390,26 +391,33 @@ mod tests {
     /// that the program gets it so, is in `tests/claude_plan_replies.rs`.
     #[test]
     fn argv_with_tools_is_the_pinned_list() {
-        let mut order = Order {
-            model: "test-model".to_owned(),
-            system: "canary".to_owned(),
-            turns: 11,
-            tools: Some(Offered {
-                servers: r#"{"mcpServers":{"goober":{"name":"goober","type":"sdk"}}}"#.to_owned(),
-                allowed: "mcp__goober__list_files,mcp__goober__read_file".to_owned(),
-            }),
-        };
-        let list = |order: &Order| {
-            let all = reply(order, Path::new("<file>"));
+        let list = |tools: Option<ToolSet>| {
+            let order = Order {
+                model: "test-model".to_owned(),
+                system: "canary".to_owned(),
+                turns: 11,
+                tools: tools.map(Offered::of),
+            };
+            let all = reply(&order, Path::new("<file>"));
             all.map(|it| format!("[{}]\n", it.to_str().expect("a text")))
                 .collect::<Vec<_>>()
         };
-        let with = list(&order);
+        let files = list(Some(ToolSet::files()));
+        let mut all = files.concat();
+        // Only the last one is another for the other sets.
+        for (name, set) in [
+            ("plan documents", ToolSet::plan()),
+            ("both", ToolSet::files_and_plan()),
+        ] {
+            let mut other = list(Some(set));
+            let allowed = other.pop().expect("has one");
+            assert_eq!(other, files[..files.len() - 1]);
+            all.push_str(&format!("\nThe last one for {name}:\n{allowed}"));
+        }
         let pinned = include_str!("../../../../tests/golden/claude_plan_reply_tools.txt");
-        assert_eq!(with.concat(), pinned);
+        assert_eq!(all, pinned);
         // Nothing of the others changes, and without tools there is nothing more.
-        order.tools = None;
-        assert_eq!(list(&order), with[..REPLY.len()]);
+        assert_eq!(list(None), files[..REPLY.len()]);
     }
 
     #[test]

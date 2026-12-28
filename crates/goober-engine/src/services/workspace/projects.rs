@@ -2,18 +2,21 @@
 
 use std::path::Path;
 
+use goober_protocol::reading::AgentReading;
 use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
     RenameProject, StoredText, Versioned,
 };
-use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use goober_store::{Actor, ContentKind, Id, LayoutPlace, NewEvent, Row, RowChange, Value, WriteTx};
 
+use super::begun::is_begun;
 use super::error::not_found;
 use super::folders::{Folder, clear_of, overlap};
 use super::provision::{NewProject, Worktree};
 use super::rows::{Window, content_id, id, ids, same, some_text, text, versioned};
 use super::words::{self, Look};
 use super::{Rows, Workspace, WorkspaceError, channels, purge};
+use crate::connection::AppOrigin;
 
 /// The event that made it comes last.
 const PROJECT: &str = "
@@ -21,7 +24,7 @@ const PROJECT: &str = "
       p.icon, p.state, w.id, w.kind, w.state, w.path_content_id, l.body, w.branch_content_id,
       b.body, w.repository_id, p.created_seq, p.coding_tool,
       (SELECT json_group_array(m.agent_id ORDER BY m.rowid) FROM project_agent AS m
-       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest
+       WHERE m.project_id = p.id), p.tasks_suggest, p.decisions_suggest, p.agent_reading
     FROM project AS p
       JOIN workspace AS w ON w.project_id = p.id
       LEFT JOIN content AS n ON n.id = p.name_content_id
@@ -30,6 +33,7 @@ const PROJECT: &str = "
       LEFT JOIN content AS b ON b.id = w.branch_content_id";
 
 fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
+    let reading: String = row.get(22)?;
     Ok(Project {
         id: row.get(0)?,
         channel_id: row.get(1)?,
@@ -42,6 +46,8 @@ fn project(row: &Row<'_>) -> rusqlite::Result<Project> {
         agents: ids(row, 19)?,
         tasks_suggest: row.get(20)?,
         decisions_suggest: row.get(21)?,
+        // The schema allows no other. Nobody reads anything without a yes.
+        agent_reading: AgentReading::from_name(&reading).unwrap_or(AgentReading::NotTold),
         workspace: wire::Workspace {
             id: row.get(9)?,
             kind: row.get(10)?,
@@ -60,12 +66,29 @@ struct Draft {
     name: String,
     purpose: Option<String>,
     look: Look,
+    agent_reading: AgentReading,
 }
 
 impl Draft {
-    fn check(params: &CreateProject) -> Result<Self, WorkspaceError> {
+    fn check(
+        origin: Option<&AppOrigin>,
+        actor: Actor,
+        params: &CreateProject,
+    ) -> Result<Self, WorkspaceError> {
         let purpose = params.purpose.clone().unwrap_or_default();
         Ok(Self {
+            agent_reading: match params.agent_reading {
+                None => AgentReading::NotTold,
+                // It says what the user has answered, so nobody says it for them.
+                Some(_) if origin.is_none() || actor != Actor::User => {
+                    return Err(WorkspaceError::refused(
+                        "only_the_user",
+                        "whether agents may read files is for the user to say",
+                    ));
+                }
+                Some(true) => AgentReading::On,
+                Some(false) => AgentReading::Off,
+            },
             channel: params.channel_id.clone(),
             name: words::name("name", &params.name)?,
             purpose: words::long("purpose", purpose, Limits::PURPOSE)?,
@@ -114,12 +137,15 @@ impl Workspace {
         .await
     }
 
+    /// Without the proof that the app asked for it, nobody can say in there that
+    /// agents may read the files.
     pub async fn create_project(
         &self,
+        origin: Option<&AppOrigin>,
         actor: Actor,
         params: CreateProject,
     ) -> Result<Versioned<Project>, WorkspaceError> {
-        let draft = Draft::check(&params)?;
+        let draft = Draft::check(origin, actor, &params)?;
         match params.workspace {
             NewWorkspace::Folder { path } => self.create_in_folder(actor, draft, path).await,
             NewWorkspace::Worktree(worktree) => {
@@ -181,13 +207,29 @@ impl Workspace {
             })
             .await?;
         let site = Site::Worktree(planned.worktree().clone());
-        let id = project.clone();
-        self.write(move |tx| record(tx, actor, &id, &workspace, draft, &site))
+        let (id, its) = (project.clone(), workspace.clone());
+        self.write(move |tx| record(tx, actor, &id, &its, draft, &site))
             .await?;
         if let Err(failed) = planned.create().await {
-            let taken_back = self.write(move |tx| take_back(tx, actor, &project)).await;
-            match taken_back.map(|done| done.purge) {
-                Ok(purged) => purge::report(purged),
+            let (id, code) = (project.clone(), failed.code().to_owned());
+            let its = workspace.clone();
+            let taken_back = self.write(move |tx| {
+                if is_begun(tx, &id)? {
+                    stay_without_folder(tx, &its, &code)?;
+                    return Ok(false);
+                }
+                take_back(tx, actor, &id)?;
+                Ok(true)
+            });
+            match taken_back.await {
+                Ok(done) if done.value => {
+                    purge::report(done.purge);
+                    // What is kept about it outside of the database.
+                    if let Err(err) = provisioner.let_go(workspace).await {
+                        tracing::error!(%err, "could not let go of a project taken back");
+                    }
+                }
+                Ok(_) => return self.project(project.to_string()).await,
                 // The project stays in the state `creating`, and can be closed
                 // and purged like any other.
                 Err(err) => tracing::error!(%err, "could not take a project back"),
@@ -381,6 +423,7 @@ fn record(
                     ("color", color.into()),
                     ("icon", icon.into()),
                     ("state", wire::ProjectState::Open.as_str().into()),
+                    ("agent_reading", draft.agent_reading.as_str().into()),
                     ("created_seq", Value::SEQ),
                     ("updated_seq", Value::SEQ),
                 ],
@@ -432,9 +475,63 @@ fn record(
     Ok(())
 }
 
-/// Undo [`record`] for a worktree that could not be made.
+/// For a worktree that could not be made while somebody was writing in the
+/// project already. What was said stays, and the folder is missing.
+fn stay_without_folder(
+    tx: &mut WriteTx<'_>,
+    workspace: &Id,
+    code: &str,
+) -> Result<(), WorkspaceError> {
+    let state = wire::WorkspaceState::Missing.as_str();
+    let row = RowChange::update(
+        "workspace",
+        [("id", workspace.into())],
+        [("state", state.into()), ("updated_seq", Value::SEQ)],
+    );
+    let event = NewEvent::new(
+        Actor::System,
+        "workspace.create_failed",
+        "workspace",
+        workspace,
+    );
+    let event = event
+        .data("code", Value::token(code)?)
+        .data("directory_left", false)
+        .data("branch_left", false);
+    tx.append(event.row(row))?;
+    Ok(())
+}
+
+/// Undo [`record`] for a worktree that could not be made, with the sessions in
+/// which nobody has begun anything.
 fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), WorkspaceError> {
-    let texts = purge::own_texts(tx, project)?;
+    let mut texts = purge::own_texts(tx, project)?;
+    let sessions = tx.rows(
+        "SELECT id FROM session WHERE project_id = ?1 ORDER BY created_seq",
+        [project.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    for session in sessions {
+        let session = Id::parse(&session)?;
+        texts.extend(purge::every_text(
+            tx,
+            "session",
+            session.as_str(),
+            "title_content_id",
+        )?);
+        tx.forget_work_layout(&LayoutPlace::Session(session.clone()))?;
+        tx.append(
+            NewEvent::new(actor, "session.taken_back", "session", &session)
+                .data("project_id", project)
+                .row(RowChange::delete(
+                    "session_agent",
+                    [("session_id", (&session).into())],
+                ))
+                .row(RowChange::delete("session", [("id", (&session).into())])),
+        )?;
+    }
+    // What a window has arranged for the session that it does not have yet.
+    tx.forget_work_layout(&LayoutPlace::New(project.clone()))?;
     tx.append(
         NewEvent::new(actor, "project.taken_back", "project", project)
             .row(RowChange::delete(
@@ -488,6 +585,33 @@ pub(super) fn rename(
 mod tests {
     use super::*;
 
+    /// Whoever makes a project without the app, the assistant for one, can't say
+    /// that agents may read its files.
+    #[test]
+    fn nobody_says_yes_to_reading_for_the_user() {
+        let check = |agent_reading: Option<bool>| {
+            let params = CreateProject {
+                channel_id: String::new(),
+                name: "Pond".to_owned(),
+                purpose: None,
+                color: None,
+                icon: None,
+                agent_reading,
+                workspace: NewWorkspace::Folder {
+                    path: "/x".to_owned(),
+                },
+            };
+            let draft = Draft::check(None, Actor::User, &params);
+            draft
+                .map(|it| it.agent_reading)
+                .map_err(|err| err.code().to_owned())
+        };
+        assert_eq!(check(None), Ok(AgentReading::NotTold));
+        for says in [true, false] {
+            assert_eq!(check(Some(says)), Err("only_the_user".to_owned()));
+        }
+    }
+
     /// States that only other services bring about.
     #[test]
     fn a_project_without_its_folder_is_not_reopened() {
@@ -504,6 +628,7 @@ mod tests {
                 agents: Vec::new(),
                 tasks_suggest: true,
                 decisions_suggest: true,
+                agent_reading: AgentReading::NotTold,
                 workspace: wire::Workspace {
                     id: String::new(),
                     kind: "worktree".to_owned(),

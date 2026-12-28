@@ -26,4 +26,10 @@
 [--mcp-config]
 [{"mcpServers":{"goober":{"name":"goober","type":"sdk"}}}]
 [--allowedTools]
-[mcp__goober__list_files,mcp__goober__read_file]
+[mcp__goober__list_files,mcp__goober__read_file,mcp__goober__search_files]
+
+The last one for plan documents:
+[mcp__goober__list_documents,mcp__goober__read_document,mcp__goober__create_document,mcp__goober__edit_document]
+
+The last one for both:
+[mcp__goober__list_files,mcp__goober__read_file,mcp__goober__search_files,mcp__goober__list_documents,mcp__goober__read_document,mcp__goober__create_document,mcp__goober__edit_document]

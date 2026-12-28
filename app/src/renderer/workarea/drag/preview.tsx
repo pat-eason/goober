@@ -42,6 +42,8 @@ const PICTURE = {
     blur: nothing,
     used: nothing,
   },
+  keyOf: () => undefined,
+  showsNumbers: false,
   show: nothing,
   close: nothing,
   menu: undefined,

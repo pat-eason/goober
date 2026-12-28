@@ -16,14 +16,20 @@
 //!   file, its name and its path are for whoever asked and for nobody else, so
 //!   nothing here is logged.
 //!
+//! An agent gets less than the owner of the files: see [`Root::open_for_agents`]
+//! and [`Root::search_for_agents`].
+//!
 //! A hard link looks like any other file. Whoever can make one to a file outside
 //! of the folder could read that file before.
 
+mod agents;
 mod error;
+mod keys;
 pub mod limits;
 mod list;
 pub mod open;
 mod read;
+mod search;
 mod secrets;
 mod stream;
 #[cfg(test)]
@@ -31,10 +37,13 @@ mod testing;
 mod there;
 mod watch;
 
+pub use agents::{AgentListing, AgentText, ForAgents};
 pub use error::Refused;
+pub use keys::MASK;
 pub use list::{Entry, Kind, Listing};
 pub use open::{Opened, Root};
 pub use read::{Content, FileRead, LongLine, Text};
-pub use secrets::may_hold_secrets;
+pub use search::{AgentFiles, Ended, Match, Most, NoQuery, Query, Searched};
+pub use secrets::{kept_from_agents, may_hold_secrets};
 pub use there::{Contents, There};
 pub use watch::{Changes, Watch, sift};

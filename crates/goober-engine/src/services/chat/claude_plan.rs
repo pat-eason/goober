@@ -285,6 +285,12 @@ impl PlanProgram {
         }))
     }
 
+    /// Everything that was said in this session is deleted, with the question about
+    /// usage credits. So a yes to that is no yes to what comes next in it.
+    pub(super) fn forget(&self, session: &Id) {
+        lock(&self.inner.usage).forget(session);
+    }
+
     /// Returns when no reply is being written any more and all of the programs are
     /// gone. None begins after that.
     pub(super) async fn all_gone(&self) {

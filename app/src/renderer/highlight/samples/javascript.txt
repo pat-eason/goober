@@ -1,0 +1,5 @@
+⟦comment #!/usr/bin/env node⟧
+⟦string "use strict"⟧;
+⟦keyword var⟧ a = ⟦call require⟧(⟦string 'fs'⟧), $x = a.b / c / d;
+⟦keyword function⟧* ⟦call walk⟧(list) { ⟦keyword yield⟧* list.⟦call map⟧((x) => x ?? ⟦number NaN⟧); }
+⟦keyword if⟧ (⟦keyword typeof⟧ a === ⟦string "undefined"⟧) ⟦keyword throw⟧ ⟦keyword new⟧ ⟦type Error⟧(⟦string `no ⟧${a}⟦string `⟧);

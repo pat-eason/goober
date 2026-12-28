@@ -42,8 +42,11 @@ export const COLORS = [
   "meter-rest",
   "added",
   "added-line",
+  // The words of that line that make the difference.
+  "added-word",
   "removed",
   "removed-line",
+  "removed-word",
   "error",
   // Few to many.
   "activity-1",

@@ -1,6 +1,6 @@
-// How a session begins in its project. There is none before the first message is
-// sent, so whoever only looks leaves nothing behind. It takes along what was
-// opened and arranged before it was there.
+// How a session begins in its project: with the first message, or with a coding
+// tool or a terminal. There is none before that, so whoever only looks leaves
+// nothing behind. It takes along what was opened and arranged before it was there.
 
 import type { Project } from "@goober/protocol";
 import { useMemo } from "react";
@@ -13,12 +13,16 @@ import { explain } from "../nav/data/problems.ts";
 import {
   createSession,
   listen,
+  readAll,
   useAll,
   useOne,
 } from "../nav/data/workspace.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
+import { nameOf } from "../tools/names.ts";
 import { areaOf } from "../workarea/data/areas.ts";
+import { freeName } from "../workspaces/slug.ts";
+import { moveWork, type Work } from "../workspaces/when-ready.ts";
 
 /** Where the draft is kept. No session has this id. */
 export const draftOfNew = (project: string): Line => ({
@@ -81,6 +85,46 @@ export async function beginIn(
   outbox.setDraft(draftOfNew(project), "");
   void outbox.send({ session }, text);
   announce("Sent.");
+  await takeAlong(project, session);
+  return session;
+}
+
+/** What it is called: like the project if it is the first one there. */
+function titleFor(project: string, work: Work): string {
+  const its = [...readAll("sessions").values()]
+    .filter(({ project_id }) => project_id === project)
+    .map(({ title }) => written(title));
+  if (its.length === 0) return written(readAll("projects").get(project)?.name);
+  const usual = work === "terminal" ? "Terminal" : nameOf(work);
+  return freeName(usual, (name) => !its.includes(name));
+}
+
+/**
+ * Makes the session that a coding tool or a terminal runs in, so that its files,
+ * its changes and what the user asks their agents about all that are beside it.
+ * Nobody takes part yet, and nothing is sent to anybody.
+ */
+export async function beginSessionFor(
+  project: string,
+  work: Work,
+): Promise<string> {
+  const session = await createSession({
+    project_id: project,
+    title: titleFor(project, work),
+    agents: [],
+  });
+  const line = draftOfNew(project);
+  const text = outbox.draft(line);
+  if (text !== "") {
+    outbox.addToDraft({ session }, text);
+    outbox.setDraft(line, "");
+  }
+  await takeAlong(project, session);
+  return session;
+}
+
+/** The tabs that were opened before the session was there, and what is to come. */
+async function takeAlong(project: string, session: string): Promise<void> {
   const place = { new: project };
   // It comes after whatever was arranged a moment ago.
   await areaOf(place)
@@ -93,5 +137,5 @@ export async function beginIn(
     })
     // The session is there all the same, and so is what runs.
     .catch((error) => toast({ text: explain(error) }));
-  return session;
+  moveWork(project, session);
 }

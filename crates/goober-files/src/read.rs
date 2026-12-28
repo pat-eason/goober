@@ -99,7 +99,7 @@ fn up_to(from: impl Read, most: u64, expected: u64) -> Result<Option<Vec<u8>>, R
     Ok((bytes.len() as u64 <= most).then_some(bytes))
 }
 
-fn is_binary(bytes: &[u8]) -> bool {
+pub(crate) fn is_binary(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(BINARY_LOOK)].contains(&0)
 }
 

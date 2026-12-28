@@ -10,17 +10,19 @@ use std::hash::Hash;
 use goober_chat::call::{ContextUse, Refusal, quote};
 use goober_chat::context::{Block, Part, Render, Role};
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::{ModelList, StopReason};
+use goober_chat::provider::{ModelList, ProviderId, StopReason};
 use goober_chat::spend::Pays;
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
 use goober_protocol::litellm::LiteLlmModels;
+use goober_protocol::models::ModelList as PlanModelList;
 use goober_store::Id;
 
 use super::history::{self, Place, View};
 use super::messages::newest;
-use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
+use super::till::{Belongs, Errand, Held, How, Job, NoList, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
+use crate::connection::AppOrigin;
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants, words};
 
@@ -233,7 +235,7 @@ impl Chat {
         let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
         let order = Order {
             provider: view.provider,
-            request,
+            request: &request,
             purpose: purpose.as_str(),
             belongs: Belongs {
                 session: Some(place.session),
@@ -242,8 +244,9 @@ impl Chat {
             },
             burst: None,
             known: known.as_ref(),
-            approval: None,
+            approval: &mut None,
             shown: Some(shown),
+            leave: None,
         };
         let (text, how) = self.collect(order).await?;
         Ok(Drafted {
@@ -303,13 +306,14 @@ impl Chat {
         hello.push(Part::Conversation, Block { role, text });
         let order = Order {
             provider,
-            request: hello.request(params.model).max_tokens(1),
+            request: &hello.request(params.model).max_tokens(1),
             purpose: "test",
             belongs: Belongs::default(),
             burst: None,
             known: None,
-            approval: None,
+            approval: &mut None,
             shown: None,
+            leave: None,
         };
         let (_, how) = self.collect(order).await?;
         Ok(ProviderTest {
@@ -345,6 +349,26 @@ impl Chat {
         })
     }
 
+    /// Which models the user has on a plan, as far as that is known. With `by`, a request
+    /// of the app's, the company can be asked. That there is no list is no error: an
+    /// agent can have any model whose id the user knows.
+    pub(in crate::services) async fn plan_models(
+        &self,
+        id: ProviderId,
+        by: Option<AppOrigin>,
+    ) -> Result<PlanModelList, ChatError> {
+        Ok(match self.inner.till.plan_models(id, by).await? {
+            Ok(models) => PlanModelList {
+                models,
+                missing: None,
+            },
+            Err(NoList(code)) => PlanModelList {
+                models: Vec::new(),
+                missing: Some(code.to_owned()),
+            },
+        })
+    }
+
     async fn collect(&self, order: Order<'_>) -> Result<(String, How), ChatError> {
         let mut text = Collect::default();
         // Nobody stops it: kept so that it is not taken for an abandoned one.
@@ -369,7 +393,7 @@ fn drafter(
     let Some(agent) = agent else {
         return Ok(None);
     };
-    let view = history::view(db, place, &agent)?;
+    let view = history::view(db, place, &agent, history::Tools::None)?;
     Ok(view.map(|view| (agent, view)))
 }
 
@@ -426,6 +450,9 @@ fn refused(held: Held) -> ChatError {
             "the engine could not set up a connection; its log says more",
         ),
         Held::Plan(held) => ChatError::refused(held.code, held.message),
-        Held::Stopped => ChatError::refused("stopped", "it was stopped"),
+        // The last three are for a reply that looks at files, which is no draft.
+        Held::Stopped | Held::Rest(_) | Held::Full | Held::Changed(_) => {
+            ChatError::refused("stopped", "it was stopped")
+        }
     }
 }

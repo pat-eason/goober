@@ -6,16 +6,12 @@ import { plainName } from "../identifiers/names.tsx";
 import { type AgentEntry, updateAgent } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
-import {
-  type Chosen,
-  ModelList,
-  useOffer,
-  wrongModel,
-} from "../providers/model-list.tsx";
+import { ModelList } from "../providers/model-list.tsx";
 import { modelName } from "../providers/model-names.ts";
+import { type Chosen, useOffer, wrongModel } from "../providers/offer.ts";
 import { announce, focusAfterOpening } from "./parts/messages.ts";
 import { About, Button, Problem, useAction } from "./parts/parts.tsx";
-import type { Provider } from "./providers.ts";
+import { LITELLM, type Provider } from "./providers.ts";
 
 export function AgentModel({
   agent,
@@ -77,7 +73,9 @@ function Change({
   const [tried, setTried] = useState(false);
   const save = useAction("Not saved.");
   const form = useRef<HTMLFormElement>(null);
-  const isListed = modelName(known, provider, model) !== model;
+  // Those of a proxy have no other name, and are only picked from its list.
+  const isListed =
+    provider === LITELLM || modelName(known, provider, model) !== model;
   const chosen = picked ?? {
     provider: provider as Provider,
     model,

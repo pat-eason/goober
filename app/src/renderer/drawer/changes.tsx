@@ -7,9 +7,9 @@ import type {
   ViewedMark,
 } from "@goober/protocol";
 import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
+import { openInEditor, useEditor } from "../editors/editors.ts";
 import { marked } from "../identifiers/names.tsx";
-import { explain, hasCode } from "../nav/data/problems.ts";
-import { announce, toast } from "../settings/parts/messages.ts";
+import { hasCode } from "../nav/data/problems.ts";
 import { Icon } from "../shell/icons.tsx";
 import { counted } from "../workspaces/words.ts";
 import { Cut } from "./cut.tsx";
@@ -28,17 +28,13 @@ import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
 import { type Opening, openingIn, selectedIn, useInFront } from "./opening.ts";
 import { type MarkProps, type PartProps, registerDrawerPart } from "./parts.ts";
 import { InRow, type RowProps, Rows } from "./rows.tsx";
+import { TickIcon } from "./tick-icon.tsx";
+import { useTicks } from "./ticks.ts";
 import { COMPARED_WITH, RENAMED_FROM, wordsFor } from "./words.ts";
 
 const ChangesIcon = () => (
   <Icon>
     <path d="M8 2.500v6.500M4.800 5.700h6.400M4.800 12.800h6.400" />
-  </Icon>
-);
-
-const TickIcon = () => (
-  <Icon>
-    <path strokeWidth={2} d="M4 8.300l2.800 2.800L12 5.300" />
   </Icon>
 );
 
@@ -267,37 +263,13 @@ function List({
   children: React.ReactNode;
 }) {
   const { list, marks } = seen;
+  const editor = useEditor();
   const summary = useMemo(() => summaryOf(list), [list]);
   const { files, hidden, added, removed, uncounted } = summary;
   const all = useMemo(() => [...files, ...hidden], [files, hidden]);
   const views = marks && viewedIn(summary, marks);
   const [current, setCurrent] = useState(selected);
-  // What the user has just ticked, until the engine has it.
-  const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map());
-
-  const tick = async (file: ChangedFile) => {
-    const { path } = file;
-    if (ticked.has(path) || !canBeViewed(file)) return;
-    const isViewed = marks?.get(path) !== "viewed";
-    setTicked((now) => new Map(now).set(path, isViewed));
-    try {
-      await setViewed(file, isViewed);
-      announce(isViewed ? "Viewed" : "Not viewed");
-    } catch (error) {
-      const still = isViewed ? "Not marked as viewed." : "Still marked.";
-      toast({ text: `${still} ${explain(error)}` });
-    }
-    setTicked((now) => {
-      const next = new Map(now);
-      next.delete(path);
-      return next;
-    });
-  };
-  const markOf = (path: string): ViewedMark | null | undefined => {
-    const now = ticked.get(path);
-    if (now !== undefined) return now ? "viewed" : null;
-    return marks === undefined ? "unknown" : marks.get(path);
-  };
+  const { tick, markOf } = useTicks(marks, setViewed);
 
   const choose = ({ path }: ChangedFile, how: keyof Opening) => {
     setCurrent(path);
@@ -306,6 +278,8 @@ function List({
   const onKey = (file: ChangedFile, event: KeyboardEvent) => {
     if (event.key === "Enter") choose(file, "enter");
     else if (event.key === " ") void tick(file);
+    else if (event.key === "e" && editor && !event.metaKey && !event.ctrlKey)
+      void openInEditor(editor, id, file.path);
     else return false;
     return true;
   };
@@ -358,7 +332,7 @@ function List({
           setCurrent={setCurrent}
           onKey={onKey}
           role="listbox"
-          label="Changed files. Return opens one, and Space marks it as viewed."
+          label={`Changed files. Return opens one, and Space marks it as viewed.${editor ? ` E opens it in ${editor.name}.` : ""}`}
           draw={(file, isCurrent, props) => (
             <Change
               file={file}

@@ -1,0 +1,7 @@
+<!⟦type doctype⟧ ⟦type html⟧>
+⟦comment <!-- a comment⟧
+⟦comment   over two -->⟧
+<⟦tag div⟧ ⟦type class⟧=⟦string "row"⟧ ⟦type data-x⟧=⟦string '1'⟧ ⟦type hidden⟧>
+  It's <⟦tag b⟧>bold</⟦tag b⟧> &amp; {not code}
+  <⟦tag img⟧ ⟦type src⟧=⟦string "x"⟧ ⟦type onerror⟧=⟦string "alert(1)"⟧>
+</⟦tag div⟧>
