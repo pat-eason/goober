@@ -3235,8 +3235,8 @@ conversation with messages, and ends with `No conversation found with session ID
 there is none. A text for it would be lost. So a run that was opened and never asked
 anything, or that was emptied with `/clear` since its last message, begins a new
 conversation with `--session-id`, in the same run. Whether something was said is known
-from its reports: of a `SessionStart` with `startup` or `clear`, and of a turn since
-then. For a run that an engine from before this has looked after, nobody knows, and it
+from its reports: of a `SessionStart` with `startup` or `clear`, and of anything of a
+turn since then: its beginning, its end or a question to the user. For a run that an engine from before this has looked after, nobody knows, and it
 goes on with `--resume`. All of this is from Claude Code's documentation. No test starts
 the real one, and the stand-in in the tests refuses such an id.
 
