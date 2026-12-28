@@ -345,8 +345,20 @@ function Actions({
     </Button>
   );
   // Each answer of a decision has its button beside it.
-  if (isDecision && way === undefined)
-    return <div className="buttons">{children}</div>;
+  if (isDecision)
+    return (
+      <>
+        <div className="buttons">
+          {way && (
+            <Button weight="quiet" busy={busy} onClick={() => void run(way.go)}>
+              {way.label}
+            </Button>
+          )}
+          {children}
+        </div>
+        {problem !== undefined && <Problem>{problem}</Problem>}
+      </>
+    );
   return (
     <>
       <Answers item={item} answering={answering}>

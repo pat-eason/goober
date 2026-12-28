@@ -9,7 +9,9 @@ import { DECISION_LIMITS, type Decision, type Session } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -23,7 +25,7 @@ import { Words } from "../inbox/quote.tsx";
 import { CHANGED, TOO_EARLY, UNDER_LATER } from "../inbox/words.ts";
 import { type AgentEntry, useAll, useOne } from "../nav/data/workspace.ts";
 import { AfterReading } from "../reading/ask.tsx";
-import { announce, toast } from "../settings/parts/messages.ts";
+import { announce, dismiss, toast } from "../settings/parts/messages.ts";
 import {
   Button,
   Problem,
@@ -31,7 +33,7 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { WaitingDot } from "../shell/icons.tsx";
-import { setOpened, useOpened } from "../tasks/data/writing.ts";
+import { setOpened, useOpened } from "../tasks/data/opened.ts";
 import { momentOf } from "../tasks/when.ts";
 import {
   AnswerList,
@@ -49,11 +51,13 @@ import {
 } from "./data/decisions.ts";
 import { useOwnText, write } from "./data/own.ts";
 import { usePrice } from "./data/price.ts";
+import { nameIn } from "./way.ts";
 import {
   AGAIN,
   CARD,
   DONE,
   goesOn,
+  LINE,
   NOW,
   nameOf,
   OWN,
@@ -91,10 +95,12 @@ export function DecisionCard({
   const { id, state, later } = decision;
   const isWaiting = state === "open" && later === null;
   // By itself only what waits is open. Once it doesn't, that begins anew.
-  const name = `decision/${place}/${id}/${isWaiting ? "waits" : state}`;
+  const name = nameIn(place, id, isWaiting ? "waits" : state);
   const isOther = useOpened(name);
   const isOpened = isOther !== (isWaiting && !isFolded);
   const frame = useRef<HTMLElement>(null);
+  /** What the keys do while it is opened. The keyboard can be on the frame. */
+  const keys = useRef<(event: KeyboardEvent) => void>(undefined);
   const [notice, setNotice] = useState<string>();
   const toggle = () => setOpened(name, !isOther);
   /** The button that was pressed is gone after it, and the card is still there. */
@@ -114,16 +120,21 @@ export function DecisionCard({
       className="decision"
       data-decision={id}
       data-state={isWaiting ? "waits" : state}
+      data-place={place === "plan" ? place : undefined}
+      data-opened={(isOpened && isOpen) || undefined}
       aria-label={nameOf(decision.number)}
       tabIndex={-1}
+      onKeyDown={(event) => keys.current?.(event)}
     >
       {notice !== undefined && <p className="waiting-notice">{notice}</p>}
       {isOpened && isOpen ? (
         <Opened
           decision={decision}
           isWaiting={isWaiting}
+          canClose={isFolded || !isWaiting}
           close={toggle}
           settle={settle}
+          keys={keys}
         />
       ) : (
         <Line
@@ -131,8 +142,8 @@ export function DecisionCard({
           isOpen={isOpen}
           place={place}
           open={() => {
-            setNotice(undefined);
             toggle();
+            settle(undefined);
           }}
           settle={settle}
           ways={ways}
@@ -160,7 +171,7 @@ function Line({
   settle: (words?: string) => void;
   ways: ReactNode;
 }) {
-  const { state, decided, answers, question, asked_by, set_aside } = decision;
+  const { state, decided, answers, question } = decision;
   const { busy, problem, run } = useAction("Not changed.");
   const counts = answers.find(({ position }) => position === decided?.position);
   const again = () =>
@@ -173,29 +184,28 @@ function Line({
     <>
       <div className="decision-line">
         <div className="decision-what">
-          <p className="note">
-            {wordOf(decision)}: <Words of={written(question)} />
-          </p>
+          {place === "plan" ? (
+            <p className={state === "open" ? undefined : "soft"}>
+              <Words of={written(question)} />
+            </p>
+          ) : (
+            <p className="note">
+              {wordOf(decision)}: <Words of={written(question)} />
+            </p>
+          )}
           {state === "decided" && counts && (
             <p className="decision-answer">
               <Words of={written(counts.text)} />
             </p>
           )}
-          {state === "decided" && place === "plan" && (
-            <p className="note">
-              <Writer of={asked_by} /> asked. You decided{" "}
-              {momentOf(decided?.at ?? 0, Date.now())}.
-            </p>
-          )}
+          {place === "plan" && <About of={decision} />}
         </div>
         <div className="decision-ways">
           {isOpen &&
             (state === "dropped" ? (
-              !set_aside && (
-                <Button weight="quiet" busy={busy} onClick={again}>
-                  {WAYS.reopen}
-                </Button>
-              )
+              <Button weight="quiet" busy={busy} onClick={again}>
+                {WAYS.reopen}
+              </Button>
             ) : (
               <Button weight="quiet" onClick={open}>
                 {state === "open" ? WAYS.answer : WAYS.change}
@@ -209,10 +219,39 @@ function Line({
   );
 }
 
+/** What there is to know of one in the plan, where many of them stand. */
+function About({
+  of: { number, state, asked_by, decided, later, set_aside },
+}: {
+  of: Decision;
+}) {
+  const waits = state === "open" && later === null;
+  const until = later?.until ?? undefined;
+  return (
+    <p className="note decision-about">
+      {waits && <WaitingDot />}
+      <span>
+        {nameOf(number)}.{" "}
+        {asked_by.kind === "user" ? (
+          LINE.own
+        ) : (
+          <>
+            <Writer of={asked_by} /> {state === "open" ? LINE.asks : LINE.asked}
+          </>
+        )}
+        {state === "decided" &&
+          ` ${LINE.decided(momentOf(decided?.at ?? 0, Date.now()))}`}
+        {state === "dropped" && set_aside && ` ${NOW.letGo}.`}
+        {later !== null &&
+          ` ${LINE.put(until === undefined ? until : untilAt(until, Date.now()))}`}
+      </span>
+    </p>
+  );
+}
+
 function wordOf({ state, later, set_aside }: Decision): string {
   if (state === "decided") return NOW.decided;
-  if (state === "dropped") return NOW.dropped;
-  if (set_aside) return NOW.letGo;
+  if (state === "dropped") return set_aside ? NOW.letGo : NOW.dropped;
   if (later === null) return NOW.waits;
   const { until } = later;
   return NOW.later(until === null ? undefined : untilAt(until, Date.now()));
@@ -223,13 +262,18 @@ function wordOf({ state, later, set_aside }: Decision): string {
 function Opened({
   decision,
   isWaiting,
+  canClose,
   close,
   settle,
+  keys,
 }: {
   decision: Decision;
   isWaiting: boolean;
+  /** Somebody has opened it, so they can close it again. */
+  canClose: boolean;
   close: () => void;
   settle: (words?: string) => void;
+  keys: RefObject<((event: KeyboardEvent) => void) | undefined>;
 }) {
   const { id, revision, state, question, asked_by, answers, decided } =
     decision;
@@ -252,6 +296,8 @@ function Opened({
       if (!isDone) return settle(CHANGED.tried);
       write(id, undefined);
       if (isAgain) close();
+      // It can offer to undo what this has just overtaken.
+      dismiss();
       announce("position" in choice ? DONE.chosen(choice.position) : DONE.own);
       settle();
     });
@@ -280,20 +326,28 @@ function Opened({
   const say = (job: Promise<boolean>, words: string) =>
     void run(async () => {
       const isDone = await job;
-      if (isDone) announce(words);
+      if (isDone) {
+        dismiss();
+        announce(words);
+      }
       settle(isDone ? undefined : STALE);
     });
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.target instanceof Element && event.target.closest("[popover]"))
       return;
     numbers.onKeyDown(event);
     if (event.repeat || !isPlain(event, LATER_KEY)) return;
     const later = event.currentTarget.querySelector("[data-later]");
     if (later instanceof HTMLButtonElement) later.click();
-  };
+  });
+  useEffect(() => {
+    keys.current = (event) => onKeyDown(event);
+    return () => {
+      keys.current = undefined;
+    };
+  }, [keys]);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a key for what is in it.
-    <div className="decision-open" onKeyDown={onKeyDown}>
+    <div className="decision-open">
       <div className="waiting-block" ref={block}>
         <header>
           <p className="decision-kind">
@@ -381,13 +435,18 @@ function Opened({
         >
           {WAYS.drop}
         </Button>
-        {isWaiting ? (
-          <Later of={decision} busy={busy} settle={settle} />
-        ) : (
-          <Button weight="quiet" onClick={close}>
+        {canClose && (
+          <Button
+            weight="quiet"
+            onClick={() => {
+              close();
+              settle();
+            }}
+          >
             {WAYS.close}
           </Button>
         )}
+        {isWaiting && <Later of={decision} busy={busy} settle={settle} />}
       </div>
       <p className="note decision-told">
         <Told decision={decision} isAgain={isAgain} />

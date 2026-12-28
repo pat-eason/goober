@@ -106,6 +106,7 @@ import type {
   ModelList,
   ModelName,
   ModelPrice,
+  MoveDecision,
   MoveProject,
   MoveTask,
   OfProject,
@@ -172,6 +173,7 @@ import type {
   SetChatGptPlan,
   SetClaudePlan,
   SetCodingToolPath,
+  SetDecisionsSuggest,
   SetLimits,
   SetLiteLlm,
   SetLiteLlmModels,
@@ -373,6 +375,8 @@ export interface Calls {
   "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
   "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
+  "decisions.move": Call<MoveDecision, Versioned<Decision>>;
+  "decisions.restore": Call<ById, Versioned<Decision>>;
   // Only for what the user said when they saw who gets what is read.
   "project.set_agent_reading": Call<SetAgentReading, Versioned<Project>>;
   "project.agent_reading": Call<ById, Versioned<ProjectReading>>;
@@ -381,6 +385,11 @@ export interface Calls {
   "message.files_read": Call<ById, Versioned<FilesRead>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
+  "project.set_decisions_suggest": Call<
+    SetDecisionsSuggest,
+    Versioned<Project>
+  >;
+  "project.decisions_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
   "limits.get_plan": Call<Empty, PlanLimits>;

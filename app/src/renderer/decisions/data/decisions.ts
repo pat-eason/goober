@@ -8,15 +8,19 @@
 
 import type {
   Decision,
-  DecisionList,
-  PastDecisionState,
+  ListPastDecisions,
+  Page,
+  PlanScope,
   Versioned,
 } from "@goober/protocol";
 import { useMemo, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { Asked } from "../../nav/data/asked.ts";
 import { hasCode } from "../../nav/data/problems.ts";
+import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
+import { allDrafts, keepDraft } from "./drafts.ts";
+import { write } from "./own.ts";
 
 /** Many events come with one deletion. */
 const TOGETHER_MS = 30;
@@ -35,6 +39,19 @@ function canChange(message: Delivery): boolean {
   if (kind === "message.queued") return data.decision_id !== undefined;
   return kind === "message.placed" || kind === "coding_run.started";
 }
+
+// What the user was writing goes with what is deleted for good.
+listen((message) => {
+  if (message.push !== "event") return;
+  const { kind, entity_id: gone } = message;
+  if (kind === "decision.purged") {
+    keepDraft(gone, undefined);
+    write(gone, undefined);
+  }
+  if (kind === "session.purged")
+    for (const [id, { plan, from }] of allDrafts())
+      if (plan === gone && from === undefined) keepDraft(id, undefined);
+});
 
 const known = new Map<string, Asked<Versioned<Decision>>>();
 
@@ -76,12 +93,17 @@ async function change(
   sent: Promise<Versioned<Decision>>,
 ): Promise<boolean> {
   const one = decisionBy(id);
+  const show = (answer: Versioned<Decision>) => {
+    const now = newest(one.now(), answer);
+    one.put(now);
+    putOnBoard(now.value);
+  };
   try {
-    one.put(newest(one.now(), await sent));
+    show(await sent);
     return true;
   } catch (error) {
     if (!hasCode(error, "decision_stale")) throw error;
-    one.put(newest(one.now(), await call("decisions.get", { id })));
+    show(await call("decisions.get", { id }));
     return false;
   }
 }
@@ -133,89 +155,148 @@ export const reopen = (decision: Decision): Promise<boolean> =>
 export const drop = (decision: Decision): Promise<boolean> =>
   change(decision, call("decisions.drop", shown(decision)));
 
+/** Into the plan of another session, or into none. */
+export const moveTo = (
+  decision: Decision,
+  to_session: string | null,
+): Promise<boolean> =>
+  change(
+    decision,
+    call("decisions.move", {
+      decision_id: decision.id,
+      revision: decision.revision,
+      from_session: decision.plan_session_id,
+      to_session,
+    }),
+  );
+
+/** Builds are given it again, though its thread was let go. */
+export const keep = (decision: Decision): Promise<boolean> =>
+  change(decision, call("decisions.restore", { id: decision.id }));
+
+/** The user gives it other words, once they have seen those that it has. */
+export const reword = (
+  decision: Decision,
+  words: { question: string; answers: string[] },
+): Promise<boolean> =>
+  change(
+    decision,
+    call("decisions.edit", {
+      decision_id: decision.id,
+      revision: decision.revision,
+      ...words,
+    }),
+  );
+
 // Those of a project ------------------------------------------------------------
 
-type Known = Versioned<DecisionList>;
-const lists = new Map<string, Asked<Known>>();
-
-/** The open ones of all plans of the project. */
-export function openOf(project: string): Asked<Known> {
-  let list = lists.get(project);
-  if (list === undefined) {
-    list = new Asked(
-      () => call("decisions.list", { project_id: project, scope: "all" }),
-      canChange,
-      TOGETHER_MS,
-    );
-    lists.set(project, list);
-  }
-  return list;
-}
-
-export function useOpenOf(project: string): DecisionList | undefined {
-  const { watch, now } = openOf(project);
-  return useSyncExternalStore(watch, now)?.value;
-}
-
-export interface Past {
-  /** What changed last comes first. */
-  decisions: readonly Decision[];
-  hasMore: boolean;
-}
+/** What is open and what is decided in all plans of a project, by number. */
+export type Board = readonly Decision[];
 
 const PAGE = 100;
-const pasts = new Map<string, Asked<Past>>();
-const wanted = new Map<string, number>();
+const boards = new Map<string, Asked<Board>>();
 
-/** Those that the user has decided or dropped, and more of them when asked for. */
-export function pastOf(project: string, state: PastDecisionState): Asked<Past> {
-  const key = `${project} ${state}`;
-  let past = pasts.get(key);
-  if (past === undefined) {
-    past = new Asked(
-      () => read(project, state, wanted.get(key) ?? 1),
+/** All of it in one go, so none is missing for as long as it takes to decide it. */
+export function boardOf(project_id: string): Asked<Board> {
+  let board = boards.get(project_id);
+  if (board === undefined) {
+    board = new Asked(
+      async () => {
+        const scope = "all";
+        const [open, decided] = await Promise.all([
+          call("decisions.list", { project_id, scope }),
+          past({ project_id, scope, state: "decided" }),
+        ]);
+        const all = [...open.value.open, ...decided];
+        return byNumber([...new Map(all.map((one) => [one.id, one])).values()]);
+      },
       canChange,
       TOGETHER_MS,
     );
-    pasts.set(key, past);
+    boards.set(project_id, board);
   }
-  return past;
+  return board;
 }
 
-async function read(
-  project_id: string,
-  state: PastDecisionState,
-  pages: number,
-): Promise<Past> {
+/**
+ * At once, so that whoever has pressed a button sees what it did before the
+ * keyboard goes on from there. The whole board is read again right after.
+ */
+function putOnBoard(decision: Decision): void {
+  const board = boards.get(decision.project_id);
+  const before = board?.now();
+  if (board === undefined || before === undefined) return;
+  const others = before.filter(({ id }) => id !== decision.id);
+  board.put(
+    decision.state === "dropped" ? others : byNumber([...others, decision]),
+  );
+}
+
+const byNumber = (decisions: Decision[]): Board =>
+  decisions.sort((a, b) => a.number - b.number);
+
+export function useBoard(project: string): Board | undefined {
+  const { watch, now } = boardOf(project);
+  return useSyncExternalStore(watch, now);
+}
+
+/** Null is for those that are in no plan. */
+export type Plan = string | null;
+
+export const planIn = (board: Board, plan: Plan): Board =>
+  board.filter(({ plan_session_id }) => plan_session_id === plan);
+
+/** What is in the plan and counts there. The rest of it was set aside. */
+export const isThere = ({ set_aside }: Decision): boolean => !set_aside;
+
+export interface Dropped {
+  /** How many there are, whether they are read or not. */
+  count: number;
+  /** What was dropped last comes first. Undefined before somebody looks. */
+  decisions: readonly Decision[] | undefined;
+}
+
+/** All that are over, however many there are. */
+async function past(
+  of: Omit<ListPastDecisions, "after" | "limit">,
+): Promise<Decision[]> {
   const decisions: Decision[] = [];
   let after: number | null = null;
-  let page = 0;
   do {
-    const found: { items: Decision[]; next: number | null } = await call(
-      "decisions.past",
-      {
-        project_id,
-        scope: "all",
-        state,
-        limit: PAGE,
-        ...(after === null ? {} : { after }),
-      },
-    );
+    const found: Page<Decision> = await call("decisions.past", {
+      ...of,
+      limit: PAGE,
+      ...(after === null ? {} : { after }),
+    });
     decisions.push(...found.items);
     after = found.next;
-    page += 1;
-  } while (after !== null && page < pages);
-  return { decisions, hasMore: after !== null };
+  } while (after !== null);
+  return decisions;
 }
 
-export function usePast(project: string, state: PastDecisionState) {
-  const asked = useMemo(() => pastOf(project, state), [project, state]);
-  return {
-    past: useSyncExternalStore(asked.watch, asked.now),
-    more() {
-      const key = `${project} ${state}`;
-      wanted.set(key, (wanted.get(key) ?? 1) + 1);
-      asked.soon();
-    },
-  };
+/**
+ * Those that the user has dropped, of one plan or of the project. They are read
+ * once somebody looks at them.
+ */
+export function useDropped(
+  project_id: string,
+  plan: Plan | "all",
+  isOpened: boolean,
+): Dropped | undefined {
+  const asked = useMemo(() => {
+    const scope: PlanScope =
+      plan === "all" ? "all" : plan === null ? "none" : { session: plan };
+    return new Asked<Dropped>(
+      async () => {
+        const [{ value }, found] = await Promise.all([
+          call("decisions.list", { project_id, scope }),
+          isOpened ? past({ project_id, scope, state: "dropped" }) : undefined,
+        ]);
+        return { count: value.dropped, decisions: found };
+      },
+      canChange,
+      TOGETHER_MS,
+    );
+  }, [project_id, plan, isOpened]);
+  return useSyncExternalStore(asked.watch, asked.now);
 }

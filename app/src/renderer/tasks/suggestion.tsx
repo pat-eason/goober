@@ -19,14 +19,8 @@ import { call } from "../shell/engine.ts";
 import { compare, type Piece } from "./data/changes.ts";
 import { isChanged, type Words } from "./data/drafts.ts";
 import { change } from "./data/lists.ts";
-import {
-  drafts,
-  edit,
-  setOpened,
-  useDrafts,
-  useOpened,
-  wordsOf,
-} from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
+import { drafts, edit, useDrafts, wordsOf } from "./data/writing.ts";
 import { focusForm, focusNextSuggestion, focusTask, rootOf } from "./focus.ts";
 import { EditForm } from "./form.tsx";
 import { Lines, Rest, Source, Title, Warnings } from "./text.tsx";

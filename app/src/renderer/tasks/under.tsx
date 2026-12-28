@@ -24,7 +24,7 @@ import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { openPlan } from "../workarea/plan/open.ts";
 import { part, useBlock, useNotTaken } from "./data/blocks.ts";
 import { useTask, useTasks } from "./data/lists.ts";
-import { setOpened, useOpened } from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
 import { SuggestionCard } from "./suggestion.tsx";
 import { Title } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";

@@ -14,7 +14,9 @@ test("the question and its answers are taken from the end of a text", () => {
     before: "Two ways.\n",
     question: "What do we plant in the shade?",
     answers: ["Beans, two rows", "Ferns | by @moss"],
+    take: "1 | because: beans can be eaten",
   });
+  expect(partQuestion("DECISION: Left?\n- a\n- b")?.take).toBeUndefined();
   expect(partQuestion("DECISION: Left?\n- a\n- b")?.before).toBe("");
 });
 

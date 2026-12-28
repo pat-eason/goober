@@ -137,6 +137,16 @@
     calc(var(--size-control) + 8 * var(--text-reading));
 }
 
+/* It is higher while it says what is missing. */
+.screen:has(.home-card[data-below] .home-need) {
+  scroll-padding-block-end: calc(
+    2 *
+    var(--size-control) +
+    12 *
+    var(--text-reading)
+  );
+}
+
 /* The field has no frame of its own, so the card shows that it has the keys. */
 .home-card:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);

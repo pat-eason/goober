@@ -72,13 +72,14 @@ export function MessageWithDecision({
   );
 }
 
-/** Those with a question that the engine could read. */
+/** Those whose question is shown as one, also where nobody can answer it here. */
 const READ: ReadonlySet<DecisionBlock["outcome"]> = new Set([
   "raised",
   "repeated",
   "project_full",
   "agent_full",
   "agent_waits",
+  "unreadable",
 ]);
 
 function Below({
@@ -123,25 +124,30 @@ function Below({
   );
 }
 
-const AsText = ({ of: { question, answers } }: { of: Asked }) => (
+const AsText = ({ of: { question, answers, take } }: { of: Asked }) => (
   <div className="decision decision-text">
     <p>
       <Plain>{question}</Plain>
     </p>
     {answers.length > 0 && <Answers of={answers} />}
+    {take !== undefined && (
+      <p className="soft">
+        {BELOW.would} <Plain>{take}</Plain>
+      </p>
+    )}
   </div>
 );
 
-/** As text: nobody can choose one of these. */
+/** As text: nobody can choose one of these. By number one can write about them. */
 const Answers = ({ of }: { of: readonly string[] }) => (
-  <ul>
+  <ol>
     {of.map((answer, at) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: they never change.
       <li key={at}>
         <Plain>{answer}</Plain>
       </li>
     ))}
-  </ul>
+  </ol>
 );
 
 function Known({

@@ -8,8 +8,9 @@ import { announce } from "../../settings/parts/messages.ts";
 import { call } from "../../shell/engine.ts";
 import { MOVE, TASK } from "../words.ts";
 import { change, listOf, type Plan, planIn } from "./lists.ts";
+import { setOpened } from "./opened.ts";
 import { placeOfMove, wrongWay } from "./order.ts";
-import { drafts, setOpened } from "./writing.ts";
+import { drafts } from "./writing.ts";
 
 // In its list. Keys can come faster than answers, so one move waits for the one
 // before, and each counts from where the task is by then.

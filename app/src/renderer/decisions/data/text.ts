@@ -15,6 +15,8 @@ export interface Asked {
   before: string;
   question: string;
   answers: readonly string[];
+  /** What the agent wrote about which one it would take, word for word. */
+  take: string | undefined;
 }
 
 /** Whether `line` is one, or has only begun to be one when it is the `last`. */
@@ -34,14 +36,17 @@ export function partQuestion(text: string): Asked | undefined {
   if (TASKS.test(text)) return undefined;
   const rest = lines.slice(at + 1).filter((line) => line.trim() !== "");
   const answers: string[] = [];
+  let take: string | undefined;
   for (const [index, line] of rest.entries()) {
     const isLast = index === rest.length - 1;
     if (begins(line, ANSWER, isLast)) answers.push(line.slice(ANSWER.length));
     else if (!isLast || !begins(line, TAKE, true)) return undefined;
+    else take = line.slice(TAKE.length).trim() || undefined;
   }
   return {
     before: lines.slice(0, at).join("\n"),
     question: (lines[at] ?? "").slice(HEADER.length).trim(),
     answers: answers.map((answer) => answer.trim()).filter(Boolean),
+    take,
   };
 }

@@ -7,6 +7,20 @@ import { and } from "../inbox/words.ts";
 import { roundDollars, showDollars } from "../settings/money.ts";
 
 export const nameOf = (number: number): string => `Decision ${number}`;
+export const NOUNS = ["decision", "decisions"] as const;
+
+/** Of a project as a whole, in its settings and in the plans of its sessions. */
+export const DECISIONS = {
+  title: "Decisions",
+  setting: "Let agents ask for decisions",
+  what: "When it is up to you how work goes on, the agent ends its message with a question and the answers to choose from.",
+  looking: "Looking for the decisions.",
+  empty:
+    "No decisions yet. When something is up to you, an agent asks in the conversation, and your answer is kept here.",
+  emptyOff:
+    "No decisions yet. Agents don't ask for any in this project. You can write one down yourself.",
+  emptyClosed: "There is no decision in this plan.",
+} as const;
 
 export const CARD = {
   asks: "asks you to decide",
@@ -38,6 +52,66 @@ export const WAYS = {
   change: "Change",
   answer: "Answer now",
   close: "Close",
+  edit: "Edit",
+  keep: "Keep in the plan",
+  more: (number: number) => `More for ${nameOf(number)}`,
+} as const;
+
+/** In the plan, below the question. */
+export const LINE = {
+  asks: "asks this.",
+  asked: "asked this.",
+  own: "You wrote this down.",
+  decided: (when: string) => `Decided ${when}.`,
+  put: (until: string | undefined) =>
+    until === undefined ? "Put off until it changes." : `Put off ${until}.`,
+} as const;
+
+/** Those whose thread was let go after the user had decided them. */
+export const ASIDE = {
+  title: "Set aside",
+  why: (of: number) =>
+    of === 1
+      ? "You decided this in a thread that you let go later, so no build is told of it."
+      : "You decided these in threads that you let go later, so no build is told of them.",
+} as const;
+
+export const DROPPED = {
+  title: "Dropped",
+  why: "They need no answer, and nobody is told of them any more.",
+} as const;
+
+export const FORM = {
+  begin: "Write a decision",
+  question: "Question",
+  note: "One line. You answer it later, or right away.",
+  answer: (position: number) => `Answer ${position}`,
+  more: "Add an answer",
+  remove: (position: number) => `Remove answer ${position}`,
+  add: "Add the question",
+  save: "Save",
+  saveOver: "Save over it",
+  cancel: "Cancel",
+  name: (number: number) => `Change ${nameOf(number)}`,
+  noQuestion: "Write the question first.",
+  noAnswers: "A question needs two answers at least.",
+  isAdded: (number: number) => `Added as ${nameOf(number)}.`,
+  isSaved: (number: number) => `${nameOf(number)} is changed.`,
+  notAdded: "Not added.",
+  notSaved: "Not saved.",
+  changed: "This was changed while you wrote. It says now:",
+  tried: "It changed before your click arrived, so nothing was saved.",
+  isGone: (number: number) =>
+    `${nameOf(number)} isn't open any more, so what you were changing has no place. You wrote:`,
+  forget: "Throw this away",
+} as const;
+
+export const MOVED = {
+  what: (number: number) => `Move ${nameOf(number)} to another plan`,
+  isIn: (number: number, plan: string | undefined) =>
+    plan === undefined
+      ? `${nameOf(number)} is in no plan now.`
+      : `${nameOf(number)} is in the plan of ${plan} now.`,
 } as const;
 
 export const OWN = {
@@ -80,6 +154,7 @@ export const DONE = {
   own: "Your own answer counts now.",
   reopened: "It is open again.",
   dropped: "You dropped the question.",
+  kept: "It is in the plan again, and later builds are told.",
 } as const;
 
 /** The same, when somebody else was faster. */
@@ -108,4 +183,6 @@ export const BELOW = {
   other: "It had other answers this time:",
   /** A question that found no room. */
   answerInChat: "You can answer it in a message.",
+  /** Before the words of the agent. */
+  would: "It would take:",
 } as const;

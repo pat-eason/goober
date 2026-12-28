@@ -129,11 +129,6 @@
 
 /* The words of an agent that are no decision, and what comes before there is one. */
 .decision :is(ul),
-.decision-again ul {
-  margin: 0;
-  padding-inline-start: var(--space-4);
-}
-
 .decision-again {
   font-size: var(--text-interface);
 }
@@ -145,4 +140,86 @@
 
 .decision-gone {
   margin-block: var(--space-2);
+}
+
+/* In the plan ----------------------------------------------------------------------
+   Many of them stand below each other there, so each is a row like that of a task. */
+
+.decision-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decision-list > li {
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+/* An opened one is the same card as in the conversation, so that its answers can't
+   be taken for rows of the list. */
+.decision[data-place="plan"]:is([data-opened], :has(form)) {
+  margin-block: var(--space-3);
+}
+
+.decision[data-place="plan"]:focus-visible:not([data-opened]) {
+  outline-offset: 3px;
+}
+
+.decision[data-place="plan"]:not([data-opened], :has(form)) {
+  margin: 0;
+  padding: var(--space-2) 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+}
+
+.decision[data-place="plan"] .decision-line {
+  align-items: flex-start;
+}
+
+.decision-about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* What waits has its button. The rest is for whoever points at the row, or is in it
+   with the keyboard. */
+.decision[data-place="plan"]:not(
+    [data-state="waits"],
+    :hover,
+    :focus-within,
+    :has([aria-expanded="true"], [aria-disabled])
+  )
+  .decision-ways {
+  opacity: 0;
+}
+
+.decision-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+}
+
+.decision-list + .decision-form,
+.decisions > .decision-form:not(:first-child) {
+  margin-block-start: var(--space-3);
+}
+
+/* The button is beside the field, and not beside its name. */
+.decision-field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.decision-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.decision, .decision-again) ol:not(.waiting-answers) {
+  margin: 0;
+  padding-inline-start: var(--space-5);
 }
