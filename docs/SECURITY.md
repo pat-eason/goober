@@ -1523,12 +1523,26 @@ differently in all that it gets.
 wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
 every other provider.
 
-**No tools, servers, plugins or hooks.** The program is told to load none, and works in
-an empty folder that nobody can write to. When its first message says that it has any,
-or a hook tells of itself, the reply ends. If it asks for a tool or for a yes, the reply
-ends too. Nothing but the conversation is ever written to it. **The settings of an
-organization still apply.** They can have hooks, another address and a helper for keys,
-and Goober can't turn them off.
+**No tools, servers, plugins or hooks of its own.** The program is told to load none, and
+works in an empty folder that nobody can write to. When its first message says that it
+has any, or a hook tells of itself, the reply ends. If it asks for a tool that is not
+Goober's or for a yes, the reply ends too. Nothing but the conversation and what
+Goober's tools bring is ever written to it. **The settings of an organization still
+apply.** They can have hooks, another address and a helper for keys, and Goober can't
+turn them off.
+
+**Goober's tools go over its input and output.** There is no socket, no helper program and
+no token, so there is nothing that another process could use or steal. The program asks,
+and nothing is done because it does: what a tool does follows from the answer of the
+model alone, as with every other provider. What the program asks for has to be a call of
+the last answer, with the same id, tool and arguments, and it is answered once.
+Everything else gets no answer and ends the reply. Goober takes each further request from
+the limits before it answers, and a program that goes on without that answer is ended. No
+agent on a plan has tools yet. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md#goobers-tools).
+
+**What the program keeps about them.** It writes a log with the name of each tool and how
+long it took, in `~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. When it
+was tried there were no arguments and no results in it. Goober can't turn it off.
 
 **Who pays.** Only a sign-in with a plan answers. The program is asked before each
 reply, and its first message has to say the same. A key of the user's in Goober is never
@@ -1545,7 +1559,8 @@ every reply, whoever has paid for it. See
 read as one. Only an answer of the model is what the agent said, and it is complete only
 with a good result and a good end. What the program says in words of its own, about
 errors too, becomes a code. No reply takes more than 30 minutes or 16 MiB, no line more
-than 1 MiB, and 2 minutes without a word end it. Numbers of tokens that no reply has
+than 1 MiB, and 2 minutes without a word end it. While it waits for Goober those don't
+count, and the 30 minutes do. Numbers of tokens that no reply has
 are dropped, and the amount in dollars that it prints is shown nowhere.
 
 **Nothing is left behind.** Stop, the end of a reply and the end of the engine end the

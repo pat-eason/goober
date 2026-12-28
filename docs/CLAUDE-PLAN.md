@@ -27,7 +27,8 @@ doesn't say that it may.
    is sent.
 5. **The reply.** The program starts with the arguments below and gets the conversation
    on its standard input, as one message. Its first message has to say that no key pays
-   (`apiKeySource` is `none`) and that it has no tools, servers or plugins.
+   (`apiKeySource` is `none`) and that it has no tools, servers or plugins. Only
+   [Goober's own tools](#goobers-tools) can be there, and then exactly those.
 6. **The end.** The reply is complete when the program says so and ends with 0. After
    that it is gone, with everything that it has started.
 
@@ -74,6 +75,84 @@ that begins with `/` or `!` gets a backslash.
 So a key, an address or a folder for settings from the user's shell has no effect here,
 and `claude auth status` is asked with the same environment in the same folder. That
 folder is empty, and nobody can write to it.
+
+**The program adds something of its own.** After the first message it puts one that
+begins with "# Environment": the working directory, which is that empty folder, that it is
+no git repository, the platform, the shell, the version of macOS, two rules about
+downloads, the model and the date. No argument that is known turns it off, so **this goes
+to Anthropic with each request**. An agent could take it for the project and say that
+there is nothing in it. So its instructions say that this is about the program and not
+about the project.
+
+## Goober's tools
+
+An agent can have tools of Goober's, for example to look at files. The program gets none
+of its own for that: `--tools ""` stays. It asks Goober for them in what it prints, and is
+answered on its standard input. There is no server, no socket, no other program and no
+token, so nobody but the program of this one reply can ask.
+
+> [!NOTE]
+> No agent on a plan has tools yet. This is how they get to them, and only the tests use
+> it so far.
+
+These arguments come after the others then, and `--max-turns` is 11, for ten rounds and
+the answer. `crates/goober-engine/tests/golden/claude_plan_reply_tools.txt` has the list:
+
+```text
+  --mcp-config '{"mcpServers":{"goober":{"name":"goober","type":"sdk"}}}'
+  --allowedTools mcp__goober__list_files,mcp__goober__read_file
+```
+
+What goes back and forth, one message in each line:
+
+1. Goober begins with a `control_request` with the subtype `initialize`.
+2. The program sends a `control_request` with the subtype `mcp_message` for the server
+   `goober` for each thing that it wants. In it is what every tool server is asked:
+   `initialize`, `notifications/initialized` and `tools/list`. Goober answers each with a
+   `control_response`.
+3. Its message `system` with the subtype `init` has to name exactly these tools, and this
+   one server as `connected`. Otherwise the reply ends with `plan_tool_not_clean`. When
+   the program says it within its first second, it has not had the conversation by then.
+4. The model asks for a tool in its answer. That is the end of a request, as with every
+   other provider: Goober reads the call from the answer, does what it says, and the
+   limits are asked before the next request goes.
+5. The program sends `tools/call` for each call, one after the other. It gets what is
+   there for it once the next request may go. The id, the tool and the arguments have to
+   be those of a call that the model has made in its last answer, and each is answered
+   once.
+
+While the program waits for Goober its silence doesn't count. The 30 minutes for a whole
+reply do.
+
+**Anything else gets no answer and ends the reply** with `plan_tool_unfit`: another
+server, another method, a tool that this agent doesn't have, a call that the model has not
+made, more than 16 calls that wait, more than 16 questions that are no calls. Arguments
+have 2 KiB, and those with the text of a plan document 12 KiB.
+
+An at sign in what an agent gives to a tool can be `＠`, because it was shown that one. It
+counts as `@`. What a tool brings isn't changed, so that an agent can name a passage
+letter for letter. In the trial a line with `@` and a path, `/help` or `!ls` in it reached
+the model as it was, and nothing was read or run.
+
+**A later version can change all of this.** Anthropic has documented this way for its own
+Agent SDK and not for others. It was tried once with version 2.1.358, all arguments
+above, no network and a stand-in for Anthropic's API:
+
+- one argument with commas is enough for `--allowedTools`;
+- the call comes before the end of the model's answer. For two calls in one answer the
+  second is asked for once the first is answered;
+- 95 seconds without an answer to a call change nothing;
+- four results of 16 KiB each arrive whole;
+- the file with the instructions can go once the program has printed its first line. They
+  are in every request all the same.
+
+What the program did then, and what it was told, is in the test
+`a_tool_over_what_it_prints_and_reads`, with all that Goober refuses beside it. No test
+has this with a program of its own yet:
+
+```sh
+cargo test -p goober-chat --lib channel_tests
+```
 
 ## When the plan is used up
 
@@ -140,6 +219,10 @@ What Goober writes itself:
   started. After a crash the next engine ends it, if both are still true.
 
 What the program prints about errors is thrown away unread.
+
+When an agent uses a tool of Goober's, the program writes a log of its own, in
+`~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. It has the name of each
+tool and how long it took. In the trial it had no arguments and no results.
 
 ## What can go wrong
 
