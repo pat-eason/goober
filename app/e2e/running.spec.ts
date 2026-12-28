@@ -118,6 +118,42 @@ test("everything_that_runs: of all projects, with what each does, and a click le
   await expect(list(page)).toBeVisible();
 });
 
+test("terminals_lead_to_tools: a tool that asks is what the page is about, with nothing of its question", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const [refunds = "", search = ""] = await projects(ws);
+  const main = page.getByRole("main");
+  const title = main.getByRole("heading", { level: 2 });
+  await ws.open("terminals");
+  await expect(title).toHaveText("No terminal in your home folder");
+
+  const first = await startRun(ws, refunds);
+  await first.works();
+  await expect(title).toHaveText("A coding tool is running in a project");
+  const second = await startRun(ws, search);
+  await second.works();
+  await expect(title).toHaveText("Coding tools are running in your projects");
+
+  await second.print("\u001b]0;Find by first letters\u0007");
+  await second.asks(CANARY);
+  await expect(title).toHaveText(`${TOOL} waits for your answer`);
+  // The other one waits less long, so it doesn't take its place.
+  await first.asks(CANARY);
+  await expect(list(page)).toContainText("2 asking you something");
+  await expect(main).toContainText(
+    /works on “\W*Find by first letters\W*” in \W*Search/,
+  );
+  await expect(main).not.toContainText("canary");
+  expect(await violations(page)).toEqual([]);
+
+  await main.getByRole("button", { name: "Go to its terminal" }).click();
+  await expect(
+    page.getByRole("tab", { name: /Find by first letters/ }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".xterm-helper-textarea:focus")).toHaveCount(1);
+});
+
 test("running_in_sessions: what is in a session is below its name", async ({
   ws,
 }) => {
