@@ -31,7 +31,7 @@ use crate::keys::{beside_masks, looks_like_key};
 use crate::limits::{NAMES, QUERY, SEARCHED_BYTES, SEARCHED_FILES};
 use crate::list::{Kind, below};
 use crate::open::{Root, parts};
-use crate::secrets::kept_from_agents;
+use crate::secrets::{kept_from_agents, may_hold_secrets};
 
 /// A text that can be looked for. Capitals do not matter.
 #[derive(Clone, PartialEq, Eq)]
@@ -99,6 +99,15 @@ impl AgentFiles {
             paths,
             truncated: false,
         }
+    }
+
+    /// For somebody who is asked before such a file is shown, see
+    /// [`may_hold_secrets`]. Agents have a shorter list.
+    pub fn without_marked(mut self) -> Self {
+        let all = self.paths.len();
+        self.paths.retain(|path| !may_hold_secrets(path));
+        self.left_out += all - self.paths.len();
+        self
     }
 }
 

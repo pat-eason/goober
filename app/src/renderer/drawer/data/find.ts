@@ -7,6 +7,7 @@
 
 import type { FoundLine, FoundLines, MarkedText } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
+import { listen } from "../../nav/data/workspace.ts";
 import { Latest, type Outcome } from "../../search/data/latest.ts";
 import { call } from "../../shell/engine.ts";
 
@@ -65,6 +66,10 @@ export class Finder {
     this.#listeners.add(changed);
     return () => this.#listeners.delete(changed);
   };
+
+  get isWatched(): boolean {
+    return this.#listeners.size > 0;
+  }
 
   type(text: string): void {
     clearTimeout(this.#pause);
@@ -140,6 +145,17 @@ export class Finder {
 }
 
 const finders = new Map<string, Finder>();
+
+/**
+ * What was found in a project does not outlive it in the page. Which folders it had
+ * can be unknown by then, so all are forgotten that are not on the screen.
+ */
+const ENDS = ["project.closed", "project.purged"];
+listen((message) => {
+  if (message.push !== "event" || !ENDS.includes(message.kind)) return;
+  for (const [folder, finder] of finders)
+    if (!finder.isWatched) finders.delete(folder);
+});
 
 export function finderOf(folder: string): Finder {
   const finder =

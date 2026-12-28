@@ -987,7 +987,8 @@ while you look at it. So showing its files follows these rules:
   in one. A secret in a file with an ordinary name has no mark.
 - **Looking for a text in all files** leaves out the same as [for an
   agent](#agents-reading-files): what git ignores, what usually holds secrets, and what looks
-  like a key in any other file. Without a word from git there is no answer. What you look
+  like a key in any other file. It also leaves out every file that the app asks about first,
+  and says how many it left out. Without a word from git there is no answer. What you look
   for is written down nowhere.
 - **Characters that hide.** A text can hold characters that nobody sees, or that
   make it read in another order than a program does. There is one list of them,

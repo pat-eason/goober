@@ -2,8 +2,9 @@
 //!
 //! It is the search that agents have, and it leaves out the same: what git ignores,
 //! what usually holds secrets, other repositories, and keys in the middle of a text.
-//! So what it finds can stay on the screen for whoever stands behind the user. When
-//! git can't say which files it ignores, there is no answer.
+//! It also leaves out each file for which the app asks before it shows anything. So
+//! what it finds can stay on the screen for whoever stands behind the user. When git
+//! can't say which files it ignores, there is no answer.
 //!
 //! The lines go to the connection that asked. Neither they nor what was looked for
 //! are written down anywhere.
@@ -71,18 +72,21 @@ impl Files {
         let query = Query::new(&params.text).map_err(not_for)?;
         let found = self.find(&params.workspace_id).await?;
         let slow = |_| refused("files_timeout", "other searches took too long");
-        let place = timeout(WAIT, self.inner.searches.acquire()).await;
-        let _place = place.map_err(slow)?;
+        let place = Arc::clone(&self.inner.searches).acquire_owned();
+        let place = timeout(WAIT, place).await.map_err(slow)?;
         let provider = self.provider().ok_or_else(nobody_can_say)?;
         let listed = provider.surely_listed(&found.id, String::new()).await?;
         let (_waits, goes_on) = Waits::start(LONGEST);
         let (left_out, searched) = self
             .on_drive(move || {
+                // Until the drive is done, also when nobody waits any more.
+                let _place = place;
                 let root = found.open()?;
                 let files = match listed {
                     Some(listed) => AgentFiles::of(listed),
                     None => root.files_for_agents("", &goes_on)?,
-                };
+                }
+                .without_marked();
                 let searched = root.search_for_agents(&files, &query, MOST, &goes_on);
                 Ok((files.left_out, searched))
             })

@@ -3,7 +3,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { foundIn, notSearched } from "../words.ts";
 
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { Finder, isLine, markedIn, pickedText, rowsOf } = await import(
+let hear: (message: unknown) => void = () => {};
+vi.mock("../../nav/data/workspace.ts", () => ({
+  listen: (listener: typeof hear) => {
+    hear = listener;
+  },
+}));
+const { Finder, finderOf, isLine, markedIn, pickedText, rowsOf } = await import(
   "./find.ts"
 );
 
@@ -177,4 +183,17 @@ test("it says how much that is, and what is missing", () => {
   expect(notSearched(0)).toBeUndefined();
   expect(notSearched(1)).toMatch(/^1 file or folder wasn't searched\. It may/);
   expect(notSearched(2)).toMatch(/^2 files or folders weren't searched\. They/);
+});
+
+test("what was found is forgotten when a project ends, and not what is on screen", () => {
+  const [shown, other] = [finderOf("shown"), finderOf("other")];
+  const leave = shown.watch(() => {});
+  hear({ push: "event", kind: "project.renamed" });
+  expect(finderOf("other")).toBe(other);
+  hear({ push: "event", kind: "project.closed" });
+  expect(finderOf("other")).not.toBe(other);
+  expect(finderOf("shown")).toBe(shown);
+  leave();
+  hear({ push: "event", kind: "project.purged" });
+  expect(finderOf("shown")).not.toBe(shown);
 });

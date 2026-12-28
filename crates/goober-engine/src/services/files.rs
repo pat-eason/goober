@@ -78,7 +78,7 @@ struct Inner {
     database: Database,
     subscriptions: Subscriptions,
     places: Arc<Semaphore>,
-    searches: Semaphore,
+    searches: Arc<Semaphore>,
     ignored: Mutex<Option<Arc<dyn IgnoreProvider>>>,
     watches: Mutex<Watches>,
     /// Held while a watch begins or ends, so that these happen in the order in
@@ -144,7 +144,7 @@ impl Files {
                 database,
                 subscriptions,
                 places: Arc::new(Semaphore::new(AT_ONCE)),
-                searches: Semaphore::new(search::AT_ONCE),
+                searches: Arc::new(Semaphore::new(search::AT_ONCE)),
                 ignored: Mutex::default(),
                 watches: Mutex::default(),
                 turn: Turn::default(),

@@ -41,6 +41,12 @@ fn a_text_in_all_files() {
     write(&top.join(".gitignore"), "/dist\n");
     write(&top.join("dist/out.js"), "fee\n");
     write(&top.join(".env"), "FEE=1\n");
+    // The app asks before it shows these, and agents may read them.
+    write(&top.join(".env.example"), "FEE=\n");
+    write(
+        &top.join("src/credentials.rs"),
+        "let fee = \"swordfish\";\n",
+    );
     write(&scene.real.join("outside"), "fee\n");
     symlink(scene.real.join("outside"), top.join("link")).expect("a link");
     write(&top.join("other/fee.txt"), "fee\n");
@@ -57,8 +63,8 @@ fn a_text_in_all_files() {
         ]
     );
     assert_eq!(found["end"], "all");
-    // The file with the secrets and the other repository.
-    assert_eq!(found["left_out"], 2);
+    // Three files that can hold secrets, and the other repository.
+    assert_eq!(found["left_out"], 4);
     assert!(lines(&search(&mut scene, &ws, "no fee")).is_empty());
     // It is a text, and no pattern.
     assert!(lines(&search(&mut scene, &ws, "f.e")).is_empty());
