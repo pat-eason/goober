@@ -161,6 +161,7 @@ export function Start({
         label={{ id: heading }}
         hint="Describe the idea, or the thing that's bugging you"
         participants={participants}
+        project={project}
         lead={lead}
         send={send}
         busy={false}

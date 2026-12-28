@@ -7,6 +7,8 @@ import {
   memo,
   type ReactNode,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -18,6 +20,8 @@ import {
 import { Painter } from "../../highlight/painter.ts";
 import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
+import type { FindFile } from "../../terminal/emulator/view.ts";
+import { findPaths } from "../../terminal/input/paths.ts";
 import { type Code, copiedCode } from "./copied.ts";
 import { type Inline, type Link, textOf } from "./inline.ts";
 import { Address } from "./link.tsx";
@@ -31,6 +35,9 @@ export const Members = createContext<ReadonlySet<string>>(new Set());
  * copied. Where it can't, a link says where it leads.
  */
 export const Links = createContext(true);
+
+/** Finds the file that is named in it. Undefined where none can be opened. */
+export const Files = createContext<FindFile | undefined>(undefined);
 
 /** A text with its hidden characters shown as what they are. */
 export const Plain = ({ children }: { children: string }): ReactNode => {
@@ -227,11 +234,7 @@ function Piecewise({ of }: { of: Inline }): ReactNode {
     case "break":
       return <br />;
     case "code":
-      return (
-        <code className="code">
-          <Plain>{of.text}</Plain>
-        </code>
-      );
+      return <CodeView text={of.text} />;
     case "mention":
       return <Mention name={of.name} />;
     case "link":
@@ -248,6 +251,70 @@ function Piecewise({ of }: { of: Inline }): ReactNode {
       );
     }
   }
+}
+
+/** What an agent puts between backticks. A file of the project can be opened. */
+function CodeView({ text }: { text: string }) {
+  const code = (
+    <code className="code">
+      <Plain>{text}</Plain>
+    </code>
+  );
+  const find = useContext(Files);
+  const [named, more] = findPaths(text);
+  // All of it, so that what is pressed is what opens.
+  const isPath = more === undefined && named?.length === text.length;
+  if (find === undefined || !isPath) return code;
+  return (
+    <FileName path={named.path} line={named.line} find={find}>
+      {code}
+    </FileName>
+  );
+}
+
+/**
+ * It is looked for when it comes into sight, and again each time: a file can be
+ * written after somebody has named it.
+ */
+export function FileName({
+  path,
+  line,
+  find,
+  children,
+}: {
+  path: string;
+  line: number | undefined;
+  find: FindFile;
+  children: ReactNode;
+}) {
+  const place = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState<() => void>();
+  useEffect(() => {
+    let wanted = true;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+      find({ path, line }).then(
+        (open) => wanted && setOpen(() => open),
+        () => {},
+      );
+    });
+    if (place.current) seen.observe(place.current);
+    return () => {
+      wanted = false;
+      seen.disconnect();
+    };
+  }, [find, path, line]);
+  return (
+    <span className="named-file" ref={place}>
+      {open ? (
+        <button type="button" title="Open this file" onClick={open}>
+          {children}
+        </button>
+      ) : (
+        children
+      )}
+    </span>
+  );
 }
 
 function Mention({ name }: { name: string }) {

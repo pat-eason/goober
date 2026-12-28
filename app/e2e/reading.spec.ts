@@ -166,7 +166,7 @@ test("read_line_and_paths: what was read stands above the reply, and opens", asy
     { text: ["60 seconds."] },
   );
   const line = lines(page);
-  const button = line.getByRole("button");
+  const button = line.getByRole("button", { name: /^Read / });
   await expect(button).toHaveText("Read 4 files and 1 folder");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(line.locator("li")).toHaveCount(0);
@@ -490,4 +490,55 @@ test("reading_a11y_narrow: the question and the line fit a small window", async 
   await expect(lines(page).locator("li")).toBeVisible();
   expect(await fits()).toBe(true);
   expect(await violations(page)).toEqual([]);
+});
+
+test("a file that an agent names opens beside the conversation, at its line", async ({
+  ws,
+}) => {
+  const { session } = await shop(ws);
+  const { page } = ws;
+  const reply = await say(
+    ws,
+    session,
+    "Where are the waits?",
+    { asks: [read("src/deliver.ts"), folder("src")], usage: NEEDS },
+    {
+      text: [
+        "In `src/deliver.ts`, and `src/long.ts:700` calls them. `src/new.ts` is missing. Not `../../secret.ts`, `/etc/hosts`, `src` or `waits.length`.",
+      ],
+      usage: NEEDS,
+    },
+  );
+  const files = reply.locator(".text").getByRole("button");
+  // Only what is there, and in the project.
+  await expect(files).toHaveText(["src/deliver.ts", "src/long.ts:700"]);
+  expect(await violations(page)).toEqual([]);
+
+  await files.last().click();
+  const tab = (name: string) => page.getByRole("tab", { name });
+  await expect(tab("long.ts")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-wanted]")).toContainText("line 700");
+  await expect(page.locator("[data-wanted]")).toBeInViewport();
+  // What was said about it is still there to be read.
+  await expect(files.first()).toBeInViewport();
+
+  // The next one takes its place, also by a key.
+  await files.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(tab("deliver.ts")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("long.ts")).toHaveCount(0);
+
+  // Of what it has read, a file opens and a folder is only named.
+  await reply.getByRole("button", { name: /^Read 1 file/ }).click();
+  const read1 = reply.locator(".read-line li");
+  await expect(read1.getByRole("button")).toHaveText(["src/deliver.ts"]);
+
+  // Somebody writes the missing one, and it can be opened the next time it is seen.
+  await writeFile(join(ws.folders, "shop/src/new.ts"), "export {};\n");
+  await expect(async () => {
+    await ws.open("home");
+    await show(ws, session);
+    const all = ["src/deliver.ts", "src/long.ts:700", "src/new.ts"];
+    await expect(files).toHaveText(all, { timeout: 1_000 });
+  }).toPass();
 });

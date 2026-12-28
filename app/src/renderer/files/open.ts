@@ -22,20 +22,27 @@ export interface FileAt {
   path: string;
 }
 
+interface OpenFile {
+  keep?: boolean;
+  keyboard?: boolean;
+  beside?: string | undefined;
+}
+
 /** Counts what the user wanted to open. The last one is what they want to see. */
 let wishes = 0;
 
 /**
  * Show it, by itself or by what has changed in it. It takes the place of the
- * last one that was only looked at, unless the user wants to `keep` it. The
- * keyboard stays where it is without `keyboard`. Resolves to the id of the file,
- * or to nothing when the user has gone on to another one meanwhile.
+ * last one that was only looked at, unless the user wants to `keep` it. Without
+ * one it opens in the pane in use, or `beside` a tab. The keyboard stays where it
+ * is without `keyboard`. Resolves to the id of the file, or to nothing when the
+ * user has gone on to another one meanwhile.
  */
 export async function openFile(
   area: Area,
   { session, folder, path }: FileAt,
   view: FileView,
-  { keep = false, keyboard = false } = {},
+  { keep = false, keyboard = false, beside }: OpenFile = {},
 ): Promise<string | undefined> {
   const wish = ++wishes;
   const file = await call("work_layout.file_ref", {
@@ -48,7 +55,8 @@ export async function openFile(
   const { ref, folder_id } = file;
   await area.together(() => {
     const flags = { folder: folder_id, preview: !keep, view };
-    const stored = openTab("file", ref, "pane_in_use", {
+    const where = beside === undefined ? "pane_in_use" : { beside };
+    const stored = openTab("file", ref, where, {
       area,
       keyboard,
       flags,

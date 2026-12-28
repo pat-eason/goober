@@ -493,6 +493,29 @@
   border-radius: 4px;
 }
 
+/* It looks like the code that it is, with a line for what can be opened. */
+.named-file > button {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  user-select: text;
+  cursor: pointer;
+}
+
+.named-file > button > code {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+.named-file > button:hover > code {
+  text-decoration: underline;
+}
+
 .code-block {
   background: var(--color-well);
   border: var(--edge) solid var(--color-panel-edge);
@@ -787,16 +810,23 @@
   border-radius: var(--radius-card);
 }
 
-.mentions > [role="listbox"] {
+.mentions :is([role="listbox"], [role="group"]) {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.mentions > [role="listbox"] {
   min-height: 0;
   overflow-y: auto;
 }
 
 .mentions-help {
   padding: var(--space-1) 8px;
+}
+
+.mentions-group {
+  padding: var(--space-1) 8px 2px;
 }
 
 .mention-option {
@@ -810,6 +840,22 @@
 }
 
 .mention-option .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* As wide as the picture of an agent, so that all names begin at one place. */
+.mention-file {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  color: var(--color-ink-soft);
+}
+
+.mention-folder {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

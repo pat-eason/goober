@@ -128,6 +128,7 @@ export function FirstMessage({
           label={label}
           hint={hint}
           participants={all}
+          project={project}
           lead={lead}
           after={<UsingPlans participants={all} />}
           isHeld={need !== undefined && !limitsMissing}
