@@ -135,7 +135,8 @@ pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
     /// `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
     /// `documents_off`, `agent_changed` or the code of a provider's error for an
-    /// interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble).
+    /// interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble).
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -307,8 +308,8 @@ pub struct Question {
     /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
     /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble), one of the
-    /// codes for a ChatGPT plan, which begin with `chatgpt_`, or a code of the
+    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble), a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble), or a code of the
     /// Keychain. Of those `plan_usage_credits` asks for permission too.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost

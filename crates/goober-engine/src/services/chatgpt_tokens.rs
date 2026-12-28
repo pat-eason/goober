@@ -38,8 +38,8 @@ use goober_chatgpt_auth::{
     ACCOUNT, Account, AuthError, Ended, Endpoints, Entry, Known, NotRenewed, Over, Renewed, now,
 };
 use goober_protocol::chatgpt_tokens::{
-    ChatGptPlanEnabled, ChatGptWords, Revocation, SetChatGptPlan, SignInAgain, SignInOver,
-    SignedOut,
+    ChatGptPlanEnabled, ChatGptTrouble, ChatGptWords, Revocation, SetChatGptPlan, SignInAgain,
+    SignInOver, SignedOut,
 };
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_secrets::{Secret, SecretError};
@@ -263,16 +263,21 @@ pub enum NoAccess {
 }
 
 impl NoAccess {
+    /// What an agent is held back with then.
+    pub fn trouble(self) -> ChatGptTrouble {
+        match self {
+            Self::Off => ChatGptTrouble::ChatgptOff,
+            Self::SignedOut => ChatGptTrouble::ChatgptSignedOut,
+            Self::SignInAgain(_) => ChatGptTrouble::ChatgptSignInAgain,
+            Self::Unreachable => ChatGptTrouble::ChatgptUnreachable,
+            Self::Keychain => ChatGptTrouble::ChatgptKeychain,
+            Self::Trouble => ChatGptTrouble::ChatgptSettingUnread,
+        }
+    }
+
     /// Stable machine-readable code.
     pub fn code(self) -> &'static str {
-        match self {
-            Self::Off => "chatgpt_off",
-            Self::SignedOut => "chatgpt_signed_out",
-            Self::SignInAgain(_) => "chatgpt_sign_in_again",
-            Self::Unreachable => "chatgpt_unreachable",
-            Self::Keychain => "chatgpt_keychain",
-            Self::Trouble => "chatgpt_setting_unread",
-        }
+        self.trouble().as_str()
     }
 
     /// What the user reads.

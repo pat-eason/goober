@@ -258,7 +258,7 @@ What Goober does with this:
 | A 401 | One more try with a renewed token, and never a third |
 | Every other refusal, no connection, a time-out | One request, and no second one by itself |
 | The end of the connection before `response.completed` | The reply is interrupted. What is there stays |
-| The user signs out | A reply that is being written ends at once |
+| The user signs out, or somebody else signs in | A reply that is being written ends at once, and nothing that was meant for the first sign-in goes out with the next |
 | The user switches the plan off | A reply that is being written goes on to its end, and nothing new begins |
 | Another way to pay | Never. Agents on the plan wait for the user, also when there is a key for OpenAI |
 | The list of models | In OpenAI's order, only those with `visibility: "list"`. One without a `slug`, or with a `slug` that is no good as an id, is left out. One without a good `display_name` is shown by its id. None is the usual one. Goober asks for it only when the user opens the list in the app. Then it is kept in memory for the sign-in that it came with, given at once, and renewed in the background when the user opens it and it is over an hour old |

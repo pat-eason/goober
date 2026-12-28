@@ -11,15 +11,15 @@ pub(super) use real::Providers;
 use std::sync::{Arc, Mutex};
 
 use goober_chat::provider::{Address, BoxFuture, ChatGpt, ClaudePlan, LiteLlm, PlanModels};
-use goober_protocol::models::ListedModel;
+use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_secrets::Secret;
 use goober_store::Id;
 
 use super::claude_plan::PlanProgram;
 use super::lock;
-use super::till::{Held, InLine, NoList, Pass, PlanHeld, PlanRoute, Seat};
+use super::till::{Held, InLine, Pass, PlanHeld, PlanRoute, Seat};
 use crate::services::chatgpt_tokens::{ChatGptTokens, NoAccess};
-use crate::services::providers_chatgpt::{Lists, RequestSignIn, token};
+use crate::services::providers_chatgpt::{Lists, RequestSignIn, no_list, token};
 
 /// To the user's Claude plan, by their own program. There is no key on this way, and
 /// nobody looks for one.
@@ -115,19 +115,22 @@ impl PlanRoute for ChatGptRoute {
         })
     }
 
-    fn models(&self, today: i64, may_ask: bool) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
+    fn models(
+        &self,
+        today: i64,
+        may_ask: bool,
+    ) -> BoxFuture<'_, Result<Vec<ListedModel>, ModelsMissing>> {
         Box::pin(async move {
             let sign_in = self.tokens.sign_in().await;
-            let sign_in = sign_in.map_err(|why| NoList(why.code()))?;
+            let sign_in = sign_in.map_err(NoAccess::trouble)?;
             // Nothing leaves this Mac here, and no token is renewed.
             if !may_ask {
                 let known = self.lists.known(sign_in);
-                return known.ok_or(NoList("chatgpt_not_asked"));
+                return known.ok_or(ModelsMissing::ChatgptNotAsked);
             }
-            let openai = self.openai().ok_or(NoList("provider_unavailable"))?;
+            let openai = self.openai().ok_or(ModelsMissing::ChatgptFailed)?;
             let ask = ask_for_models(openai, self.tokens.clone());
-            let list = self.lists.get(sign_in, today, ask).await;
-            list.map_err(NoList)
+            self.lists.get(sign_in, today, ask).await
         })
     }
 }
@@ -136,12 +139,12 @@ impl PlanRoute for ChatGptRoute {
 async fn ask_for_models(
     openai: ChatGpt,
     tokens: ChatGptTokens,
-) -> Result<(u64, PlanModels), &'static str> {
-    let access = tokens.access().await.map_err(NoAccess::code)?;
+) -> Result<(u64, PlanModels), ModelsMissing> {
+    let access = tokens.access().await.map_err(NoAccess::trouble)?;
     let (sign_in, key) = (access.sign_in(), token(&access));
     let plan = openai.signed_in(RequestSignIn::new(tokens, access));
-    let list = plan.models(&key).await.map_err(|err| err.code())?;
-    Ok((sign_in, list))
+    let list = plan.models(&key).await;
+    Ok((sign_in, list.map_err(|err| no_list(&err))?))
 }
 
 /// The proxy at the address that was asked last. Its connections are of no use

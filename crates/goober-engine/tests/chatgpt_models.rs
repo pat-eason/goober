@@ -96,7 +96,7 @@ fn chatgpt_models_list() {
     stand.sign_out();
     assert_eq!(stand.ids(), Err("chatgpt_signed_out".to_owned()));
     stand.sign_in();
-    assert_eq!(stand.ids(), Err("interrupted".to_owned()));
+    assert_eq!(stand.ids(), Err("chatgpt_failed".to_owned()));
     stand.openai.go_away(false);
     stand
         .openai
@@ -193,7 +193,7 @@ fn chatgpt_models_say_why_there_are_none() {
             "chatgpt_not_eligible",
         ),
         (refuses(403, "something_new"), "chatgpt_unavailable"),
-        (refuses(500, "server_error"), "provider_failed"),
+        (refuses(500, "server_error"), "chatgpt_failed"),
     ] {
         let chatgpt::Reply::Status(status, body) = reply else {
             unreachable!("a refusal");
@@ -203,7 +203,7 @@ fn chatgpt_models_say_why_there_are_none() {
     }
     // What isn't a list is no empty one.
     stand.openai.models(200, json!({"data": [model("gpt-a")]}));
-    stand.ids().expect_err("nothing that is understood");
+    assert_eq!(stand.ids(), Err("chatgpt_failed".to_owned()));
     // Each of these was one request.
     assert_eq!(stand.openai.asked_for_models().len(), 4);
 }

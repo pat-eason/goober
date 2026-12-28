@@ -50,10 +50,25 @@ export type ListedModel = {
 export type ModelList = {
   models: Array<ListedModel>;
   /**
-   * Only for `chatgpt`, and only when there is no list: the code of why.
-   * `chatgpt_not_asked` when nobody has asked OpenAI yet, one of those that hold back
-   * an agent, such as `chatgpt_signed_out` or `plan_limits_not_set`, or that of an
-   * error of the request.
+   * Only for `chatgpt`, and only when there is no list: why.
    */
-  missing?: string;
+  missing?: ModelsMissing;
 };
+
+/**
+ * Why there is no list of the models on a ChatGPT plan. What an agent is held back
+ * with too has the same code there.
+ */
+export type ModelsMissing =
+  | "chatgpt_not_asked"
+  | "plan_limits_not_set"
+  | "chatgpt_off"
+  | "chatgpt_signed_out"
+  | "chatgpt_sign_in_again"
+  | "chatgpt_unreachable"
+  | "chatgpt_keychain"
+  | "chatgpt_setting_unread"
+  | "chatgpt_not_eligible"
+  | "chatgpt_not_allowed"
+  | "chatgpt_unavailable"
+  | "chatgpt_failed";
