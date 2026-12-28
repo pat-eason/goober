@@ -43,6 +43,32 @@ export function whoGetsIt(places: readonly ReadingPlace[]): string {
 export const whatItMeans = (places: readonly ReadingPlace[]): string =>
   `Agents in this project can read its files, but not change them. What they read is sent to ${whoGetsIt(places)}. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.`;
 
+/** Who is there just now, each with who gets it. Also true while nobody may read. */
+export const whoReads = (
+  agents: readonly { name: string; place: ReadingPlace }[],
+): string =>
+  `Agents here now: ${list.format(agents.map(({ name, place }) => `${name} (${placeWords(place)})`))}.`;
+
+/** The names of projects, but no more of them than somebody reads. */
+const some = (projects: readonly string[]): string =>
+  list.format(
+    projects.length > 2
+      ? [...projects.slice(0, 2), `${projects.length - 2} more`]
+      : projects,
+  );
+
+/**
+ * Somebody comes into projects whose files agents may read, with a provider that had
+ * nothing of them. The user said yes before that, so this is said wherever it happens,
+ * and only in these words.
+ */
+export const canAlsoRead = (
+  names: readonly string[],
+  projects: readonly string[],
+  place: ReadingPlace,
+): string =>
+  `${list.format(names)} can also read the files of ${some(projects)}. What ${names.length === 1 ? "it reads" : "they read"} goes to ${placeWords(place)}.`;
+
 export const ANSWERED = {
   // The user can be in another project before it is gone.
   yes: (project: string) => `Agents can read the files of ${project} now.`,

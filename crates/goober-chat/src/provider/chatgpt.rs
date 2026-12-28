@@ -10,8 +10,12 @@
 //! was any sign of the model. See [`Events::on_plan`].
 //!
 //! **Nothing is sent twice**, but for one other token after a 401, which says that
-//! OpenAI has done nothing. An agent has no tools here, and nothing that comes back
-//! is anything but text.
+//! OpenAI has done nothing. A request that is refused for its tools goes out once more
+//! without them, see [`Reply`](crate::call::Reply).
+//!
+//! **The tools are Goober's**, in the one form that OpenAI takes here: in a namespace.
+//! It has tools of its own that would run there. None of them is asked for, and a reply
+//! with a sign of one ends.
 
 use std::collections::VecDeque;
 use std::future::{Future, poll_fn};
@@ -30,6 +34,8 @@ use super::{
     StopReason, Usage,
 };
 use crate::context::Role;
+use crate::rounds::{Gathering, Phase, Refused, Round, Step, Thinking};
+use crate::tools::{self, Tool};
 
 /// Whoever keeps the user's sign-in, for one request. The token that the request
 /// begins with comes with the request, like a key.
@@ -218,6 +224,7 @@ impl<S: SignIn> ChatProvider for ChatGptPlan<S> {
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
         let body = body(request);
+        let events = Box::new(Events::new(request));
         Box::pin(async move {
             let mut over = self.sign_in.signed_out();
             let asking = async {
@@ -233,7 +240,7 @@ impl<S: SignIn> ChatProvider for ChatGptPlan<S> {
             let ended = |code| Err(ProviderError::ChatGpt(ChatGptFault::Ended(code)));
             let begun = begun.unwrap_or_else(ended)?;
             Ok(ChatStream(Source::SignedIn(Box::new(PlanStream {
-                reply: HttpStream::new(begun, Box::new(Events::default())),
+                reply: HttpStream::new(begun, events),
                 over,
                 has_ended: false,
             }))))
@@ -282,10 +289,13 @@ impl PlanStream {
     pub(super) fn on_plan(&self) -> bool {
         self.reply.on_plan()
     }
+
+    pub(super) fn may_have_begun(&self) -> bool {
+        self.reply.may_have_begun()
+    }
 }
 
-/// These five and no other. Most of what else there is OpenAI refuses here, and tools
-/// are not for an agent on this plan.
+/// These and no other. Most of what else there is OpenAI refuses here.
 #[derive(Serialize)]
 struct Body<'a> {
     model: &'a str,
@@ -294,46 +304,218 @@ struct Body<'a> {
     stream: bool,
     /// What other APIs have as a system message.
     instructions: String,
-    /// The whole conversation, every time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<[Namespace; 1]>,
+    /// Only sent to forbid them. Otherwise the model decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'static str>,
+    /// The whole conversation, every time, and what the reply has so far.
     input: Vec<Item<'a>>,
 }
 
+/// Goober's tools, by a name that they are called with as well.
+const NAMESPACE: &str = "goober";
+
+/// OpenAI takes functions for a plan only like this.
 #[derive(Serialize)]
-struct Item<'a> {
-    role: &'static str,
-    content: &'a str,
+struct Namespace {
+    r#type: &'static str,
+    name: &'static str,
+    description: &'static str,
+    tools: Vec<Function>,
+}
+
+#[derive(Serialize)]
+struct Function {
+    /// The only kind that runs here and not at OpenAI.
+    r#type: &'static str,
+    name: &'static str,
+    description: &'static str,
+    parameters: Value,
+    /// OpenAI changes the parameters otherwise, so that none can be left out.
+    strict: bool,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Item<'a> {
+    Text {
+        role: &'static str,
+        content: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        phase: Option<&'static str>,
+    },
+    /// What the model thought, which only OpenAI can read. It wants that back with the
+    /// calls that came of it.
+    Thought {
+        r#type: &'static str,
+        id: &'a str,
+        /// Nobody has asked for one.
+        summary: [(); 0],
+        encrypted_content: &'a str,
+    },
+    Call {
+        r#type: &'static str,
+        call_id: &'a str,
+        namespace: &'static str,
+        name: &'static str,
+        /// JSON in a text.
+        arguments: String,
+    },
+    Answer {
+        r#type: &'static str,
+        call_id: &'a str,
+        output: &'a str,
+    },
+}
+
+impl<'a> Item<'a> {
+    fn text(role: &'static str, content: &'a str) -> Self {
+        Self::Text {
+            role,
+            content,
+            phase: None,
+        }
+    }
+
+    /// What the model wrote, in its order, and then what each call brought.
+    fn of(round: &'a Round) -> impl Iterator<Item = Self> {
+        let wrote = round.steps().iter().filter_map(|step| {
+            Some(match step {
+                Step::Text(text, phase) => Self::Text {
+                    role: "assistant",
+                    content: text,
+                    phase: phase.map(Phase::as_str),
+                },
+                Step::Thinking(Thinking::Named { id, data }) => Self::Thought {
+                    r#type: "reasoning",
+                    id,
+                    summary: [],
+                    encrypted_content: data,
+                },
+                // Of other formats, and never read here.
+                Step::Thinking(_) => return None,
+                Step::Call(call) => Self::Call {
+                    r#type: "function_call",
+                    call_id: &call.id,
+                    namespace: NAMESPACE,
+                    name: call.tool.name(),
+                    arguments: call.arguments().to_string(),
+                },
+            })
+        });
+        wrote.chain(round.calls().map(|(call, answer)| Self::Answer {
+            r#type: "function_call_output",
+            call_id: &call.id,
+            output: &answer.text,
+        }))
+    }
 }
 
 fn body(request: &ProviderRequest) -> Vec<u8> {
-    let input = request.blocks.iter().map(|block| Item {
-        role: match block.role {
+    let told = request.is_last().then(tools::last);
+    let conversation = request.blocks.iter().map(|block| {
+        let role = match block.role {
             Role::User => "user",
             Role::Assistant => "assistant",
-        },
-        content: &block.text,
+        };
+        Item::text(role, &block.text)
     });
+    let rounds = request.rounds.iter().flat_map(Item::of);
+    let last = told.as_deref().map(|text| Item::text("user", text));
+    let function = |(name, description, parameters)| Function {
+        r#type: "function",
+        name,
+        description,
+        parameters,
+        strict: false,
+    };
     let body = Body {
         model: &request.model,
         store: false,
         stream: true,
         instructions: request.system.join("\n\n"),
-        input: input.collect(),
+        tools: request.tools.map(|offer| {
+            [Namespace {
+                r#type: "namespace",
+                name: NAMESPACE,
+                description: "What the app that this conversation is in can do for you.",
+                tools: offer.set.definitions().map(function).collect(),
+            }]
+        }),
+        tool_choice: request.is_last().then_some("none"),
+        input: conversation.chain(rounds).chain(last).collect(),
     };
     // Text and numbers in plain structs always have a JSON form.
     serde_json::to_vec(&body).unwrap_or_default()
 }
 
 /// The state of one reply.
-#[derive(Default)]
 struct Events {
     /// Something shows that the model is at work, or could be.
     may_have_begun: bool,
     /// OpenAI has said that there is no usage left for this.
     is_used_up: bool,
     has_refused: bool,
+    /// The request had tools.
+    has_tools: bool,
+    gathering: Gathering,
+    /// The call that is being written. They come one after the other.
+    call: Option<usize>,
 }
 
 impl Events {
+    fn new(request: &ProviderRequest) -> Self {
+        Self {
+            may_have_begun: false,
+            is_used_up: false,
+            has_refused: false,
+            has_tools: request.tools.is_some(),
+            gathering: Gathering::for_request(request, true),
+            call: None,
+        }
+    }
+
+    /// The beginning or the end of one part of the answer. At its end all of it is
+    /// there once more, and only that is taken: what comes before can have less.
+    fn item(&mut self, item: &Value, is_whole: bool) -> Result<(), Refused> {
+        let text = |name| item.get(name).and_then(Value::as_str).unwrap_or_default();
+        match (text("type"), is_whole) {
+            ("message", false) => self.gathering.close(),
+            ("message", true) => self.gathering.phase(Phase::of(text("phase"))),
+            ("reasoning", false) => {}
+            ("reasoning", true) => {
+                let data = text("encrypted_content");
+                self.gathering.named(text("id"), data)?;
+            }
+            ("function_call", _) if self.has_tools => {
+                // One of another namespace is none of ours, whatever its name is.
+                let is_ours = ["", NAMESPACE].contains(&text("namespace"));
+                let name = if is_ours { text("name") } else { "" };
+                if !is_whole {
+                    // If there was another one, it stays without its end, and nothing
+                    // comes of any of them.
+                    self.call = Some(self.gathering.call(name)?);
+                    return Ok(());
+                }
+                let at = self.call.take().ok_or(Refused)?;
+                let begun = self.gathering.tool_of(at).map(Tool::name);
+                if begun.is_some_and(|it| it != name) {
+                    return Err(Refused);
+                }
+                self.gathering.id(at, text("call_id"))?;
+                self.gathering.arguments(at, text("arguments"))?;
+                if text("status") != "incomplete" {
+                    self.gathering.complete(at);
+                }
+            }
+            // A call by a model that was given no tools, or something that ran at
+            // OpenAI. Nobody has asked for either.
+            _ => return Err(Refused),
+        }
+        Ok(())
+    }
+
     /// Look for a sign of the model, in every event and before anything else. What
     /// nobody here knows is one as well.
     fn watch(&mut self, kind: &str, event: &Value) {
@@ -383,23 +565,24 @@ impl Decoder for Events {
                     .get("delta")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if !text.is_empty() {
-                    self.has_refused |= kind == "response.refusal.delta";
-                    out.push_back(Chunk::Text(text.to_owned()));
+                if text.is_empty() {
+                    return;
                 }
+                self.has_refused |= kind == "response.refusal.delta";
+                out.push_back(match self.gathering.text(text) {
+                    Ok(()) => Chunk::Text(text.to_owned()),
+                    Err(refused) => refused.into(),
+                });
             }
             "response.output_item.added" | "response.output_item.done" => {
-                let kind = event.pointer("/item/type").and_then(Value::as_str);
-                // It was given no tools. So a call is none of ours, and what a tool of
-                // OpenAI's brings is nothing that anybody has asked for.
-                if !matches!(kind, Some("message" | "reasoning")) {
-                    out.push_back(Chunk::Error(ProviderError::BadResponse));
-                }
+                let item = event.get("item").unwrap_or(&Value::Null);
+                let is_whole = kind == "response.output_item.done";
+                out.extend(self.item(item, is_whole).err().map(Chunk::from));
             }
             // The one end that is a success.
             "response.completed" => {
                 out.extend(usage());
-                out.push_back(Chunk::Done(match self.has_refused {
+                out.extend(self.gathering.end(match self.has_refused {
                     true => StopReason::Refusal,
                     false => StopReason::EndTurn,
                 }));
@@ -436,6 +619,10 @@ impl Decoder for Events {
 
     fn end(&mut self, out: &mut VecDeque<Chunk>) {
         out.push_back(Chunk::Error(ProviderError::Interrupted));
+    }
+
+    fn may_have_begun(&self) -> bool {
+        self.may_have_begun
     }
 
     /// It begins as not known. The plan has turned this away, and nothing in any event
@@ -501,6 +688,11 @@ pub(super) fn refusal(status: u16, retry_after: Option<Duration>, body: &Value) 
     match (status, Cause::of(body)) {
         (300..=399, _) => ProviderError::Redirected { status },
         (413, _) | (400..=499, Some(Cause::ContextFull)) => ProviderError::ContextFull,
+        // By the name of what it doesn't take, which is `tools[0]` for example.
+        (400, _) if text_of(error, "param").starts_with("tool") => {
+            note_unknown(status, error);
+            ProviderError::ChatGpt(ChatGptFault::Unsupported)
+        }
         (408, _) => ProviderError::TimedOut,
         // Not when a code says that it is about money: waiting doesn't help then.
         (429, cause) if cause != Some(Cause::Billing) => ProviderError::RateLimited { retry_after },
@@ -530,11 +722,17 @@ fn in_stream(error: &Value) -> ProviderError {
     }
 }
 
+fn text_of<'a>(error: &'a Value, name: &str) -> &'a str {
+    error.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
 /// The one place where a word of OpenAI's own is kept, so that somebody can find out
 /// what has changed. The user reads a sentence of ours.
 fn note_unknown(status: u16, error: &Value) {
-    let text = |name| plain(error.get(name).and_then(Value::as_str).unwrap_or_default());
-    let (code, param) = (text("code"), text("param"));
+    let (code, param) = (
+        plain(text_of(error, "code")),
+        plain(text_of(error, "param")),
+    );
     tracing::warn!(
         status,
         code,

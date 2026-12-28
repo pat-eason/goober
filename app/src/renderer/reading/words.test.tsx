@@ -2,8 +2,16 @@ import type { FileRead, ReadingPlace } from "@goober/protocol";
 import { expect, test, vi } from "vitest";
 
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { linesWords, pathWords, readWords, whatItMeans, whoGetsIt, whyNot } =
-  await import("./words.ts");
+const {
+  canAlsoRead,
+  linesWords,
+  pathWords,
+  readWords,
+  whatItMeans,
+  whoGetsIt,
+  whoReads,
+  whyNot,
+} = await import("./words.ts");
 
 const at = (provider: string, address: string | null = null) =>
   ({ provider, address }) as ReadingPlace;
@@ -22,6 +30,28 @@ test("true_sentences: who gets it is said by name, and a proxy by its address", 
   expect(whatItMeans([at("openai")])).toBe(
     "Agents in this project can read its files, but not change them. What they read is sent to OpenAI. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.",
   );
+});
+
+test("somebody new is named with the projects and the company, but not more than two projects", () => {
+  expect(canAlsoRead(["Sol"], ["Pond"], at("chatgpt"))).toBe(
+    "Sol can also read the files of Pond. What it reads goes to OpenAI.",
+  );
+  expect(canAlsoRead(["Sol", "Finch"], ["Pond", "Harbor"], at("openai"))).toBe(
+    "Sol and Finch can also read the files of Pond and Harbor. What they read goes to OpenAI.",
+  );
+  const five = ["Pond", "Harbor", "Mill", "Shop", "Yard"];
+  expect(canAlsoRead(["Sol"], five, at("claude_plan"))).toBe(
+    "Sol can also read the files of Pond, Harbor, and 3 more. What it reads goes to Anthropic.",
+  );
+});
+
+test("the settings name each agent with its company", () => {
+  expect(
+    whoReads([
+      { name: "Margo", place: at("claude_plan") },
+      { name: "Sol", place: at("chatgpt") },
+    ]),
+  ).toBe("Agents here now: Margo (Anthropic) and Sol (OpenAI).");
 });
 
 test("what was read is counted in words", () => {

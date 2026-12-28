@@ -556,7 +556,8 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
   await expect(main(page)).toContainText(
     `You don't use that plan here now. So ${MARGO} can't answer.`,
   );
-  await expect(main(page)).toContainText(`${MARGO} can't read files yet.`);
+  // It has the same tools there as with a key.
+  await expect(main(page)).not.toContainText("can't read files");
   await expect(main(page)).not.toContainText("$");
   await expect(main(page).getByText(/price/i)).toHaveCount(0);
 
@@ -647,15 +648,7 @@ test("session_label: who answers on a plan, and who has a key", async ({
     "href",
     "https://claude.ai/settings/usage",
   );
-  // Said once, and not again after that.
-  const note = page.locator('[data-bar="cant-read"]');
-  await expect(note).toContainText(`${MARGO} can't read files yet.`);
-  await note.getByRole("button", { name: "Got it" }).click();
-  await expect(note).toHaveCount(0);
-  await ws.open("home");
-  await ws.open("projects", "session", session);
-  await expect(field(page)).toBeVisible();
-  await expect(note).toHaveCount(0);
+  await expect(main(page)).not.toContainText("can't read files");
 });
 
 test("plan_question: signing in elsewhere is seen, said once, and not looked for while hidden", async ({
@@ -719,45 +712,6 @@ test("plan_question: from the session to the sign-in, and back to it", async ({
   await expect(back).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(bar(page)).toContainText(`${MARGO} can answer now.`);
-});
-
-test("plan_got_it: after a notice is closed, the keyboard is in the field", async ({
-  ws,
-}) => {
-  const { page } = ws;
-  const { session, project } = await onPlan(ws);
-  const notice = page.locator('[data-bar="cant-read"]');
-  const gotIt = notice.getByRole("button", { name: "Got it" });
-  /** Each session says it once. */
-  const begin = async (id: string) => {
-    await ws.open("projects", "session", id);
-    await expect(notice).toContainText("can't read files yet");
-    await expect(field(page)).toBeFocused();
-  };
-  const another = async (title: string) =>
-    (await ws.call("session.create", { project_id: project, title })).id;
-  /** Nobody clicks into it, and what is typed next arrives. */
-  const goesOn = async (text: string) => {
-    await expect(notice).toHaveCount(0);
-    await expect(field(page)).toBeFocused();
-    await page.keyboard.type(text);
-    await expect(field(page)).toHaveValue(text);
-  };
-  await begin(session);
-  await gotIt.click();
-  await goesOn("With the mouse.");
-
-  await begin(await another("With keys only"));
-  await page.keyboard.press("Shift+Tab");
-  await expect(gotIt).toBeFocused();
-  await page.keyboard.press("Enter");
-  await goesOn("With Return.");
-
-  await begin(await another("With Escape"));
-  await page.keyboard.press("Shift+Tab");
-  await expect(gotIt).toBeFocused();
-  await page.keyboard.press("Escape");
-  await goesOn("With Escape.");
 });
 
 test("plan_used_up: until when, two ways, and never a key by itself", async ({

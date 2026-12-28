@@ -13,7 +13,7 @@ pub fn init() -> Value {
     json!({
         "type": "system", "subtype": "init", "apiKeySource": "none", "tools": [],
         "mcp_servers": [], "plugins": [], "slash_commands": ["compact"],
-        "agents": ["general-purpose"], "model": "claude-opus-5-6",
+        "agents": ["general-purpose"], "model": "claude-opus-5-6", "permissionMode": "dontAsk",
         "claude_code_version": "2.1.358", "cwd": "/somewhere", "session_id": "s",
     })
 }
@@ -25,7 +25,7 @@ pub fn init_with(name: &str, value: Value) -> Value {
     said
 }
 
-fn event(event: Value) -> Value {
+pub fn event(event: Value) -> Value {
     json!({"type": "stream_event", "event": event, "parent_tool_use_id": null, "session_id": "s"})
 }
 

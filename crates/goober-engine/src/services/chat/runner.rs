@@ -301,6 +301,33 @@ impl Chat {
         within: &Within<'_>,
         question: &Question,
     ) -> Result<(), StoreError> {
+        let nothing = [
+            ("question_files", 0i64.into()),
+            ("question_answer", Value::NULL),
+        ];
+        self.still_open(within, question, "burst.let_go", nothing.into())
+            .await
+    }
+
+    /// The reply that it was about is over, so nobody has to answer any more.
+    pub(super) async fn withdraw(
+        &self,
+        within: &Within<'_>,
+        question: &Question,
+    ) -> Result<(), StoreError> {
+        self.still_open(within, question, "burst.withdrawn", running())
+            .await
+    }
+
+    /// Change a burst whose question is open. When it was answered just now, that
+    /// counts and nothing is changed.
+    async fn still_open(
+        &self,
+        within: &Within<'_>,
+        question: &Question,
+        kind: &'static str,
+        change: Vec<(&'static str, Value)>,
+    ) -> Result<(), StoreError> {
         let (place, burst) = (within.place.clone(), within.burst.clone());
         let seq = question.seq;
         let job = move |tx: &mut WriteTx<'_>| {
@@ -310,20 +337,15 @@ impl Chat {
                 |_| Ok(()),
             )?;
             if open.is_none() {
-                // Answered just now.
                 return Ok(());
             }
-            let nothing = [
-                ("question_files", 0i64.into()),
-                ("question_answer", Value::NULL),
-            ];
-            let event = NewEvent::new(Actor::System, "burst.let_go", "burst", &burst)
+            let event = NewEvent::new(Actor::System, kind, "burst", &burst)
                 .data("session_id", &place.session)
                 .data("thread_id", place.thread.as_ref())
                 .row(RowChange::update(
                     "burst",
                     [("id", (&burst).into())],
-                    nothing,
+                    change,
                 ));
             tx.append(event).map(drop)
         };
@@ -533,12 +555,15 @@ fn close(
         ));
     }
     let place = Place::stored(&session, thread.as_deref())?;
-    let running = std::iter::once(("state", "running".into())).chain(no_question());
     tx.append(
         NewEvent::new(actor, kind, "burst", burst)
             .data("session_id", &place.session)
             .data("thread_id", place.thread.as_ref())
-            .row(RowChange::update("burst", [("id", burst.into())], running)),
+            .row(RowChange::update(
+                "burst",
+                [("id", burst.into())],
+                running(),
+            )),
     )?;
     messages::one_burst(tx, burst)
 }
@@ -701,6 +726,12 @@ fn no_question() -> impl Iterator<Item = (&'static str, Value)> {
     ]
     .into_iter()
     .map(|column| (column, Value::NULL))
+}
+
+/// A burst that goes on after a question.
+fn running() -> Vec<(&'static str, Value)> {
+    let state = ("state", "running".into());
+    std::iter::once(state).chain(no_question()).collect()
 }
 
 /// The end of a burst. What it was waiting for does not matter any more.

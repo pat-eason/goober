@@ -15,12 +15,21 @@ use crate::provider::{PlanFault, StopReason, Usage};
 use crate::spend::{Ledger, Limit, Limits, PlanLimits};
 use crate::testing::{agent, says, user, viewer};
 
+/// A reply that uses Goober's tools.
+#[cfg(test)]
+mod channel_tests;
+
 /// What became of one start.
 #[derive(Debug, Default)]
 struct Log {
     orders: Vec<Order>,
     said: Vec<String>,
+    /// Each time that it began or stopped to wait for Goober.
+    waits: Vec<bool>,
+    /// A test lets it go on.
+    is_later: bool,
     closed: usize,
+    /// So many that nobody has any more. That is how a program is ended.
     ended: usize,
     learned: Vec<News>,
     /// Another reply has shown that credits pay.
@@ -52,13 +61,18 @@ impl Launcher for Script {
     }
 }
 
-/// This is how a program is ended.
+impl Log {
+    /// Every program that was started was ended.
+    fn is_gone(&self) -> bool {
+        self.ended == self.orders.len()
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
-        // Not a second panic when a test has failed.
-        if let Ok(mut log) = self.log.lock() {
-            log.ended += 1;
-        }
+        // Also after a test has failed while it looked at this.
+        let log = self.log.lock();
+        log.unwrap_or_else(PoisonError::into_inner).ended += 1;
     }
 }
 
@@ -81,6 +95,14 @@ impl Talk for Running {
 
     fn say(&mut self, line: String) {
         self.log.lock().expect("free").said.push(line);
+    }
+
+    fn waits(&mut self) {
+        panic!("it has nothing to wait for");
+    }
+
+    fn goes_on(&mut self) -> Result<(), ProviderError> {
+        panic!("nor did it wait");
     }
 
     fn close(&mut self) {
@@ -108,7 +130,7 @@ fn init() -> Value {
     json!({
         "type": "system", "subtype": "init", "apiKeySource": "none", "tools": [],
         "mcp_servers": [], "plugins": [], "slash_commands": ["compact"],
-        "agents": ["general-purpose"], "model": "claude-opus-5-6",
+        "agents": ["general-purpose"], "model": "claude-opus-5-6", "permissionMode": "dontAsk",
         "claude_code_version": "2.1.358", "cwd": "/canary-folder", "session_id": "s",
     })
 }
@@ -257,7 +279,7 @@ async fn read(
     }
     if end.is_some() {
         let log = log.lock().expect("free");
-        assert_eq!(log.ended, log.orders.len(), "it goes on after the end");
+        assert!(log.is_gone(), "it goes on after the end");
     }
     let settlement = reply.finish();
     drop(provider);
@@ -430,6 +452,10 @@ async fn what_the_program_says_it_has_is_nothing() {
         with("mcp_servers", server),
         with("mcp_servers", Value::Null),
         with("plugins", json!([{"name": "canary", "path": "/x"}])),
+        // It runs in another mode than the one that it was started in.
+        with("permissionMode", json!("bypassPermissions")),
+        with("permissionMode", json!("default")),
+        with("permissionMode", Value::Null),
         json!({"type": "system", "subtype": "hook_started", "hook_name": "canary"}),
         json!({"type": "system", "subtype": "hook_response"}),
     ] {
@@ -448,6 +474,15 @@ async fn what_the_program_says_it_has_is_nothing() {
     );
     let told = after(all).await;
     assert_eq!(told.error(), ProviderError::Plan(PlanFault::NotClean));
+
+    // Another version may say less about itself.
+    let mut first = init();
+    let said = first.as_object_mut().expect("one");
+    assert!(said.remove("permissionMode").is_some() && said.remove("plugins").is_some());
+    let mut all = good();
+    all[0] = line(&first);
+    let told = after(all).await;
+    assert_eq!(told.end, Ok(StopReason::EndTurn));
 }
 
 /// Only a finished answer of the model is what the agent said.
@@ -674,6 +709,58 @@ async fn its_own_words_become_a_code() {
     end["subtype"] = json!("error_max_turns");
     all.push(line(&end));
     assert_eq!(after(all).await.error(), ProviderError::BadResponse);
+}
+
+/// The program sees that the conversation is too long and asks nobody, or the company
+/// says so. There is a code for that, and nothing else means it.
+#[tokio::test]
+async fn a_conversation_that_is_too_long() {
+    let own = |code: Option<&str>| {
+        let mut message = whole("Prompt is too long");
+        message["message"]["model"] = json!("<synthetic>");
+        message["message"]["stop_reason"] = json!("stop_sequence");
+        message["error"] = json!("invalid_request");
+        message["is_api_error_message"] = json!(true);
+        if let Some(code) = code {
+            message["api_error"] = json!(code);
+        }
+        message
+    };
+    let failed = |code: Option<&str>, status: Value| {
+        let mut message = result();
+        message["is_error"] = json!(true);
+        message["result"] = json!("Prompt is too long");
+        message["api_error_status"] = status;
+        message["terminal_reason"] = json!("blocking_limit");
+        if let Some(code) = code {
+            message["api_error"] = json!(code);
+        }
+        message
+    };
+    let code = Some("prompt_too_long");
+    for (own, failed) in [
+        (own(code), failed(code, Value::Null)),
+        (own(code), failed(code, json!(400))),
+        (own(code), failed(None, Value::Null)),
+        (own(None), failed(code, json!(413))),
+    ] {
+        let told = after(lines([init(), own, failed])).await;
+        assert_eq!(told.error(), ProviderError::ContextFull);
+        assert_eq!((told.text.as_str(), told.counted), ("", 0));
+        assert!(!told.settlement.billed, "nobody has read it");
+    }
+    // The model had begun, although there is no text and no number yet.
+    let begins = event(json!({"type": "message_start", "message": {"id": "m"}}));
+    let all = [init(), begins, own(code), failed(code, Value::Null)];
+    let told = after(lines(all)).await;
+    assert_eq!(told.error(), ProviderError::ContextFull);
+    assert!(told.settlement.billed, "that is paid for");
+    // The same words with another code, or with none.
+    for code in [None, Some("canary")] {
+        let own = own(code);
+        let told = after(lines([init(), own, failed(code, Value::Null)])).await;
+        assert_eq!(told.error(), ProviderError::Rejected { status: 400 });
+    }
 }
 
 #[tokio::test]
@@ -1029,6 +1116,7 @@ async fn what_is_new_is_skipped() {
         json!({"type": "canary"}),
         json!({"type": "system", "subtype": "status", "status": "requesting"}),
         json!({"type": "system", "subtype": "api_retry", "attempt": 1}),
+        json!({"type": "system", "subtype": "ui_invalidate"}),
         json!({"type": "user", "message": {"content": "Hello"}}),
         event(json!({"type": "ping"})),
         json!([]),
@@ -1072,6 +1160,9 @@ async fn a_model_is_one_word() {
 #[test]
 fn codes_of_faults_are_their_own() {
     let codes: std::collections::BTreeSet<_> = PlanFault::ALL.iter().map(|it| it.code()).collect();
-    assert_eq!(codes.len(), PlanFault::ALL.len());
+    // These two are the same for the user, and not for the books.
+    assert_eq!(PlanFault::Unfit.code(), PlanFault::Strange.code());
+    assert!(PlanFault::Unfit.is_unread() && !PlanFault::Strange.is_unread());
+    assert_eq!(codes.len(), PlanFault::ALL.len() - 1);
     assert!(codes.iter().all(|code| code.starts_with("plan_")));
 }

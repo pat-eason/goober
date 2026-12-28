@@ -1,17 +1,13 @@
 // What a session says about agents who answer with a plan of the user's: that they
-// do, where the plan shows its own usage, and what such an agent can't do yet.
-// Somebody with a key says nothing of this, because their replies have a price.
+// do, and where the plan shows its own usage. Somebody with a key says nothing of
+// this, because their replies have a price. And who can't read files, whoever pays.
 
 import { useSyncExternalStore } from "react";
 import { plainName } from "../identifiers/names.tsx";
-import {
-  CANT_READ,
-  isUsedUpWords,
-  USAGE_PAGES,
-} from "../providers/place-words.ts";
+import { isUsedUpWords, USAGE_PAGES } from "../providers/place-words.ts";
 import { cantRead } from "../reading/words.ts";
 import { Button } from "../settings/parts/parts.tsx";
-import { isPlan, PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
+import { PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
 import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation } from "./data/conversation.ts";
@@ -129,11 +125,7 @@ export function useCantRead(
   refusing: ReadonlySet<string>,
 ): readonly Participant[] {
   const isKnown = useSyncExternalStore(watch, () => read.has(session));
-  return isKnown
-    ? []
-    : participants.filter(
-        ({ id, agent }) => isPlan(agent.provider) || refusing.has(id),
-      );
+  return isKnown ? [] : participants.filter(({ id }) => refusing.has(id));
 }
 
 export function CantReadNotice({
@@ -144,18 +136,9 @@ export function CantReadNotice({
   who: readonly Participant[];
 }) {
   const close = () => wasRead(session);
-  const onPlans = who.filter(({ agent }) => isPlan(agent.provider));
-  const refusing = who.filter((each) => !onPlans.includes(each));
   return (
     <Bar kind="cant-read" close={close}>
-      <p>
-        {[
-          onPlans.length > 0 && CANT_READ(names.format(onPlans.map(nameOf))),
-          ...refusing.map((each) => cantRead(nameOf(each))),
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      </p>
+      <p>{who.map((each) => cantRead(nameOf(each))).join(" ")}</p>
       <div className="buttons">
         <Button weight="quiet" onClick={close}>
           Got it

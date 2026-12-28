@@ -521,3 +521,13 @@ a.row > .icon {
   min-width: 12ch;
   overflow-wrap: anywhere;
 }
+
+/* It would be a tall column beside its buttons, so they go below it. */
+.toast[data-long] {
+  justify-content: flex-end;
+  padding-block-start: var(--space-2);
+}
+
+.toast[data-long] p {
+  flex-basis: 100%;
+}

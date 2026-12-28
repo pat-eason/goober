@@ -1,0 +1,24 @@
+/* Who that is by name, on a line of its own below what a yes means. */
+.reading-who {
+  display: block;
+}
+
+/* What OpenAI may do with what is read. Each line is full before the next begins, also
+   when the link comes after it. */
+.may-train {
+  text-wrap: wrap;
+}
+
+.may-train a {
+  white-space: nowrap;
+}
+
+/* Below the switch, and in line with its words. */
+.row > .may-train {
+  flex: 1 0 100%;
+  padding-inline-start: 30px;
+}
+
+.bar-text > .may-train {
+  margin-block-start: var(--space-1);
+}
