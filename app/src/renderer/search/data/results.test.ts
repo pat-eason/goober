@@ -10,6 +10,7 @@ import { describe, expect, test } from "vitest";
 import type { AgentEntry } from "../../nav/data/workspace.ts";
 import {
   arrange,
+  ENGINE_KINDS,
   type Entry,
   firstOf,
   type Kind,
@@ -157,6 +158,29 @@ describe("search_results_grouping", () => {
       expect(firstOf(list(typed, { results: found }))?.key, typed).toBe(
         "action new-project",
       );
+  });
+
+  test("a plan stands with what the user named, before what was said", () => {
+    const found = results({
+      plan_document: [
+        hit("d1", { title: plain("Pay page"), session_id: "s1" }),
+        hit("d2", { title: plain("Rollout"), excerpt: plain("They pay.") }),
+      ],
+      session: [titled("s1", "Pay page")],
+      message: [said("m1", "pay")],
+    });
+    // One with the title that was typed is no better than its session.
+    expect(keys(list("pay", { results: found }))).toEqual([
+      ["best", "session s1"],
+      ["plan_document", "plan_document d1", "plan_document d2"],
+      ["message", "message m1"],
+    ]);
+    const only: Kind = "plan_document";
+    expect(keys(list("pay", { results: found, only }))).toEqual([
+      ["plan_document", "plan_document d1", "plan_document d2"],
+    ]);
+    // The engine leaves out what nobody asks for.
+    expect(ENGINE_KINDS).toContain("plan_document");
   });
 
   test("the order inside of a kind is the one of the engine", () => {

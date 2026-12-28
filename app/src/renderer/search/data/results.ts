@@ -22,18 +22,15 @@ import {
 } from "./known.ts";
 import { Searchable, typedWords } from "./words.ts";
 
-// Once a screen opens plan documents, take them in here, in KINDS and in ORDER.
-/** What the engine finds and this can show. */
-export type EngineKind = Exclude<SearchKind, "plan_document">;
-
 /** What there is a tab for. */
-export type Kind = EngineKind | "setting";
+export type Kind = SearchKind | "setting";
 
 /** In the order of the tabs. */
 export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
   { id: "session", label: "Sessions", one: "session" },
   { id: "message", label: "Messages", one: "message" },
   { id: "thread", label: "Threads", one: "thread" },
+  { id: "plan_document", label: "Plans", one: "plan" },
   { id: "project", label: "Projects", one: "project" },
   { id: "channel", label: "Channels", one: "channel" },
   { id: "agent", label: "Agents", one: "agent" },
@@ -42,10 +39,10 @@ export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
 ];
 
 /**
- * What the engine is asked for. It can know kinds that this has no row for, and
- * those would be missing in the list and in how many there are.
+ * What the engine is asked for. A newer one can know kinds that this has no row
+ * for, and those would be missing in the list and in how many there are.
  */
-export const ENGINE_KINDS: readonly EngineKind[] = KINDS.flatMap(({ id }) =>
+export const ENGINE_KINDS: readonly SearchKind[] = KINDS.flatMap(({ id }) =>
   id === "setting" ? [] : [id],
 );
 
@@ -81,7 +78,7 @@ export interface Asked {
 
 export type Row = { key: string } & (
   | {
-      kind: EngineKind;
+      kind: SearchKind;
       hit: SearchHit;
       /** Null for one that has none, and for a message. */
       name: MarkedText | null;
@@ -246,7 +243,7 @@ function meantEntries(
 }
 
 function rankHit(
-  kind: EngineKind,
+  kind: SearchKind,
   hit: SearchHit,
   words: readonly string[],
 ): Ranked {
@@ -329,6 +326,7 @@ const ORDER = [
   "project",
   "channel",
   "agent",
+  "plan_document",
   "action",
   "setting",
   "thread",

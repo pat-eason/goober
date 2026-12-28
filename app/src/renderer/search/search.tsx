@@ -59,6 +59,7 @@ import {
   isPlace,
   openFound,
   openMessage,
+  openPlanFound,
   startAbout,
 } from "./go.ts";
 import { SearchIcon } from "./icons.tsx";
@@ -283,6 +284,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
       if (kind === "message") void show(hit.id);
       else if (kind === "file")
         leave(() => void openFound(hit, here, lineIn(text).line));
+      else if (kind === "plan_document")
+        leave(() => void openPlanFound(hit, here));
       else leave(() => goTo(addressOfThing(kind, hit)));
       return;
     }
@@ -681,6 +684,8 @@ function emptyOf(
       return "Type a word that somebody said, you or an agent.";
     case "thread":
       return "Type a word from the name of a thread.";
+    case "plan_document":
+      return "Type a word from the title or the text of a plan.";
     case "file":
       return `Type a part of a file's name or folder. ${whereFiles(files)}`;
     case "session":
