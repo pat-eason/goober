@@ -76,10 +76,14 @@ export function stateOf(
   return undefined;
 }
 
-function useIsWriting(session: string): boolean {
+/** An agent writes in one of them. */
+function useIsWriting(...sessions: readonly string[]): boolean {
   const read = () =>
-    recentSessions.now()?.items.find(({ id }) => id === session)?.doing ===
-    "writing";
+    recentSessions
+      .now()
+      ?.items.some(
+        ({ id, doing }) => doing === "writing" && sessions.includes(id),
+      ) ?? false;
   return useSyncExternalStore(recentSessions.watch, read, read);
 }
 
@@ -93,22 +97,23 @@ export function useSessionState({
 
 /**
  * For the row of a project: what no session of it has on its own row. With `both`
- * it is the row of that session as well.
+ * it is the row of that session as well. Those that are `hidden` have none.
  */
 export function useProjectState(
   project: string,
   both: Session | undefined,
+  hidden: readonly Session[],
 ): SessionState | undefined {
   const { id = "" } = both ?? {};
   const own = useActivity({ session: id }, both && project);
-  const outside = useOutsideSessions(project);
+  const outside = useOutsideSessions(project, hidden);
   const all = {
     waiting: own.waiting,
     unsure: own.unsure + outside.unsure,
     runs: own.runs + outside.runs,
     terminals: own.terminals + outside.terminals,
   };
-  return stateOf(all, useIsWriting(id));
+  return stateOf(all, useIsWriting(id, ...hidden.map(({ id }) => id)));
 }
 
 /** For a row that leads to several sessions, by how many things wait there. */

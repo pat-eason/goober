@@ -91,6 +91,7 @@ fn export_bindings_constants() {
         ("longLine", limits::LONG_LINE as u64),
         ("entries", limits::ENTRIES as u64),
         ("watches", FileLimits::WATCHES as u64),
+        ("found", FileLimits::FOUND as u64),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");

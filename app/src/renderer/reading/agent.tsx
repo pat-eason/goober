@@ -3,8 +3,7 @@
 
 import { toast } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
-import { call } from "../shell/engine.ts";
-import { useFileAccess } from "./data.ts";
+import { tryFilesAgain, useFileAccess } from "./data.ts";
 import { AGENT_CAN_TRY, whyNot } from "./words.ts";
 
 export function CantReadCard({ id, name }: { id: string; name: string }) {
@@ -13,7 +12,7 @@ export function CantReadCard({ id, name }: { id: string; name: string }) {
   if (access?.can_read !== "no") return null;
   const again = () =>
     run(async () => {
-      await call("agent.try_files_again", { id });
+      await tryFilesAgain(id);
       toast({ text: AGENT_CAN_TRY(name) });
     });
   return (

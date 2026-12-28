@@ -118,6 +118,42 @@ test("everything_that_runs: of all projects, with what each does, and a click le
   await expect(list(page)).toBeVisible();
 });
 
+test("terminals_lead_to_tools: a tool that asks is what the page is about, with nothing of its question", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const [refunds = "", search = ""] = await projects(ws);
+  const main = page.getByRole("main");
+  const title = main.getByRole("heading", { level: 2 });
+  await ws.open("terminals");
+  await expect(title).toHaveText("No terminal in your home folder");
+
+  const first = await startRun(ws, refunds);
+  await first.works();
+  await expect(title).toHaveText("A coding tool is running in a project");
+  const second = await startRun(ws, search);
+  await second.works();
+  await expect(title).toHaveText("Coding tools are running in your projects");
+
+  await second.print("\u001b]0;Find by first letters\u0007");
+  await second.asks(CANARY);
+  await expect(title).toHaveText(`${TOOL} waits for your answer`);
+  // The other one waits less long, so it doesn't take its place.
+  await first.asks(CANARY);
+  await expect(list(page)).toContainText("2 asking you something");
+  await expect(main).toContainText(
+    /works on “\W*Find by first letters\W*” in \W*Search/,
+  );
+  await expect(main).not.toContainText("canary");
+  expect(await violations(page)).toEqual([]);
+
+  await main.getByRole("button", { name: "Go to its terminal" }).click();
+  await expect(
+    page.getByRole("tab", { name: /Find by first letters/ }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".xterm-helper-textarea:focus")).toHaveCount(1);
+});
+
 test("running_in_sessions: what is in a session is below its name", async ({
   ws,
 }) => {
@@ -222,4 +258,60 @@ test("running_by_last_title: what is over is told apart by what its tool said la
     .click();
   await expect(page.getByRole("tab", { name: TOOL })).toBeVisible();
   await expect(tab).toHaveCount(0);
+});
+
+test("the search has the tools that run before anything is typed, and one that asks first", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const [refunds = "", search = ""] = await projects(ws);
+  const dialog = page.locator("dialog.search");
+  const group = dialog.getByRole("group", { name: "Running" });
+  const tools = group.getByRole("option");
+  await page.keyboard.press("Meta+K");
+  await expect(dialog.getByRole("group", { name: "Actions" })).toBeVisible();
+  await expect(group).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const asking = await startRun(ws, refunds);
+  const working = await startRun(ws, search);
+  await terminal(ws, search);
+  await asking.asks(CANARY);
+  await working.works();
+  await page.keyboard.press("Meta+K");
+  // A shell is no more than a tab. It is found by its name.
+  // These have only the name of their tool, which would say nothing.
+  const said = (project: string, now: string) =>
+    new RegExp(`^\\W*${project}\\W*${TOOL}\\W*${now}$`);
+  await expect(tools).toHaveText([
+    said("Refunds", "Asking you something"),
+    said("Search", "At work"),
+  ]);
+  // What it asks is not in the list, and can be read beside it.
+  await expect(dialog.getByRole("listbox")).not.toContainText("canary");
+  const beside = dialog.getByLabel("Preview");
+  await expect(beside.locator("blockquote")).toHaveText(CANARY);
+  await expect(beside).toContainText("Goober never answers this for you.");
+  expect(await violations(page)).toEqual([]);
+
+  // What they do changes in front of the user, and where they are does not.
+  await asking.answered();
+  await working.asks();
+  await expect(beside.locator("blockquote")).toHaveCount(0);
+  await expect(tools).toHaveText([
+    said("Refunds", "At work"),
+    said("Search", "Asking you something"),
+  ]);
+
+  // Once it has said what it works on, that is its name.
+  await asking.print("\u001b]0;Pay it back\u0007");
+  await expect(tools.first()).toHaveText(
+    new RegExp(`^\\W*Pay it back\\W*${TOOL} in \\W*Refunds`),
+  );
+
+  await tools.last().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("tab", { name: `${TOOL}, Coding agent, waiting for you` }),
+  ).toHaveAttribute("aria-selected", "true");
 });

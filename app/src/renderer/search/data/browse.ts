@@ -1,5 +1,6 @@
-// What the list shows before anything is typed: where the user was last, and what
-// can be begun. Narrowed to a kind, everything of it that the app knows anyway.
+// What the list shows before anything is typed: where the user was last, the coding
+// tools that run, and what can be begun. Narrowed to a kind, everything of it that
+// the app knows anyway.
 
 import {
   agentRow,
@@ -19,8 +20,9 @@ import {
   type Row,
 } from "./results.ts";
 
-/** So many sessions to go back to. */
+/** So many sessions to go back to, and so many tools. */
 const RECENT = 5;
+const RUNNING = 5;
 
 export const entryRow = ({ id, kind, label, about }: Entry): Row => ({
   key: `${kind} ${id}`,
@@ -34,6 +36,8 @@ export function browse({
   only,
   recent,
   here,
+  running,
+  everythingThatRuns,
   beginnings,
   entries,
   known: { sessions, projects, channels, agents },
@@ -43,6 +47,10 @@ export function browse({
   recent: readonly string[] | undefined;
   /** The session that is open. Nobody has to go there. */
   here: string | undefined;
+  /** The coding tools, in the order to show them in. */
+  running: readonly Entry[];
+  /** Leads to those that there is no room for. */
+  everythingThatRuns: Entry;
   beginnings: readonly Entry[];
   entries: readonly Entry[];
   known: Known;
@@ -55,12 +63,15 @@ export function browse({
       .flatMap((id) => sessions.get(id) ?? [])
       .slice(0, RECENT)
       .map((session) => sessionRow(session));
+    const tools = running.slice(0, RUNNING).map(entryRow);
+    if (running.length > RUNNING) tools.push(entryRow(everythingThatRuns));
     const groups: Group[] = [
       { id: "recent", label: "Recent sessions", rows: last },
+      { id: "running", label: "Running", rows: tools },
       { id: "action", label: "Actions", rows: beginnings.map(entryRow) },
     ];
     const shown = groups.filter(({ rows }) => rows.length > 0);
-    return { groups: shown, total: last.length + beginnings.length };
+    return { groups: shown, total: shown.flatMap(({ rows }) => rows).length };
   }
   const isOpen = ({ state }: { state: string }) => state === "open";
   const rows = ((): Row[] => {

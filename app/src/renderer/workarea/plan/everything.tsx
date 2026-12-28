@@ -67,6 +67,7 @@ export function Everything({
           parts={parts}
           has={(at) => has(session.id, at)}
           project={project}
+          here={here}
           session={session}
           isHere={session.id === here.id}
         />
@@ -76,6 +77,7 @@ export function Everything({
           parts={parts}
           has={(at) => has(NO_SESSION, at)}
           project={project}
+          here={here}
           session={undefined}
           isHere={false}
         />
@@ -94,6 +96,7 @@ function Group({
   parts,
   has,
   project,
+  here,
   session,
   isHere,
 }: {
@@ -101,6 +104,7 @@ function Group({
   /** Whether there is anything of the part at this place. */
   has: (at: number) => boolean;
   project: Project;
+  here: Session;
   session: Session | undefined;
   isHere: boolean;
 }) {
@@ -136,7 +140,12 @@ function Group({
           has(at) && (
             <Fragment key={id}>
               {parts.length > 1 && <h4>{label}</h4>}
-              <Group project={project} session={session} isOpen={isOpen} />
+              <Group
+                project={project}
+                here={here}
+                session={session}
+                isOpen={isOpen}
+              />
             </Fragment>
           ),
       )}

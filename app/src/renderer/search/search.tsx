@@ -38,6 +38,7 @@ import {
   type Asked,
   arrange,
   firstOf,
+  type Inside,
   KINDS,
   type Kind,
   type Listing,
@@ -51,14 +52,16 @@ import {
   MOST_WORDS,
   typedWords,
 } from "./data/words.ts";
-import { BEGINNINGS, ownOf, useOwn } from "./entries.ts";
+import { BEGINNINGS, EVERYTHING_THAT_RUNS, ownOf, useOwn } from "./entries.ts";
 import { type FilesNear, useFilesNear } from "./files.ts";
 import {
   addressOfThing,
   doesOf,
+  findInside,
   isPlace,
   openFound,
   openMessage,
+  openPlanFound,
   startAbout,
 } from "./go.ts";
 import { SearchIcon } from "./icons.tsx";
@@ -66,7 +69,7 @@ import { List, optionId } from "./list.tsx";
 import { closeSearch, openDialog, useSearchState } from "./open.ts";
 import { Preview, useRead } from "./preview.tsx";
 import { useLastUsed } from "./recent.ts";
-import { runningEntries, useNamed } from "./running.tsx";
+import { runningEntries, useNamed, useTools } from "./running.tsx";
 import { workEntries } from "./work.ts";
 import "./search.css";
 
@@ -144,6 +147,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
   const looks = useLooks();
   useEffect(lookOnce, []);
   const running = useNamed(useRunning());
+  const tools = useTools(running);
   const entries = useMemo(
     () => [
       ...own,
@@ -176,6 +180,16 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
   const near =
     here.project ?? (last && sessions.get(last)?.project_id) ?? undefined;
   const { finder, found } = useFinder(near);
+  const inside = useMemo<Inside | undefined>(() => {
+    const project = near ? projects.get(near) : undefined;
+    const session =
+      here.project === near && here.session !== undefined
+        ? here.session
+        : used.order?.find((id) => sessions.get(id)?.project_id === near);
+    return project?.workspace.state === "ready" && session !== undefined
+      ? { project, session }
+      : undefined;
+  }, [near, projects, sessions, here.project, here.session, used.order]);
   const listing = useMemo(
     () =>
       typedWords(found.text).length === 0
@@ -183,6 +197,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             only: found.only,
             recent: used.order,
             here: here.session,
+            running: tools,
+            everythingThatRuns: EVERYTHING_THAT_RUNS,
             beginnings: BEGINNINGS,
             entries,
             known,
@@ -193,9 +209,10 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             results: found.results,
             entries,
             known,
+            inside,
             asked: assistant,
           }),
-    [found, used.order, here.session, entries, known, assistant],
+    [found, used.order, here.session, tools, entries, known, inside, assistant],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;
@@ -283,12 +300,16 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
       if (kind === "message") void show(hit.id);
       else if (kind === "file")
         leave(() => void openFound(hit, here, lineIn(text).line));
+      else if (kind === "plan_document")
+        leave(() => void openPlanFound(hit, here));
       else leave(() => goTo(addressOfThing(kind, hit)));
       return;
     }
     switch (row.kind) {
       case "more":
         return look(text, row.of);
+      case "inside":
+        return leave(() => void findInside(row.text, row.in));
       case "start":
         return leave(() => startAbout(row.text, here));
       case "assistant":
@@ -681,6 +702,8 @@ function emptyOf(
       return "Type a word that somebody said, you or an agent.";
     case "thread":
       return "Type a word from the name of a thread.";
+    case "plan_document":
+      return "Type a word from the title or the text of a plan.";
     case "file":
       return `Type a part of a file's name or folder. ${whereFiles(files)}`;
     case "session":

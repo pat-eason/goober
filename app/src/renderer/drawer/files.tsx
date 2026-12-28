@@ -15,7 +15,8 @@ import { FolderIcon } from "../nav/icons.tsx";
 import { DownIcon } from "../shell/icons.tsx";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { Cut } from "./cut.tsx";
-import { useLooks, useOpenFolder } from "./data/open.ts";
+import { finderOf, isAsked, useFinding } from "./data/find.ts";
+import { type OpenFolder, useLooks, useOpenFolder } from "./data/open.ts";
 import {
   type EntryRow,
   foldersShown,
@@ -26,6 +27,7 @@ import {
   type TreeRow,
 } from "./data/tree.ts";
 import { changeTree, showInTree, useTreeView } from "./data/view.ts";
+import { FindField, Found } from "./find.tsx";
 import { goodIn, Nothing, NotWatching, Trouble } from "./notes.tsx";
 import { openingIn, selectedIn, useInFront } from "./opening.ts";
 import { type PartProps, registerDrawerPart } from "./parts.ts";
@@ -38,10 +40,28 @@ const WORD_MS = 700;
 const keyOf = ({ key }: TreeRow): string => key;
 
 function Files(props: PartProps) {
+  const { id } = props.folder;
+  const files = useOpenFolder(id);
+  const finder = finderOf(id);
+  const below = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <FindField finder={finder} folder={id} below={below} />
+      <div ref={below} className="files-below">
+        {isAsked(useFinding(finder)) ? (
+          <Found {...props} finder={finder} files={files} />
+        ) : (
+          <Tree {...props} files={files} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function Tree({ files, ...props }: PartProps & { files: OpenFolder }) {
   const { folder, drawer } = props;
   const { id } = folder;
   const uid = useId();
-  const files = useOpenFolder(id);
   // The file that was opened last from here is on display again, wherever it is.
   // Each session has its own, and the rest of the tree is the same in all.
   const selected = selectedIn(drawer, id);

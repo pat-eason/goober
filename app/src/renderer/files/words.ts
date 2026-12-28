@@ -106,3 +106,7 @@ export const leftOut = (characters: number): string =>
 
 export const onlyFirst = (rows: number, of: number): string =>
   `Only the first ${rows.toLocaleString("en")} of ${of.toLocaleString("en")} lines are shown.`;
+
+/** Below how a file begins. */
+export const moreLines = (lines: number): string =>
+  `And ${lines.toLocaleString("en")} more ${lines === 1 ? "line" : "lines"}`;

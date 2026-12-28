@@ -1,5 +1,5 @@
-// The files that are named in a conversation. Whoever wrote that can want to
-// mislead, so a name only becomes something to press once there is such a file in
+// The files that are named in a conversation or a plan. Whoever wrote that can want
+// to mislead, so a name only becomes something to press once there is such a file in
 // the project, and then it opens that file to look at, as a click in the drawer
 // does. What may contain secrets asks first there.
 //
@@ -7,6 +7,7 @@
 // Then it is the one file whose path ends like that. With two of them nobody knows
 // which one was meant, and the name stays text.
 
+import type { TabKind } from "@goober/protocol";
 import { foldersNow } from "../drawer/data/folders.ts";
 import { openFile } from "../files/open.ts";
 import { type FoundFile, findPrinted } from "../files/printed.ts";
@@ -49,22 +50,28 @@ async function findByEnd(
     : undefined;
 }
 
+const tabOf = ({ session, thread }: Line): Beside =>
+  thread === undefined
+    ? { kind: "session", ref: session }
+    : { kind: "thread", ref: thread };
+
+/** The tab that names them. */
+type Beside = { kind: TabKind; ref: string };
+
 /** Paths are from the top of the project's own folder on, as agents see them. */
-export function filesIn({ session, thread }: Line, project: string): FindNamed {
+export function filesIn(
+  line: Line,
+  project: string,
+  from: Beside = tabOf(line),
+): FindNamed {
+  const { session } = line;
   const open = async (
     at: { folder: string; path: string },
     line: number | undefined,
   ) => {
     const area = areaOf({ session });
     const { layout } = area.state();
-    const here =
-      layout &&
-      tabFor(
-        layout,
-        thread === undefined
-          ? { kind: "session", ref: session }
-          : { kind: "thread", ref: thread },
-      );
+    const here = layout && tabFor(layout, from);
     // What it says about the file stays there to be read.
     const how = { keyboard: true, beside: here?.id, line };
     await openFile(area, { session, ...at }, "whole", how);

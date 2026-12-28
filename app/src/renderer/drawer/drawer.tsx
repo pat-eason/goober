@@ -38,6 +38,7 @@ import { useKeys } from "../workarea/keyboard.ts";
 import { shortcutOf, signsOf } from "../workarea/keys.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { LEAST_WIDTH, useRoom } from "../workarea/room.ts";
+import { isFindWanted, onFind, pickedText, wantFind } from "./data/find.ts";
 import { shownOf, useFolders } from "./data/folders.ts";
 import { FIRST_VIEW, isUnused } from "./data/view.ts";
 import { useFit } from "./fit.ts";
@@ -171,17 +172,27 @@ export function WithDrawer({
     setGuess(undefined);
     tell(area.changeDrawer({ ...guess?.view, ...change }));
   };
-  /** The user wants to see this part, whatever was there before. */
-  const showPart = (part: PartId) => {
+  /**
+   * The user wants to see this part, whatever was there before. `fromOutside` they
+   * have read what has changed since the start, and all of that can be committed.
+   */
+  const showPart = (part: PartId, fromOutside = false) => {
     const liesOver = isNarrow(row.current);
+    const isFirst = stored ? isUnused(stored) : false;
     takesKeys.current = !isOpen;
     if (liesOver) setOpenOver(true);
-    choose(liesOver ? { part } : { part, open: true });
+    choose({
+      part,
+      ...(!liesOver && { open: true }),
+      ...((isFirst || (fromOutside && part === "changes")) && {
+        compare: FIRST_VIEW.compare,
+      }),
+    });
   };
   const showWanted = useEffectEvent(() => {
     const part = takeWanted(id);
     if (part === undefined) return;
-    showPart(part);
+    showPart(part, true);
     // It was open here already, and the user has just come to it.
     if (isOpen) document.getElementById(`${uid}${part}`)?.focus();
   });
@@ -199,7 +210,22 @@ export function WithDrawer({
     if (isInside) backToWork(area);
   };
   const toggle = () => (isOpen ? hide() : show());
-  useKeys({ drawer: toggle }, false);
+  const ready = folder?.state === "ready" ? folder.id : undefined;
+  const find = () => {
+    const picked = pickedText(document.getSelection()?.toString());
+    if (ready !== undefined) wantFind(ready, picked);
+  };
+  const showFind = useEffectEvent(() => {
+    if (ready === undefined || !isFindWanted(ready)) return;
+    showPart("files");
+    // The field takes it, and not the name of the part.
+    takesKeys.current = false;
+  });
+  useEffect(() => {
+    if (ready !== undefined) showFind();
+    return onFind(() => showFind());
+  }, [ready]);
+  useKeys({ drawer: toggle, find_in_files: find }, false);
   const isOnPullRequest = isOpen && drawer?.part === "pull_request";
 
   /** Whoever goes on beside one that lies over it wants to see it all. */

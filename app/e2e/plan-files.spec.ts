@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { type Asks, ClaudeTool, FILES, looks } from "./claude-tool.ts";
+import { docsOn, documentsOf, openPlan } from "./documents.ts";
 import { OpenAi } from "./openai.ts";
 import { ON_MAX, Plans } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
@@ -111,13 +112,11 @@ async function say(ws: Workspace, session: string, text: string) {
   await ws.quiet(session);
 }
 
-/** Everybody may write plan documents. No screen has that switch yet. */
+/** Everybody may write plan documents. */
 async function letWrite(ws: Workspace): Promise<void> {
   const { items } = await ws.call("agent.list", {});
-  await ws.scripted(async (engine) => {
-    for (const { id } of items)
-      await engine.call("agent.set_plan_documents", { id, on: true });
-  });
+  for (const { id } of items)
+    await ws.call("agent.set_plan_documents", { id, on: true });
 }
 
 /** The only project there is. */
@@ -127,14 +126,10 @@ async function projectOf(ws: Workspace): Promise<string> {
   return `${items[0]?.id}`;
 }
 
-/** The titles of the plan documents. No screen has them yet either. */
+/** The titles of the plan documents. */
 async function documents(ws: Workspace): Promise<unknown[]> {
-  const project_id = await projectOf(ws);
-  const params = { project_id, scope: "all", state: "active" };
-  const { items } = (await ws.scripted((engine) =>
-    engine.call("docs.list", params),
-  )) as { items: { title: { text: string } }[] };
-  return items.map(({ title }) => title.text);
+  const all = await documentsOf(ws, await projectOf(ws));
+  return all.map(({ title }) => title !== "purged" && title.text);
 }
 
 async function openSettings(ws: Workspace): Promise<void> {
@@ -313,5 +308,71 @@ test("one_of_each: both are asked for at once, and each reads by itself", async 
   await expect(main(page)).toContainText(
     "What they read is sent to Anthropic.",
   );
+  await expect(training(page)).toHaveCount(0);
+});
+
+test("asked_for_the_plan: an agent on a plan is asked for it like any other, and writes it", async ({
+  ws,
+  openai,
+}) => {
+  const { page } = ws;
+  await new Installed(ws).shell("");
+  const tool = new ClaudeTool(ws.goober);
+  await tool.is(ON_MAX);
+  await ws.call("claude_plan.set_enabled", { enabled: true });
+  await openai.signIn(ws);
+  const make = async (name: string, provider: string, model: string) => {
+    const handle = name.toLowerCase();
+    const params = { handle, name, provider, model };
+    return (await ws.call("agent.create", params)).agent.id;
+  };
+  const margo = await make("Margo", "claude_plan", "sonnet");
+  const sol = await make("Sol", "chatgpt", "gpt-sol");
+  await shop(ws);
+  const { project } = await ws.project([margo, sol], {}, "on");
+  const { id: session } = await ws.call("session.create", {
+    project_id: project,
+    title: "Waits",
+  });
+  await ws.open("projects", "session", session);
+  await tool.reply(looks(FILES, [LOOK], "I see 60 seconds."));
+  await say(ws, session, "How long do we wait?");
+
+  await openPlan(ws, session);
+  const plan = page.locator(".plan");
+  await expect(page.locator("[data-cant-write]")).toHaveCount(0);
+  // Whoever hasn't heard any of it yet brings another company, and that is said first.
+  await button(page, "Ask another agent").click();
+  const menu = page.locator(".work-popover");
+  await expect(menu).toContainText(
+    "Everything said here so far goes there too.",
+  );
+  await expect(menu).toContainText(TRAINING);
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await tool.reply(
+    looks([...FILES, ...DOCUMENTS], [WRITE], "It is written down."),
+  );
+  await plan.getByRole("button", { name: /^Ask .*Margo.* to write/ }).click();
+  await expect(docsOn(page)).toContainText("Version 1 by Margo");
+  await expect(docsOn(page)).toContainText("Wait for two minutes.");
+  await ws.quiet(session);
+  expect(await documents(ws)).toEqual(["Longer waits"]);
+
+  // Where the user lets an agent read them it says whose settings hold for that.
+  await ws.open("agents", sol);
+  const writes = page.getByRole("checkbox", { name: /write plan documents/ });
+  await expect(writes).toHaveAccessibleDescription(
+    `${TRAINING} How to opt out`,
+  );
+  await writes.click();
+  await expect(main(page)).toContainText("What it reads is sent to OpenAI.");
+  await expect(training(page).getByRole("link")).toHaveAttribute(
+    "href",
+    OPT_OUT,
+  );
+  expect(await violations(page)).toEqual([]);
+  await ws.open("agents", margo);
+  await expect(writes).toBeChecked();
   await expect(training(page)).toHaveCount(0);
 });

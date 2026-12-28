@@ -171,16 +171,23 @@ export const useActivity = (
 ): Activity => usePlace(place, project, ({ activity }) => activity);
 
 /**
- * What goes on in a project and in none of its sessions: beside the page of a new
- * one, or without a tab. What waits there is left out: the row of the project has a
- * button for whatever waits in it.
+ * What goes on in a project and in none of the sessions that have a row: beside the
+ * page of a new one, without a tab, or in one that is `hidden`. What waits there is
+ * left out: the row of the project has a button for whatever waits in it.
  */
-export function useOutsideSessions(project: string): Activity {
+export function useOutsideSessions(
+  project: string,
+  hidden: readonly { id: string }[],
+): Activity {
   const marks = marksOf(project);
   const read = () => {
-    const [beside, nowhere] = [marks.of({ new: project }), marks.of(null)];
+    const places: (Place | null)[] = [
+      { new: project },
+      null,
+      ...hidden.map(({ id }) => ({ session: id })),
+    ];
     const sum = (part: "unsure" | "runs" | "terminals") =>
-      beside.activity[part] + nowhere.activity[part];
+      places.reduce((all, place) => all + marks.of(place).activity[part], 0);
     return `${sum("unsure")} ${sum("runs")} ${sum("terminals")}`;
   };
   const found = useSyncExternalStore(marks.watch, read, read);

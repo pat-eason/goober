@@ -43,6 +43,7 @@ import {
   setSessionState,
   updateProject,
 } from "./data/workspace.ts";
+import { type Foldable, turn, turnAll, turnByKey } from "./fold-button.tsx";
 import { goTo, placeOf } from "./places.ts";
 
 /** The most characters in the title of a session, as in the engine. */
@@ -86,9 +87,11 @@ function useRow({
   title,
   groups,
   rename,
+  folding,
 }: {
   name: string;
   title: ReactNode;
+  folding?: Foldable | undefined;
   /** Asked for each time that it opens. */
   groups: (edit: () => void) => MenuGroup[];
   rename: Rename & { save: (name: string) => void };
@@ -124,7 +127,10 @@ function useRow({
         show({ x, y, width: 0, height: 0 }, currentTarget);
       },
       onKeyDown: (event) => {
-        if (!isMenuKey(event) || isNaming) return;
+        if (isNaming) return;
+        if (folding && turnByKey(folding, event.key))
+          return event.preventDefault();
+        if (!isMenuKey(event)) return;
         event.preventDefault();
         show(anchorOf(event.currentTarget), event.currentTarget);
       },
@@ -236,6 +242,18 @@ function startsIn(project: string, session?: string): MenuItem[] {
   ];
 }
 
+function foldsOf(folding: Foldable): MenuItem[] {
+  const does = folding.isFolded ? "Show" : "Hide";
+  return [
+    { id: "fold", name: `${does} its sessions`, run: () => turn(folding) },
+    {
+      id: "fold-all",
+      name: `${does} sessions of all projects`,
+      run: () => turnAll(folding),
+    },
+  ];
+}
+
 /** Put away, with a way back in the message. */
 const putAway = (name: string, set: (away: boolean) => Promise<unknown>) =>
   tell(
@@ -247,12 +265,18 @@ const putAway = (name: string, set: (away: boolean) => Promise<unknown>) =>
 // The two kinds of rows -----------------------------------------------------------
 
 /** With `both` the row stands for its only session as well, which has its name. */
-export function useProjectMenu(project: Project, both?: Session): RowMenu {
+export function useProjectMenu(
+  project: Project,
+  both: Session | undefined,
+  /** Undefined when it has no rows below it. */
+  folding: Foldable | undefined,
+): RowMenu {
   const { id } = project;
   const name = plainName(project.name);
   const [isAsking, setAsking] = useState(false);
   const menu = useRow({
     name,
+    folding,
     title: <Name of={project.name} />,
     rename: {
       start: written(project.name),
@@ -276,6 +300,7 @@ export function useProjectMenu(project: Project, both?: Session): RowMenu {
           ...startsIn(id),
         ],
       },
+      { items: folding ? foldsOf(folding) : [] },
       {
         items: [
           { id: "rename", name: "Rename", run: edit },

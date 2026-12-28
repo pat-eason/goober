@@ -535,6 +535,8 @@ fn results_say_where_they_are() {
     let document = hit(SearchKind::PlanDocument);
     assert_eq!(title(&document), Some(text));
     assert_eq!(document.session_id.as_deref(), Some(session.as_str()));
+    let wrote = (document.author.as_deref(), document.agent_id);
+    assert_eq!(wrote, (Some("user"), None));
     let seq: i64 = raw(desk.path())
         .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))
         .expect("reads");

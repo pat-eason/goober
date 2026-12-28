@@ -2,7 +2,6 @@
 
 import type { Message } from "@goober/protocol";
 import { type ReactNode, useEffect, useState } from "react";
-import { plainName } from "../identifiers/names.tsx";
 import { explainCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { here, placeOf } from "../nav/places.ts";
@@ -138,34 +137,6 @@ function wordsFor(
   return { text: `${what} ${said}${number}`, ways: [...way, "again"] };
 }
 
-const list = new Intl.ListFormat("en");
-
-/**
- * What is there although the reply isn't: the documents that it had written by
- * then. The engine says so, and not the agent. Empty when there are none.
- */
-export function wroteBefore(
-  { state, documents = [] }: Pick<Message, "state" | "documents">,
-  name: string,
-): string {
-  if (state !== "interrupted") return "";
-  const [written = [], waiting = []] = [false, true].map((waits) =>
-    documents
-      .filter(({ version }) => (version === null) === waits)
-      .map(({ title }) =>
-        title === "purged"
-          ? "a document that you deleted"
-          : `"${plainName(title)}"`,
-      ),
-  );
-  const did: string[] = [];
-  if (written.length > 0) did.push(`wrote in ${list.format(written)}`);
-  if (waiting.length > 0)
-    did.push(`suggested a change to ${list.format(waiting)}`);
-  if (did.length === 0) return "";
-  return ` Before that, ${name} ${did.join(" and ")}.`;
-}
-
 export function EndNote({
   message,
   name,
@@ -247,7 +218,6 @@ export function EndNote({
         <StoppedIcon />
         <span>
           {words.text}
-          {wroteBefore(message, name)}
           {retryAt !== null && <Countdown to={retryAt} />}
         </span>
       </p>

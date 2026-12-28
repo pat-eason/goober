@@ -83,18 +83,23 @@ function sizeFor(area: Area, where: OpenWhere) {
 export function OpenTerminal({
   place,
   project,
-}: Pick<PanelProps, "place" | "project">) {
+  weight = "main",
+  children = "Open a terminal",
+}: Pick<PanelProps, "place" | "project"> & {
+  weight?: "main" | "second";
+  children?: string;
+}) {
   const { busy, run } = useAction();
   const start = () => startTerminal(areaOf(place), project, "pane_in_use");
   return (
     <Button
-      weight="main"
+      weight={weight}
       busy={busy}
       onClick={() =>
         run(() => start().catch((error) => toast({ text: explain(error) })))
       }
     >
-      Open a terminal
+      {children}
     </Button>
   );
 }

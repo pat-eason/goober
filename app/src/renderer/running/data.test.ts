@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { ProjectBranch } from "../nav/data/arrange.ts";
 
 vi.stubGlobal("window", { goober: { onStatus() {}, subscribe() {} } });
-const { arrange } = await import("./data.ts");
+const { arrange, longestWaiting } = await import("./data.ts");
 const { runWords, sumWords } = await import("./words.ts");
 
 const MINUTE = 60_000;
@@ -86,4 +86,21 @@ test("above them is how many need the user", () => {
   );
   expect(sum("needs_you")).toBe("1 asking you something.");
   expect(sumWords(["idle"])).toBe("No coding tool is at work.");
+});
+
+test("of the tools that ask, the one that waits longest is first", () => {
+  const tool = (id: string, state: string, changed_at: number) => ({
+    kind: "coding_run" as const,
+    id,
+    project: "shop",
+    run: { id, state, changed_at } as CodingRun,
+  });
+  const all = [
+    tool("a", "working", 1),
+    tool("b", "needs_you", 9),
+    program("c", "shop"),
+    tool("d", "needs_you", 4),
+    tool("e", "done", 2),
+  ];
+  expect(longestWaiting(all).map(({ id }) => id)).toEqual(["d", "b"]);
 });

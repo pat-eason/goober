@@ -77,7 +77,7 @@ pub(crate) fn read(
         }
         SearchKind::PlanDocument => {
             "SELECT o.id, t.body, b.body, o.state, p.channel_id, o.project_id, s.id,
-               s.title_content_id, n.body, NULL, NULL, NULL, e.ts
+               s.title_content_id, n.body, NULL, v.written_by, v.agent_id, e.ts
              FROM plan_document AS o
                JOIN plan_document_version AS v
                  ON v.document_id = o.id AND v.version = o.current_version
