@@ -277,13 +277,13 @@ fn steps_keep_their_order() {
         signed("Beans or peas?", "c2lnbmVk"),
         Step::Thinking(Thinking::Hidden("aGlkZGVu".to_owned())),
         signed("", "bm8gdGV4dA=="),
-        Step::Text("Let me look.".to_owned()),
+        Step::Text("Let me look.".to_owned(), None),
         Step::Call(Call {
             id: "a".to_owned(),
             tool: Tool::ReadFile,
             asks: Ok(read("beans.md")),
         }),
-        Step::Text("And then?".to_owned()),
+        Step::Text("And then?".to_owned(), None),
     ];
     assert!(asked.steps == expected);
 }

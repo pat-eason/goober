@@ -19,6 +19,7 @@ use super::*;
 use crate::call::{Call, CostBasis, Settlement, Terms};
 use crate::context::render;
 use crate::prices::Prices;
+use crate::rounds::{Answer as Brought, Asked};
 use crate::spend::{Ledger, Limit, Limits, PlanLimits};
 use crate::testing::{agent, says, user, viewer};
 use crate::tools::{Support, ToolSet};
@@ -134,20 +135,30 @@ const USED_UP: &str = "subscription_sharing_usage_limit_exceeded";
 
 /// One reply that goes into the books.
 async fn books(stub: &Stub, account: &Account) -> (Vec<Chunk>, Settlement) {
-    books_on(&plan(stub, account)).await
+    books_on(&plan(stub, account), request()).await
 }
 
-async fn books_on(plan: &ChatGptPlan<Account>) -> (Vec<Chunk>, Settlement) {
+async fn books_on(
+    plan: &ChatGptPlan<Account>,
+    request: ProviderRequest,
+) -> (Vec<Chunk>, Settlement) {
     let (key, day, prices) = (token(), Ledger::default(), Prices::built_in());
-    let mut reply = admit(plan, &day, &prices).start(&key);
+    let mut reply = admit(plan, request, &day, &prices).start(&key);
     let mut chunks = Vec::new();
     while let Some(chunk) = reply.next().await {
         chunks.push(chunk);
     }
-    (chunks, reply.finish())
+    let settlement = reply.finish();
+    assert_eq!(day.requests(), u64::from(settlement.billed));
+    (chunks, settlement)
 }
 
-fn admit<'a>(plan: &'a ChatGptPlan<Account>, day: &Ledger, prices: &Prices) -> Call<'a> {
+fn admit<'a>(
+    plan: &'a ChatGptPlan<Account>,
+    request: ProviderRequest,
+    day: &Ledger,
+    prices: &Prices,
+) -> Call<'a> {
     let terms = Terms {
         prices,
         limits: &OFF,
@@ -156,7 +167,7 @@ fn admit<'a>(plan: &'a ChatGptPlan<Account>, day: &Ledger, prices: &Prices) -> C
         known: None,
         approval: None,
     };
-    Call::admit(plan, request(), terms).expect("no limits")
+    Call::admit(plan, request, terms).expect("no limits")
 }
 
 async fn books_of(events: &[Value]) -> (Vec<Chunk>, Settlement) {
@@ -267,7 +278,7 @@ async fn chatgpt_stopped_before_its_end_is_not_known() {
         let (key, day, prices) = (token(), Ledger::default(), Prices::built_in());
 
         // By the user.
-        let mut reply = admit(&plan, &day, &prices).start(&key);
+        let mut reply = admit(&plan, request(), &day, &prices).start(&key);
         let goes_on = async { while reply.next().await.is_some() {} };
         tokio::select! {
             () = goes_on => panic!("it does not end"),
@@ -279,7 +290,7 @@ async fn chatgpt_stopped_before_its_end_is_not_known() {
         stub.closed(1).await;
 
         // By signing out.
-        let mut reply = admit(&plan, &day, &prices).start(&key);
+        let mut reply = admit(&plan, request(), &day, &prices).start(&key);
         let all = async {
             let mut chunks = Vec::new();
             while let Some(chunk) = reply.next().await {
@@ -305,9 +316,8 @@ async fn chatgpt_stopped_before_its_end_is_not_known() {
     }
 }
 
-/// What OpenAI's page says not to send, and what would let the model do more than
-/// answer.
-const NEVER_SENT: [&str; 20] = [
+/// What OpenAI's page says not to send, and what Goober has no use for.
+const NEVER_SENT: [&str; 18] = [
     "additional_tools",
     "background",
     "conversation",
@@ -322,8 +332,6 @@ const NEVER_SENT: [&str; 20] = [
     "prompt_cache_retention",
     "safety_identifier",
     "temperature",
-    "tool_choice",
-    "tools",
     "top_logprobs",
     "top_p",
     "truncation",
@@ -338,12 +346,8 @@ async fn chatgpt_request_shape() {
         entries.push(says(agent("ana"), &format!("answer {number}")));
     }
     let request = render(&viewer("ana"), &entries).request("gpt-canary");
-    // `chatgpt_no_tools`: whatever a caller asks for, there are none, and there is no
-    // word about the longest reply.
-    let more = request
-        .clone()
-        .offering(ToolSet::files(), Support::Yes)
-        .max_tokens(7);
+    // Whatever a caller asks for, there is no word about the longest reply.
+    let more = request.clone().max_tokens(7);
     let stub = Stub::start(vec![Answer::events(&sse(&[completed(Value::Null)]))]).await;
     for request in [&request, &more] {
         let chunks = drain(&plan_of(&stub), request, &token()).await;
@@ -386,6 +390,332 @@ async fn chatgpt_request_shape() {
         }
     }
     assert_eq!(seen[0].body, seen[1].body);
+}
+
+fn offering() -> ProviderRequest {
+    request().offering(ToolSet::files(), Support::Unknown)
+}
+
+/// The end of a part of the answer, with all of it.
+fn whole(item: Value) -> Value {
+    json!({"type": "response.output_item.done", "item": item})
+}
+
+const FILE: &str = r#"{"path":"beans.md"}"#;
+
+/// A call as OpenAI's pages have it, in the pieces in which it comes.
+fn call(id: &str, name: &str, arguments: &str) -> Vec<Value> {
+    let item = |arguments: &str, status: &str| {
+        json!({"type": "function_call", "id": format!("fc_{id}"), "call_id": id,
+            "namespace": "goober", "name": name, "arguments": arguments, "status": status})
+    };
+    let arrives = "response.function_call_arguments";
+    vec![
+        json!({"type": "response.output_item.added", "item": item("", "in_progress")}),
+        json!({"type": format!("{arrives}.delta"), "delta": arguments}),
+        json!({"type": format!("{arrives}.done"), "arguments": arguments}),
+        whole(item(arguments, "completed")),
+    ]
+}
+
+/// What a request with tools is answered with.
+async fn hear(request: &ProviderRequest, events: &[Value]) -> Vec<Chunk> {
+    let stub = Stub::start(vec![Answer::events(&sse(events))]).await;
+    let chunks = drain(&plan_of(&stub), request, &token()).await;
+    chunks.expect("it begins")
+}
+
+fn asked(chunks: &[Chunk]) -> &Asked {
+    match chunks {
+        [.., Chunk::Asks(asked), Chunk::Done(StopReason::ToolUse)] => asked,
+        _ => panic!("it asks: {chunks:?}"),
+    }
+}
+
+fn body_of(request: &ProviderRequest) -> Value {
+    serde_json::from_slice(&body(request)).expect("JSON")
+}
+
+/// OpenAI takes functions here only in a namespace. What the model wrote goes back in
+/// its order: what it thought, for OpenAI only, what it said, with the word that it has
+/// for that, and its calls.
+#[tokio::test]
+async fn chatgpt_tools_in_one_namespace() {
+    let sets = [ToolSet::files(), ToolSet::plan(), ToolSet::files_and_plan()];
+    for set in sets {
+        let body = body_of(&request().offering(set, Support::Yes));
+        let names: BTreeSet<_> = body.as_object().expect("an object").keys().collect();
+        let names: Vec<_> = names.into_iter().collect();
+        assert_eq!(
+            names,
+            ["input", "instructions", "model", "store", "stream", "tools"]
+        );
+        let tools = body["tools"].as_array().expect("a list");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["type"], "namespace");
+        assert_eq!(tools[0]["name"], "goober");
+        assert!(tools[0]["description"].is_string());
+        let inside = tools[0]["tools"].as_array().expect("a list");
+        let expected = set.definitions().map(|(name, description, parameters)| {
+            json!({"type": "function", "name": name, "description": description,
+                "parameters": parameters, "strict": false})
+        });
+        assert_eq!(*inside, expected.collect::<Vec<_>>());
+    }
+
+    let thinks = |id: &str, data: Value| {
+        // At the beginning there can be less of it than at its end.
+        let begun = json!({"type": "reasoning", "id": id, "summary": [], "encrypted_content": "h"});
+        let done = json!({"type": "reasoning", "id": id, "summary": [], "encrypted_content": data});
+        [
+            json!({"type": "response.output_item.added", "item": begun}),
+            whole(done),
+        ]
+    };
+    let says = |text: &str, phase: Value| {
+        let begun = json!({"type": "message", "role": "assistant", "phase": phase, "content": []});
+        [
+            json!({"type": "response.output_item.added", "item": begun.clone()}),
+            delta(text),
+            whole(begun),
+        ]
+    };
+    let mut events = vec![created()];
+    events.extend(thinks("rs_1", json!("hidden-canary")));
+    events.extend(says("Let me ", json!("commentary")));
+    events.extend(says("look.", Value::Null));
+    events.extend(call("call_a", "read_file", FILE));
+    events.extend(thinks("rs_2", Value::Null));
+    events.extend(call("call_b", "list_files", "{}"));
+    events.push(completed(json!({"input_tokens": 9, "output_tokens": 5})));
+    let first = offering();
+    let chunks = hear(&first, &events).await;
+    assert_eq!(text_of(&chunks), "Let me look.");
+    assert!(!format!("{chunks:?}").contains("canary"));
+    assert_eq!(asked(&chunks).calls().count(), 2);
+
+    let brought = vec![Brought::new("1 beans"), Brought::failed("No such folder.")];
+    let second = first
+        .clone()
+        .after(asked(&chunks).clone().answered(brought));
+    let (before, after) = (body_of(&first), body_of(&second));
+    assert_eq!(before["tools"], after["tools"]);
+    assert_eq!(after.get("tool_choice"), None);
+    let known = before["input"].as_array().expect("a list").len();
+    let input = after["input"].as_array().expect("a list");
+    assert_eq!(before["input"], json!(input[..known]));
+    let round = [
+        json!({"type": "reasoning", "id": "rs_1", "summary": [],
+            "encrypted_content": "hidden-canary"}),
+        json!({"role": "assistant", "content": "Let me ", "phase": "commentary"}),
+        json!({"role": "assistant", "content": "look."}),
+        json!({"type": "function_call", "call_id": "call_a", "namespace": "goober",
+            "name": "read_file", "arguments": FILE}),
+        // OpenAI keeps nothing, so what it can't read any more would be refused.
+        json!({"type": "function_call", "call_id": "call_b", "namespace": "goober",
+            "name": "list_files", "arguments": "{}"}),
+        json!({"type": "function_call_output", "call_id": "call_a", "output": "1 beans"}),
+        json!({"type": "function_call_output", "call_id": "call_b", "output": "No such folder."}),
+    ];
+    assert_eq!(input[known..], round);
+
+    // The last one has all of that, and allows no more of it.
+    let last = second.last();
+    let end = body_of(&last);
+    assert_eq!(end["tools"], before["tools"]);
+    assert_eq!(end["tool_choice"], "none");
+    let input = end["input"].as_array().expect("a list");
+    assert_eq!(input[known..known + round.len()], round);
+    let told = json!({"role": "user", "content": tools::last()});
+    assert_eq!(input[known + round.len()..], [told]);
+    for body in [before, after, end] {
+        for name in NEVER_SENT {
+            assert_eq!(body.get(name), None, "{name}");
+        }
+    }
+    // A call that comes all the same is not done. An answer beside it is the answer.
+    let mut events = call("call_z", "read_file", FILE);
+    events.push(completed(Value::Null));
+    let bad = Chunk::Error(ProviderError::BadResponse);
+    assert_eq!(hear(&last, &events).await.last(), Some(&bad));
+    events.insert(0, delta("Beans."));
+    let done = Chunk::Done(StopReason::EndTurn);
+    let answer = vec![Chunk::Text("Beans.".to_owned()), done];
+    assert_eq!(hear(&last, &events).await, answer);
+}
+
+/// Whatever a stream says, a call is one of the tools that were offered and is all
+/// there, or there is no reply.
+#[tokio::test]
+async fn chatgpt_hostile_tools() {
+    let reads = |id: &str| call(id, "read_file", FILE);
+    let with = |name: &str, value: Value| {
+        let mut events = reads("a");
+        for event in &mut events {
+            if let Some(item) = event.get_mut("item") {
+                item[name] = value.clone();
+            }
+        }
+        events
+    };
+    let at_its_end = |name: &str, value: Value| {
+        let mut events = reads("a");
+        events[3]["item"][name] = value;
+        events
+    };
+    let long = format!(r#"{{"path":"{}"}}"#, "a".repeat(2 * 1024));
+    let mut events = Vec::new();
+    for name in ["", "bash", "Read_file", "goober.read_file", "web_search"] {
+        events.push((name, call("a", name, FILE)));
+    }
+    // It is of the other set, and was not offered.
+    events.push(("not offered", call("a", "create_document", "{}")));
+    for namespace in ["other", "Goober", "goober "] {
+        events.push(("namespace", with("namespace", json!(namespace))));
+    }
+    let [begun, _, _, ended] = <[Value; 4]>::try_from(reads("a")).expect("four");
+    let another = reads("b").swap_remove(0);
+    let calls = |count: usize| (0..count).flat_map(|it| reads(&format!("call_{it}")));
+    events.extend([
+        ("too long", call("a", "read_file", &long)),
+        ("no id", with("call_id", json!(""))),
+        ("an id that is none", with("call_id", json!(7))),
+        ("the same id twice", [reads("a"), reads("a")].concat()),
+        ("never at its end", vec![begun.clone()]),
+        ("without a beginning", vec![ended.clone()]),
+        (
+            "twice at its end",
+            [reads("a"), vec![ended.clone()]].concat(),
+        ),
+        ("two at a time", vec![begun, another, ended]),
+        (
+            "another at its end",
+            at_its_end("name", json!("list_files")),
+        ),
+        ("cut", at_its_end("status", json!("incomplete"))),
+        ("more than anybody asks for", calls(200).collect()),
+    ]);
+    // Those run at OpenAI, or are of another kind.
+    for kind in [
+        "web_search_call",
+        "file_search_call",
+        "code_interpreter_call",
+        "computer_call",
+        "mcp_call",
+        "tool_search_call",
+        "custom_tool_call",
+        "program",
+        "function_call_output",
+        "",
+    ] {
+        events.push((kind, with("type", json!(kind))));
+    }
+    let bad = Chunk::Error(ProviderError::BadResponse);
+    for (what, events) in events {
+        for request in [offering(), request()] {
+            let all: Vec<_> = [created()]
+                .into_iter()
+                .chain(events.clone())
+                .chain([completed(Value::Null)])
+                .collect();
+            let chunks = hear(&request, &all).await;
+            let asks = chunks.iter().any(|it| matches!(it, Chunk::Asks(_)));
+            assert!(!asks, "{what}: {chunks:?}");
+            assert_eq!(chunks.last(), Some(&bad), "{what}");
+        }
+    }
+    // It stopped in the middle, for whatever reason: nothing is done.
+    let incomplete = json!({"type": "response.incomplete", "response": {}});
+    let refusal = json!({"type": "response.refusal.delta", "delta": "No."});
+    let interrupted = Chunk::Error(ProviderError::Interrupted);
+    let fault = |fault| Chunk::Error(ProviderError::ChatGpt(fault));
+    for (more, last) in [
+        (vec![], interrupted),
+        (vec![incomplete], fault(ChatGptFault::Incomplete)),
+        (vec![failed("x")], fault(ChatGptFault::Failed)),
+        (
+            vec![refusal, completed(Value::Null)],
+            Chunk::Done(StopReason::Refusal),
+        ),
+    ] {
+        let chunks = hear(&offering(), &[reads("a"), more].concat()).await;
+        assert!(!chunks.iter().any(|it| matches!(it, Chunk::Asks(_))));
+        assert_eq!(chunks.last(), Some(&last));
+    }
+    // What makes no sense is answered, so that the model can do better. The same for
+    // one without the name of the namespace: there is only this one.
+    for arguments in [r#"{"path":"be"#, r#"{"path":7}"#, "beans.md"] {
+        let mut events = call("a", "read_file", arguments);
+        events.push(completed(Value::Null));
+        let chunks = hear(&offering(), &events).await;
+        assert_eq!(asked(&chunks).calls().count(), 0, "{arguments}");
+    }
+    let mut events = with("namespace", Value::Null);
+    events.push(completed(Value::Null));
+    let chunks = hear(&offering(), &events).await;
+    assert_eq!(asked(&chunks).calls().count(), 1);
+    // A call in a text is a text.
+    let text = reads("a").swap_remove(3).to_string();
+    let chunks = hear(&offering(), &[delta(&text), completed(Value::Null)]).await;
+    let done = Chunk::Done(StopReason::EndTurn);
+    assert_eq!(chunks, [Chunk::Text(text), done]);
+}
+
+/// OpenAI's pages don't say everything about functions on a plan. If it takes none, the
+/// user gets an answer all the same, and it counts as one request.
+#[tokio::test]
+async fn chatgpt_without_tools_after_all() {
+    let unsupported = "subscription_sharing_unsupported_capability";
+    let of_a_tool =
+        json!({"error": {"code": null, "param": "tools[0].type", "message": "x"}}).to_string();
+    let beans = || Answer::events(&sse(&[created(), delta("Beans."), completed(Value::Null)]));
+    for refusal in [
+        Answer::status(400, "", &coded(unsupported)),
+        Answer::status(400, "", &of_a_tool),
+        Answer::status(404, "", &coded("model_not_found")),
+        Answer::events(&sse(&[created(), failed(unsupported)])),
+    ] {
+        let stub = Stub::start(vec![refusal, beans()]).await;
+        let (chunks, settlement) = books_on(&plan_of(&stub), offering()).await;
+        assert_eq!(text_of(&chunks), "Beans.");
+        assert_eq!(settlement.takes_tools, Some(false));
+        let seen = stub.seen();
+        assert_eq!(seen.len(), 2);
+        let mut first = seen[0].json();
+        let tools = first.as_object_mut().expect("an object").remove("tools");
+        assert!(tools.is_some());
+        assert_eq!(first, seen[1].json());
+    }
+    // Any other refusal has another reason, and a later request refers to calls.
+    let chunks = hear(
+        &offering(),
+        &[call("a", "read_file", FILE), vec![completed(Value::Null)]].concat(),
+    )
+    .await;
+    let round = asked(&chunks)
+        .clone()
+        .answered(vec![Brought::new("1 beans")]);
+    let later = offering().after(round);
+    for (request, status, error) in [
+        (offering(), 403, coded("chatpass_v2_x")),
+        (offering(), 400, coded("x")),
+        (offering(), 429, coded(USED_UP)),
+        (later.clone(), 400, coded(unsupported)),
+        (later.last(), 400, of_a_tool),
+    ] {
+        let stub = Stub::start(vec![Answer::status(status, "", &error)]).await;
+        let (chunks, settlement) = books_on(&plan_of(&stub), request).await;
+        assert!(matches!(chunks[..], [Chunk::Error(_)]));
+        assert_eq!((stub.count(), settlement.takes_tools), (1, None));
+        assert!(!settlement.billed);
+    }
+    // One that can use them is known by its first call.
+    let mut events = call("a", "read_file", FILE);
+    events.push(completed(json!({"input_tokens": 9, "output_tokens": 5})));
+    let stub = Stub::start(vec![Answer::events(&sse(&events))]).await;
+    let (chunks, settlement) = books_on(&plan_of(&stub), offering()).await;
+    assert_eq!(asked(&chunks).wrote, Some(5));
+    assert_eq!(settlement.takes_tools, Some(true));
 }
 
 #[tokio::test]
@@ -644,7 +974,7 @@ async fn chatgpt_refused_is_free() {
     // Silent for longer than anybody waits.
     let stub = Stub::start(vec![Answer::Hang(Vec::new())]).await;
     let gpt = ChatGpt::stub(stub.address).at_most(Duration::from_millis(100), usize::MAX);
-    let (chunks, settlement) = books_on(&gpt.signed_in(Account::new(&[]))).await;
+    let (chunks, settlement) = books_on(&gpt.signed_in(Account::new(&[])), request()).await;
     assert_eq!(chunks, [Chunk::Error(ProviderError::TimedOut)]);
     assert!(settlement.billed);
     assert_eq!(settlement.basis, CostBasis::Unknown);

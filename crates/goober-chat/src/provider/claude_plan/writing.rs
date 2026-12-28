@@ -137,7 +137,7 @@ fn so_far(rounds: &[Round]) -> String {
     };
     for round in rounds {
         for step in round.steps() {
-            if let Step::Text(text) = step {
+            if let Step::Text(text, _) = step {
                 add(json!({ "you_wrote": text }));
             }
         }

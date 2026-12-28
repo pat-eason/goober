@@ -236,7 +236,7 @@ impl<'a> Message<'a> {
         let (mut reasoning_content, mut thinking_blocks) = (None, Vec::new());
         for step in round.steps() {
             match step {
-                Step::Text(piece) => text.push_str(piece),
+                Step::Text(piece, _) => text.push_str(piece),
                 Step::Thinking(Thinking::Plain(text)) => reasoning_content = Some(text.as_str()),
                 Step::Thinking(Thinking::Signed { text, signature }) => {
                     thinking_blocks.push(ThinkingBlock::Signed {
@@ -251,7 +251,8 @@ impl<'a> Message<'a> {
                         data,
                     });
                 }
-                Step::Call(_) => {}
+                // The calls are below, and the other is of a format of its own.
+                Step::Call(_) | Step::Thinking(Thinking::Named { .. }) => {}
             }
         }
         let tool_calls = round.calls().map(|(call, _)| ToolCall {

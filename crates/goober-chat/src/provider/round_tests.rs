@@ -23,7 +23,7 @@ fn provider(id: ProviderId, address: SocketAddr) -> Box<dyn ChatProvider> {
         ProviderId::Fireworks => Box::new(Fireworks::stub(address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(address)),
         ProviderId::ClaudePlan => panic!("it has no address"),
-        ProviderId::ChatGpt => panic!("no tools go to it"),
+        ProviderId::ChatGpt => panic!("it is in chatgpt_tests"),
     }
 }
 

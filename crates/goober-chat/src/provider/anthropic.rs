@@ -231,7 +231,7 @@ impl<'a> Messages<'a> {
 /// can only go on if its thinking comes back as it was.
 fn goes_back(step: &Step) -> Option<Content<'_>> {
     Some(match step {
-        Step::Text(text) => Content::Text(Text {
+        Step::Text(text, _) => Content::Text(Text {
             r#type: "text",
             text,
             cache_control: None,
@@ -245,8 +245,8 @@ fn goes_back(step: &Step) -> Option<Content<'_>> {
             r#type: "redacted_thinking",
             data,
         },
-        // Of the other format, and never read here.
-        Step::Thinking(Thinking::Plain(_)) => return None,
+        // Of other formats, and never read here.
+        Step::Thinking(Thinking::Plain(_) | Thinking::Named { .. }) => return None,
         Step::Call(call) => Content::ToolUse {
             r#type: "tool_use",
             id: &call.id,

@@ -281,7 +281,9 @@ impl ProviderRequest {
     pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
         let refused = matches!(
             error,
-            ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
+            ProviderError::Rejected { status: 400 | 422 }
+                | ProviderError::ModelNotFound
+                | ProviderError::ChatGpt(ChatGptFault::Unsupported)
         );
         refused && self.tools.is_some() && self.rounds.is_empty()
     }

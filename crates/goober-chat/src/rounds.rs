@@ -72,8 +72,31 @@ pub struct Answer {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Step {
     Thinking(Thinking),
-    Text(String),
+    Text(String, Option<Phase>),
     Call(Call),
+}
+
+/// What some of OpenAI's models call a text of theirs. It goes back with the text,
+/// or they take a word on the way for their answer.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Phase {
+    Commentary,
+    FinalAnswer,
+}
+
+impl Phase {
+    /// None for a word that nobody here knows.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let all = [Self::Commentary, Self::FinalAnswer];
+        all.into_iter().find(|it| it.as_str() == name)
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Commentary => "commentary",
+            Self::FinalAnswer => "final_answer",
+        }
+    }
 }
 
 /// What a model thought before it asked. Nobody reads it. It goes back because
@@ -86,6 +109,8 @@ pub(crate) enum Thinking {
     Signed { text: String, signature: String },
     /// Only the provider can read it.
     Hidden(String),
+    /// The same, with the name that the provider has for it.
+    Named { id: String, data: String },
     /// Without a signature.
     Plain(String),
 }
@@ -243,10 +268,11 @@ impl Round {
     /// only the provider can read it.
     pub(crate) fn written(&self) -> u64 {
         let bytes = |step: &Step| match step {
-            Step::Text(text) => length(text),
+            Step::Text(text, _) => length(text),
             Step::Thinking(Thinking::Signed { text, signature }) => {
                 length(text) + length(signature)
             }
+            Step::Thinking(Thinking::Named { id, data }) => length(id) + length(data),
             Step::Thinking(Thinking::Hidden(text) | Thinking::Plain(text)) => length(text),
             Step::Call(call) => length(call.tool.name()) + length(&call.arguments().to_string()),
         };
@@ -280,7 +306,7 @@ const fn longest_of_ours() -> u64 {
 fn calls(steps: &[Step]) -> impl Iterator<Item = &Call> {
     steps.iter().filter_map(|step| match step {
         Step::Call(call) => Some(call),
-        Step::Thinking(_) | Step::Text(_) => None,
+        Step::Thinking(_) | Step::Text(..) => None,
     })
 }
 
@@ -339,7 +365,7 @@ pub(crate) struct Gathering {
 
 enum Part {
     Thinking(Thinking),
-    Text(String),
+    Text(String, Option<Phase>),
     Call(Partial),
 }
 
@@ -389,11 +415,19 @@ impl Gathering {
         }
         self.keep(piece.len())?;
         match self.steps.last_mut() {
-            Some(Part::Text(text)) if self.open => text.push_str(piece),
-            _ => self.steps.push(Part::Text(piece.to_owned())),
+            Some(Part::Text(text, _)) if self.open => text.push_str(piece),
+            _ => self.steps.push(Part::Text(piece.to_owned(), None)),
         }
         self.open = true;
         Ok(())
+    }
+
+    /// What the model calls the text that it has just written.
+    pub(crate) fn phase(&mut self, phase: Option<Phase>) {
+        if let Some(Part::Text(_, of)) = self.steps.last_mut() {
+            *of = phase;
+        }
+        self.open = false;
     }
 
     /// Thinking that comes with a signature after it.
@@ -423,6 +457,20 @@ impl Gathering {
         self.keep(data.len())?;
         let hidden = Thinking::Hidden(data.to_owned());
         self.steps.push(Part::Thinking(hidden));
+        self.open = false;
+        Ok(())
+    }
+
+    /// Without its data the provider has nothing to go by, and refuses the name.
+    pub(crate) fn named(&mut self, id: &str, data: &str) -> Result<(), Refused> {
+        if self.set.is_none() || id.is_empty() || data.is_empty() {
+            return Ok(());
+        }
+        self.keep(id.len() + data.len())?;
+        self.steps.push(Part::Thinking(Thinking::Named {
+            id: id.to_owned(),
+            data: data.to_owned(),
+        }));
         self.open = false;
         Ok(())
     }
@@ -472,7 +520,7 @@ impl Gathering {
     fn at(&mut self, at: usize) -> Option<&mut Partial> {
         match self.steps.get_mut(at)? {
             Part::Call(partial) => Some(partial),
-            Part::Thinking(_) | Part::Text(_) => None,
+            Part::Thinking(_) | Part::Text(..) => None,
         }
     }
 
@@ -552,8 +600,8 @@ impl Gathering {
         for part in parts {
             steps.push(match part {
                 // A provider refuses it when it goes back, and nothing is lost.
-                Part::Text(text) if text.trim().is_empty() => continue,
-                Part::Text(text) => Step::Text(text),
+                Part::Text(text, _) if text.trim().is_empty() => continue,
+                Part::Text(text, phase) => Step::Text(text, phase),
                 // The provider can't tell that it is unchanged.
                 Part::Thinking(Thinking::Signed { signature, .. }) if signature.is_empty() => {
                     continue;
