@@ -635,13 +635,14 @@ export type TextCopy = {
    * that the user accepted, or that an agent wrote that had read it.
    * `decided` for a question that the user decided, `undecided` for one that
    * has no answer that counts, and `decision` for a message that told agents
-   * of either. `document` for a plan document that was written in it, which
-   * stays also with the copies.
+   * of either. `document` for a plan document that was written in it, and
+   * `comment` for one of the user's on a change that was sent with it. These two
+   * stay also with the copies.
    */
   kind: string;
   /**
-   * The message, the coding run, the thread, the task, the decision or the
-   * document.
+   * The message, the coding run, the thread, the task, the decision, the
+   * document or the comment.
    */
   id: string;
   session_id: string | null;

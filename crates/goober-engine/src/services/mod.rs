@@ -190,6 +190,7 @@ impl Context {
             changes.clone(),
             previews.clone(),
             agents.clone(),
+            chat.clone(),
         );
         Self {
             reviews,

@@ -1096,7 +1096,9 @@ Of a file that may contain secrets no line is stored, whatever the client sends:
 `quote` is null, and `lines` is never `changed`. It goes by the name of the file, as
 `secrets_hint` does.
 
-A comment is deleted for good, with everything that it ever said. The purge of a
+A comment is deleted for good, with everything that it ever said. `review.delete` answers
+with `ReviewPurge`: `threads` has the threads that still have it, in the message that they
+began with. That message is deleted with `message.purge`. The purge of a
 project deletes all of its comments. They stay when a workspace is in the Trash.
 
 Events are `review_comment.added`, `.changed`, `.done`, `.reopened` and `.deleted`.
@@ -1122,8 +1124,8 @@ The path can be refused as in [files](#errors-of-files).
 
 ### Sending comments
 
-Comments of a folder, or a note, go to a coding tool in two steps: the user sees the
-text, and then sends that.
+Comments of a folder, or a note, go to a coding tool or to agents in two steps: the user
+sees the text, and then sends that.
 
 | Method | Parameters | Answers with |
 |---|---|---|
@@ -1136,7 +1138,8 @@ text, and then sends that.
 **First the preview.** `what` is `{"kind": "comments", "ids": […]}` with drafts of this
 folder, or `{"kind": "note", "text": …}` with a text of the user's own. `to` is
 `{"kind": "run", "run_id": …}`, a run that works in this folder, or
-`{"kind": "new_run"}` with a `tool` and a `session_id` if you like. Show `text` as plain
+`{"kind": "new_run"}` with a `tool` and a `session_id` if you like. For agents see
+[below](#to-agents). Show `text` as plain
 text: it is what the tool gets, to the letter. `parts` is the same in pieces, with whose
 each one is. A text longer than `limit` can be shown and copied, and not sent. `keys` has
 the lines that look like they have a key in them. Say so before the user sends it: the
@@ -1150,6 +1153,7 @@ engine sends it all the same.
 | `waits` | The same happens when the turn is over. `reason` says why that can take longer |
 | `resumes` | The program has ended, and the conversation goes on |
 | `starts` | A new run begins with the text |
+| `asks` | A thread begins with the text, and agents answer there |
 | `by_hand` | Goober can't send it, and `by_hand` says why. The user copies `text`; then call `review.copied` |
 
 **Then the send.** `review.send` takes the `preview_id` and the size of the terminal, and
@@ -1225,6 +1229,30 @@ Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.retur
 | `send_on_its_way` | It is being sent at this moment |
 
 What starts a run can also be refused with the codes of [coding runs](#coding-runs).
+
+#### To agents
+
+`to` can be `{"kind": "chat", "session_id": …, "agent_ids": […]}`: agents who take part in
+an open session of the same project. `how` is `asks`. `thread` has the title that the
+thread will have, and who answers with which `provider` and `model`. Say who gets the text
+and with it what was said in the session so far. `tool`, `run_id` and `conversation` are
+null, and `size` and `limit` are in characters.
+
+`review.send` forks a thread at the end of the session, with the `origin` `review`. Its
+first message is `text`, of the `kind` `review`. The agents answer in the order of
+`agent_ids`, as after any message of the user, and nobody else is asked, whoever is named
+in the text. Show that message as plain text. The answer has the send with the `state`
+`sent`, and its `thread` says where it is. It never waits, so `review.send_now` and
+`review.cancel` have nothing to do here. When an agent has another model or provider than
+in the preview, the code is `preview_stale`.
+
+Its comments are `answered` when the first reply in the thread is complete.
+
+| Code | When |
+|---|---|
+| `session_not_found`, `session_closed` | |
+| `session_not_in_project` | The session is about another project than the comments |
+| `nobody_to_answer` | There is no agent in `agent_ids`, or one that can't answer in this session |
 
 ## The settings
 
@@ -2205,6 +2233,10 @@ A [plan document](#plan-documents) that an agent wrote in what is deleted, or wa
 change there, is listed with the kind `document`. It stays, also with `copies`: delete it
 with `docs.purge`. With a session goes its plan, and every document that was in it is in
 none then.
+
+A [comment on a change](#comments-on-the-lines-of-a-file) that agents got in what is
+deleted is listed with the kind `comment`. It stays, also with `copies`: delete it with
+`review.delete`.
 
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.

@@ -408,7 +408,7 @@ pub(super) fn members(db: &impl Rows, all: &Participants) -> Result<Vec<Member>,
         .collect())
 }
 
-pub(super) fn can_reply(agent: &Participant) -> bool {
+pub(in crate::services) fn can_reply(agent: &Participant) -> bool {
     !agent.archived && ProviderId::from_name(&agent.provider).is_some()
 }
 
