@@ -87,6 +87,8 @@ pub(super) struct Seen {
     pub(super) seq: u64,
     /// The conversation that it was in, and that is meant with it.
     pub(super) conversation: Option<String>,
+    /// Nothing was said in it yet.
+    pub(super) is_empty: bool,
 }
 
 impl Seen {

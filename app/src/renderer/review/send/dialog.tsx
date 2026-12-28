@@ -43,6 +43,7 @@ import { sayCopied, sendShown, showTerminal } from "./send.ts";
 import { CommentsText, NoteText } from "./text.tsx";
 import {
   asks,
+  BEGINS,
   BY_HAND,
   HOW,
   keysIn,
@@ -320,13 +321,14 @@ function useSizes(ref: RefObject<HTMLElement | null>): number {
 }
 
 function whatHappens(
-  { how, reason, by_hand, thread }: ReviewPreview,
+  { how, reason, by_hand, thread, begins }: ReviewPreview,
   who: string,
 ): string {
   if (how === "asks") return thread === null ? "" : asks(who, thread);
   if (how === "by_hand") return BY_HAND[by_hand ?? "conversation_unknown"](who);
   const stuck = reason === null ? undefined : STUCK[reason];
-  const words = (stuck ?? HOW[how])(who);
+  const usual = (begins ? BEGINS[how] : undefined) ?? HOW[how];
+  const words = (stuck ?? usual)(who);
   return how === "now" || how === "waits" ? `${words} ${TYPED}` : words;
 }
 

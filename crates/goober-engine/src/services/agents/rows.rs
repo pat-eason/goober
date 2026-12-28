@@ -380,6 +380,8 @@ pub(super) struct Change {
     pub(super) state: Option<&'static str>,
     /// Some(None) when nobody knows any more which conversation it is.
     pub(super) session: Option<Option<String>>,
+    /// Nothing was said in that conversation yet. Only with a `session`.
+    pub(super) empty: bool,
     /// Another conversation was reported after the one that it is bound to. It
     /// stays so.
     pub(super) session_changed: bool,
@@ -431,6 +433,10 @@ pub(super) fn change(
     let event = match change.session_changed {
         true => event.data("session_changed", true),
         false => event,
+    };
+    let event = match change.session {
+        Some(_) => event.data("empty", change.empty),
+        None => event,
     };
     let event = match change.by_user {
         true => event.data("by_user", true),
@@ -552,6 +558,23 @@ pub(super) fn turns(db: &impl Rows, id: &str) -> Result<Turns, StoreError> {
         })
     })?;
     Ok(turns.unwrap_or_default())
+}
+
+/// Whether nothing was said yet in the conversation that a run is in. False when
+/// nobody can say, such as for one that an older engine has looked after.
+///
+/// The report of a turn's beginning can get lost, so its end counts as well.
+pub(super) fn is_empty(db: &impl Rows, id: &str) -> Result<bool, StoreError> {
+    let sql = "
+        SELECT json_extract(e.payload, '$.data.empty') AND NOT EXISTS (
+          SELECT 1 FROM events AS said WHERE said.entity_type = 'coding_run'
+            AND said.entity_id = e.entity_id AND said.seq > e.seq
+            AND said.kind IN ('coding_run.working', 'coding_run.working_background',
+              'coding_run.done', 'coding_run.errored'))
+        FROM events AS e WHERE e.entity_type = 'coding_run' AND e.entity_id = ?1
+          AND json_extract(e.payload, '$.data.empty') IS NOT NULL
+        ORDER BY e.seq DESC LIMIT 1";
+    Ok(db.one(sql, [id], |row| row.get(0))?.unwrap_or(false))
 }
 
 /// One kind of event for each state, so that the log reads as what happened.

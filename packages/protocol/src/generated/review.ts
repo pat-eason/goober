@@ -271,6 +271,11 @@ export type ReviewPreview = {
    */
   thread: ReviewThread | null;
   /**
+   * Nothing was said in that conversation yet, so it begins with the text. False for
+   * a new run, and when nobody can say.
+   */
+  begins: boolean;
+  /**
    * The comments whose lines are left out of the text, because their files may
    * contain secrets.
    */

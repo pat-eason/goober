@@ -1225,7 +1225,9 @@ has left it, the code is `conversation_changed` and nothing was sent. When the
 `conversation` of one preview differs from the last one, say so. When the tool has begun to
 work and nobody is certain which one it is in, `how` is `by_hand` with
 `conversation_unknown`. For a tool that has only just started, `conversation` is null, and
-the text goes to the first one that it names.
+the text goes to the first one that it names. `begins` is true when nothing was said in
+that conversation yet. Then `now` and `resumes` begin a new one with the text, in the same
+run: see [Parking and resuming](#parking-and-resuming).
 
 When the answer has a `run`, that run has the text. When `run` is null, the send waits.
 Its `state` is `queued`, and its comments are `queued` too and can't be changed. It goes by
@@ -3256,6 +3258,16 @@ the conversation. A run can be parked while it is `done` or `idle`, when nothing
 that it started goes on. `coding_run.resume` goes on with the conversation, for a
 run that is `parked`, `ended` or `lost`. With a `prompt` it also takes one that is
 `done` or `idle`, and parks it first.
+
+**When nothing was said in it yet.** With `--resume`, Claude Code looks for a stored
+conversation with messages, and ends with `No conversation found with session ID` when
+there is none. A text for it would be lost. So a run that was opened and never asked
+anything, or that was emptied with `/clear` since its last message, begins a new
+conversation with `--session-id`, in the same run. Whether something was said is known
+from its reports: of a `SessionStart` with `startup` or `clear`, and of a turn since
+then. For a run that an engine from before this has looked after, nobody knows, and it
+goes on with `--resume`. All of this is from Claude Code's documentation. No test starts
+the real one, and the stand-in in the tests refuses such an id.
 
 `can_resume` is false when the engine is not certain which conversation it was.
 It is certain when the tool reported an id for the folder of the run, and that is

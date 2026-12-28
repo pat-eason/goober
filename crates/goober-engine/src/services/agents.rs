@@ -718,6 +718,21 @@ impl Agents {
             self.park_now(origin, &id).await?;
         }
 
+        // Nothing says anything about it any more, so this is how it stays. Until just
+        // now the user could type in its terminal.
+        let key = id.clone();
+        let last = self.read(move |r| Ok((rows::find(r, &key)?.session, rows::is_empty(r, &key)?)));
+        let (last, is_empty) = last.await?;
+        if last.as_ref() != Some(&session) {
+            return Err(elsewhere());
+        }
+        // Its tool has not kept a conversation in which nothing was said, and would find
+        // none. Another one takes its place, and it is still the same run.
+        let conversation = match is_empty {
+            true => new_session_id()?,
+            false => session.clone(),
+        };
+
         let run = Id::parse(&id)?;
         let (key, at, of) = (run.clone(), folder.clone(), project.clone());
         let before = if runs {
@@ -740,8 +755,8 @@ impl Agents {
             run: run.clone(),
             folder,
             project,
-            session: Some(session.clone()),
-            resumes: true,
+            session: Some(conversation),
+            resumes: !is_empty,
             argument,
             tool,
             cols: params.cols,

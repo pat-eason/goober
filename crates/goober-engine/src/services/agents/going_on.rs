@@ -71,6 +71,8 @@ pub(in crate::services) struct Stands {
     pub(in crate::services) takes: Takes,
     /// The one that it is in, as its tool calls it. None while nobody is certain.
     pub(in crate::services) conversation: Option<String>,
+    /// Nothing was said in that yet, so the run begins with the text.
+    pub(in crate::services) is_empty: bool,
     /// The last event that is in this. What came after it, nobody has seen yet who
     /// has only seen this.
     pub(in crate::services) seq: u64,
@@ -146,16 +148,17 @@ impl Agents {
         let id = id.to_owned();
         let read = self.read(move |r| {
             let turns = rows::turns(r, &id)?;
-            versioned(r, (rows::find(r, &id)?, turns))
+            versioned(r, (rows::find(r, &id)?, turns, rows::is_empty(r, &id)?))
         });
         let Versioned { seq, value } = read.await?;
-        let (rows::Found { mut run, session }, turns) = value;
+        let (rows::Found { mut run, session }, turns, is_empty) = value;
         self.add_live(&mut run);
         let tells = tool::adapter(&run.tool)?.tells_background();
         Ok(Stands {
             takes: takes(&run, &turns, tells),
             run,
             conversation: session,
+            is_empty,
             seq,
         })
     }

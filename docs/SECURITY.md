@@ -560,6 +560,12 @@ How it gets to the tool:
   stays the one who gets it: only you choose somebody else. When a tool has begun its work
   and Goober isn't certain which conversation it is in, nothing can be sent to it, and
   nothing waits for it: you can only copy the text.
+- **When nothing was said there yet.** Claude Code finds no conversation without a
+  message again, and would end without reading the text. So when the tool was opened and
+  never asked anything, a new conversation begins with it, in the same tab. That it finds
+  none is known from its documentation only: no test starts the real one. Goober goes by
+  what the tool reports. If you have only run a command there with `!`, it may not hear of
+  that, and what the command printed is left behind.
 - **What a false report can do.** Every program in the terminal of a run can say that the
   run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
   program and starts it again with that text, sooner than you meant. It can't change the

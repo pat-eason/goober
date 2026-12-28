@@ -61,6 +61,16 @@ const placeOf = (provider: string): string =>
     ? `${COMPANIES[BEHIND[provider]]} on ${yourPlan(provider)}`
     : providerName(provider);
 
+/** The same for one that was opened and never asked anything. */
+export const BEGINS: Readonly<
+  Partial<Record<ReviewHow, (who: string) => string>>
+> = {
+  now: (who) =>
+    `${who} is open and hasn't been asked anything yet. It begins with this.`,
+  resumes: (who) =>
+    `${who} isn't running, and hasn't been asked anything yet. Goober starts it again, with this.`,
+};
+
 /** The same when there is more to say about it than that. */
 export const STUCK: Readonly<
   Partial<Record<ReviewReason, (who: string) => string>>

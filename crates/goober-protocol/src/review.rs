@@ -407,6 +407,9 @@ pub struct ReviewPreview {
     pub conversation: Option<String>,
     /// The thread that begins with it, when agents get it. Null for a coding tool.
     pub thread: Option<ReviewThread>,
+    /// Nothing was said in that conversation yet, so it begins with the text. False for
+    /// a new run, and when nobody can say.
+    pub begins: bool,
     /// The comments whose lines are left out of the text, because their files may
     /// contain secrets.
     pub without_quote: Vec<String>,
