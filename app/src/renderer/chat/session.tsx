@@ -23,7 +23,7 @@ import { JoinForm } from "./join.tsx";
 interface SessionProps
   extends Pick<
     TalkProps,
-    "actions" | "says" | "below" | "bar" | "buttons" | "turned"
+    "actions" | "says" | "made" | "below" | "bar" | "buttons" | "turned"
   > {
   session: Session;
   project: Project;

@@ -47,7 +47,7 @@ export function ThreadView({
   thread: Thread;
   /** The session and its project are open. */
   isOpen: boolean;
-} & Pick<TalkProps, "actions" | "says" | "below" | "turned">) {
+} & Pick<TalkProps, "actions" | "says" | "made" | "below" | "turned">) {
   const { id, status } = thread;
   const chain = useMemo(() => chainOf(threads, id), [threads, id]);
   const beginnings = useBeginnings(chain);

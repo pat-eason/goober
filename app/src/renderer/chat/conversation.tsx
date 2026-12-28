@@ -201,6 +201,7 @@ function Open({
   turned = 0,
   actions,
   says,
+  made,
   below,
 }: TalkProps) {
   const line: Line = useMemo(
@@ -279,10 +280,11 @@ function Open({
         send={say}
         actions={actions}
         says={says}
+        made={made}
         below={below}
       />
     ),
-    [conversation, project.id, say, actions, says, below],
+    [conversation, project.id, say, actions, says, made, below],
   );
 
   if (phase === "gone")

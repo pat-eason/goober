@@ -22,12 +22,15 @@ import "./decisions.css";
 export function MessageWithDecision({
   message,
   text,
+  made,
   children,
 }: {
   message: Message;
   /** With what has come of it since. */
   text: string;
-  /** All of the text, for when it asks nothing. */
+  /** What it has made besides. Its words stand before that. */
+  made: ReactNode;
+  /** All of the text and what it has made, for when it asks nothing. */
   children: ReactNode;
 }): ReactNode {
   const block = useDecisionBlock(message);
@@ -53,9 +56,14 @@ export function MessageWithDecision({
   if (!block && !parted) return children;
   return (
     <>
-      {blocks === undefined
-        ? children
-        : blocks.length > 0 && <Text blocks={blocks} />}
+      {blocks === undefined ? (
+        children
+      ) : (
+        <>
+          {blocks.length > 0 && <Text blocks={blocks} />}
+          {made}
+        </>
+      )}
       {block ? (
         <Below block={block} asked={parted} project={project} />
       ) : brokeOff ? (
