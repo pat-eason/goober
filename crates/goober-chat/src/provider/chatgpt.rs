@@ -103,11 +103,17 @@ impl ChatGptFault {
 }
 
 /// OpenAI's address for plans. One for all requests.
-///
-/// ```compile_fail,E0599
-/// let address = std::net::SocketAddr::from(([127, 0, 0, 1], 80));
-/// let provider = goober_chat::provider::ChatGpt::stub(address);
-/// ```
+// Only an engine that is built for tests can have another one, and the tests of the
+// whole workspace are built together with such an engine. So this example counts
+// where that feature is off, as in `cargo test -p goober-chat`.
+#[cfg_attr(
+    not(feature = "fake-provider"),
+    doc = "
+```compile_fail,E0599
+let address = std::net::SocketAddr::from(([127, 0, 0, 1], 80));
+let provider = goober_chat::provider::ChatGpt::stub(address);
+```"
+)]
 #[derive(Clone)]
 pub struct ChatGpt(Arc<Http>);
 
