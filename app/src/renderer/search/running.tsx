@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from "react";
 import { marked, written } from "../identifiers/names.tsx";
+import { AskedBy } from "../inbox/asked.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { readAll } from "../nav/data/workspace.ts";
 import { type Program, programOf } from "../running/data.ts";
@@ -45,6 +46,7 @@ function toEntry({ kind, id, project, run }: Program): Own {
     itself: (
       <>
         {now !== undefined && <p>{now}.</p>}
+        {run && asks && <AskedBy run={run.id} />}
         <p className="note">
           {what} in {where}
           {branch !== "" && `, on the branch ${marked(branch)}`}.

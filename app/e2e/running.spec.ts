@@ -251,12 +251,17 @@ test("the search has the tools that run before anything is typed, and one that a
     said("Refunds", "Asking you something"),
     said("Search", "At work"),
   ]);
-  await expect(dialog).not.toContainText("canary");
+  // What it asks is not in the list, and can be read beside it.
+  await expect(dialog.getByRole("listbox")).not.toContainText("canary");
+  const beside = dialog.getByLabel("Preview");
+  await expect(beside.locator("blockquote")).toHaveText(CANARY);
+  await expect(beside).toContainText("Goober never answers this for you.");
   expect(await violations(page)).toEqual([]);
 
   // What they do changes in front of the user, and where they are does not.
   await asking.answered();
   await working.asks();
+  await expect(beside.locator("blockquote")).toHaveCount(0);
   await expect(tools).toHaveText([
     said("Refunds", "At work"),
     said("Search", "Asking you something"),
