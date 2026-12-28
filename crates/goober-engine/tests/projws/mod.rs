@@ -134,6 +134,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
             tick: Duration::from_millis(20),
             version: Duration::from_millis(times.version_ms),
             read: Duration::from_millis(times.read_ms),
+            title: Duration::from_millis(times.title_ms),
         });
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
@@ -152,6 +153,8 @@ struct AgentTimes {
     version_ms: u64,
     #[serde(default = "long")]
     read_ms: u64,
+    #[serde(default = "long")]
+    title_ms: u64,
 }
 
 fn long() -> u64 {

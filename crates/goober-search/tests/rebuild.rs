@@ -401,6 +401,7 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             ALTER TABLE coding_run DROP COLUMN title_content_id;
              DROP INDEX review_comment_client;
              ALTER TABLE review_comment DROP COLUMN client_id;
              ALTER TABLE review_comment DROP COLUMN updated_seq;

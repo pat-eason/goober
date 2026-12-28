@@ -49,6 +49,7 @@ pub(super) mod purge;
 mod purge_channel;
 mod recent;
 pub(super) mod rows;
+pub(super) mod run_titles;
 pub(super) mod secrets;
 mod session_agents;
 mod sessions;

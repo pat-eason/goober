@@ -12,7 +12,7 @@ import { DownIcon } from "../shell/icons.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
-import { gistOf, ProjectOf, What } from "./line.tsx";
+import { ProjectOf, useGist, What } from "./line.tsx";
 import { Since, State, StateOfAll, useTime } from "./state.tsx";
 import { type Entry, entriesOf } from "./together.ts";
 import type { List } from "./view.ts";
@@ -196,6 +196,7 @@ function Line({
   time,
   open,
 }: DrawnItem & { time: number; open: (id: string) => void }) {
+  const gist = useGist(item);
   return (
     <button
       type="button"
@@ -211,7 +212,7 @@ function Line({
       <ProjectOf id={item.project_id} />
       <What
         title={titleOf(item)}
-        about={gistOf(item)}
+        about={gist}
         isQuestion={"decision" in item.detail}
       />
       {isOver ? (

@@ -2641,7 +2641,8 @@ A coding tool says what it works on in the title that it asks for, with `ESC ] 0
 `ESC ] 2`. `title` in the `TerminalScreen` has that: one line of at most 200
 characters, without the sign that some tools have at its beginning, and with signs
 that are not seen written out. It is null for every other program, when a tool says
-nothing, and when it says only what its folder is called. It is in no event. When it
+nothing, and when it says only what its folder is called. It is in no event. The last
+one stays with the [coding run](#coding-runs), as `last_title`. When it
 changes a live message says so, at most five times in a second for each terminal, and
 it has the id and nothing else:
 
@@ -2990,6 +2991,20 @@ no time. Its terminal says more. It may go on by itself later, and the run is
 
 Goober does not know what a run costs. Hooks are not told. `usage_event` has
 nothing about coding runs.
+
+### What a run was about
+
+`last_title` is what the tool said last that it works on, with the
+[title](#terminals) of its terminal, and cleaned in the same way. It is there for a run
+whose terminal is gone. The tool can say anything, and so can whatever gets into its
+output: show it as text, say that it is from the tool, and give it to nobody else. The
+user's own name for the terminal comes first. While the program runs it can be a minute
+behind the title of the terminal. It is null when the tool said nothing, or only its own
+name, when what it said looks like it holds a key, and after a purge of the session or
+of the project.
+
+When it changes there is an event `coding_run.titled`, and `coding_run.purged` when a
+purge took it. Both have no text. `changed_at` stays as it is.
 
 ### Looking at a run
 

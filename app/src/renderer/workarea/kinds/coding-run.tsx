@@ -1,9 +1,10 @@
 // A coding tool at work, in the terminal that Goober started it in. It is called
 // what the user calls it, or what it says that it works on, or by the tool's name.
-// What it does and whether it is
+// One that is over is called what it said last. What it does and whether it is
 // over is the engine's to say, and so is whether it waits: see data/marks.ts.
 
 import type { CodingRun, CodingRunState, TabKind } from "@goober/protocol";
+import { useSyncExternalStore } from "react";
 import { hasCode } from "../../nav/data/problems.ts";
 import { Confirm } from "../../settings/parts/confirm.tsx";
 import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
@@ -54,28 +55,50 @@ const terminalOf = (run: string | null): string | null =>
 export const nameOfTool = (tool: string): string =>
   (TOOL_NAMES as Record<string, string>)[tool] ?? "Coding agent";
 
+type Named = Pick<CodingRun, "tool" | "terminal_id" | "state" | "last_title">;
+
 /** What the user knows it by. */
-export function nameOfRun(
-  run: Pick<CodingRun, "tool" | "terminal_id">,
-): Pick<TabFacts, "name" | "given"> {
+export function nameOfRun(run: Named): Pick<TabFacts, "name" | "given"> {
   const terminal = terminals.all().get(run.terminal_id ?? "");
   const own = ownName(terminal?.name);
   if (own !== undefined) return { name: own };
   const tool = nameOfTool(run.tool);
-  return givenName(terminal?.screen?.title, tool) ?? { name: tool };
+  // Many say only what they are called at the end, and one that goes on works on
+  // something that it has not said yet.
+  const last = goesOn(run) ? undefined : givenName(run.last_title, tool);
+  return (
+    givenName(terminal?.screen?.title, tool) ??
+    (last?.given && { ...last, given: { ...last.given, last: true } }) ?? {
+      name: tool,
+    }
+  );
 }
 
 /** Undefined while it is only called by the name of the tool. */
-export function titleOfRun(
-  run: Pick<CodingRun, "tool" | "terminal_id">,
-): string | undefined {
+export function titleOfRun(run: Named): string | undefined {
   const { name } = nameOfRun(run);
   return name === nameOfTool(run.tool) ? undefined : name;
 }
 
+const watchBoth = (changed: () => void): (() => void) => {
+  const stops = [watchRuns(changed), terminals.watch(changed)];
+  return () => {
+    for (const stop of stops) stop();
+  };
+};
+
+/** The same of a run that something else is about. */
+export function useTitleOfRun(id: string | null): string | undefined {
+  const read = () => {
+    const run = readRuns().get(id ?? "");
+    return run && titleOfRun(run);
+  };
+  return useSyncExternalStore(watchBoth, read, read);
+}
+
 function facts(id: string | null): TabFacts {
   const run = readRuns().get(id ?? "");
-  const name = nameOfRun(run ?? { tool: "", terminal_id: null });
+  const name = run ? nameOfRun(run) : { name: nameOfTool("") };
   if (run === undefined && !areRunsKnown())
     return { ...name, closes: "not_now" };
   return run !== undefined && goesOn(run)
@@ -186,12 +209,7 @@ async function end(id: string): Promise<void> {
 registerKind({
   kind: KIND,
   facts,
-  watch(changed) {
-    const stops = [watchRuns(changed), terminals.watch(changed)];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  },
+  watch: watchBoth,
   Panel,
   keep: true,
   // The name of its terminal, and a next one gets it too.

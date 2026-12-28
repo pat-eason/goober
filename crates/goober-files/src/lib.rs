@@ -39,7 +39,7 @@ mod watch;
 
 pub use agents::{AgentListing, AgentText, ForAgents};
 pub use error::Refused;
-pub use keys::MASK;
+pub use keys::{MASK, looks_like_key};
 pub use list::{Entry, Kind, Listing};
 pub use open::{Opened, Root};
 pub use read::{Content, FileRead, LongLine, Text};

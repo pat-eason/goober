@@ -32,7 +32,7 @@ use goober_store::{
 use serde_json::json;
 
 use super::rows::versioned;
-use super::{Rows, Workspace, WorkspaceError, projects};
+use super::{Rows, Workspace, WorkspaceError, projects, run_titles};
 use crate::services::chat::Chat;
 use crate::services::decisions::{self, Origin};
 use crate::services::plan_documents;
@@ -136,6 +136,7 @@ fn purge(
     let asked = decisions::concerned(tx, &Origin::Project(&project))?.all();
     chat.check_quiet(tx, &decisions::told_of(tx, &asked, None)?)?;
     let mut texts = own_texts(tx, &project)?;
+    texts.extend(run_titles::forget(tx, actor, &project)?);
     decisions::forget(tx, actor, &asked, &mut texts)?;
     let documents = plan_documents::purge::of_project(tx, &project)?;
     plan_documents::purge::forget(tx, actor, &documents, &mut texts)?;
@@ -151,7 +152,8 @@ fn purge(
     }
 
     let forgotten = WorkspaceState::Forgotten.as_str();
-    if !texts.is_empty() || now.workspace.state != forgotten {
+    if !texts.is_empty() || now.workspace.state != forgotten || run_titles::can_come(tx, &project)?
+    {
         let gone = || [("state", forgotten.into()), ("updated_seq", Value::SEQ)];
         let mut event = NewEvent::new(actor, "project.purged", "project", &project)
             .row(RowChange::update(
@@ -244,7 +246,7 @@ const SOURCES: [Source; 10] = [
                 SELECT path FROM workspace WHERE project_id = ?1
                 UNION ALL SELECT path FROM build_worktree WHERE project_id = ?1
               ) AS t WHERE r.cwd = t.path OR substr(r.cwd, 1, length(t.path) + 1) = t.path || '/')",
-        columns: &["cwd_content_id"],
+        columns: &["cwd_content_id", "title_content_id"],
     },
     Source {
         table: "terminal",

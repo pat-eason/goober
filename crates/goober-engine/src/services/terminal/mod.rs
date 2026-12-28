@@ -13,7 +13,8 @@
 //! - **What a terminal shows**, what is typed and what was started are not in
 //!   the log, not in an event and not in the database. Only the folder is in
 //!   the database, and the name that the user gives it, as text that can be
-//!   purged. The title that a coding tool gives it is only in memory.
+//!   purged. The title that a coding tool gives it is only in memory
+//!   here; its run keeps the last one.
 //! - **One app at a time.** While the connection that last used a terminal is
 //!   open, no other connection can look at it or type into it.
 
@@ -521,6 +522,12 @@ impl Terminals {
     /// `None` when there is no such terminal, or no longer.
     pub fn look(&self, id: &str) -> Option<Look> {
         Some(self.live(id).ok()?.look())
+    }
+
+    /// What a coding tool says at this moment that it works on. `None` also when
+    /// there is no such terminal.
+    pub(crate) fn title(&self, id: &str) -> Option<String> {
+        lock(&self.live(id).ok()?.title).clone()
     }
 
     /// Wait for the program of a terminal to end. `None` as for
