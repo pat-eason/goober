@@ -1020,7 +1020,20 @@ have put something into a file for an agent to repeat.
   which passes it on to a company that Goober doesn't know. When the agent gets another
   provider, model or address in the middle of a reply, that reply ends and the new one
   gets nothing of what was read. A provider keeps what it got for as long as its own
-  terms say, and nothing in Goober can take it back.
+  terms say, and nothing in Goober can take it back. When one of these agents answers
+  with your ChatGPT plan, the question for the files also says that OpenAI may train on
+  what it reads unless you opted out, in the same words and with the same link as
+  [before the sign-in](#signing-in-with-chatgpt).
+- **A yes holds for whoever comes later, and you are told.** An agent can join the
+  project or its channel, the project can go to another channel, or an agent can get
+  another provider. When that brings a company that nobody in the project had before, the
+  app says that the agent can also read the files, and where they go. It says so before
+  the click. Where a click saves at once it says so right after, with a way back if there
+  is one. A ChatGPT plan
+  counts as new beside a key for OpenAI, because of what OpenAI may do with it. The
+  project's settings name each agent with its company at any time. When an archived agent
+  or a closed project comes back, or the address of LiteLLM changes, only the settings
+  say it.
 - **The folder is a wall.** An agent names a path in the project. It can't name another
   folder, a command or an address. The engine looks up where the folder is and goes
   from there as in [Reading files](#reading-files), so no `..`, no link and no swap in
@@ -1708,7 +1721,15 @@ in no message and no log: only its code, when that is plain.
 else who signs in. After a 401 the token is renewed once, and the request is sent once
 more. When that is refused too, the sign-in is over and nothing goes on trying. What
 began in one sign-in never goes out with the token of the next, also when it is the same
-person: the reply ends, and the user is asked.
+person: the reply ends, and the user is asked. The same holds for a reply that has read
+files and waits between two of its requests, for an answer about the limits or for a
+sign-in. Nothing of what it has read or thought goes to the next sign-in. It begins again
+from the conversation, or ends and says why if it had used a tool that writes plan
+documents.
+
+**What counts.** A request on which the model has begun to work is never free in the
+books, also when it had only thought when the reply broke off. Only one that brought
+nothing at all is.
 
 What stays open:
 
@@ -1778,7 +1799,8 @@ every other provider.
 
 **No tools, servers, plugins or hooks of its own.** The program is told to load none, and
 works in an empty folder that nobody can write to. When its first message says that it
-has any, or a hook tells of itself, the reply ends. If it asks for a tool that is not
+has any, or that it asks for permission in another way than it was told, or a hook tells
+of itself, the reply ends. If it asks for a tool that is not
 Goober's or for a yes, the reply ends too. Nothing but the conversation and what
 Goober's tools bring is ever written to it. **The settings of an organization still
 apply.** They can have hooks, another address and a helper for keys, and Goober can't
@@ -1800,7 +1822,10 @@ now, and takes one request from the limits. A no to one of these ends the progra
 nothing. While it waits for that, Goober reads what it says. A program that goes on
 without its answer is ended at once, what was being looked at for it is given up, and the
 request that it can have made counts. One program is for one reply, waits for 20 minutes
-at most, and is never tried again after an error.
+at most, and is never tried again after an error. **Who is signed in is asked once for
+each reply**, before it begins, and the program's first message has to say the same. So
+when you sign out in the program itself, or in as somebody else, that is noticed at the
+next reply and not between two requests of one.
 
 **What the program keeps about them.** It writes a log with the name of each tool and how
 long it took, in `~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. When it

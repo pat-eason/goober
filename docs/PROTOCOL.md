@@ -1646,6 +1646,7 @@ price. Leave lines alone that nobody looks at.
 | `reading_off` | interrupted | The user turned off reading files while the agent was at it, so nothing more was sent |
 | `documents_off` | interrupted | The user turned off plan documents for this agent while it was at it, so nothing more was written or sent |
 | `agent_changed` | interrupted | The agent got another provider, model or address after it had used a tool, so nothing more was sent |
+| `sign_in_changed` | interrupted | The user signed in to ChatGPT again after the agent had used a tool that writes plan documents, so nothing of the reply went out with the new sign-in. An agent that has only read begins its reply again, and there is no such end |
 | `no_answer` | interrupted | The agent used tools and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
@@ -1957,7 +1958,15 @@ user has seen this before the project is made.
 > to Anthropic. Goober leaves out files that git ignores and files that usually hold
 > secrets, and hides what looks like a key. It can't find every secret.
 
-For a proxy name its address, "which passes it on".
+For a proxy name its address, "which passes it on". When one of the places is `chatgpt`,
+show `training` of `chatgpt.sign_in_notice` with it, and the link to OpenAI's page about
+its data controls, as [before the sign-in](SECURITY.md#signing-in-with-chatgpt).
+
+**After a yes.** It holds for agents that come later too, and the engine asks nobody
+again. So say it when one of them brings a company that wasn't there: it joins a session,
+the project or its channel, the project moves, or an agent gets another provider.
+
+> Sol can also read the files of Pond. What it reads goes to OpenAI.
 
 **Whether an agent can.** `can_read` is `yes`, `no` or `unknown`. Nobody knows that of
 every model, least of all behind a proxy. An agent of whom it is not known is given the
@@ -2000,8 +2009,7 @@ documents](#plan-documents) of its session while it replies.
 [SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
 `agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
 and only the app's own connection can call it. It has nothing to do with files: an agent
-can have both, and then one reply uses both. An agent on the [ChatGPT plan](#plans) keeps
-the switch and gets no tools for now.
+can have both, and then one reply uses both.
 
 **What a reply wrote** is in `documents` of its message: each document once, in the order
 in which the agent began with it, with the title that it has now. `version` is the last one
@@ -2136,7 +2144,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
 | `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
-| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
+| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, as in every engine, and without it nobody is. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.chatgpt` `{port}` | From now on requests for `chatgpt` go to a server on this port of 127.0.0.1, which stands for OpenAI's, with the token of a sign-in. `fake_chatgpt.stub` does the same for the sign-in. Before that `chatgpt` is a fake like the others, needs no sign-in, and has no list of models |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
