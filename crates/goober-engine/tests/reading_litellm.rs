@@ -141,6 +141,48 @@ fn a_model_behind_a_proxy_reads() {
     assert!(!shop.canary.is_in(seen[0].body.to_string().as_bytes()));
 }
 
+/// Nobody knows what the first request costs, because the user enters the price of
+/// the model while the reply is written. The amount of the others is not that of the
+/// reply, so there is none.
+#[test]
+fn one_round_without_a_price() {
+    let mut shop = Shop::new();
+    let unpriced = "another-model";
+    let models = json!({"models": [MODEL, unpriced]});
+    shop.app.run("litellm.set_models", models);
+    let agent = json!({"id": shop.agent, "model": unpriced});
+    shop.app.value("agent.update", agent);
+    let asks = calls(&[("read_file", json!({"path": "notes.txt"}))]);
+    let (start, rest) = asks.split_at(asks.find("\n\n").expect("an event") + 2);
+    let first = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Let me \"}}]}\n\n";
+    shop.proxy.reply(looks());
+    let held = Reply::Held(first.to_owned(), format!("{start}{rest}"));
+    shop.proxy.reply(held);
+    shop.proxy.reply(says_it("There is a word."));
+    shop.app.say(&shop.session, "Look.");
+    shop.app.until_text("Let me ");
+    // For the third request. The two before it are on their way or back.
+    shop.app.cheap("litellm", unpriced);
+    shop.proxy.let_go();
+    shop.app.until("burst.finished");
+    let sql = "SELECT cost_basis, cost_micro_usd FROM usage_event ORDER BY seq";
+    let known = REPLY_COST.to_string();
+    let rows = [
+        ["unknown", "null"],
+        ["unknown", "null"],
+        ["measured", &known],
+    ];
+    assert_eq!(shop.app.query(sql), rows);
+    let page = shop.app.page(&shop.session);
+    let reply = page["messages"].as_array().expect("a list").last();
+    let cost = &reply.expect("a reply")["cost"];
+    assert_eq!(*cost, json!({"micro_usd": null, "basis": "unknown"}));
+    // The day has what is known, and says how many are missing.
+    let today = shop.app.call("usage.today", json!({}));
+    assert_eq!(today["spent_micro_usd"], REPLY_COST);
+    assert_eq!(today["unpriced"], 2);
+}
+
 /// The proxy leaves them out, and nobody says so.
 #[test]
 fn a_proxy_that_drops_tools() {

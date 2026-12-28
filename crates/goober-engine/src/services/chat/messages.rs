@@ -136,15 +136,17 @@ fn documents(found: &str) -> Vec<ReplyDocument> {
 }
 
 /// What all requests for one message have cost together. It is known only as well
-/// as the least known one of them.
+/// as the least known one of them: with one that nobody knows the price of there is
+/// no amount, because the sum of the others would look like all of it.
 fn cost(costs: &str) -> Option<Cost> {
     let costs: Vec<(Option<u64>, String)> = serde_json::from_str(costs).unwrap_or_default();
     let has = |basis: &str| costs.iter().any(|it| it.1 == basis);
     let first = &costs.first()?.1;
     let basis = ["unknown", "estimated"].into_iter().find(|it| has(it));
     let sum = |sum: u64, cost: &(Option<u64>, String)| Some(sum.saturating_add(cost.0?));
+    let whole = costs.iter().try_fold(0, sum);
     Some(Cost {
-        micro_usd: costs.iter().try_fold(0, sum),
+        micro_usd: whole.filter(|_| !has("unknown")),
         basis: basis.unwrap_or(first).to_owned(),
     })
 }
@@ -493,4 +495,33 @@ fn page(
         waiting,
         burst: db.one(&going_on, (session, thread), burst)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cost;
+
+    /// Rounds of one reply, each with its amount and how well that is known.
+    #[test]
+    fn a_reply_is_known_as_well_as_its_least_known_round() {
+        let told = |rounds: &str| cost(rounds).map(|it| (it.micro_usd, it.basis));
+        let is = |amount: Option<u64>, basis: &str| Some((amount, basis.to_owned()));
+        assert_eq!(told("[]"), None);
+        let measured = r#"[[7,"measured"],[5,"measured"]]"#;
+        assert_eq!(told(measured), is(Some(12), "measured"));
+        let guessed = r#"[[7,"measured"],[5,"estimated"],[1,"measured"]]"#;
+        assert_eq!(told(guessed), is(Some(13), "estimated"));
+        let plan = r#"[[null,"plan"],[null,"plan"]]"#;
+        assert_eq!(told(plan), is(None, "plan"));
+        for unknown in [
+            r#"[[null,"unknown"]]"#,
+            r#"[[null,"unknown"],[5,"measured"]]"#,
+            r#"[[7,"measured"],[null,"unknown"],[5,"estimated"]]"#,
+            r#"[[null,"plan"],[null,"unknown"],[null,"plan"]]"#,
+            // Whatever is written beside it.
+            r#"[[7,"measured"],[5,"unknown"]]"#,
+        ] {
+            assert_eq!(told(unknown), is(None, "unknown"), "{unknown}");
+        }
+    }
 }
