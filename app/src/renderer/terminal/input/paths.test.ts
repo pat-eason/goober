@@ -46,6 +46,7 @@ test("a character that nobody sees is no part of one", () => {
 
 test("a long line with nothing but slashes and brackets takes no time", () => {
   const before = performance.now();
-  for (const it of ["(", "/", "a:1", "(1,1)", ".)"]) found(it.repeat(20_000));
+  for (const it of ["(", ")", "/", "a:1", "(1,1)", ".)"])
+    for (const end of ["", "x"]) found(it.repeat(20_000) + end);
   expect(performance.now() - before).toBeLessThan(2_000);
 });
