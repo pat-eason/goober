@@ -97,6 +97,79 @@ fn review_send_coding_argv() {
     }
 }
 
+/// One that nobody has asked anything is in no conversation that its tool would find
+/// again. The text gets there all the same, and the user is told that it begins with
+/// that.
+#[test]
+fn a_run_that_was_never_used_gets_it() {
+    let mut bench = Bench::new("claude");
+    let (one, open) = bench.open();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    assert_eq!(bench.preview(&[&comment], &new_run())["begins"], false);
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(
+        (&shown["how"], &shown["begins"]),
+        (&json!("now"), &json!(true))
+    );
+    let (same, mut first) = bench.goes(&shown);
+    assert_eq!(same, one);
+    assert_eq!(
+        first.argv()[2..4],
+        ["--session-id".to_owned(), first.session()]
+    );
+    assert_ne!(first.session(), open.session());
+    is_the_last(&first, &shown, "claude");
+    bench.desk.yard.until(&one, "working");
+    first.done();
+    bench.until(&comment, "answered");
+
+    // What follows goes on with it.
+    let comment = bench.say("a.ts", 2, "x", "Two.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(
+        (&shown["how"], &shown["begins"]),
+        (&json!("now"), &json!(false))
+    );
+    let (_, next) = bench.goes(&shown);
+    assert_eq!(next.argv()[2..4], ["--resume".to_owned(), first.session()]);
+    end(&mut bench, &one, next);
+
+    // The same with one that was closed again.
+    let (one, open) = bench.open();
+    end(&mut bench, &one, open);
+    let comment = bench.say("a.ts", 3, "x", "Three.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(
+        (&shown["how"], &shown["begins"]),
+        (&json!("resumes"), &json!(true))
+    );
+    let (same, got) = bench.goes(&shown);
+    assert_eq!(same, one);
+    assert_eq!(got.argv()[2], "--session-id");
+    is_the_last(&got, &shown, "claude");
+}
+
+/// The user asks it something themselves while the engine looks for the tool. Their
+/// conversation goes on then, and is not thrown away for an empty one.
+#[test]
+fn a_run_that_is_used_at_the_last_moment() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.open();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(shown["begins"], true);
+    let click = bench.while_it_is_looked_for("review.send", sized(&shown), |bench| {
+        tool.prompted();
+        bench.desk.yard.until(&one, "working");
+        tool.done();
+        bench.desk.yard.until(&one, "done");
+    });
+    let answer = bench.desk.app().answer(click);
+    let next = Tool::of(&bench.desk.yard, &answer["result"]["value"]["run"]);
+    assert_eq!(next.argv()[2..4], ["--resume".to_owned(), tool.session()]);
+    assert!(got(&next).ends_with("One."));
+}
+
 /// And it is all that a program gets of it.
 fn is_the_last(got: &Tool, shown: &Value, tool: &str) {
     let argv = got.argv();

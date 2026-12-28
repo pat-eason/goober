@@ -142,6 +142,13 @@ impl CodingAgentAdapter for Claude {
     fn begins_session(&self, report: &Report) -> bool {
         report.event == "SessionStart"
     }
+
+    /// As documented, it keeps a session once that has a message, and finds no other
+    /// with `--resume`. After `/clear` it is in a new one.
+    fn begins_empty(&self, report: &Report) -> bool {
+        let source = report.detail.as_deref();
+        self.begins_session(report) && matches!(source, Some("startup" | "clear"))
+    }
 }
 
 impl Claude {

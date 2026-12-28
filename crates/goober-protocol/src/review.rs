@@ -368,6 +368,9 @@ pub struct ReviewPreview {
     /// Another text when the run is in another conversation. It says nothing else.
     /// Null for a new run, and while nobody knows which one it is.
     pub conversation: Option<String>,
+    /// Nothing was said in that conversation yet, so it begins with the text. False for
+    /// a new run, and when nobody can say.
+    pub begins: bool,
     /// The comments whose lines are left out of the text, because their files may
     /// contain secrets.
     pub without_quote: Vec<String>,

@@ -52,7 +52,7 @@ impl Reviews {
             does,
             seen,
         } = self.recipient(&folder, params.to).await?;
-        let conversation = seen.mark();
+        let (conversation, begins) = (seen.mark(), seen.is_empty);
         let held = Held {
             folder: params.workspace_id,
             what,
@@ -90,6 +90,7 @@ impl Reviews {
                     To::New(_) => None,
                 },
                 conversation,
+                begins,
                 without_quote: now.pieces.without_quote,
                 keys: now.pieces.keys,
             };
@@ -125,6 +126,7 @@ impl Reviews {
                     seen: Seen {
                         seq: stands.seq,
                         conversation: stands.conversation,
+                        is_empty: stands.is_empty,
                     },
                 })
             }

@@ -256,6 +256,13 @@ pub trait CodingAgentAdapter: Send + Sync {
     /// Whether a report says that a session began, with an id that the run has
     /// from then on.
     fn begins_session(&self, report: &Report) -> bool;
+
+    /// Whether that session has nothing in it yet. A tool that keeps only those in
+    /// which something was said cannot go on with such a one. False when nobody can
+    /// say.
+    fn begins_empty(&self, _report: &Report) -> bool {
+        false
+    }
 }
 
 /// Whether an id has the form of the ids that coding tools give to sessions. It
