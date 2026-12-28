@@ -20,6 +20,8 @@ export interface Asking {
   what: What;
   /** For when it was sent. */
   then?: (() => Promise<unknown>) | undefined;
+  /** Another one each time, also for the same comments. */
+  time: number;
 }
 
 const useWanted = create<{ asking?: Asking | undefined }>()(() => ({}));
@@ -27,7 +29,16 @@ const useWanted = create<{ asking?: Asking | undefined }>()(() => ({}));
 export const useAsking = (): Asking | undefined =>
   useWanted(({ asking }) => asking);
 
-export const stopAsking = (): void => useWanted.setState({ asking: undefined });
+let times = 0;
+
+const ask = (what: Omit<Asking, "time">): void =>
+  useWanted.setState({ asking: { ...what, time: ++times } });
+
+/** A page hears late that it was closed. The user can have asked again by then. */
+export const stopAsking = (time: number): void =>
+  useWanted.setState((now) =>
+    now.asking?.time === time ? { asking: undefined } : now,
+  );
 
 export type Where = Pick<Asking, "project" | "folder" | "session">;
 
@@ -41,10 +52,7 @@ export async function askToSend(where: Where): Promise<void> {
   if (!(await pad.settled(id))) return;
   const ids = draftsIn(await reviewNow(id));
   if (ids.length === 0) announce(NOTHING_TO_SEND);
-  else
-    useWanted.setState({
-      asking: { ...where, what: { kind: "comments", ids } },
-    });
+  else ask({ ...where, what: { kind: "comments", ids } });
 }
 
 /**
@@ -57,7 +65,4 @@ export const askToSendText = (
   title: string,
   text: string,
   then?: () => Promise<unknown>,
-): void =>
-  useWanted.setState({
-    asking: { ...where, what: { kind: "note", title, text }, then },
-  });
+): void => ask({ ...where, what: { kind: "note", title, text }, then });
