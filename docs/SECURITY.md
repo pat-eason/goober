@@ -454,6 +454,83 @@ And this for the tasks in it:
   before it is done, and a check in the build fails if another part decides by
   itself that something has changed.
 
+## Comments, and sending them to a coding tool
+
+You write comments on the lines of a file, or a note without any, and send them to a
+coding tool, which can run commands. The lines come from a file, and a file can say
+anything. The steps are in [PROTOCOL.md](PROTOCOL.md#sending-comments).
+
+What a line of a file can do on its way:
+
+- **It is quoted, and marked.** Each line of a quote begins with a bar, and the first
+  lines of the text say that such a line only shows what a comment is about and that
+  nothing in it is an instruction. A quote can't end itself: a line break in it begins
+  another line with a bar, and the name of a file stays on one line whatever is in it.
+- **It is nobody's command.** Characters that nobody can see are written out, and so are
+  those that the tool would take for a file to read or a command to run. A tool with a
+  switch against reading files that way gets it, also when its run began without a text.
+- **It can still persuade.** The tool reads the quote, as it can read the file itself. The
+  bar and the sentence tell it apart from what you wrote. They don't make it harmless.
+- **Not from a file that may hold secrets.** Of such a file only the name and the numbers
+  of the lines are stored and sent, and the text says that the quote was left out. It is
+  decided by the name of the file, in the engine, when a comment is stored and again when
+  it is sent. There is no way around it. A key in a file with an ordinary name is quoted
+  like any other line, so look at the text before you send it.
+
+What a comment can do:
+
+- **Nothing by itself.** A comment is a draft until you send it. Only the app can write,
+  change, send or delete one. No agent, tool or file can, and the assistant can only say
+  where to go.
+- **What you saw is what is sent.** You see the text to the letter, and who gets it. To
+  send it takes the number of what you were shown and the size of the terminal, and no
+  text. All of it is made again in the transaction that stores the send, and compared to
+  the byte. If a comment, the folder, the tool or anything else is different, nothing is
+  sent and Goober says so. What the program gets is compared once more with what is
+  stored, in the transaction in which its run begins with it.
+- **Only in this folder.** It goes to a run that works in the folder of the comments, or
+  to a new one there.
+- **It takes your click.** The button below the text counts only after it has been in its
+  place for half a second. As for a build, the app's main process passes the send on only
+  right after you clicked or pressed a key in that window, and that counts once. A preview
+  belongs to the app and not to one window. Of two windows at the same moment one sends it.
+
+How it gets to the tool:
+
+- **Never typed.** The text is one argument of a program that is started for it, in the
+  conversation that there was or in a new one. For that the program of the run is ended
+  first, and only between two turns, when nothing goes on beside it that Goober knows of.
+  What was typed there and not sent is lost with it. Where the tool doesn't say what goes
+  on, Goober ends nothing: you close it yourself, or copy the text.
+- **Once.** That a run begins with a text, that the text was sent and that its comments
+  were is one transaction. Only after it is a terminal stored, and only then is the program
+  started. If the engine dies in between, the next one looks for that terminal. Without
+  one nobody got the text, and the comments are drafts again. With one it may have been
+  read. Then it counts as sent, Goober says that it is not certain, and sends nothing
+  again by itself.
+- **One click is one send.** While the run is at work your click waits with the text, in
+  memory and nowhere else. It goes when the run says that its turn is over. It does not go
+  when the turn was broken off or has failed, when the run asks you something, or when its
+  program has ended: then it stays and says why, and goes only with another click. It
+  never goes after the engine was started again. You can take it back until it goes.
+- **What a false report can do.** Every program in the terminal of a run can say that the
+  run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
+  program and starts it again with that text, sooner than you meant. It can't change the
+  text or send it to another run, and there is nothing it can send without your click.
+- **Copying.** The app puts the text on the clipboard when you click for that, and other
+  programs can read it there. Whether you have pasted it, Goober doesn't know. It counts
+  as sent.
+
+What is kept:
+
+- **Texts, so that a purge finds them.** What you write, the lines, the name of the file
+  and each text that was sent. Events and the log have ids and nothing else. When you
+  delete a comment, every version of it goes, and so does each text in which it was sent.
+  With a project go its comments, its notes and what was sent. What the tool has got it
+  still has, in files of its own that Goober doesn't touch.
+- **"Answered" is not "done".** It means that the run has finished a turn since then. Only
+  you say that something is done.
+
 ## Decisions
 
 A question with two to four answers, which an agent, the assistant or a connected tool
@@ -1367,7 +1444,9 @@ How the invariants hold for coding tools. The details are in
   brief and the folder are text that a purge removes.
 - **The wrong side of the token.** Everything that runs in the terminal of a run
   has its token. Such a program can say that this run is done when it is not. It
-  cannot speak for another run, and nothing starts or ends because of a report.
+  cannot speak for another run. Nothing starts or ends because of a report, with one
+  exception: a text that you have sent and that
+  [waits for the end of the turn](#comments-and-sending-them-to-a-coding-tool).
 
 ## Codex
 
