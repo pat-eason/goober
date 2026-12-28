@@ -134,7 +134,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           ) : (
             <Thinking since={message.created_at} waits={waits} />
           ))}
-        {message.cost && (
+        {/* A plan has paid for nothing when nothing came. */}
+        {message.cost && (some || message.cost.basis !== "plan") && (
           <span className="note message-cost">
             <ReplyCost cost={message.cost} />
           </span>

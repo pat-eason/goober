@@ -726,6 +726,14 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
   await expect(
     bar(page).getByRole("link", { name: "Choose another model" }),
   ).toBeVisible();
+  // Nothing came, so nobody has to wonder what that cost.
+  const refused = page.locator("article", {
+    has: page.locator('.end[data-end="plan_used_up"]'),
+  });
+  await expect(refused).toContainText("could not answer");
+  await expect(refused.locator(".message-cost")).toHaveCount(0);
+  await expect(footer(page)).toContainText("1 of 300 requests");
+  await expect(footer(page)).not.toContainText(/unknown|and more/);
   await ws.open("settings", "keys");
   await expect(found(page, "claude_plan")).toContainText(time);
   expect(await providerOf(ws, margo)).toBe("claude_plan");
@@ -932,6 +940,7 @@ test("plan_reply_ended: a reply that a key may have paid for leads to the sign-i
   const end = page.locator('.end[data-end="plan_paid_by_key"]');
   await expect(end).toContainText("may have been paid with that key");
   await expect(main(page)).not.toContainText("On your plan");
+  await expect(main(page)).toContainText("Cost unknown");
   await expect(main(page)).not.toContainText("Too late.");
   await expect(end.getByRole("button", { name: /again/ })).toBeVisible();
   await end.getByRole("link", { name: "Sign in with a plan" }).click();
