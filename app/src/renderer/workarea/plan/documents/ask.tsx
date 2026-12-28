@@ -10,7 +10,12 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Out, useWordsFor } from "../../../chat/bars.tsx";
+import {
+  GoesThereToo,
+  newProviders,
+  Out,
+  useWordsFor,
+} from "../../../chat/bars.tsx";
 import type { Participant } from "../../../chat/composer.tsx";
 import { Answering, participantsOf } from "../../../chat/conversation.tsx";
 import type { Conversation } from "../../../chat/data/conversation.ts";
@@ -60,6 +65,8 @@ interface Talk {
   conversation: Conversation;
   /** All that is here of it. */
   hasBegun: boolean;
+  /** The ids of the agents who said something. */
+  answered: ReadonlySet<string | null>;
   asking: Asking;
   hasGoneOn: boolean;
 }
@@ -82,6 +89,7 @@ function useTalk(session: string, documents: Shelf): Talk | undefined {
   return {
     conversation,
     hasBegun: messages.length + waiting.length + unsent.length > 0,
+    answered: new Set(messages.map(({ agent_id, body }) => body && agent_id)),
     asking: askingIn({ messages, waiting, burst, unsent }),
     hasGoneOn: wentOn(messages, documents),
   };
@@ -110,7 +118,7 @@ export function AskForPlan({
   const access = useAccess(all.map(({ id }) => id));
   const isEmpty = documents.length === 0;
   if (talk === undefined || access === undefined) return null;
-  const { conversation, hasBegun, asking, hasGoneOn } = talk;
+  const { conversation, hasBegun, answered, asking, hasGoneOn } = talk;
   if (!hasBegun)
     return (
       isEmpty && (
@@ -148,6 +156,10 @@ export function AskForPlan({
           {...props}
           who={who}
           others={able.filter((each) => each !== who)}
+          strangers={newProviders(
+            able,
+            all.filter(({ id }) => answered.has(id)),
+          )}
           isMain={isMain}
           isAgain={asking.is === "without"}
           own={own?.(false)}
@@ -178,12 +190,15 @@ function Ask({
   what,
   who,
   others,
+  strangers,
   isMain,
   isAgain,
   own,
 }: AskProps & {
   who: Participant;
   others: readonly Participant[];
+  /** Those of them all whose company has had nothing of this conversation yet. */
+  strangers: readonly Participant[];
   isMain: boolean;
   /** It has been done, and nothing came of it. */
   isAgain: boolean;
@@ -206,6 +221,8 @@ function Ask({
   };
   const name = nameOf(who);
   const isOff = !who.agent.plan_documents;
+  const areOff = others.some(({ agent }) => !agent.plan_documents);
+  const newOnes = others.filter((each) => strangers.includes(each));
   return (
     <>
       <div className="buttons">
@@ -245,15 +262,19 @@ function Ask({
             },
           ]}
           note={
-            others.some(({ agent }) => !agent.plan_documents)
-              ? ASK.letsWhom
-              : undefined
+            areOff || newOnes.length > 0 ? (
+              <>
+                {newOnes.length > 0 && <GoesThereToo who={newOnes} />}{" "}
+                {areOff && ASK.letsWhom}
+              </>
+            ) : undefined
           }
           close={() => setMenu(undefined)}
         />
       )}
       <p className="note">
-        {ASK.sends(name)}
+        {ASK.sends(name)}{" "}
+        {strangers.includes(who) && <GoesThereToo who={[who]} />}
         {isOff && ` ${ASK.lets(name)}`}{" "}
         {isOff && (
           <a className="plan-link" href={placeOf.agent(who.id, here())}>

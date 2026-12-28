@@ -545,23 +545,31 @@ export function OutsideNotice({
 }
 
 export function ProviderNotice({ who }: { who: readonly Participant[] }) {
+  return (
+    <Bar kind="provider">
+      <p>
+        <GoesThereToo who={who} />
+      </p>
+    </Bar>
+  );
+}
+
+/** Wherever they are asked, it is said before. `who` is from `newProviders`. */
+export function GoesThereToo({ who }: { who: readonly Participant[] }) {
   const providers = [...new Set(who.map(({ agent }) => agent.provider))];
   const place = usePlace();
   const places = providers.map((each) => nameWithPlace(each, place));
   return (
-    <Bar kind="provider">
-      <p>
-        {names.format(who.map(nameOf))}{" "}
-        {who.length === 1 ? "answers" : "answer"} through {names.format(places)}
-        . Everything said here so far goes there too
-        {providers.includes(LITELLM)
-          ? ", and from LiteLLM to whichever company it asks."
-          : "."}
-        {providers
-          .filter(isPlan)
-          .map((plan) => ` ${theirSettings(plan)}`)
-          .join("")}
-      </p>
-    </Bar>
+    <>
+      {names.format(who.map(nameOf))} {who.length === 1 ? "answers" : "answer"}{" "}
+      through {names.format(places)}. Everything said here so far goes there too
+      {providers.includes(LITELLM)
+        ? ", and from LiteLLM to whichever company it asks."
+        : "."}
+      {providers
+        .filter(isPlan)
+        .map((plan) => ` ${theirSettings(plan)}`)
+        .join("")}
+    </>
   );
 }
