@@ -34,10 +34,24 @@ struct Editor {
     name: &'static str,
     /// What the app is called where apps are installed. The first that is there.
     apps: &'static [&'static str],
+    /// It looks for a project in the folders above a file, and opens all of it.
+    finds_project: bool,
 }
 
 const fn editor(id: &'static str, name: &'static str, apps: &'static [&'static str]) -> Editor {
-    Editor { id, name, apps }
+    Editor {
+        id,
+        name,
+        apps,
+        finds_project: false,
+    }
+}
+
+const fn jetbrains(id: &'static str, name: &'static str, apps: &'static [&'static str]) -> Editor {
+    Editor {
+        finds_project: true,
+        ..editor(id, name, apps)
+    }
 }
 
 /// In the order in which one is taken when the user has chosen none.
@@ -50,13 +64,13 @@ const KNOWN: &[Editor] = &[
     editor("vscode_insiders", "VS Code Insiders", &["Visual Studio Code - Insiders.app"]),
     editor("vscodium", "VSCodium", &["VSCodium.app"]),
     editor("sublime", "Sublime Text", &["Sublime Text.app"]),
-    editor("intellij", "IntelliJ IDEA", &["IntelliJ IDEA.app", "IntelliJ IDEA Ultimate.app", "IntelliJ IDEA CE.app"]),
-    editor("webstorm", "WebStorm", &["WebStorm.app"]),
-    editor("pycharm", "PyCharm", &["PyCharm.app", "PyCharm Professional Edition.app", "PyCharm CE.app"]),
-    editor("goland", "GoLand", &["GoLand.app"]),
-    editor("rustrover", "RustRover", &["RustRover.app"]),
-    editor("rubymine", "RubyMine", &["RubyMine.app"]),
-    editor("phpstorm", "PhpStorm", &["PhpStorm.app"]),
+    jetbrains("intellij", "IntelliJ IDEA", &["IntelliJ IDEA.app", "IntelliJ IDEA Ultimate.app", "IntelliJ IDEA CE.app"]),
+    jetbrains("webstorm", "WebStorm", &["WebStorm.app"]),
+    jetbrains("pycharm", "PyCharm", &["PyCharm.app", "PyCharm Professional Edition.app", "PyCharm CE.app"]),
+    jetbrains("goland", "GoLand", &["GoLand.app"]),
+    jetbrains("rustrover", "RustRover", &["RustRover.app"]),
+    jetbrains("rubymine", "RubyMine", &["RubyMine.app"]),
+    jetbrains("phpstorm", "PhpStorm", &["PhpStorm.app"]),
     editor("nova", "Nova", &["Nova.app"]),
     editor("bbedit", "BBEdit", &["BBEdit.app"]),
     editor("textmate", "TextMate", &["TextMate.app"]),
@@ -88,15 +102,7 @@ pub(crate) const CHOICES: &[&str] = &[
 
 /// Files that an editor opens as a whole project, in small letters. Whatever the
 /// project can run, they can.
-const PROJECT_FILES: &[&str] = &[
-    "package.swift",
-    "pom.xml",
-    "build.gradle",
-    "build.gradle.kts",
-    "settings.gradle",
-    "settings.gradle.kts",
-    "build.sbt",
-];
+const PROJECT_FILES: &[&str] = &["package.swift"];
 /// The same for what a name ends in. Some are folders that look like a file, and
 /// what is in them opens them.
 const PROJECT_KINDS: &[&str] = &[
@@ -107,7 +113,11 @@ const PROJECT_KINDS: &[&str] = &[
     "xcworkspace",
     "playground",
     "swiftpm",
-    "ipr",
+    "novaproject",
+    "bbproject",
+    "bbprojectd",
+    "tmproj",
+    "tmbundle",
 ];
 
 /// `path` is of the workspace, and not of the drive.
@@ -124,9 +134,9 @@ fn is_project(path: &Path) -> bool {
 pub struct Editors {
     files: Files,
     mac: Arc<Mac>,
-    /// The workspaces of which the user has heard what an editor can do with them,
-    /// and wants it. Until the engine ends.
-    agreed: Arc<Mutex<HashSet<String>>>,
+    /// The workspaces of which the user has heard what this editor can do with
+    /// them, and wants it. Until the engine ends.
+    agreed: Arc<Mutex<HashSet<(String, &'static str)>>>,
 }
 
 /// Where this Mac has its apps, and what opens them.
@@ -199,7 +209,7 @@ impl Editors {
 
     pub async fn open(&self, params: OpenInEditor) -> Result<(), FilesError> {
         let editor = KNOWN.iter().find(|it| it.id == params.editor);
-        let Some((_, app)) = editor.and_then(|it| self.mac.find(it)) else {
+        let Some((editor, (_, app))) = editor.and_then(|it| Some((it, self.mac.find(it)?))) else {
             return Err(refused(
                 "editor_not_found",
                 "this editor is not on this Mac",
@@ -211,13 +221,13 @@ impl Editors {
             .is_some_and(|it| is_project(Path::new(it)));
         let place = self.files.place(&params.workspace_id, params.path).await?;
         let (path, can_run) = match place {
-            Place::File(file) => (file, names_project),
+            Place::File(file) => (file, names_project || editor.finds_project),
             Place::Folder(folder) => (folder, true),
         };
-        if can_run && !self.has_agreed(params.workspace_id, params.may_run) {
+        if can_run && !self.has_agreed((params.workspace_id, editor.id), params.may_run) {
             return Err(refused(
                 "editor_may_run",
-                "the editor can run what is set up in this folder, and the user has not agreed to that",
+                "this editor can run what is set up in this folder, and the user has not agreed to that",
             ));
         }
         // It is absolute, so it can't be taken for an option.
@@ -233,13 +243,13 @@ impl Editors {
     }
 
     /// `now` is that the user agrees with this.
-    fn has_agreed(&self, workspace: String, now: bool) -> bool {
+    fn has_agreed(&self, to: (String, &'static str), now: bool) -> bool {
         let mut agreed = self.agreed.lock().unwrap_or_else(PoisonError::into_inner);
         if now {
-            agreed.insert(workspace);
+            agreed.insert(to);
             return true;
         }
-        agreed.contains(&workspace)
+        agreed.contains(&to)
     }
 
     /// Whether macOS has taken it on.
@@ -304,13 +314,13 @@ mod tests {
             "ios/Shop.xcodeproj/project.pbxproj",
             "ios/SHOP.XCWORKSPACE",
             "Package.swift",
-            "server/pom.xml",
+            "Shop.novaproject/Configuration.json",
         ] {
             assert!(is_project(Path::new(path)), "{path}");
         }
         for path in [
             "src/a.ts",
-            "ipr",
+            "tmproj",
             "Package.swift.md",
             "xcodeproj/a",
             ".env",

@@ -866,9 +866,9 @@ connection. When the folder is gone, or the workspace is about to be removed,
 
 `editors.list` has the editors that Goober knows and that are where apps are
 installed. `editors.open` opens a file of a workspace in one of them, or the whole
-folder without a `path`. A folder, and a file that an editor opens as a project, is
-refused with `editor_may_run` until it was asked for once with `may_run`: the user
-has read then that the editor can run what is set up in there. It answers once macOS
+folder without a `path`. A folder, and a file with which this editor can open a whole
+project, is refused with `editor_may_run` until it was asked for once with `may_run`:
+the user has read then that the editor can run what is set up in there. It answers once macOS
 has taken it on, which says nothing about what the editor does with it. Only the app can call it, and it does
 so only on a click. See [SECURITY.md](SECURITY.md#opening-an-editor).
 

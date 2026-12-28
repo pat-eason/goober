@@ -36,8 +36,8 @@ export type OpenInEditor = {
    */
   path?: string;
   /**
-   * The user has read that the editor can run what is set up in this folder, and
-   * wants it. It holds for this workspace until the engine ends.
+   * The user has read that this editor can run what is set up in this folder, and
+   * wants it. It holds for this editor and workspace until the engine ends.
    */
   may_run?: boolean;
 };

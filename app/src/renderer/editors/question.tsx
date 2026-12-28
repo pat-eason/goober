@@ -14,16 +14,18 @@ export function EditorQuestion() {
       title={
         isFolder
           ? `Open the whole folder in ${editor.name}?`
-          : `Open this as a project in ${editor.name}?`
+          : `Open this in ${editor.name}?`
       }
-      action={isFolder ? "Open the folder" : "Open the project"}
+      action={isFolder ? "Open the folder" : "Open it"}
       run={() => openInEditor(editor, folder, path, true)}
       close={answered}
     >
       <p>
-        {editor.name} can run what is set up in there, such as tasks, and maybe
-        without asking you. Coding tools write in this folder too. So open it
-        only if you trust what is in it.
+        {isFolder
+          ? `${editor.name} can run what is set up in there, `
+          : `${editor.name} can open the whole project with it and run what is set up in there, `}
+        such as tasks, and maybe without asking you. Coding tools write in this
+        folder too. So open it only if you trust what is in it.
       </p>
       <p className="soft">
         Goober asks once for each folder, and again after a restart.

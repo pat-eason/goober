@@ -98,7 +98,7 @@ fn a_file_opens_alone_and_a_folder_only_with_a_yes() {
     yes["may_run"] = json!(true);
     scene.app.call("editors.open", yes);
     assert_eq!(told(&apps), ["-a", &app("Zed.app"), &folder]);
-    // The yes holds for this one, and for no other.
+    // The yes holds for this folder in this editor, and for no other.
     for (path, all) in ask
         .into_iter()
         .zip([&folder, &text(top.join("src")), &project])
@@ -106,6 +106,15 @@ fn a_file_opens_alone_and_a_folder_only_with_a_yes() {
         scene.app.call("editors.open", of(path));
         assert_eq!(told(&apps), ["-a", &app("Zed.app"), all]);
     }
+    // Nor for another editor, and that one opens the project around any file.
+    install(&apps, "WebStorm.app");
+    let mut file_in = json!({"editor": "webstorm", "workspace_id": ws, "path": "src/-a b.ts"});
+    let no = scene.app.ask("editors.open", file_in.clone());
+    assert_eq!(code(&no), "editor_may_run");
+    assert_eq!(told(&apps), [""; 0]);
+    file_in["may_run"] = json!(true);
+    scene.app.call("editors.open", file_in);
+    assert_eq!(told(&apps), ["-a", &app("WebStorm.app"), &file]);
     let other = scene.project(&repository, "Lake", json!({}));
     let other = json!({"editor": "zed", "workspace_id": id(&other["workspace"])});
     let no = scene.app.ask("editors.open", other);

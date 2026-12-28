@@ -1056,14 +1056,17 @@ You can open a file, or the folder of a project, in an editor that you have:
 - **Only what is in the workspace.** The path is looked at like one that is
   [read](#reading-files), and a link is refused. Between that look and the moment in
   which the editor opens it, a program in the workspace could put a link there.
-  Then your editor shows what is behind it, to you.
+  Then your editor shows what is behind it, to you. It could also put a folder there,
+  and your editor opens that one without the warning below.
 - **A file goes there alone, and a folder only after a warning.** A folder can hold
   what an editor runs as soon as it has it open, such as its tasks, and a coding tool
   or whoever wrote the repository can have put it there. Some editors ask whether you
   trust a folder, and some don't. So Goober tells you before the first time and opens
-  nothing until you say yes. The engine keeps that for one workspace until it ends.
-  The same goes for files that an editor opens as a whole project, such as a
-  `.code-workspace`. Goober knows the usual ones by their names, and not all.
+  nothing until you say yes. The engine keeps that for one editor and one workspace
+  until it ends. The same goes for files that an editor opens as a whole project, such
+  as a `.code-workspace`. Goober knows the usual ones by their names, and not all. The
+  editors of JetBrains look for a project around any file, so with them it goes for
+  every file.
 - Goober logs neither the file nor its folder.
 
 ## Pull request status
