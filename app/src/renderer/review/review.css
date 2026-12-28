@@ -1,0 +1,230 @@
+/* What the user writes about lines: below these, and in the drawer. White is still
+   to be sent, blue was sent, and grey is done. */
+
+.comment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: var(--size-text-column);
+  margin-block: var(--space-1);
+  margin-inline: calc((var(--view-digits, 0) + 3) * 1ch) var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.comment-was {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.comment-text,
+.review-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment-acts,
+.comment-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.comment-acts > .button,
+.comment-foot > .button {
+  min-height: 24px;
+  padding-inline: 7px;
+}
+
+/* The size of a letter is what is around it goes by, so it is for what is in it. */
+.comment > * {
+  margin-inline: var(--space-3);
+  font-family: var(--font-interface);
+  font-size: var(--text-interface);
+}
+
+/* The words of the first button are below the text, and not its edge. */
+.comment > .comment-acts {
+  margin-inline-start: calc(var(--space-3) - 7px);
+}
+
+.comment > .comment-head,
+.comment > .comment-was,
+.comment > .comment-note,
+.comment-foot > .comment-note {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.comment-foot > .comment-note {
+  margin-inline-start: auto;
+}
+
+/* What decides whether somebody looks at the lines again comes first. */
+.comment-head > strong {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+.comment-was > pre {
+  max-height: calc(8 * var(--text-code) * var(--line-body));
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: auto;
+  background: var(--color-well);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font-size: var(--text-code);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment > :first-child {
+  margin-block-start: var(--space-2);
+}
+
+.comment > :last-child {
+  margin-block-end: var(--space-2);
+}
+
+.comment:is([data-state="sent"], [data-state="answered"]) {
+  border-color: var(--color-track);
+  box-shadow: inset 3px 0 var(--color-track);
+}
+
+.comment[data-state="done"] {
+  background: var(--color-panel);
+  border-color: var(--color-panel-edge);
+  color: var(--color-ink-soft);
+}
+
+/* It grows with what is written in it. */
+.comment-open > textarea {
+  padding: 0;
+  field-sizing: content;
+  min-height: calc(2 * var(--text-interface) * var(--line-body));
+  max-height: 40vh;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  line-height: var(--line-body);
+  resize: none;
+}
+
+.comment-open > textarea::placeholder {
+  color: var(--color-ink-soft);
+}
+
+.comment-open > textarea:focus-visible {
+  outline: none;
+}
+
+.comment-open:has(> textarea:focus-visible) {
+  border-color: var(--color-focus);
+  outline: var(--edge) solid var(--color-focus);
+}
+
+/* In the drawer ------------------------------------------------------------------- */
+
+.review-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  max-height: 50%;
+  min-height: 0;
+  border-block-start: var(--edge) solid var(--color-card-edge-strong);
+}
+
+.review-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.review-rows:focus-visible {
+  outline: none;
+}
+
+.review-group {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-weight: var(--weight-medium);
+}
+
+.review-row {
+  padding: var(--space-1) var(--space-3);
+  user-select: none;
+}
+
+.review-where,
+.review-state {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.review-where {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.review-where > .code {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.review-where > :last-child {
+  flex: none;
+}
+
+/* All of it is below its lines. */
+.review-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.review-row[data-state="done"] {
+  color: var(--color-ink-soft);
+}
+
+.review-row:is([data-state="sent"], [data-state="answered"]) {
+  box-shadow: inset 3px 0 var(--color-track);
+}
+
+/* That there is something new, unless the lines say more about it. */
+.review-state > strong,
+.review-row[data-state="answered"] .review-state:not(:has(> strong)) {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+.review-row:hover,
+.review-rows:focus-within .review-row[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.review-rows:focus-visible .review-row[aria-selected="true"] {
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.review-acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}

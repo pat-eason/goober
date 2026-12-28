@@ -2,7 +2,13 @@
 // only shows it. It follows the folder for as long as it is on display, as the
 // drawer does, and with the same watch.
 
-import type { CompareWith, FileView, LayoutFile } from "@goober/protocol";
+import type {
+  CompareWith,
+  FileView,
+  LayoutFile,
+  Project,
+  ProjectFolder,
+} from "@goober/protocol";
 import {
   type ReactNode,
   useCallback,
@@ -30,6 +36,7 @@ import { highlightRows, languageOfFile } from "../highlight/highlight.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
+import { useComments } from "../review/comments.tsx";
 import { Button } from "../settings/parts/parts.tsx";
 import {
   type Asked,
@@ -85,6 +92,8 @@ interface TabProps {
   turned: number;
   /** Go on with what has changed in another file of that folder. */
   goOn?: ((folder: string, path: string) => void) | undefined;
+  /** The session that the tab is in. */
+  session?: string | undefined;
 }
 
 export function FileTab({ file, project: id, view, ...props }: TabProps) {
@@ -103,19 +112,22 @@ export function FileTab({ file, project: id, view, ...props }: TabProps) {
     <Shown
       // Another one begins anew, with nothing of the one before it.
       key={`${file.ref} ${view} ${compare}`}
-      {...{ asked, folder, compare }}
+      {...{ asked, folder, compare, project }}
       turned={props.turned}
       goOn={props.goOn}
+      session={props.session}
     />
   );
 }
 
 interface ShownProps {
   asked: Asked;
-  folder: Parameters<typeof Trouble>[0]["folder"];
+  project: Project;
+  folder: ProjectFolder;
   compare: CompareWith;
   turned: number;
   goOn: TabProps["goOn"];
+  session: string | undefined;
 }
 
 const Says = ({ title, text, children }: Saying & { children?: ReactNode }) => (
@@ -210,6 +222,7 @@ function Lines({
 
 function View({
   asked: { ref, folder: id, path },
+  project,
   folder,
   open,
   look,
@@ -250,7 +263,7 @@ function View({
     then();
     setPressed((times) => times + 1);
   }, []);
-  const wanted = useWantedLine(ref);
+  const wanted = useWantedLine(ref, isChange ? "diff" : "whole");
   const onSeen = useCallback(() => sawLine(ref), [ref]);
   const name = marked(path.slice(path.lastIndexOf("/") + 1));
   const rows = content?.state === "ok" ? content.rows : NO_ROWS;
@@ -258,15 +271,27 @@ function View({
     () => highlightRows(rows, languageOfFile(path)),
     [rows, path],
   );
+  const comments = useComments({
+    ...{ open, folder, project, path, before, rows },
+    compare: isChange ? compare : undefined,
+    isSecret: content?.isSecret ?? true,
+    back: useCallback(() => press(() => {}), [press]),
+  });
+  const keys: Record<string, (() => void) | undefined> = {
+    v: change?.review?.press,
+  };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: its button says which key it is.
+    // biome-ignore lint/a11y/noStaticElementInteractions: its buttons say which keys these are.
     <div
       className="view"
       onKeyDown={(event) => {
-        if (event.key !== "v" || !change?.review || !isPlain(event)) return;
+        const does = keys[event.key];
+        // What somebody writes is none of them.
+        const isTyped = event.target instanceof HTMLTextAreaElement;
+        if (!does || !isPlain(event) || isTyped) return;
         event.preventDefault();
-        if (!event.repeat) change.review.press();
+        if (!event.repeat) does();
       }}
     >
       <div className="view-head">
@@ -288,7 +313,9 @@ function View({
           </span>
         )}
         {isChange && (
-          <span className="soft">Compared with {COMPARED_WITH[compare]}</span>
+          <span className="view-compared soft">
+            Compared with {COMPARED_WITH[compare]}
+          </span>
         )}
         {content && isSlow && <span className="soft">Looking again…</span>}
         <div className="view-acts">
@@ -330,8 +357,10 @@ function View({
         label={isChange ? `Changes in ${name}` : `Text of ${name}`}
         place={`${ref} ${isChange ? compare : "whole"}`}
         turned={turned + pressed}
-        wanted={isChange ? undefined : wanted}
+        wanted={wanted}
         onSeen={onSeen}
+        comments={comments}
+        isComing={content === undefined && problem === undefined}
       >
         {isGone && <Says {...GONE} />}
         {!content && !problem && isSlow && <Nothing title={LOOKING} />}

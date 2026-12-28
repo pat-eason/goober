@@ -390,6 +390,22 @@ const SENTENCES: Record<string, string> = {
   watch_failed: "Goober isn't told yet what changes in this folder.",
   not_subscribed: "Goober isn't told yet what changes in this folder.",
 
+  // Comments on what is in a file.
+  comment_not_found: "This comment isn't there any more.",
+  comment_empty: "There is nothing in it yet.",
+  comment_changed:
+    "This comment was changed in another window. Look at it again first.",
+  comment_queued: "This comment waits to be sent. Cancel that first.",
+  comment_sent:
+    "This comment was sent, so it can't be changed. Write another one.",
+  comment_done:
+    "This comment is done, so it can't be changed. Write another one.",
+  review_full:
+    "This folder has 500 comments, and that's as many as it can have. Mark some as done first.",
+  lines_out_of_range: "A comment can be about 200 lines at most.",
+  quote_has_other_lines:
+    "Goober couldn't tell which lines this is about. Choose them again.",
+
   // What has changed there.
   diff_unavailable: "This folder isn't in a git repository.",
   diff_timeout: "Git took too long to say what has changed.",

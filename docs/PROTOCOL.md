@@ -1029,6 +1029,85 @@ too.
 | `checkout_filter_failed` | A filter of the user's own failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started` | |
 
+## Comments on the lines of a file
+
+What the user writes about lines of a file, changed or not. A comment belongs to one
+folder: the workspace of a project, or a worktree that a build has for itself. The
+types are in `review.ts`, the limits in `REVIEW_LIMITS`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `review.list` | `ListReview` | `Versioned<ReviewList>` |
+| `review.add` | `AddReviewComment` | `Versioned<ReviewComment>` |
+| `review.update` | `UpdateReviewComment` | `Versioned<ReviewComment>` |
+| `review.mark_done` | `MarkReviewDone` | `Versioned<ReviewComment>` |
+| `review.delete` | `ById` | `Versioned<TextPurge>` |
+
+A `place` is a file and lines of it that follow each other, 200 at most. `side` is
+`new` for lines that the file has, with the numbers of today. It is `old` for lines
+that were removed, with the numbers that they had, and then `compare` says since when,
+as for `files.diff`. `quote` is what was on screen in these lines. The engine keeps
+the first thousand characters of each.
+
+**Nothing gets lost while somebody writes.** Store a comment soon after its first
+letter, and again while it grows. `client_id` is the client's own id for it. When an
+answer was lost, send the same `review.add` again: there is one comment, and the
+answer is the one that is there. What was written since then goes with
+`review.update`. As long as the user still writes, say `writing`. Then the engine
+keeps what the comment said before, until an update without it. An engine that
+starts deletes what is left of that.
+
+`review.update` takes the `revision` that the client has seen. If the comment was
+changed in another window since then, the code is `comment_changed` and nothing is
+written over. Only a draft can be changed. What was sent stays as somebody has got
+it, and more about these lines is another comment.
+
+**How it stands with the lines.** `review.list` looks at the files each time, and
+says for each comment that is not done:
+
+| `lines` | |
+|---|---|
+| `current` | The lines say what they said, in the same place |
+| `changed` | Something else is there now. If the lines have moved, that is so as well |
+| `file_missing` | |
+| `unknown` | Nobody could look in time, or there is nothing to compare with |
+
+A comment never moves to other lines, and nobody looks for where they went. A file
+changes without an event, so ask again after a message about
+[the files of the folder](#files-of-a-workspace).
+
+`state` is `draft`, `queued`, `sent`, `answered` or `done`. Only `review.mark_done`
+makes it `done`, and only the user calls that. With `done: false` the comment is what
+it was before.
+
+Of a file that may contain secrets no line is stored, whatever the client sends:
+`quote` is null, and `lines` is never `changed`. It goes by the name of the file, as
+`secrets_hint` does.
+
+A comment is deleted for good, with everything that it ever said. The purge of a
+project deletes all of its comments. They stay when a workspace is in the Trash.
+
+Events are `review_comment.added`, `.changed`, `.done`, `.reopened` and `.deleted`.
+They have the id of the comment and `workspace_id`, and nothing that somebody wrote.
+
+### Errors of comments
+
+| Code | When |
+|---|---|
+| `comment_not_found` | |
+| `comment_empty` | There is nothing but spaces in it |
+| `text_too_long` | More than 10,000 characters |
+| `comment_changed` | It has another `revision` by now |
+| `comment_queued` | It waits to be sent |
+| `comment_sent`, `comment_done` | It is no draft any more, so it cannot be changed |
+| `client_id_invalid` | Something else than up to 64 letters, digits and dashes, or a hash |
+| `lines_out_of_range` | No line, lines in the wrong order, or more than 200 |
+| `quote_has_other_lines` | `quote` has more or fewer lines than `place` |
+| `review_full` | The folder has 500 comments that are not done |
+| `workspace_not_found` | There is no such folder, or it was given up |
+
+The path can be refused as in [files](#errors-of-files).
+
 ## The settings
 
 The list of settings is in the engine. `registry.ts` is made from it, with

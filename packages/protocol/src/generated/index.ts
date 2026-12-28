@@ -24,6 +24,7 @@ export * from "./project_workspace.js";
 export * from "./project_workspace_removal.js";
 export * from "./reading.js";
 export * from "./registry.js";
+export * from "./review.js";
 export * from "./search.js";
 export * from "./settings.js";
 export * from "./tasks.js";

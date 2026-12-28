@@ -10,6 +10,7 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
 import { openInEditor, useEditor } from "../editors/editors.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
+import { CommentList } from "../review/list.tsx";
 import { Icon } from "../shell/icons.tsx";
 import { counted } from "../workspaces/words.ts";
 import { Cut } from "./cut.tsx";
@@ -74,6 +75,11 @@ function Changes(props: PartProps) {
   useEffect(() => {
     if (hasNone) instead?.("files");
   }, [hasNone, instead]);
+  const files = goodIn(seen)?.list.files;
+  const changed = useMemo(
+    () => new Set(files?.map(({ path }) => path)),
+    [files],
+  );
 
   const picker = (id: string | null) => (
     <Picker
@@ -135,6 +141,7 @@ function Changes(props: PartProps) {
         {trouble}
       </List>
       <NotWatching folder={open} />
+      <CommentList props={props} open={open} changed={changed} />
       <p className="drawer-foot">
         Files that git ignores aren't listed.{" "}
         <button

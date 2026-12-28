@@ -4,7 +4,6 @@
 // does. What may contain secrets asks first there.
 
 import { foldersNow } from "../drawer/data/folders.ts";
-import { wantLine } from "../files/data/wanted.ts";
 import { openFile } from "../files/open.ts";
 import { findPrinted } from "../files/printed.ts";
 import { explain } from "../nav/data/problems.ts";
@@ -39,9 +38,8 @@ export function filesIn({ session, thread }: Line, project: string): FindFile {
           : { kind: "thread", ref: thread },
       );
     // What it says about the file stays there to be read.
-    const how = { keyboard: true, beside: here?.id };
-    const ref = await openFile(area, { session, ...at }, "whole", how);
-    if (ref !== undefined && line !== undefined) wantLine(ref, line);
+    const how = { keyboard: true, beside: here?.id, line };
+    await openFile(area, { session, ...at }, "whole", how);
   };
   return ({ path, line }) =>
     inTurn(async () => {

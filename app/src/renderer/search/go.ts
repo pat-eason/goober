@@ -3,7 +3,6 @@
 
 import type { Message, SearchHit } from "@goober/protocol";
 import { showMessage } from "../chat/data/talk.ts";
-import { wantLine } from "../files/data/wanted.ts";
 import { openFile } from "../files/open.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { marked } from "../identifiers/names.tsx";
@@ -108,9 +107,7 @@ export async function openFound(
   try {
     await goToArea(placeOf.session(session), area);
     const at = { session, folder, path };
-    const how = { keep: true, keyboard: true };
-    const ref = await openFile(area, at, "whole", how);
-    if (ref !== undefined && line !== undefined) wantLine(ref, line);
+    await openFile(area, at, "whole", { keep: true, keyboard: true, line });
   } catch (error) {
     // The search is gone by then, so it says what it was about.
     const name = marked(path.slice(path.lastIndexOf("/") + 1));
