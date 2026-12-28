@@ -153,6 +153,50 @@ fn search_through_the_protocol() {
     assert!(app.finds("quokka").contains(&format!("message {asked}")));
 }
 
+/// A result says whose text it is, and that is who wrote the newest version. In
+/// a list of results that is the first thing to know about a plan.
+#[test]
+fn search_says_who_wrote_a_plan_document() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = app.room(&["ana"]);
+    app.no_limits();
+    app.subscribe(0);
+    let ana = &room.agents[0];
+    app.value("agent.set_plan_documents", json!({"id": ana, "on": true}));
+    let new = json!({"session_id": room.session, "title": "Pay", "text": "Quokka fees.\n"});
+    app.value("docs.create", new);
+    let document = app.query("SELECT id FROM plan_document")[0][0].clone();
+    let writer = |app: &mut Follower, words: &str| {
+        let found = app.search(json!({"text": words, "kinds": ["plan_document"]}));
+        let hit = &found["groups"][0]["hits"][0];
+        assert_eq!(hit["id"], *document, "{words}");
+        (hit["author"].clone(), hit["agent_id"].clone())
+    };
+    assert_eq!(writer(&mut app, "quokka"), (json!("user"), Value::Null));
+
+    // Ana adds a line. The document is still found by what the user wrote.
+    let line = json!([{"append": "Wombat fees.\n"}]);
+    let edit = json!({"id": document, "base_version": 1, "edits": line});
+    app.script(
+        "openai",
+        json!([
+            {"asks": [{"tool": "read_document", "arguments": {"id": document}}]},
+            {"asks": [{"tool": "edit_document", "arguments": edit}]},
+            {"text": ["Added."]},
+        ]),
+    );
+    app.say(&room.session, "Write down what wombats pay.");
+    app.until("burst.finished");
+    for words in ["quokka", "wombat"] {
+        assert_eq!(writer(&mut app, words), (json!("agent"), json!(ana)));
+    }
+
+    // And then the user again.
+    app.value("docs.rename", json!({"id": document, "title": "Fees"}));
+    assert_eq!(writer(&mut app, "wombat"), (json!("user"), Value::Null));
+}
+
 #[test]
 fn search_preview_local() {
     let engine = start();

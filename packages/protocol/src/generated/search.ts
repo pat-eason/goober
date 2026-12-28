@@ -129,9 +129,14 @@ export type SearchHit = {
    */
   thread_id: string | null;
   /**
-   * Of a message, like [`Message::author`].
+   * Of a message, like [`Message::author`]. Of a plan document who wrote its
+   * newest version: `user`, `agent`, `assistant`, or `outside` for a tool that
+   * is connected to Goober.
    */
   author: string | null;
+  /**
+   * Which agent that is, if it is one.
+   */
   agent_id: string | null;
   /**
    * Milliseconds since 1970. Null for a file.

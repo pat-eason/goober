@@ -3727,6 +3727,9 @@ string. They go around whole characters, with the accents that belong to them.
 Text in a result is what somebody wrote. It can hold markup and characters that
 hide or reorder text, so show it as text and mark those.
 
+`author` and `agent_id` say who wrote a message, or the newest version of a plan
+document. For everything else they are null.
+
 What is archived or closed is found like everything else, and `state` says so.
 What is purged is not found. If a project has lost its name and not its purpose,
 it can be found by that and its `title` is null. A title that goes with a
