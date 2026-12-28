@@ -6,22 +6,27 @@ import {
   type CSSProperties,
   memo,
   type ReactNode,
+  type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useSize } from "../drawer/rows.tsx";
 import type { Span } from "../highlight/highlight.ts";
 import { unhidden } from "../shell/hidden.ts";
+import { changedWords, type Range } from "./data/changed-words.ts";
 import { lineOf, type Row } from "./data/lines.ts";
+import { nextChange, type Spot, spotAt, topOf } from "./data/spot.ts";
+import { isPlain } from "./review.tsx";
 import { leftOut } from "./words.ts";
 
 /** Rows above and below what is seen, for whoever scrolls fast. */
 const MORE = 10;
 
-/** How far each was read, for as long as the window is there. */
-const read = new Map<string, number>();
+/** Where each was read, for as long as the window is there. */
+const read = new Map<string, Spot>();
 
 const SIGNS = { line: " ", added: "+", removed: "-" } as const;
 
@@ -30,6 +35,7 @@ const Line = memo(function Line({
   number,
   text,
   spans,
+  changed,
   isOpen,
   isWanted,
   hasSign,
@@ -39,6 +45,8 @@ const Line = memo(function Line({
   text: string;
   /** What has a colour in it. */
   spans: readonly Span[] | undefined;
+  /** What is another text than before. */
+  changed: readonly Range[];
   isOpen: boolean;
   /** Somebody came for this one. */
   isWanted: boolean;
@@ -54,7 +62,7 @@ const Line = memo(function Line({
         </span>
       </div>
     );
-  const [shown, left] = lineOf(text, spans);
+  const [shown, left] = lineOf(text, spans, changed);
   return (
     <div
       className="view-line code"
@@ -66,12 +74,16 @@ const Line = memo(function Line({
       </span>
       {hasSign && <span className="view-sign">{SIGNS[kind]}</span>}
       <span className="view-text">
-        {shown.map(({ text, kind }, at) =>
-          kind === undefined ? (
+        {shown.map(({ text, kind, isChanged }, at) =>
+          kind === undefined && !isChanged ? (
             text
           ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
-            <span key={at} className={`code-${kind}`}>
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
+              key={at}
+              className={kind && `code-${kind}`}
+              data-changed={isChanged || undefined}
+            >
               {text}
             </span>
           ),
@@ -88,6 +100,8 @@ export function Text({
   colors,
   width,
   isChange,
+  isAll = false,
+  step,
   label,
   place,
   turned,
@@ -101,6 +115,10 @@ export function Text({
   /** Characters in the longest one. */
   width: number;
   isChange: boolean;
+  /** Of a change, also the lines that are the same. */
+  isAll?: boolean;
+  /** Gets what leads to the change below or above. */
+  step?: RefObject<((by: 1 | -1) => void) | undefined>;
   /** For a screen reader. */
   label: string;
   /** Tells it from every other file and view, to come back to where one was. */
@@ -118,13 +136,27 @@ export function Text({
   const [top, setTop] = useState(0);
   const row = size?.row ?? 0;
   const isThere = row > 0 && rows.length > 0;
+  const changed = useMemo(() => changedWords(rows), [rows]);
 
+  const room = size?.room ?? 0;
+  const now = useRef({ rows, row });
+  now.current = { rows, row };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with more lines around it, one is at the same place.
   useLayoutEffect(() => {
-    if (isThere && body.current) body.current.scrollTop = read.get(place) ?? 0;
-  }, [isThere, place]);
+    if (!isThere || !body.current) return;
+    const { rows, row } = now.current;
+    const spot = read.get(place);
+    body.current.scrollTop = spot ? topOf(rows, spot, row) : 0;
+  }, [isThere, place, isAll]);
+  // Whoever has not moved yet looks at something as well.
+  useEffect(() => {
+    if (!isThere || !body.current || read.has(place)) return;
+    const { scrollTop: top } = body.current;
+    const spot = spotAt(rows, { top, room, height: row });
+    if (spot) read.set(place, spot);
+  }, [isThere, place, rows, room, row]);
   // It stays marked for as long as the text is there, or until the next one.
   const [marked, setMarked] = useState<number>();
-  const room = size?.room ?? 0;
   useLayoutEffect(() => {
     if (!isThere || wanted === undefined || !body.current) return;
     const at = rows.findLastIndex(
@@ -139,6 +171,18 @@ export function Text({
     if (turned > 0) body.current?.focus({ preventScroll: true });
   }, [turned]);
 
+  const go = (by: 1 | -1) => {
+    const text = body.current;
+    if (!isThere || !text) return;
+    // Where the one is that somebody came to, a third from the top.
+    const here = Math.round((text.scrollTop + room / 3) / row);
+    const at = nextChange(rows, here, by);
+    if (at !== undefined) text.scrollTop = Math.max(0, at * row - room / 3);
+  };
+  useLayoutEffect(() => {
+    if (step) step.current = go;
+  });
+
   const from = isThere ? Math.max(0, Math.floor(top / row) - MORE) : 0;
   const to = isThere ? Math.ceil((top + (size?.room ?? 0)) / row) + MORE : 0;
   const last = rows.at(-1)?.number ?? 0;
@@ -151,7 +195,15 @@ export function Text({
       tabIndex={0}
       onScroll={({ currentTarget: { scrollTop } }) => {
         setTop(scrollTop);
-        if (isThere) read.set(place, scrollTop);
+        const spot =
+          isThere && spotAt(rows, { top: scrollTop, room, height: row });
+        if (spot) read.set(place, spot);
+      }}
+      onKeyDown={(event) => {
+        if (!isChange || !isPlain(event)) return;
+        if (event.key !== "n" && event.key !== "p") return;
+        event.preventDefault();
+        go(event.key === "n" ? 1 : -1);
       }}
     >
       <div className="rows-probe" />
@@ -176,6 +228,7 @@ export function Text({
                 number={it.number}
                 text={it.text}
                 spans={colors[from + at]}
+                changed={changed(from + at)}
                 isOpen={it.kind !== "part" && it.isOpen === true}
                 isWanted={it.kind !== "part" && it.number === marked}
                 hasSign={isChange}

@@ -125,6 +125,21 @@ export function summaryOf(list: ChangeList): Summary {
 export const canBeViewed = ({ kind, hidden }: ChangedFile): boolean =>
   hidden === null && kind !== "staged_only" && kind !== "nested";
 
+/** The next one after `path` that wasn't viewed as it is now, from the top again. */
+export function nextToView(
+  files: readonly ChangedFile[],
+  marks: Marks,
+  path: string,
+): string | undefined {
+  const at = files.findIndex((file) => file.path === path) + 1;
+  return [...files.slice(at), ...files.slice(0, at)].find(
+    (file) =>
+      file.path !== path &&
+      canBeViewed(file) &&
+      marks.get(file.path) !== "viewed",
+  )?.path;
+}
+
 export interface Viewed {
   viewed: number;
   /** How many there are to view. */

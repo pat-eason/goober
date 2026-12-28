@@ -305,6 +305,79 @@ test("file_tab_keys: from the list to the file and back, without a mouse", async
   await expect(page.getByRole("tree", { name: "Files" })).toBeFocused();
 });
 
+test("file_tab_review: from file to file with one key, and all of a file around a change", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws, async (main) => {
+    for (const name of ["a.ts", "b.ts"]) await put(main, name, numbered(400));
+    await git(main, "add", "a.ts", "b.ts");
+    await git(main, "commit", "-q", "-m", "Second");
+  });
+  const { page } = desk;
+  const text = numbered(400)
+    .replace("line 50\n", "line fifty\n")
+    .replace("line 300\n", "line 300.5\n");
+  for (const name of ["a.ts", "b.ts"]) await put(made, name, text);
+  await put(made, "c.ts", "all of it is new\n");
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  await changeOf(page, "a.ts").click();
+  const viewed = drawerOf(page).getByText(/^\d of 3 viewed$/);
+  const head = page.locator(".view-acts");
+  const button = (name: string) => head.getByRole("button", { name });
+  const rows = (name: string) => () => rowsIn(diffOf(page, name));
+
+  // The words that make the difference, on both sides of it.
+  const words = diffOf(page, "a.ts").locator("[data-changed]");
+  await expect(words).toHaveText(["50", "fifty", ".5"]);
+
+  // All of the file, and what was on screen is still there.
+  const second = diffOf(page, "a.ts").getByText("line 300.5");
+  await expect(second).toBeInViewport();
+  await button("Whole file").click();
+  await expect.poll(rows("a.ts")).toContain(" line 40");
+  const first = diffOf(page, "a.ts").getByText("line fifty");
+  await expect(first).toBeInViewport();
+  await expect(second).toHaveCount(0);
+  await button("Next change").click();
+  await expect(second).toBeInViewport();
+  await button("Previous change").click();
+  await expect(first).toBeInViewport();
+  await diffOf(page, "a.ts").focus();
+  await desk.press("n");
+  await expect(second).toBeInViewport();
+  expect(await violations(page)).toEqual([]);
+  await button("Only the changes").click();
+  await expect.poll(rows("a.ts")).not.toContain(" line 290");
+  await expect(second).toBeInViewport();
+
+  // With the mouse and with the key, to the end.
+  await button("Viewed, next file").click();
+  await desk.shows(`${SESSION} [b.ts, File, preview]`);
+  await expect(viewed).toHaveText("1 of 3 viewed");
+  await expect(diffOf(page, "b.ts")).toBeFocused();
+  await desk.press("v");
+  await desk.shows(`${SESSION} [c.ts, File, preview]`);
+  await expect(diffOf(page, "c.ts")).toBeFocused();
+  await expect(button("Whole file")).toHaveCount(0);
+  await expect(button("Mark as viewed")).toBeVisible();
+  await desk.press("v");
+  await expect(head).toContainText("All files are viewed");
+  await expect(viewed).toHaveText("3 of 3 viewed");
+  await desk.shows(`${SESSION} [c.ts, File, preview]`);
+  expect(await violations(page)).toEqual([]);
+
+  // It can be taken back, and a file that changes again is one to view.
+  await button("Viewed").click();
+  await expect(viewed).toHaveText("2 of 3 viewed");
+  await desk.press("v");
+  await expect(viewed).toHaveText("3 of 3 viewed");
+  await put(made, "a.ts", text.replace("line 60\n", "line sixty\n"));
+  await expect(viewed).toHaveText("2 of 3 viewed");
+  await expect(button("Viewed")).toBeVisible();
+  await expect(head).not.toContainText("All files are viewed");
+});
+
 test("file_tab_diff: the lines that git has, also of a file with a new name", async ({
   ws,
 }) => {
