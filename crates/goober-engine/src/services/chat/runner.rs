@@ -301,6 +301,9 @@ impl Chat {
                         How::Failed(ProviderError::Plan(fault)) => {
                             (Asking::plain(fault.code()), None)
                         }
+                        How::Failed(ProviderError::ChatGpt(fault)) if fault.holds() => {
+                            (Asking::plain(fault.code()), None)
+                        }
                         How::Stopped(by) => return Next::Stop(by),
                         How::Done(StopReason::EndTurn) => {
                             // The message is stored by now, whatever comes of

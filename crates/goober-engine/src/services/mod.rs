@@ -50,6 +50,7 @@ pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
+mod providers_chatgpt;
 pub mod providers_litellm;
 pub mod search;
 pub mod settings;
@@ -104,10 +105,12 @@ impl Context {
     ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
         let workspace = Workspace::new(database.clone(), data_dir);
+        let chatgpt = ChatGptTokens::new(database.clone(), secrets.clone());
         let chat = Chat::new(
             database.clone(),
             subscriptions.clone(),
             secrets.clone(),
+            chatgpt.clone(),
             data_dir,
         );
         let threads = Threads::new(database.clone());
@@ -190,7 +193,7 @@ impl Context {
             previews,
             plan_documents,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
-            chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
+            chatgpt,
             chat,
             files,
             changes,
@@ -225,7 +228,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     handoff::register(&mut registry, &context.handoffs);
     settings::register(&mut registry, &context.settings);
     providers_litellm::register(&mut registry, &context.litellm);
-    models::register(&mut registry, &context.database);
+    models::register(&mut registry, &context.database, &context.chat);
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);

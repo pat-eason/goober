@@ -54,6 +54,7 @@ use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
+use super::chatgpt_tokens::ChatGptTokens;
 use super::workspace::WorkspaceError;
 
 mod claude_plan;
@@ -94,7 +95,7 @@ pub(super) use till::{Today, reached};
 
 use claude_plan::PlanProgram;
 use history::Recorded;
-use providers::{ClaudeRoute, Providers};
+use providers::{ChatGptRoute, ClaudeRoute, Providers};
 use runner::Traffic;
 use till::Till;
 use turn::Open;
@@ -130,10 +131,14 @@ impl Chat {
         database: Database,
         subscriptions: Subscriptions,
         secrets: Secrets,
+        chatgpt: ChatGptTokens,
         data_dir: &Path,
     ) -> Self {
         let claude_plan = PlanProgram::new(database.clone(), data_dir);
-        let providers = Providers::new(ClaudeRoute::new(claude_plan.clone()));
+        let providers = Providers::new(
+            ClaudeRoute::new(claude_plan.clone()),
+            ChatGptRoute::new(chatgpt),
+        );
         let clock = Arc::new(clock::SystemClock);
         let till = Till::new(database.clone(), secrets, providers, clock);
         Self {

@@ -37,6 +37,10 @@
 //! Where the engine dies in between it stays `unknown`. The limits count it either
 //! way: they go by the provider of a row, see [`Counted`].
 //!
+//! With a ChatGPT plan it hardly ever is known, because OpenAI takes a request from
+//! the plan or from credits and does not say which. The row stays `unknown` then,
+//! and whoever reads it says that it was one of the two, see [`paid_by`].
+//!
 //! A plan can need more than a key: that somebody is signed in, or that not too
 //! many use it at once. That comes before the first of the four steps, see
 //! [`PlanRoute`]. A request that waits there or is held back is in no book.
@@ -74,6 +78,7 @@ use goober_chat::provider::{
 use goober_chat::spend::{Approval, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
+use goober_protocol::models::ListedModel;
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
 use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
@@ -113,7 +118,17 @@ pub(super) trait PlanRoute: Send + Sync {
     /// Look whether the plan can be used just now, and give what the request needs.
     /// It is this one's turn, and it keeps its seat until it is all over.
     fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
+
+    /// The models that this user has there, if that is something to ask for. It takes
+    /// nothing from the plan. `today` is the day that the list is from.
+    fn models(&self, _today: i64) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
+        Box::pin(async { Err(NoList("provider_unavailable")) })
+    }
 }
+
+/// Why a plan gives no list of its models, as a stable code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct NoList(pub &'static str);
 
 pub(super) enum InLine {
     Now(Seat),
@@ -123,12 +138,19 @@ pub(super) enum InLine {
 
 /// Lets one request go on where only some may at once.
 pub(super) struct Seat {
-    _permit: OwnedSemaphorePermit,
+    _permit: Option<OwnedSemaphorePermit>,
 }
 
 impl Seat {
     pub(super) fn of(permit: OwnedSemaphorePermit) -> Self {
-        Self { _permit: permit }
+        Self {
+            _permit: Some(permit),
+        }
+    }
+
+    /// Where any number may.
+    pub(super) fn free() -> Self {
+        Self { _permit: None }
     }
 }
 
@@ -144,7 +166,7 @@ pub(super) struct Pass {
 pub(super) struct PlanHeld {
     /// Of the question to the user.
     pub code: &'static str,
-    /// For somebody who can't be asked. Without a name of a program or a company.
+    /// For somebody who can't be asked. Without the name of a program.
     pub message: &'static str,
     /// Milliseconds since 1970.
     pub resets_at: Option<i64>,
@@ -384,12 +406,28 @@ impl Drop for OneUnderWay {
     }
 }
 
+/// What the user is told about who paid, for a row of the books. A request to a
+/// ChatGPT plan is in there as `unknown` unless the plan is known to have paid. That
+/// is no gap in the books: it was the plan or the user's credits, and OpenAI does not
+/// say which. So it is told like that, also when the reply was stopped or cut off.
+pub(super) fn paid_by(provider: Option<ProviderId>, basis: String) -> String {
+    if basis == CostBasis::Unknown.as_str() && provider.is_some_and(ProviderId::plan_or_credits) {
+        PLAN_OR_CREDITS.to_owned()
+    } else {
+        basis
+    }
+}
+
+/// Only for whoever reads the books. It is never stored.
+const PLAN_OR_CREDITS: &str = "plan_or_credits";
+
 /// What rows without an amount are counted as. The same request can be both.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Counted {
     /// For a plan, whoever has paid for it.
     pub plan_requests: u64,
-    /// What it has cost nobody knows.
+    /// What it has cost nobody knows. Those that the plan or credits have paid for are
+    /// not among them: see [`paid_by`].
     pub unpriced: u64,
 }
 
@@ -407,7 +445,9 @@ impl Counted {
         let provider = row.get::<_, Option<String>>(at + 1)?;
         let provider = provider.and_then(|name| ProviderId::from_name(&name));
         let is_for_plan = provider.is_some_and(|it| it.pays() == Pays::Plan);
-        let is_unknown = row.get(at + 2)? && !under_way.has(&row.get::<_, String>(at)?);
+        let is_unknown = row.get(at + 2)?
+            && !provider.is_some_and(ProviderId::plan_or_credits)
+            && !under_way.has(&row.get::<_, String>(at)?);
         self.plan_requests += u64::from(is_for_plan);
         self.unpriced += u64::from(is_unknown);
         Ok(())
@@ -681,6 +721,22 @@ impl Till {
         let proxy = self.proxy.at(&address).ok_or(Held::NoProvider)?;
         let key = self.key(key).await?;
         Ok((address, proxy.models(&key).await))
+    }
+
+    /// Ask a plan which models the user has there. Like with the proxy it costs
+    /// nothing, is in no book, and is not sent before the limits are chosen.
+    pub(super) async fn plan_models(
+        &self,
+        id: ProviderId,
+    ) -> Result<Result<Vec<ListedModel>, NoList>, StoreError> {
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        if limits.unset(id.pays()) {
+            return Ok(Err(NoList(Refusal::not_set(id.pays()).code())));
+        }
+        match self.providers.plan(id) {
+            Some(plan) => Ok(plan.models(self.date()).await),
+            None => Ok(Err(NoList("provider_unavailable"))),
+        }
     }
 
     /// The Keychain may ask the user something, so this can take any time.

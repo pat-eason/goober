@@ -17,6 +17,7 @@ use crate::tools::{Offer, Support, ToolSet};
 
 mod address;
 mod anthropic;
+mod chatgpt;
 mod claude_plan;
 mod compatible;
 #[cfg(any(test, feature = "fake-provider"))]
@@ -31,6 +32,7 @@ mod stub;
 
 pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
+pub use chatgpt::{ChatGpt, ChatGptFault, ChatGptPlan, PlanModel, PlanModels, SignIn};
 pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Order, Talk};
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
@@ -39,8 +41,8 @@ pub use litellm::{LiteLlm, ModelList};
 #[cfg(test)]
 pub(crate) use stub::{Answer, Stub};
 
-/// Whom Goober can talk to: three companies, a proxy of the user's own, and a
-/// company through a plan that the user pays for by the month.
+/// Whom Goober can talk to: three companies, a proxy of the user's own, and two of
+/// the companies through a plan that the user pays for by the month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
@@ -50,15 +52,18 @@ pub enum ProviderId {
     LiteLlm,
     #[serde(rename = "claude_plan")]
     ClaudePlan,
+    /// OpenAI, with the user's sign-in. No key belongs to it.
+    ChatGpt,
 }
 
 impl ProviderId {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Anthropic,
         Self::OpenAi,
         Self::Fireworks,
         Self::LiteLlm,
         Self::ClaudePlan,
+        Self::ChatGpt,
     ];
 
     /// Those that are asked over HTTP, with a key of the user's.
@@ -81,6 +86,7 @@ impl ProviderId {
             Self::Fireworks => "fireworks",
             Self::LiteLlm => "litellm",
             Self::ClaudePlan => "claude_plan",
+            Self::ChatGpt => "chatgpt",
         }
     }
 
@@ -89,18 +95,25 @@ impl ProviderId {
     pub fn pays(self) -> Pays {
         match self {
             Self::Anthropic | Self::OpenAi | Self::Fireworks | Self::LiteLlm => Pays::Money,
-            Self::ClaudePlan => Pays::Plan,
+            Self::ClaudePlan | Self::ChatGpt => Pays::Plan,
         }
+    }
+
+    /// Whether the user has credits beside the plan that can pay as well, and nobody
+    /// says which of the two did. A key never pays for it.
+    pub fn plan_or_credits(self) -> bool {
+        self == Self::ChatGpt
     }
 
     /// Whether the tokens it reports are taken as they are. A proxy can report
     /// anything, and a number that no request could reach would use up the
     /// limit of the day for every other provider too. What a program on this
-    /// computer says is no better.
+    /// computer says is no better, and what a plan's answers say is not described
+    /// anywhere.
     pub(crate) fn counts_truly(self) -> bool {
         match self {
             Self::Anthropic | Self::OpenAi | Self::Fireworks => true,
-            Self::LiteLlm | Self::ClaudePlan => false,
+            Self::LiteLlm | Self::ClaudePlan | Self::ChatGpt => false,
         }
     }
 
@@ -359,6 +372,8 @@ pub enum ProviderError {
     PlanUsedUp { resets_at: Option<SystemTime> },
     /// The program that answers for the user's plan did not do what it has to.
     Plan(PlanFault),
+    /// The user's ChatGPT plan gave no reply, or no complete one.
+    ChatGpt(ChatGptFault),
     /// The conversation is longer than the model can read.
     ContextFull,
     /// The provider does not know the model, or not for this account.
@@ -456,6 +471,7 @@ impl ProviderError {
             Self::Billing => "billing",
             Self::PlanUsedUp { .. } => "plan_used_up",
             Self::Plan(fault) => fault.code(),
+            Self::ChatGpt(fault) => fault.code(),
             Self::ContextFull => "context_full",
             Self::ModelNotFound => "model_not_found",
             Self::Rejected { .. } => "rejected",
@@ -475,6 +491,11 @@ impl ProviderError {
             Self::Plan(PlanFault::PaidByKey) => Billed::Maybe,
             // Those that come once the reply has begun count all the same.
             Self::Plan(_) => Billed::No,
+            // Those say that the request was with OpenAI by then.
+            Self::ChatGpt(
+                ChatGptFault::Ended(_) | ChatGptFault::Failed | ChatGptFault::Incomplete,
+            ) => Billed::Maybe,
+            Self::ChatGpt(_) => Billed::No,
             Self::RateLimited { .. }
             | Self::Overloaded { .. }
             | Self::Auth
@@ -540,6 +561,7 @@ pub struct ChatStream(Source);
 enum Source {
     Http(Box<http::HttpStream>),
     Program(Box<claude_plan::PlanStream>),
+    SignedIn(Box<chatgpt::PlanStream>),
     #[cfg(any(test, feature = "fake-provider"))]
     Fake(fake::FakeStream),
 }
@@ -551,6 +573,7 @@ impl ChatStream {
         match &mut self.0 {
             Source::Http(stream) => stream.next().await,
             Source::Program(stream) => stream.next().await,
+            Source::SignedIn(stream) => stream.next().await,
             #[cfg(any(test, feature = "fake-provider"))]
             Source::Fake(stream) => stream.next().await,
         }
@@ -563,8 +586,9 @@ impl ChatStream {
             // None of those that answer like this has a plan.
             Source::Http(_) => false,
             Source::Program(stream) => stream.on_plan(),
+            Source::SignedIn(stream) => stream.on_plan(),
             #[cfg(any(test, feature = "fake-provider"))]
-            Source::Fake(_) => true,
+            Source::Fake(stream) => stream.on_plan,
         }
     }
 }

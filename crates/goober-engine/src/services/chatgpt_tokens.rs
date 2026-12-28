@@ -216,6 +216,7 @@ pub(super) struct View {
 /// A token for requests on the user's plan.
 pub struct Access {
     token: Secret,
+    generation: u64,
     set: u64,
     sign_outs: u64,
     tokens: ChatGptTokens,
@@ -225,6 +226,11 @@ impl Access {
     /// For the header of one request. It says whose request that is.
     pub fn token(&self) -> &Secret {
         &self.token
+    }
+
+    /// The number of the sign-in that this is from, see [`ChatGptTokens::sign_in`].
+    pub(super) fn sign_in(&self) -> u64 {
+        self.generation
     }
 
     /// Returns when the user signs out. A request that is still running then
@@ -328,6 +334,7 @@ impl State {
                 Err(no) if now() >= account.expires_at => Err(no),
                 _ => Ok(Access {
                     token: Secret::new(account.access_token.expose().to_owned()),
+                    generation: self.generation,
                     set: self.set,
                     sign_outs,
                     tokens: tokens.clone(),
@@ -543,6 +550,17 @@ impl ChatGptTokens {
         read.inspect_err(|err| {
             tracing::warn!(code = err.code(), "could not read the chatgpt sign-in");
         })
+    }
+
+    /// The number of the sign-in that agents can use, which is another one for whoever
+    /// signs in next, or why there is none. Asks nobody outside of this Mac, so whether
+    /// OpenAI would still take it is not known.
+    pub(super) async fn sign_in(&self) -> Result<u64, NoAccess> {
+        let sign_outs = self.state().sign_outs;
+        self.check_on().await?;
+        self.load().await.map_err(|_| NoAccess::Keychain)?;
+        let access = self.state().access(self, sign_outs, Ok(()))?;
+        Ok(access.generation)
     }
 
     pub(super) async fn view(&self) -> Result<View, SecretError> {

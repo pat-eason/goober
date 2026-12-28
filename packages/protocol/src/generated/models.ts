@@ -6,8 +6,8 @@ import type { ModelRates } from "./chat.js";
  */
 export type ListModels = {
   /**
-   * `anthropic`, `openai`, `fireworks` or `claude_plan`. The list of `litellm` is
-   * empty: what a proxy calls its models is up to whoever runs it.
+   * `anthropic`, `openai`, `fireworks`, `claude_plan` or `chatgpt`. The list of
+   * `litellm` is empty: what a proxy calls its models is up to whoever runs it.
    */
   provider: string;
 };
@@ -18,11 +18,13 @@ export type ListedModel = {
    */
   id: string;
   /**
-   * What the provider calls it. At most 40 characters.
+   * What the provider calls it, in at most 40 characters. With `chatgpt` it is the
+   * id where OpenAI gives no name that can be shown.
    */
   name: string;
   /**
-   * True for one model of each provider: the one to start with.
+   * True for one model of each provider: the one to start with. For none of
+   * `chatgpt`, because OpenAI doesn't say which that would be.
    */
   usual: boolean;
   /**
@@ -39,4 +41,12 @@ export type ListedModel = {
 /**
  * The answer of `models.list`, in the order in which people see it.
  */
-export type ModelList = { models: Array<ListedModel> };
+export type ModelList = {
+  models: Array<ListedModel>;
+  /**
+   * Only for `chatgpt`, and only when OpenAI gave no list: the code of why. One of
+   * those that hold back an agent, such as `chatgpt_signed_out` or
+   * `plan_limits_not_set`, or of an error of the request.
+   */
+  missing?: string;
+};

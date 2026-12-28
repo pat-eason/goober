@@ -191,7 +191,11 @@ impl ChatProvider for FakeProvider {
             lock(&self.requests).push(request);
             let script = lock(&self.scripts).pop_front();
             match script {
-                Some(Script::Stream(stream)) => Ok(ChatStream(Source::Fake(stream))),
+                Some(Script::Stream(mut stream)) => {
+                    // Nobody says who paid where credits can.
+                    stream.on_plan = !self.id().plan_or_credits();
+                    Ok(ChatStream(Source::Fake(stream)))
+                }
                 Some(Script::Refuse(error)) => Err(error),
                 // Nobody told it what to say.
                 None => Err(ProviderError::BadResponse),
@@ -205,6 +209,8 @@ pub(super) struct FakeStream {
     /// Where more may come from.
     rest: Option<UnboundedReceiver<Chunk>>,
     ended: bool,
+    /// What it says when somebody asks whether a plan has paid.
+    pub(super) on_plan: bool,
 }
 
 impl FakeStream {
@@ -213,6 +219,7 @@ impl FakeStream {
             chunks: chunks.into(),
             rest,
             ended: false,
+            on_plan: true,
         }
     }
 

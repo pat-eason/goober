@@ -140,7 +140,7 @@ pub struct CreateAgent {
     /// 2 to 32 of `a-z`, `0-9`, `-` and `_`, the first a letter.
     pub handle: String,
     pub name: String,
-    /// `anthropic`, `openai`, `fireworks`, `litellm` or `claude_plan`.
+    /// `anthropic`, `openai`, `fireworks`, `litellm`, `claude_plan` or `chatgpt`.
     pub provider: String,
     /// The provider's own id of the model.
     pub model: String,

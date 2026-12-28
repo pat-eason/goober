@@ -840,6 +840,7 @@ fn chat_nothing_logged() {
         ),
         ("fake.more", json!({"text": [word]})),
         ("fake.today", json!({"day": word})),
+        ("fake.chatgpt", json!({"port": word})),
     ] {
         ask(&mut app, method, params);
     }

@@ -1,6 +1,7 @@
 //! Reading a conversation back.
 
 use goober_chat::call::ContextUse;
+use goober_chat::provider::ProviderId;
 use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, PlanQuestion,
     Question, ReplyEnd, UsageSession, UsageToday,
@@ -10,7 +11,7 @@ use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
-use super::till::{Counted, Today};
+use super::till::{Counted, Today, paid_by};
 use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -26,7 +27,7 @@ const MESSAGE: &str = "
     SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
       m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
       m.context_tokens, m.context_window, u.cost_micro_usd, u.cost_basis, m.via, e.ts,
-      m.placed_seq
+      m.placed_seq, u.provider
     FROM message AS m
       JOIN events AS e ON e.seq = m.created_seq
       LEFT JOIN content AS c ON c.id = m.body_content_id
@@ -57,6 +58,8 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         window,
     });
     let basis: Option<String> = row.get(17)?;
+    let provider: Option<String> = row.get(21)?;
+    let provider = provider.and_then(|name| ProviderId::from_name(&name));
     let spent = number(16)?.map(i64::unsigned_abs);
     Ok(Message {
         id: row.get(0)?,
@@ -83,7 +86,7 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         // which is not what it costs.
         cost: basis.filter(|_| state != "streaming").map(|basis| Cost {
             micro_usd: spent,
-            basis,
+            basis: paid_by(provider, basis),
         }),
         state,
         via_assistant: row.get::<_, Option<String>>(18)?.is_some(),

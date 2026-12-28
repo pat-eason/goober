@@ -5,6 +5,7 @@
 //! test starts one.
 
 use std::collections::VecDeque;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -20,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::claude_plan::stand_in::StandIn;
 use super::clock::Clock;
-use super::providers::ClaudeRoute;
+use super::providers::{ChatGptRoute, ClaudeRoute};
 use super::till::PlanRoute;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
@@ -29,11 +30,12 @@ use crate::services::tasks::Fault;
 use crate::services::{decisions, tasks};
 
 /// Those that a test cannot bring itself. A proxy it can.
-const FAKES: [ProviderId; 4] = [
+const FAKES: [ProviderId; 5] = [
     ProviderId::Anthropic,
     ProviderId::OpenAi,
     ProviderId::Fireworks,
     ProviderId::ClaudePlan,
+    ProviderId::ChatGpt,
 ];
 
 pub(super) struct Providers {
@@ -42,6 +44,10 @@ pub(super) struct Providers {
     /// A test has brought a program that stands for the one of the user. Until then
     /// the plan is a fake like the others.
     has_program: AtomicBool,
+    chatgpt: Arc<ChatGptRoute>,
+    /// The same for OpenAI: a test has brought a server that stands for it. Then a
+    /// request needs a sign-in too.
+    has_openai: AtomicBool,
 }
 
 struct Fake {
@@ -51,7 +57,7 @@ struct Fake {
 }
 
 impl Providers {
-    pub(super) fn new(claude: ClaudeRoute) -> Self {
+    pub(super) fn new(claude: ClaudeRoute, chatgpt: ChatGptRoute) -> Self {
         Self {
             all: FAKES.map(|id| Fake {
                 provider: Arc::new(FakeProvider::passing_for(id)),
@@ -59,12 +65,21 @@ impl Providers {
             }),
             claude: Arc::new(claude),
             has_program: AtomicBool::new(false),
+            chatgpt: Arc::new(chatgpt),
+            has_openai: AtomicBool::new(false),
         }
     }
 
     pub(super) fn plan(&self, id: ProviderId) -> Option<Arc<dyn PlanRoute>> {
-        let is_there = id == ProviderId::ClaudePlan && self.has_program.load(Ordering::SeqCst);
-        is_there.then(|| Arc::clone(&self.claude) as _)
+        match id {
+            ProviderId::ClaudePlan if self.has_program.load(Ordering::SeqCst) => {
+                Some(Arc::clone(&self.claude) as _)
+            }
+            ProviderId::ChatGpt if self.has_openai.load(Ordering::SeqCst) => {
+                Some(Arc::clone(&self.chatgpt) as _)
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn get(&self, id: ProviderId) -> Option<Arc<dyn ChatProvider>> {
@@ -296,6 +311,14 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
+    registry.method("fake.chatgpt", move |_: AppOrigin, params: Port| {
+        let fakes = it.inner.till.fakes();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, params.port));
+        fakes.chatgpt.use_stub(address);
+        fakes.has_openai.store(true, Ordering::SeqCst);
+        async { Ok::<_, ErrorBody>(Empty {}) }
+    });
+    let it = chat.clone();
     registry.method("fake.tasks", move |_: AppOrigin, params: Reading| {
         tasks::set_fault(params.fault);
         let it = it.clone();
@@ -328,6 +351,14 @@ struct Reading {
     fault: Fault,
     #[serde(default)]
     read: Option<String>,
+}
+
+/// Parameters of `fake.chatgpt`: the port on this Mac where a test's server answers
+/// like OpenAI does for a ChatGPT plan.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Port {
+    port: u16,
 }
 
 /// Parameters of `fake.today`, and the clock that stands still there.
