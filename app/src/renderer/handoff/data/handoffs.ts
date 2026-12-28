@@ -10,6 +10,7 @@ import { type Brief, Briefs, isWritten, type Kept } from "./briefs.ts";
 import { Check, type CheckState } from "./check.ts";
 import { Handoff, type HandoffState } from "./handoff.ts";
 import { Reads } from "./reads.ts";
+import { putSend, readSends } from "./sends.ts";
 
 export const briefs = new Briefs(unsent);
 window.addEventListener("storage", ({ key }) => briefs.changed(key));
@@ -34,8 +35,14 @@ export function handoffOf(session: string): Handoff {
     preview: (wish) => call("handoff.preview", wish),
     confirm: (start) => call("handoff.confirm", start),
     runs: runsOf,
+    sends: readSends,
   });
   made.isSeen = () => isSeen(session);
+  made.wasSent = (sent, text) => {
+    const waits = sent.send.state === "queued";
+    putSend(session, { ...sent, text: waits ? text : null });
+    if (waits) briefs.change(session, { waits: sent.send.id });
+  };
   made.tasksOver = () => {
     checks.get(session)?.isOver();
     briefs.change(session, { tasks: undefined });
@@ -227,12 +234,14 @@ export async function beginWithThread(
 }
 
 /**
- * This is the text now, or it is offered when the user has one of their own. They
+ * This is the text now, or it is offered when there is one that has to stay. They
  * have asked for it, so a document that they chose before doesn't go along.
  */
 export function take(session: string, brief: Brief): void {
   const document = undefined;
-  if (isWritten(briefs.of(session)))
+  const kept = briefs.of(session);
+  // What waits for a tool can come back, and has to be here then.
+  if (isWritten(kept) || kept.waits !== undefined)
     briefs.change(session, { document, offered: brief });
   else briefs.change(session, { document, brief, writing: undefined });
 }

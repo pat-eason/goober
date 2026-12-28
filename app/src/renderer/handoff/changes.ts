@@ -12,6 +12,7 @@ import type {
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { numberOf } from "../tasks/words.ts";
 import { nameOf } from "../tools/names.ts";
+import { NOT_SENT } from "./words.ts";
 
 interface Versioned {
   id: string;
@@ -196,10 +197,7 @@ export function changesBetween(
     tasksIn(now.tasks_left_out),
   );
   words.push(...documentBetween(before, now), ...decisions, ...tasks, ...left);
-  if (before.running && !now.running)
-    words.push(
-      `${nameOf(before.running.run.tool)} doesn't work in this folder any more.`,
-    );
+  if (parts.includes("open")) words.push(openBetween(before, now));
   if (words.length > 0) return words;
   const kinds = parts.flatMap((part) => NAMES[part] ?? []);
   if (kinds.length > 0)
@@ -220,6 +218,18 @@ function documentBetween(
         `The plan document has changed. It is version ${is.version} now, and it was version ${was.version}.`,
       ]
     : [];
+}
+
+/** Why the tool that was shown as open got nothing. */
+function openBetween(
+  { open: before, tool }: HandoffPreview,
+  { open: now }: HandoffPreview,
+): string {
+  const name = before?.run.tool ?? tool.id;
+  if (now === null || now.run.id !== before?.run.id) return NOT_SENT.gone(name);
+  if (now.reason === "needs_you") return NOT_SENT.asks(name);
+  if (now.reason === "errored") return NOT_SENT.errored(name);
+  return NOT_SENT.elsewhere(name);
 }
 
 const NAMES: Partial<Record<HandoffPart, string>> = {

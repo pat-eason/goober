@@ -10,6 +10,9 @@
 //   so that the page can say what is different.
 // - The connection can go between a click and its answer. Then nobody knows
 //   whether there is a build, until the engine is back and is asked for it.
+// - A tool that is open in the folder can get the text in the place of a new one.
+//   That is a click of its own, `send`, and it goes to the run that is shown and to no
+//   other. While it waits for that one there is nothing here to start: see sends.ts.
 
 import type {
   BriefSource,
@@ -19,9 +22,11 @@ import type {
   HandoffPart,
   HandoffPreview,
   HandoffPreviewed,
+  HandoffSend,
   HandoffTask,
   HandoffTasks,
   PreviewHandoff,
+  SentHandoff,
   StartHandoff,
 } from "@goober/protocol";
 
@@ -47,19 +52,23 @@ export type Stage =
   | { is: "open_tasks"; open: readonly HandoffTask[] }
   /** There can be no preview, so nothing can be started. */
   | { is: "refused"; code: string }
-  | { is: "starting" }
+  | { is: "starting"; isSend: boolean }
   /** The answer to the start was lost, and the engine is not back yet. */
-  | { is: "lost" }
+  | { is: "lost"; isSend: boolean }
   | {
       is: "started";
       run: CodingRun;
       /** Undefined when the answer that had them was lost. */
       since: HandoffDecisions | undefined;
+      /** When a run that was open already got it. Undefined for one that began with it. */
+      sentAt?: number | undefined;
     };
 
 export type News = {
   /** Whether the user has pressed Start. */
   tried: boolean;
+  /** They wanted to send it to a tool that was open. */
+  isSend?: boolean | undefined;
 } & (
   | {
       is: "changed";
@@ -88,6 +97,15 @@ export interface HandoffEngine {
   confirm(start: StartHandoff): Promise<{ value: HandoffConfirmed }>;
   /** The builds that this session has now, from the engine itself. */
   runs(session: string): Promise<readonly CodingRun[]>;
+  /** What was sent from its plan, the same way. */
+  sends(session: string): Promise<readonly HandoffSend[]>;
+}
+
+/** What became of a click, and what was there before it. */
+interface Sought {
+  isSend: boolean;
+  /** The ids of the builds, or those of the sends. */
+  before: ReadonlySet<string>;
 }
 
 const NOTHING: HandoffState = {
@@ -133,12 +151,15 @@ const BEFORE_END = 15_000;
 /** So often it is asked for what changes while the engine looks at it. */
 const STALE_LIMIT = 3;
 
-/** What the user reads of a preview. Two that are alike in this are the same. */
+/**
+ * What the user reads of a preview. Two that are alike in this are the same. What the
+ * tools in the folder do is not in it: when the way there is another one, the text is
+ * still the one that they have read, and only the bar is different.
+ */
 export const contentOf = ({
   text,
   tool,
   folder,
-  running,
   tasks_left_out,
   document,
 }: HandoffPreview): string =>
@@ -154,7 +175,6 @@ export const contentOf = ({
     tool.version,
     folder.path,
     folder.branch,
-    running?.run.id,
     tasks_left_out.map(({ task_id }) => task_id),
   ]);
 
@@ -180,6 +200,9 @@ export class Handoff {
   isSeen: () => boolean = () => true;
   /** What the user said of the tasks is good for nothing now. Nobody keeps it. */
   tasksOver: () => void = () => undefined;
+  /** A tool that was open has it now, or gets it when it has finished. */
+  wasSent: (sent: Omit<HandoffSend, "text">, text: string) => void = () =>
+    undefined;
   readonly #session: string;
   readonly #engine: HandoffEngine;
   readonly #listeners = new Set<() => void>();
@@ -198,8 +221,7 @@ export class Handoff {
   #isAsking = false;
   /** How often in a row the answer was old when it came. */
   #stale = 0;
-  /** The builds that were there before the start. */
-  #before: ReadonlySet<string> = new Set();
+  #sought: Sought = { isSend: false, before: new Set() };
 
   constructor(session: string, engine: HandoffEngine) {
     this.#session = session;
@@ -293,24 +315,52 @@ export class Handoff {
     size: { cols: number; rows: number },
     before: Iterable<string>,
   ): Promise<CodingRun | undefined> {
+    if (this.#state.shown?.running) return undefined;
+    const sought = { isSend: false, before: new Set(before) };
+    const answer = await this.#confirm(size, sought);
+    return answer?.outcome === "started" ? answer.run : undefined;
+  }
+
+  /**
+   * Send what is shown to the tool that is shown as open, and to no other. `before` is
+   * what was sent already. Resolves once that has it, or once it waits for it.
+   */
+  async send(
+    size: { cols: number; rows: number },
+    before: Iterable<string>,
+  ): Promise<SentHandoff | undefined> {
+    const open = this.#state.shown?.open;
+    if (!open?.can_send) return undefined;
+    const sought = { isSend: true, before: new Set(before) };
+    const to = { ...size, send_to: open.run.id };
+    const answer = await this.#confirm(to, sought);
+    return answer?.outcome === "sent" ? answer : undefined;
+  }
+
+  async #confirm(
+    how: Omit<StartHandoff, "preview_id">,
+    sought: Sought,
+  ): Promise<HandoffConfirmed | undefined> {
     const { stage, shown } = this.#state;
-    if (stage.is !== "ready" || !shown || shown.running) return undefined;
+    if (stage.is !== "ready" || !shown) return undefined;
+    const { isSend } = sought;
     // An answer that is on its way would take the page away from under this. If
     // nothing comes of the start, somebody has to ask again.
     this.#round += 1;
     this.#isOld = this.#isAsking;
     this.#isAsking = false;
     clearTimeout(this.#end);
-    this.#before = new Set(before);
-    this.#set({ stage: { is: "starting" }, news: undefined });
+    this.#sought = sought;
+    this.#set({ stage: { is: "starting", isSend }, news: undefined });
     try {
       const { value } = await this.#engine.confirm({
         preview_id: shown.preview_id,
-        ...size,
+        ...how,
       });
-      return this.#confirmed(value, shown);
+      this.#confirmed(value, shown, isSend);
+      return value;
     } catch (error) {
-      this.#failed(codeOf(error));
+      this.#failed(codeOf(error), isSend);
       return undefined;
     }
   }
@@ -318,31 +368,58 @@ export class Handoff {
   #confirmed(
     answer: HandoffConfirmed,
     before: HandoffPreview,
-  ): CodingRun | undefined {
+    isSend: boolean,
+  ): void {
     if (answer.outcome === "started") {
       const { run, decisions_since: since } = answer;
       this.#set({ stage: { is: "started", run, since } });
-      return run;
+      return;
+    }
+    if (answer.outcome === "sent") {
+      const { send, run, decisions_since: since } = answer;
+      this.#sent({ send, run, plan_changed: false }, since);
+      return;
     }
     if (answer.outcome === "changed") {
       const { what: parts } = answer;
-      this.#set({ news: { is: "changed", tried: true, parts, before } });
+      this.#set({
+        news: { is: "changed", tried: true, isSend, parts, before },
+      });
     }
     // The next preview says it as well, and takes a moment.
     if (answer.outcome === "build_in_progress") {
       const { run, placements } = answer;
-      this.#set({ shown: { ...before, running: { run, placements } } });
+      const running = { run, placements };
+      this.#set({ shown: { ...before, running, open: null } });
     }
     void this.#ask(false);
-    return undefined;
   }
 
-  #failed(code: string): void {
-    if (code === "connection_lost") {
-      this.#set({ stage: { is: "lost" } });
+  /** While it waits it is not here any more. Whoever takes it back begins again. */
+  #sent(
+    sent: Omit<HandoffSend, "text">,
+    since: HandoffDecisions | undefined,
+  ): void {
+    const { shown } = this.#state;
+    const { state, sent_at: sentAt, created_at } = sent.send;
+    this.wasSent(sent, shown?.text ?? "");
+    if (state === "sent") {
+      const at = sentAt ?? created_at;
+      const stage: Stage = { is: "started", run: sent.run, since, sentAt: at };
+      this.#set({ stage });
       return;
     }
-    const news: News = { is: "failed", tried: true, code };
+    this.#wish = undefined;
+    this.#shownFor = undefined;
+    this.#set(NOTHING);
+  }
+
+  #failed(code: string, isSend: boolean): void {
+    if (code === "connection_lost") {
+      this.#set({ stage: { is: "lost", isSend } });
+      return;
+    }
+    const news: News = { is: "failed", tried: true, isSend, code };
     if (STILL_GOOD.has(code)) {
       this.#set({ stage: { is: "ready" }, news });
       this.#waitForEnd();
@@ -353,23 +430,31 @@ export class Handoff {
     void this.#ask(false);
   }
 
-  /** Whether the start whose answer was lost has come to anything. */
+  /** Whether the click whose answer was lost has come to anything. */
   async #find(): Promise<void> {
     const round = ++this.#round;
-    let runs: readonly CodingRun[];
+    const { isSend, before } = this.#sought;
     try {
-      runs = await this.#engine.runs(this.#session);
+      const found = isSend
+        ? (await this.#engine.sends(this.#session)).find(
+            ({ send }) =>
+              !before.has(send.id) && send.state !== "returned_to_draft",
+          )
+        : (await this.#engine.runs(this.#session)).find(
+            ({ id }) => !before.has(id),
+          );
+      if (round !== this.#round) return;
+      if (found !== undefined) {
+        if ("send" in found) this.#sent(found, undefined);
+        else
+          this.#set({ stage: { is: "started", run: found, since: undefined } });
+        return;
+      }
     } catch {
       // The connection has gone again, and the next one asks as well.
       return;
     }
-    if (round !== this.#round) return;
-    const run = runs.find(({ id }) => !this.#before.has(id));
-    if (run !== undefined) {
-      this.#set({ stage: { is: "started", run, since: undefined } });
-      return;
-    }
-    this.#set({ news: { is: "lost", tried: true } });
+    this.#set({ news: { is: "lost", tried: true, isSend } });
     void this.#ask(false);
   }
 
@@ -457,9 +542,16 @@ export class Handoff {
       news?.is === "changed" && !news.tried && isAlike(news.before, next);
     this.#set({
       stage: { is: "ready" },
-      // How many changes wait in a document is no part of what is sent.
+      // How many changes wait in a document is no part of what is sent, and what the
+      // tools in the folder do neither.
       shown: isSame
-        ? { ...before, preview_id: next.preview_id, document: next.document }
+        ? {
+            ...before,
+            preview_id: next.preview_id,
+            document: next.document,
+            running: next.running,
+            open: next.open,
+          }
         : next,
       news: isBack ? undefined : news,
     });

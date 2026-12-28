@@ -64,9 +64,10 @@ test("one place sends, and only the button below the whole text leads there", ()
   );
   expect(pressed).toHaveLength(1);
   expect(dialog.match(/\bsend\(\)/g)).toHaveLength(1);
-  // The buttons beside what waits.
+  // The buttons beside what waits. A plan has a page of its own for that.
   for (const what of [/\bsendNow\(/, /\bcancelSend\(/])
     expect(using(what)).toEqual([
+      "handoff/waiting.tsx",
       "review/send/send.ts",
       "review/send/waits.tsx",
     ]);

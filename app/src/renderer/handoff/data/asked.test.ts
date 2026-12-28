@@ -17,22 +17,42 @@ vi.mock("../../shell/engine.ts", () => ({
   call: async (name: string) => ({
     value:
       name === "tasks.of_run"
-        ? { kickoff: { start: "started", tasks: [], text: "Not for gifts." } }
-        : { decisions: [] },
+        ? {
+            kickoff: { start: "started", tasks: [], text: "Not for gifts." },
+            sent: [
+              { send_id: "x", session_id: "other", sent_at: 9, kickoff: {} },
+            ],
+          }
+        : { decisions: [], sent: [] },
   }),
 }));
-vi.mock("../../workarea/data/runs.ts", () => ({ useRuns: () => new Map() }));
-const { buildsOf, canChange, MOST_RUNS, wasAsked } = await import("./asked.ts");
+vi.mock("../../workarea/data/runs.ts", () => ({
+  useRuns: () => new Map(),
+  readRuns: () => new Map(),
+}));
+const { askedIn, buildsOf, canChange, MOST_RUNS } = await import("./asked.ts");
+type Handed = import("./asked.ts").Handed;
 type KnownRun = NonNullable<Parameters<typeof canChange>[1]>;
 
 const event = (kind: string, entity_id: string) =>
   ({ push: "event", kind, entity_id, data: {} }) as unknown as Delivery;
 
+const text = (change: Partial<Handed>): Handed => ({
+  send: undefined,
+  session: undefined,
+  at: undefined,
+  kickoff: { start: "started", tasks: [] } as unknown as RunKickoff,
+  decisions: [],
+  ...change,
+});
+
 const asked = (start: RunKickoff["start"]): KnownRun => ({
   is: "asked",
   run: "r",
-  kickoff: { start, tasks: [{ task_id: "t" }] } as unknown as RunKickoff,
-  decisions: [{ id: "d" }] as unknown as RunDecision[],
+  texts: [
+    text({ kickoff: { start, tasks: [{ task_id: "t" }] } as never }),
+    text({ decisions: [{ id: "d" }] as unknown as RunDecision[] }),
+  ],
 });
 
 test("asked_again: what a build does later on is no reason to ask", () => {
@@ -57,16 +77,17 @@ test("asked_again: until it has begun, or is known at all, its own events count"
 });
 
 test("asked_again: no copy stays of what was deleted while nobody looked at it", async () => {
-  const { watch, now } = wasAsked("r");
+  const { watch, now } = askedIn("r");
   const leave = watch(() => {});
-  await vi.waitFor(() => expect(now()).toBe(true));
+  // The last one that it got says in whose plan that is.
+  await vi.waitFor(() => expect(now()).toBe("other"));
   leave();
   const tell = (kind: string) => {
     for (const listener of [...listeners]) listener(event(kind, "m"));
   };
   // Whoever comes back sees it at once.
   tell("message.posted");
-  expect(now()).toBe(true);
+  expect(now()).toBe("other");
   tell("message.purged");
   expect(now()).toBeUndefined();
 });

@@ -12,6 +12,7 @@ import type {
   HandoffPreview,
   NotInBuild,
   OutsideScope,
+  ReviewReason,
   RunKickoff,
   WhyNotInBuild,
   WorkNumbers,
@@ -426,6 +427,9 @@ const decisionsOf = (of: number): string =>
   `${of.toLocaleString("en")} ${of === 1 ? "decision" : "decisions"}`;
 
 export const ASKED = {
+  /** Above those that one tool got before the last one. */
+  before: "What it was asked for before",
+
   /** Above those that were started from a plan. */
   title: "Handed off",
   all: (of: number) => `Show all ${of.toLocaleString("en")}`,
@@ -440,7 +444,6 @@ export const ASKED = {
   /** Its name and its version follow. */
   document: "It was given the plan document",
   whole: "The whole text",
-  wholeLead: "This is what it was started with, word for word.",
   someDeleted: "Some of it was deleted for good since, and it says where.",
   /** In the place of one of these. */
   deleted: "This text was deleted for good.",
@@ -463,8 +466,11 @@ export const ASKED = {
 } as const;
 
 /** In a list, for each of them. */
-export const toolAt = (run: CodingRun, now: number): string =>
-  `${nameOf(run.tool)}, ${momentOf(run.created_at, now)}`;
+export const toolAt = (
+  { tool }: Pick<CodingRun, "tool">,
+  at: number,
+  now: number,
+): string => `${nameOf(tool)}, ${momentOf(at, now)}`;
 
 /** What was in it, in a few words. */
 export function askedFor(
@@ -491,8 +497,11 @@ export function startedWithout({
 }
 
 /** On a task: which builds had it. */
-export const ofTask = (run: CodingRun, now: number): string =>
-  `${nameOf(run.tool)} was asked for this ${momentOf(run.created_at, now)}.`;
+export const ofTask = (
+  { tool }: Pick<CodingRun, "tool">,
+  at: number,
+  now: number,
+): string => `${nameOf(tool)} was asked for this ${momentOf(at, now)}.`;
 
 // About the text --------------------------------------------------------------------------
 
@@ -540,6 +549,8 @@ export const startedAt = (run: CodingRun, now: number): string =>
 
 export const AFTER = {
   lead: "This is what it was started with, word for word.",
+  /** For one that was open already. */
+  leadSent: "This is what it got, word for word.",
   text: "What it was asked for",
   works: "It runs in a tab of its own.",
   ended: "Its program has ended since.",
@@ -642,6 +653,99 @@ export const DRAFT = {
   show: "Show it",
   why: "See why",
 } as const;
+
+// A tool that is open already --------------------------------------------------------------
+
+/** Such as "today at 2:46 PM". */
+type When = string;
+
+export const OPEN = {
+  /** The first thing to do. It ends in the name of the tool. */
+  send: (tool: string) => `Send to ${nameOf(tool)}`,
+  sendLater: "Send when it's done",
+  /** Beside it, for a second one in the same folder. */
+  another: "Start another one",
+  early: "That was too soon to count, so nothing was sent. Press it again.",
+
+  // How it stands with that one.
+  idle: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and has nothing to do.`,
+  interrupted: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and was interrupted.`,
+  asks: (tool: string) => `${nameOf(tool)} is asking you something.`,
+  errored: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and was stopped by an error.`,
+  byHand: (tool: string) => `${nameOf(tool)} is open in this folder.`,
+
+  // What comes of a click.
+  goesOn: "It may have been in the middle of something. It goes on with this.",
+  typed: "Anything you have typed in its terminal and not sent is lost.",
+  whenDone: "This goes to it when it's done.",
+  whenAllDone:
+    "Something that it started still runs. This goes to it when that has ended.",
+  answer: "Answer it first. Then you can hand this off.",
+  look: "Look at what happened there first.",
+  cannot:
+    "Goober can't give it anything while it is open. End it in its tab, then hand off here.",
+  unknown:
+    "Goober isn't certain which conversation it is in, so it can't give it anything. End it in its tab, then hand off here.",
+  /** `title` is what its tab says. */
+  oneOf: (title: string | undefined, started: When) =>
+    `Several are open. This goes to ${title ?? `the one that was started ${started}`}.`,
+} as const;
+
+/** After a click that was to send it, or right before that. */
+export const NOT_SENT = {
+  nothing: "Nothing was sent.",
+  lost: "The connection to Goober's engine was lost, and nothing was sent because of that click.",
+  finding:
+    "The connection to Goober's engine was lost right after your click. Goober is finding out whether it was sent.",
+  sending: (tool: string) => `Sending it to ${nameOf(tool)}.`,
+  /** What has changed about the one that was shown. */
+  gone: (tool: string) => `${nameOf(tool)} isn't open in this folder any more.`,
+  asks: (tool: string) => `${nameOf(tool)} is asking you something now.`,
+  errored: (tool: string) => `${nameOf(tool)} was stopped by an error.`,
+  elsewhere: (tool: string) =>
+    `${nameOf(tool)} is in another conversation now.`,
+} as const;
+
+/** Decisions that came right before the click. */
+export const notIn = (questions: readonly string[]): string =>
+  `${and.format(questions.map((each) => `"${each}"`))} came up just before you sent this, and isn't in it.`;
+
+/** What was handed off, in a sentence about where it is. */
+export const HANDED_OFF = "What you handed off";
+
+export const WAITING = {
+  title: (tool: string) => `Waits for ${nameOf(tool)}`,
+  lead: "This is what it gets, word for word.",
+  /** The user saw that text, and any other nobody has read. */
+  planChanged:
+    "Something in the plan has changed since. It gets the text as it is here.",
+  back: "Take it back",
+  now: "Send it now",
+  /** At the top of the plan. */
+  see: "See it",
+
+  // It is here again, and nobody has got it.
+  returned: "It wasn't sent.",
+  /** At the top of the plan, where nothing else says what. */
+  returnedHere: "What you handed off wasn't sent.",
+  why: (tool: string, reason: ReviewReason | null) =>
+    reason === "conversation_changed"
+      ? `${nameOf(tool)} is in another conversation by now, so it didn't get this.`
+      : reason === "content_purged"
+        ? "Something in it was deleted for good while it waited."
+        : reason === "engine_restarted"
+          ? "Goober was restarted while it waited."
+          : `${nameOf(tool)} didn't take it.`,
+  lookAgain: "Look at it again",
+  dismiss: "Dismiss",
+} as const;
+
+/** When it got one that was sent while it was open. */
+export const sentAt = (at: number, now: number): string =>
+  `Sent ${momentOf(at, now)}.`;
 
 /** What an agent put at the end of its text that is not on the page. */
 export function takenOff(

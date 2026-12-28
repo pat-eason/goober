@@ -1,4 +1,4 @@
-// The button that starts a coding tool. It counts once it has been in view and in
+// The button that starts a coding tool, or sends something to one that is open. It counts once it has been in view and in
 // its place for a moment, with what it is about on the page. So these start
 // nothing: a click that was meant for what was there before, the second half of a
 // double click, a key that is held, and a click before the engine has answered.
@@ -12,9 +12,10 @@ import {
   useState,
 } from "react";
 import { TO_PRESS_MS, useTimeToLook } from "../inbox/look.ts";
-import { Button } from "../settings/parts/parts.tsx";
+import { Button, type Weight } from "../settings/parts/parts.tsx";
 
 export function StartButton({
+  weight = "main",
   what,
   off,
   describedBy,
@@ -22,6 +23,7 @@ export function StartButton({
   tooEarly,
   children,
 }: {
+  weight?: Weight;
   /** What it would start. With another one the time begins anew. */
   what: string;
   /** There is nothing to start yet. It keeps the keyboard and does nothing. */
@@ -41,7 +43,7 @@ export function StartButton({
   return (
     <Button
       ref={ref}
-      weight="main"
+      weight={weight}
       busy={off}
       aria-describedby={describedBy}
       data-ready={(isReady && !off) || undefined}

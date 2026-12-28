@@ -1,7 +1,7 @@
 import type { HandoffPreview, TaskReview } from "@goober/protocol";
 import { expect, test } from "vitest";
 import { changesBetween, factsChanged, tasksBetween } from "./changes.ts";
-import { build, preview, question, task } from "./data/for-tests.ts";
+import { build, openTool, preview, question, task } from "./data/for-tests.ts";
 
 const { folder } = preview();
 const open = (...all: ReturnType<typeof question>[]) => ({
@@ -126,10 +126,26 @@ test("open tasks that are different are named, and so is how they stand", () => 
   ]);
 });
 
-test("a build that has ended is why it can go on", () => {
+test("a build that has ended is nothing to read about", () => {
   const running = { run: build("r", { tool: "codex" }), placements: [] };
-  expect(between({ running }, {})).toEqual([
-    "Codex doesn't work in this folder any more.",
+  expect(between({ running }, {})).toEqual([]);
+  expect(between({ open: openTool("r") }, {})).toEqual([]);
+});
+
+test("why the tool that was open got nothing", () => {
+  const now = (open: HandoffPreview["open"]) =>
+    between({ open: openTool("r") }, { open }, ["open"]);
+  const gone = ["Claude Code isn't open in this folder any more."];
+  expect(now(null)).toEqual(gone);
+  expect(now(openTool("another"))).toEqual(gone);
+  expect(now(openTool("r", { reason: "needs_you" }))).toEqual([
+    "Claude Code is asking you something now.",
+  ]);
+  expect(now(openTool("r", { reason: "errored" }))).toEqual([
+    "Claude Code was stopped by an error.",
+  ]);
+  expect(now(openTool("r"))).toEqual([
+    "Claude Code is in another conversation now.",
   ]);
 });
 

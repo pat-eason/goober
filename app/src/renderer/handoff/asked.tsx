@@ -29,7 +29,12 @@ import { numberOf } from "../tasks/words.ts";
 import { areRunsKnown, goesOn, useRuns } from "../workarea/data/runs.ts";
 import { BackIcon } from "../workarea/plan/everything.tsx";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
-import { type AskedFor, useAskedFor, useBuilds } from "./data/asked.ts";
+import {
+  type Build,
+  type Handed,
+  useAskedFor,
+  useBuilds,
+} from "./data/asked.ts";
 import { piecesOf } from "./data/pieces.ts";
 import { showRun } from "./start.ts";
 import { WholeText } from "./text.tsx";
@@ -41,6 +46,7 @@ import {
   handedOff,
   ofTask,
   PAGE,
+  sentAt,
   show,
   startedAt,
   startedWithout,
@@ -49,9 +55,12 @@ import {
 import "../tasks/tasks.css";
 import "./handoff.css";
 
-/** The way to it, from wherever it is. It is in the plan that it was started from. */
-const addressOf = ({ id, session_id }: CodingRun): string =>
-  placeOf.askedFor(session_id ?? "", id);
+/** The way to it, from wherever it is. It is in the plan that was handed off. */
+const addressOf = ({ run, text }: Build): string =>
+  placeOf.askedFor(text.session ?? run.session_id ?? "", run.id);
+
+/** One run can have got several. */
+const keyOf = ({ run, text }: Build): string => text.send ?? run.id;
 
 // At the end of the plan -----------------------------------------------------------
 
@@ -78,18 +87,14 @@ export const Started: NonNullable<HandoffStep["Started"]> = ({
         </h3>
       </header>
       <ul className="handoff-builds">
-        {shown.map(({ run, asked: { kickoff, decisions } }) => (
-          <li key={run.id}>
-            <a className="plan-link" href={addressOf(run)}>
-              {toolAt(run, Date.now())}
+        {shown.map((build) => (
+          <li key={keyOf(build)}>
+            <a className="plan-link" href={addressOf(build)}>
+              {toolAt(build.run, build.at, Date.now())}
             </a>
             <span className="task-soft">
-              {askedFor(
-                kickoff.tasks.length,
-                decisions.length,
-                kickoff.document !== null,
-              )}{" "}
-              {goesOn(run) ? AFTER.works : AFTER.ended}
+              {inShort(build.text)}{" "}
+              {goesOn(build.run) ? AFTER.works : AFTER.ended}
             </span>
           </li>
         ))}
@@ -103,6 +108,9 @@ export const Started: NonNullable<HandoffStep["Started"]> = ({
   );
 };
 
+const inShort = ({ kickoff, decisions }: Handed): string =>
+  askedFor(kickoff.tasks.length, decisions.length, kickoff.document !== null);
+
 /** In an opened task. Nothing for one that no tool was asked for. */
 export const OfTask: NonNullable<HandoffStep["OfTask"]> = ({ task }) => {
   const { id, plan_session_id: plan, session_id: from } = task;
@@ -111,13 +119,13 @@ export const OfTask: NonNullable<HandoffStep["OfTask"]> = ({ task }) => {
     () => [...new Set([plan, from])].filter((it) => it !== null),
     [plan, from],
   );
-  const builds = useBuilds(sessions)?.filter(({ asked: { kickoff } }) =>
+  const builds = useBuilds(sessions)?.filter(({ text: { kickoff } }) =>
     kickoff.tasks.some(({ task_id }) => task_id === id),
   );
-  return builds?.map(({ run }) => (
-    <p key={run.id} className="task-soft">
-      {ofTask(run, Date.now())}{" "}
-      <a className="plan-link" href={addressOf(run)}>
+  return builds?.map((build) => (
+    <p key={keyOf(build)} className="task-soft">
+      {ofTask(build.run, build.at, Date.now())}{" "}
+      <a className="plan-link" href={addressOf(build)}>
         {AFTER.text}
       </a>
     </p>
@@ -132,6 +140,14 @@ export function AskedPage({ run: id, session, project, back }: PageProps) {
   const run = useRuns().get(id);
   const known = useAskedFor(id);
   const isGone = known?.is === "gone" || (areRunsKnown() && run === undefined);
+  const [last, ...before] = known?.is === "asked" ? known.texts : [];
+  const whole = (text: Handed) => (
+    <Whole
+      of={text}
+      session={text.session ?? run?.session_id ?? session.id}
+      project={project.id}
+    />
+  );
   return (
     <>
       <header className="plan-header">
@@ -144,8 +160,7 @@ export function AskedPage({ run: id, session, project, back }: PageProps) {
         </h2>
         {run && !isGone && (
           <p className="plan-covers">
-            {startedAt(run, Date.now())}{" "}
-            {goesOn(run) ? AFTER.works : AFTER.ended}{" "}
+            {whenOf(run, last)} {goesOn(run) ? AFTER.works : AFTER.ended}{" "}
             <button
               type="button"
               className="plan-link"
@@ -159,14 +174,51 @@ export function AskedPage({ run: id, session, project, back }: PageProps) {
       {isGone && <Note>{ASKED.gone}</Note>}
       {!isGone && known === undefined && <Note>{ASKED.looking}</Note>}
       {!isGone && known?.is === "nothing" && <Note>{ASKED.nothing}</Note>}
-      {!isGone && known?.is === "asked" && (
-        <Whole
-          of={known}
-          session={run?.session_id ?? session.id}
-          project={project.id}
-        />
+      {!isGone && last && whole(last)}
+      {!isGone && run && before.length > 0 && (
+        <Section title={ASKED.before}>
+          <ul className="handoff-asked">
+            {before.map((text) => (
+              <Before key={text.send ?? run.id} run={run} text={text}>
+                {whole(text)}
+              </Before>
+            ))}
+          </ul>
+        </Section>
       )}
     </>
+  );
+}
+
+const whenOf = (run: CodingRun, text: Handed | undefined): string =>
+  text?.at === undefined
+    ? startedAt(run, Date.now())
+    : sentAt(text.at, Date.now());
+
+/** In one line until somebody wants to read it. */
+function Before({
+  run,
+  text,
+  children,
+}: {
+  run: CodingRun;
+  text: Handed;
+  children: ReactNode;
+}) {
+  const [isOpen, setOpen] = useState(false);
+  return (
+    <li>
+      <button
+        type="button"
+        className="plan-link"
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        {whenOf(run, text)}
+      </button>
+      <span className="task-soft">{inShort(text)}</span>
+      {isOpen && children}
+    </li>
   );
 }
 
@@ -177,11 +229,11 @@ const Note = ({ children }: { children: ReactNode }) => (
 );
 
 function Whole({
-  of: { kickoff, decisions },
+  of: { send, kickoff, decisions },
   session,
   project,
 }: {
-  of: AskedFor;
+  of: Handed;
   /** In whose plan this is. */
   session: string;
   project: string;
@@ -238,7 +290,8 @@ function Whole({
       {isWhole && (
         <Section title={ASKED.whole}>
           <p className="handoff-from">
-            {ASKED.wholeLead} {kickoff.purged && ASKED.someDeleted}
+            {send === undefined ? AFTER.lead : AFTER.leadSent}{" "}
+            {kickoff.purged && ASKED.someDeleted}
           </p>
           <TextThen text={text} tasks={tasks.length} />
         </Section>

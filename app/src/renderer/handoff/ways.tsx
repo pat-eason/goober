@@ -24,6 +24,7 @@ import {
   handoffOf,
   takeDocument,
 } from "./data/handoffs.ts";
+import { useSends, waitingIn } from "./data/sends.ts";
 import { useKnownTools } from "./tools.ts";
 import {
   BEFORE,
@@ -49,7 +50,8 @@ const begin = (session: string) => handoffOf(session).leave();
  */
 function useIsNext(session: string): boolean | undefined {
   const atWork = useAtWork(session);
-  return atWork && atWork.length === 0;
+  const isWaiting = waitingIn(useSends(session)) !== undefined;
+  return atWork && atWork.length === 0 && !isWaiting;
 }
 
 /** At the top of the plan. The other tool is there as well, if it can be used. */

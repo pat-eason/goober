@@ -7,6 +7,7 @@ import type {
   CodingRun,
   HandoffFolder,
   Project,
+  ReviewReason,
   Session,
 } from "@goober/protocol";
 import {
@@ -24,12 +25,14 @@ import { announce } from "../settings/parts/messages.ts";
 import { Button, ButtonLink, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
 import { goesOn as isAtWork, useRuns } from "../workarea/data/runs.ts";
+import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { changesBetween, tasksBetween } from "./changes.ts";
 import { type CheckState, isAllSeen } from "./data/check.ts";
 import { contentOf, type HandoffState, isAboutTasks } from "./data/handoff.ts";
+import { type Offer, offerOf } from "./offer.ts";
 import { NO_TOOL, refusalOf, type Way } from "./refusals.ts";
 import { readOn, readOnWithSpace } from "./seen.ts";
-import { showRun, startShown } from "./start.ts";
+import { sendToOpen, showRun, startShown } from "./start.ts";
 import { StartButton } from "./start-button.tsx";
 import type { ToolChoice } from "./tools.ts";
 import {
@@ -38,18 +41,22 @@ import {
   BAR,
   confirmedBefore,
   NEWS,
+  NOT_SENT,
   nameOfFolder,
   notTold,
+  OPEN,
   onBranch,
   READ_ON,
   RUNNING,
   STARTS_IN,
+  sentAt,
   show,
   start,
   startedAt,
   starting,
   TASKS,
   take,
+  WAITING,
   workingSince,
 } from "./words.ts";
 
@@ -81,18 +88,26 @@ export interface BarProps {
   waits: string | undefined;
   /** All of the text was on the screen, or was confirmed before. */
   isRead: boolean;
+  /** It waited for a tool that was at work, and came back. */
+  returned: { reason: ReviewReason | null } | undefined;
   doing: Doing;
 }
 
 /** When a wait needs a word about it. */
 const SLOW = 4_000;
 
+export const Bar = (props: BarProps) => (
+  <BarBox>
+    <Inside {...props} />
+  </BarBox>
+);
+
 /**
  * What is in the bar changes with a click on it. Whoever had the keyboard on a
  * button that is gone goes on at the words that came with that, and the next Tab
  * leads to the new button.
  */
-export function Bar(props: BarProps) {
+export function BarBox({ children }: { children: ReactNode }) {
   const box = useRef<HTMLElement>(null);
   const last = useRef<Element>(null);
   useLayoutEffect(() => {
@@ -114,7 +129,7 @@ export function Bar(props: BarProps) {
         if (target.isConnected) last.current = null;
       }}
     >
-      <Inside {...props} />
+      {children}
     </section>
   );
 }
@@ -144,8 +159,8 @@ function Inside(props: BarProps) {
     ) : (
       <Confirming {...props} />
     );
-  const { running } = state.shown ?? {};
-  if (stage.is === "ready" && running)
+  const { running, open } = state.shown ?? {};
+  if (stage.is === "ready" && running && !open)
     return <AlreadyRunning run={running.run} here={props.session.id} />;
   if (props.waits !== undefined)
     return (
@@ -156,7 +171,7 @@ function Inside(props: BarProps) {
   return <ToStart {...props} />;
 }
 
-function Says({
+export function Says({
   id,
   title,
   isNews = false,
@@ -182,7 +197,7 @@ function Says({
   );
 }
 
-const Does = ({ children }: { children: ReactNode }) => (
+export const Does = ({ children }: { children: ReactNode }) => (
   <div className="handoff-does">{children}</div>
 );
 
@@ -190,25 +205,56 @@ const Does = ({ children }: { children: ReactNode }) => (
 
 /**
  * Everything until the tool runs. Its text says that the user has read it, so until
- * all of it was on the screen the button leads on, and there is no Start.
+ * all of it was on the screen the button leads on, and there is no Start. Neither is
+ * there one to send it to a tool that is open.
  */
-function ToStart({ session, state, choice, isRead }: BarProps) {
+function ToStart({ session, state, choice, isRead, returned }: BarProps) {
   const id = useId();
   const { stage, shown } = state;
   const { problem, run } = useAction();
   const isReady = stage.is === "ready" && shown !== undefined;
-  const words = useWords(state, choice);
+  const offer = useOffer(state, choice);
+  const openRun = shown?.open?.run;
+  const words = useWords(state, choice, offer);
   // What is different is known with the next preview. What came of a click is not
   // to wait for that.
   const isKnown = isReady || state.news?.is !== "changed";
-  const news = isKnown ? newsOf(state, choice) : undefined;
-  const leadsOn = isReady && !isRead;
-  const says = news === undefined || !isReady;
+  const news =
+    (isKnown ? newsOf(state, choice) : undefined) ??
+    (returned && {
+      title: WAITING.returned,
+      words: [WAITING.why(choice.tool, returned.reason)],
+    });
+  // What it can lead to. A tool that asks something gets nothing.
+  const canGo = offer === undefined || offer.another || Boolean(offer.send);
+  const leadsOn = isReady && !isRead && canGo;
+  // How it stands with a tool that is open has to be there beside what is different.
+  const says = news === undefined || !isReady || offer !== undefined;
+  const buttons = {
+    what: isReady
+      ? `${contentOf(shown)} ${shown.open?.run.id} ${shown.open?.how}`
+      : "",
+    off: !isReady,
+    describedBy: id,
+  };
+  const anew = (
+    <StartButton
+      {...buttons}
+      weight={offer ? "quiet" : "main"}
+      press={() => void run(() => startShown(session.id))}
+      tooEarly={() => announce(BAR.early)}
+    >
+      {offer ? OPEN.another : start(choice.tool)}
+    </StartButton>
+  );
+  const isSending =
+    (stage.is === "starting" || stage.is === "lost") && stage.isSend;
+  const title = isReady || isSending ? offer?.title : undefined;
   return (
     <>
       <Says
         id={id}
-        title={news?.title ?? BAR.waits}
+        title={news?.title ?? title ?? BAR.waits}
         isNews={news !== undefined || problem !== undefined}
       >
         {news?.words.map((each) => (
@@ -217,27 +263,42 @@ function ToStart({ session, state, choice, isRead }: BarProps) {
         {problem !== undefined && <p>{problem}</p>}
         {(says || leadsOn) && (
           <p>
-            {says && words} {leadsOn && BAR.below}
+            {says && news && title} {says && words} {leadsOn && BAR.below}
           </p>
         )}
       </Says>
       <Does>
-        {leadsOn ? (
-          <ReadOn describedBy={id} />
-        ) : (
+        {offer?.show && openRun && (
+          <Button onClick={() => void showRun(openRun)}>
+            {show(openRun.tool)}
+          </Button>
+        )}
+        {leadsOn && <ReadOn describedBy={id} />}
+        {!leadsOn && (offer === undefined || offer.another) && anew}
+        {!leadsOn && offer?.send && (
           <StartButton
-            what={isReady ? contentOf(shown) : ""}
-            off={!isReady}
-            describedBy={id}
-            press={() => void run(() => startShown(session.id))}
-            tooEarly={() => announce(BAR.early)}
+            {...buttons}
+            press={() => void run(() => sendToOpen(session.id))}
+            tooEarly={() => announce(OPEN.early)}
           >
-            {start(choice.tool)}
+            {offer.send}
           </StartButton>
         )}
       </Does>
     </>
   );
+}
+
+/** The tool that is open there, for as long as the page is about the text. */
+function useOffer(
+  { stage, shown }: HandoffState,
+  { tool }: ToolChoice,
+): Offer | undefined {
+  const title = useTitleOfRun(shown?.open?.run.id ?? null);
+  // What comes of the click on Start has nothing to do with it.
+  const isStart = stage.is === "starting" || stage.is === "lost";
+  if (shown?.tool.id !== tool || (isStart && !stage.isSend)) return undefined;
+  return offerOf(shown, title, Date.now());
 }
 
 /** In the place of the button that it leads to. */
@@ -259,11 +320,17 @@ function ReadOn({ describedBy }: { describedBy: string }) {
 }
 
 /** What is going on, or where it would start. */
-function useWords({ stage, shown }: HandoffState, { tool }: ToolChoice) {
+function useWords(
+  { stage, shown }: HandoffState,
+  { tool }: ToolChoice,
+  offer: Offer | undefined,
+) {
   const isSlow = useIsSlow(stage.is === "asking" || stage.is === "idle");
   const isConnected = useEngineStatus().state === "connected";
-  if (stage.is === "starting") return starting(tool);
-  if (stage.is === "lost") return BAR.lost;
+  if (stage.is === "starting")
+    return stage.isSend ? NOT_SENT.sending(tool) : starting(tool);
+  if (stage.is === "lost") return stage.isSend ? NOT_SENT.finding : BAR.lost;
+  if (stage.is === "ready" && offer) return offer.words.join(" ");
   if (stage.is === "ready" && shown !== undefined)
     return <StartsIn folder={shown.folder} />;
   return isConnected ? asking(tool, isSlow) : BAR.noEngine;
@@ -292,7 +359,8 @@ function newsOf(
   { tool, other }: ToolChoice,
 ): { title: string; words: string[] } | undefined {
   if (news === undefined || shown === undefined) return undefined;
-  const title = news.tried ? NEWS.nothing : NEWS.different;
+  const nothing = news.isSend ? NOT_SENT.nothing : NEWS.nothing;
+  const title = news.tried ? nothing : NEWS.different;
   switch (news.is) {
     case "changed": {
       const words = changesBetween(news.before, shown, news.parts);
@@ -302,7 +370,7 @@ function newsOf(
     case "failed":
       return { title, words: [refusalOf(news.code, { tool, other }).words] };
     case "lost":
-      return { title, words: [NEWS.lost] };
+      return { title, words: [news.isSend ? NOT_SENT.lost : NEWS.lost] };
     // The tasks are what is on the page then. See `Confirming`.
     case "added":
       return undefined;
@@ -529,7 +597,13 @@ function Started({ state: { stage } }: BarProps) {
   const later = [...(since?.decided ?? []), ...(since?.open ?? [])];
   return (
     <>
-      <Says title={startedAt(run, Date.now())}>
+      <Says
+        title={
+          stage.sentAt === undefined
+            ? startedAt(run, Date.now())
+            : sentAt(stage.sentAt, Date.now())
+        }
+      >
         {later.length > 0 && (
           <p>
             {notTold(

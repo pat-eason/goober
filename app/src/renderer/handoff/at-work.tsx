@@ -2,7 +2,6 @@
 // each one does is read from where its tab and "Your work" have it, so the three never
 // say different things.
 
-import type { CodingRun } from "@goober/protocol";
 import { useMemo } from "react";
 import { useNow } from "../drawer/pull-request/glance.ts";
 import { useChanged } from "../inbox/after-run.tsx";
@@ -10,26 +9,25 @@ import { doing } from "../running/words.ts";
 import { useMarks } from "../workarea/data/marks.ts";
 import { thingOf } from "../workarea/layout/tree.ts";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
-import { type AskedFor, useAtWork } from "./data/asked.ts";
+import { type Build, useAtWork } from "./data/asked.ts";
 import { showRun } from "./start.ts";
+import { WaitsHere } from "./waiting.tsx";
 import { atWork, show } from "./words.ts";
 
-export const AtWork: NonNullable<HandoffStep["AtWork"]> = ({
-  session: { id },
-}) => {
-  const all = useAtWork(id);
-  if (all === undefined || all.length === 0) return null;
+export const AtWork: NonNullable<HandoffStep["AtWork"]> = ({ session }) => {
+  const all = useAtWork(session.id) ?? [];
   return (
     <ul className="handoff-at-work">
-      {all.map(({ run, asked }) => (
-        <One key={run.id} run={run} asked={asked} />
+      <WaitsHere session={session} />
+      {all.map((build) => (
+        <One key={build.run.id} {...build} />
       ))}
     </ul>
   );
 };
 
-function One({ run, asked }: { run: CodingRun; asked: AskedFor }) {
-  const { id, tool, state, project_id, session_id, created_at } = run;
+function One({ run, text, at }: Build) {
+  const { id, tool, state, project_id, session_id } = run;
   const now = useNow();
   const project = project_id ?? undefined;
   const thing = thingOf({ kind: "coding_run", ref: id });
@@ -46,7 +44,7 @@ function One({ run, asked }: { run: CodingRun; asked: AskedFor }) {
     project_id,
     since: run.changed_at,
   });
-  const { tasks, document } = asked.kickoff;
+  const { tasks, document } = text.kickoff;
   return (
     <li data-does={does}>
       {atWork({
@@ -54,7 +52,7 @@ function One({ run, asked }: { run: CodingRun; asked: AskedFor }) {
         does,
         tasks: tasks.length,
         hasDocument: document !== null,
-        since: created_at,
+        since: at,
         now,
         changed,
       })}{" "}

@@ -35,6 +35,7 @@ import {
   useKept,
   useRead,
 } from "./data/handoffs.ts";
+import { returnedIn, type Sends, useSends, waitingIn } from "./data/sends.ts";
 import { OpenDecisions } from "./decisions.tsx";
 import {
   AboutDocument,
@@ -47,6 +48,7 @@ import { Facts, ToolPicker } from "./facts.tsx";
 import { SourcePicker } from "./source-picker.tsx";
 import { TextSoFar, WholeText } from "./text.tsx";
 import { useToolChoice } from "./tools.ts";
+import { useKeyboardAcross, WaitingPage } from "./waiting.tsx";
 import {
   AFTER,
   DOCUMENT,
@@ -64,9 +66,30 @@ type PanelProps = ComponentProps<HandoffStep["Panel"]>;
 
 const NONE = { kind: "none" } as const;
 
-export function HandoffPage({ session, project, back }: PanelProps) {
+export function HandoffPage(props: PanelProps) {
+  const { id } = props.session;
+  const sends = useSends(id);
+  const waiting = waitingIn(sends);
+  useKeyboardAcross(waiting !== undefined);
+  return waiting === undefined ? (
+    <ToHandOff {...props} sends={sends} />
+  ) : (
+    <WaitingPage key={waiting.send.id} {...props} of={waiting} />
+  );
+}
+
+function ToHandOff({
+  session,
+  project,
+  back,
+  sends,
+}: PanelProps & {
+  /** Undefined until it is known that none of them waits. */
+  sends: Sends | undefined;
+}) {
   const { id } = session;
   const kept = useKept(id);
+  const returned = returnedIn(sends, kept.waits)?.send;
   const state = useHandoff(id);
   const check = useCheck(id, project.id);
   const choice = useToolChoice(project, kept.tool);
@@ -111,7 +134,9 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     tasks,
   };
   const wished = JSON.stringify(wish);
-  const isKnown = hasDocument || brief !== undefined || kept.isEmpty === true;
+  const isKnown =
+    sends !== undefined &&
+    (hasDocument || brief !== undefined || kept.isEmpty === true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `wished` is all of it.
   useEffect(() => {
     if (isWriting || !isKnown) handoffOf(id).rest();
@@ -384,6 +409,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
         }
         waits={draft.waits}
         isRead={checked.isRead(read)}
+        returned={returned}
         doing={doing}
       />
     </div>
@@ -392,11 +418,13 @@ export function HandoffPage({ session, project, back }: PanelProps) {
 
 /** What there is to see below. Nothing while that is about to be different. */
 function leadOf(
-  { stage: { is } }: HandoffState,
+  { stage }: HandoffState,
   isAll: boolean,
   isWriting: boolean,
 ): string {
-  if (is === "started") return AFTER.lead;
+  const { is } = stage;
+  if (stage.is === "started")
+    return stage.sentAt === undefined ? AFTER.lead : AFTER.leadSent;
   if (isWriting || is === "refused") return PAGE.leadSoFar;
   if (is === "open_tasks") return PAGE.leadOfTasks;
   return isAll ? PAGE.lead : "";

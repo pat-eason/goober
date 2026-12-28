@@ -86,6 +86,26 @@ test("a plan document is kept by its id, and what was there before comes back", 
   expect(briefs.of("two")).toEqual({ document: "d2" });
 });
 
+test("what was sent and waits is here until the tool has it", () => {
+  const shelf = new Shelves();
+  const briefs = new Briefs(shelf);
+  briefs.change("one", { brief: said("Build it."), waits: "s1" });
+  briefs.change("two", { brief: said("Build it."), waits: "s2" });
+  briefs.change("three", { brief: said("Not sent.") });
+  // After a restart it can have come back.
+  expect(new Briefs(shelf).waiting()).toEqual([
+    ["one", "s1"],
+    ["two", "s2"],
+  ]);
+  briefs.hasGone("one");
+  expect(briefs.of("one")).toEqual({});
+  // The user came with another message meanwhile. That one is for the next tool.
+  briefs.change("two", { offered: said("And this.") });
+  briefs.hasGone("two");
+  expect(briefs.of("two")).toEqual({ brief: said("And this.") });
+  expect(briefs.waiting()).toEqual([]);
+});
+
 test("only what the user has typed is something to lose", () => {
   expect(isWritten({})).toBe(false);
   expect(isWritten({ brief: said("Build it.") })).toBe(false);

@@ -125,8 +125,11 @@ export interface HandoffStep {
   }>;
   /** In an opened task: the way to what was started with it, if anything was. */
   OfTask?: ComponentType<{ task: Task }>;
-  /** Whether this run was started from a plan, so that there is something to read. */
-  wasAsked?: (run: string) => Watched<boolean>;
+  /**
+   * In the plan of which session it can be read what this run was asked for. Null for
+   * one that was handed no plan.
+   */
+  askedIn?: (run: string) => Watched<string | null>;
 }
 
 interface Registered {

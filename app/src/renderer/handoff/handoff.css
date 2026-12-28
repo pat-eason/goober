@@ -358,6 +358,10 @@
   list-style: none;
 }
 
+.handoff-at-work:empty {
+  display: none;
+}
+
 /* What was asked for before ---------------------------------------------------------- */
 
 .handoff-builds,

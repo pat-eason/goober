@@ -69,6 +69,23 @@ test("one place starts a handoff, and it is behind the button", () => {
   expect(bar).toMatch(/press=\{\(\) => void run\(\(\) => startShown\(/);
 });
 
+test("one place sends to a tool that is open, and it is behind a button of its own", () => {
+  // To the one that the page shows. Nothing else can name another.
+  expect(using(/\bsend_to\b/)).toEqual(["renderer/handoff/data/handoff.ts"]);
+  expect(codeOf(sources.get("renderer/handoff/data/handoff.ts") ?? "")).toMatch(
+    /send_to: open\.run\.id\b/,
+  );
+  expect(using(/handoffOf\([^)]*\)\s*\.send\(|\bhandoff\.send\(/)).toEqual([
+    "renderer/handoff/start.ts",
+  ]);
+  const bar = codeOf(sources.get("renderer/handoff/bar.tsx") ?? "");
+  expect(bar.match(/\bsendToOpen\(/g)).toHaveLength(1);
+  expect(bar).toMatch(/press=\{\(\) => void run\(\(\) => sendToOpen\(/);
+  // Nothing is typed into a terminal for it.
+  for (const [path, source] of here)
+    expect(codeOf(source), path).not.toMatch(/terminal\.input|\.paste\(/);
+});
+
 test("source_chosen_by_the_user_only: a plan document goes along after a click on it", () => {
   // One place asks for one, and it is what the user has chosen.
   expect(using(/kind: "document"/)).toEqual([

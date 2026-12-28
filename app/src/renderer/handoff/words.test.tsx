@@ -12,11 +12,13 @@ const {
   atWork,
   comesAfter,
   costOf,
+  notIn,
   notTold,
   ofTask,
   onBranch,
   nameOfFolder,
   outside,
+  sentAt,
   sizeOf,
   startedAt,
   startedWithout,
@@ -53,7 +55,10 @@ test("handoff_copy: it is handed off, and nobody says that it was done", () => {
   expect(words.handOffTo(undefined)).toBe("Hand off to a coding tool");
   expect(words.handedOff("codex")).toBe("Handed off to Codex");
   expect(words.instead("codex")).toBe("Codex instead");
-  expect(having(/hand(s|ed)?-off|hand it|send to|dispatch/i)).toEqual([]);
+  expect(having(/hand(s|ed)?-off|hand it|send to|dispatch/i)).toEqual([
+    // Beside "Start another one", for one that is open already.
+    "OPEN.send",
+  ]);
   // Goober knows what it gave to a tool, and not what came of it.
   expect(
     having(/\b(finished|fixed|complete[ds]?|safe|verified|understood)\b/i),
@@ -66,14 +71,18 @@ test("handoff_copy: it is handed off, and nobody says that it was done", () => {
     "BAR.done",
     // The user has said it of a task.
     "ASKED.isDone",
+    // When its turn is over, which it says itself.
+    "OPEN.sendLater",
+    "OPEN.whenDone",
   ]);
 });
 
 test("handoff_copy: a build is told by its tool, its time and what was in it", () => {
   const now = new Date(2030, 0, 1, 12).getTime();
   const run = { tool: "codex", created_at: now - 60_000 } as never;
-  expect(toolAt(run, now)).toMatch(/^Codex, today at .*\d [AP]M$/);
-  expect(ofTask(run, now)).toMatch(
+  const at = now - 60_000;
+  expect(toolAt(run, at, now)).toMatch(/^Codex, today at .*\d [AP]M$/);
+  expect(ofTask(run, at, now)).toMatch(
     /^Codex was asked for this today at .*\d [AP]M\.$/,
   );
   expect(words.askedFor(3, 1)).toBe("3 tasks and 1 decision.");
@@ -101,6 +110,8 @@ test("handoff_copy: nothing is called what it isn't", () => {
     "AFTER.noTab",
     // One of the project's own, which is what they are called everywhere.
     "DRAFT.others",
+    // What a program does, once more.
+    "OPEN.whenAllDone",
   ]);
   expect(having(/grey|colour|cancelled|\bwhilst\b/i)).toEqual([]);
   // No tool is named, except by its table.
