@@ -467,7 +467,7 @@ fn one_that_is_opened_again_is_not_ended() {
         assert_eq!(stays["run"], Value::Null);
         assert_eq!(stays["send"]["reason"], "reopened");
     }
-    assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
+    assert_eq!(bench.desk.yard.get(&one)["state"], "done");
     assert_eq!(bench.started(), 3);
     let gone = bench.go(&send);
     assert_eq!(gone["send"]["state"], "sent");
