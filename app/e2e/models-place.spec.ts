@@ -553,8 +553,9 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
   await expect(main(page).getByText(/price/i)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Undo" }).click();
+  // The page shows it at once, and the engine has it a moment later.
   await expect(main(page)).not.toContainText("can't answer");
-  expect(await inUse(ws)).toBe(true);
+  await expect.poll(() => inUse(ws)).toBe(true);
 });
 
 test("picker_groups_by_place: with who pays, and one that is closed says why", async ({

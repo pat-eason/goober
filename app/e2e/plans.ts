@@ -55,6 +55,8 @@ interface Said {
   answers: Record<string, unknown>;
   /** Plans that this engine has never heard of. */
   unknown: string[];
+  /** Who is signed in with ChatGPT once the user has changed their mind. */
+  cancelled: SignInState | undefined;
   /** So often the tool is being asked right now. */
   looking: number;
   /** The agents with ChatGPT, by their ids. */
@@ -103,6 +105,7 @@ export class Plans {
       const said: Said = {
         answers: {},
         unknown: [],
+        cancelled: undefined,
         looking: 0,
         agents: [],
         asked: [],
@@ -140,6 +143,10 @@ export class Plans {
             said.looking -= 1;
             return answer;
           }
+          case "chatgpt.sign_in_cancel":
+            if (said.cancelled === undefined) return ask();
+            said.answers["chatgpt.sign_in_state"] = said.cancelled;
+            return { result: { cancelled: true } };
           case "models.list": {
             // The engine has no list for this one yet.
             if (!isChatGpt || said.unknown.includes("chatgpt")) return ask();
@@ -200,6 +207,11 @@ export class Plans {
 
   chatgpt(state: Partial<SignInState>): Promise<void> {
     return this.says("chatgpt.sign_in_state", { ...NOBODY, ...state });
+  }
+
+  /** What is so as soon as the user presses Cancel, and not before. */
+  onCancel(state: Partial<SignInState>): Promise<void> {
+    return this.#set({ cancelled: { ...NOBODY, ...state } });
   }
 
   /** The names of the methods that the page has called so far. */

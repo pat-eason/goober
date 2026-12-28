@@ -106,11 +106,8 @@ test("chatgpt_cancel: before the browser, and while it is open", async ({
   expect(await plans.times("chatgpt.sign_in_cancel")).toBe(0);
 
   await toBrowser(page);
-  await plans.says("chatgpt.sign_in_cancel", { cancelled: true });
-  // The engine has nobody after that.
-  const over = plans.chatgpt({ error: "chatgpt_cancelled" });
+  await plans.onCancel({ error: "chatgpt_cancelled" });
   await button(page, "Cancel").click();
-  await over;
   await expect(button(page, "Continue with ChatGPT")).toBeVisible();
   await expect(row(page).getByRole("alert")).toHaveCount(0);
 });
@@ -235,10 +232,8 @@ test("chatgpt_settings_ui: signing in again, and another attempt that comes to n
   await expect(row(page)).toContainText(again);
   await expect(button(page, "Sign out")).toBeVisible();
   await toBrowser(page);
-  await plans.says("chatgpt.sign_in_cancel", { cancelled: true });
-  const over = plans.chatgpt(SAM);
+  await plans.onCancel(SAM);
   await button(page, "Cancel").click();
-  await over;
   await expect(row(page)).toContainText(SIGNED_IN);
 });
 
