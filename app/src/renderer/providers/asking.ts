@@ -13,7 +13,7 @@ export function useAsking(answered: (found: LiteLlmModels) => void) {
   const { busy, run } = useAction();
   const ask = () => {
     // Nothing at all is sent before that, whatever it costs.
-    if (!limitsChosen(limits)) return;
+    if (!limitsChosen(limits, ["dollars"])) return;
     setProblem(undefined);
     void run(async () => {
       try {

@@ -50,9 +50,9 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 mod clock;
-mod find;
+pub(super) mod find;
 mod pace;
-mod run;
+pub(super) mod run;
 mod switch;
 mod watch;
 mod words;

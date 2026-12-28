@@ -26,7 +26,8 @@ export type Checking =
   | { step: "asking"; preview: TaskCheckPreview; isDearer: boolean }
   | { step: "comparing"; agent: string }
   | { step: "over"; result: TaskCheck }
-  | { step: "failed"; error: unknown };
+  /** `agent` is null when nobody was asked yet. */
+  | { step: "failed"; agent: string | null; error: unknown };
 
 export class Checks {
   readonly #source: Source;
@@ -67,7 +68,7 @@ export class Checks {
       this.#set(session, { step: "asking", preview: value, isDearer });
     } catch (error) {
       if (this.of(session) !== looking) return;
-      this.#set(session, { step: "failed", error });
+      this.#set(session, { step: "failed", agent: null, error });
     }
   }
 
@@ -88,7 +89,7 @@ export class Checks {
     } catch (error) {
       if (this.#source.codeOf(error) === "price_changed")
         await this.look(session, true);
-      else this.#set(session, { step: "failed", error });
+      else this.#set(session, { step: "failed", agent, error });
     }
   }
 

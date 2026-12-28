@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Goober never reads another tool's credential or settings files (I6).
-# Fails when source or scripts mention one of them. Docs (*.md, docs/) are
-# exempt; so are lockfiles and the two scripts that must name the strings.
+# Fails when source or scripts mention one of them, or a Claude sign-in of
+# Goober's own. Docs (*.md, docs/) are exempt; so are lockfiles and the two
+# scripts that must name the strings.
 # Usage: check-forbidden-strings.sh [repo-root]
 set -euo pipefail
 . "$(dirname "$0")/lib/gate.sh"
@@ -18,5 +19,11 @@ exceptions=$(
 )
 gate_fail_if_output "forbidden string found" \
   "$(gate_grep -E "$patterns" . "$exempt" | gate_except "$exceptions")"
+
+# Goober has no sign-in for Claude and takes no token of one: the user's own
+# program has it. Tests may set such a variable to see that it goes nowhere.
+login='[Ss](ign|igns|igned|igning) in with (your )?Claude|claudeAiOauth|claude\.ai/oauth|setup-token|CLAUDE_CODE_OAUTH_TOKEN'
+gate_fail_if_output "a Claude sign-in of Goober's own" \
+  "$(gate_grep -E "$login" . "${exempt%)}|^crates/[^/]+/tests/)")"
 
 gate_done

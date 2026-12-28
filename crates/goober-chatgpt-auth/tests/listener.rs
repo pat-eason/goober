@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use goober_chatgpt_auth::stub::{Script, Stub, send_raw};
-use goober_chatgpt_auth::{MAX_OPEN, MAX_REQUEST, NOT_FOUND, PAGE, READ_TIME, Window};
+use goober_chatgpt_auth::{
+    MAX_OPEN, MAX_REQUEST, NOT_FOUND, PAGE, PAGE_DENIED, PAGE_FAILED, READ_TIME, Window,
+};
 use goober_secrets::MemoryStore;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -206,7 +208,7 @@ async fn the_right_state_counts_once_also_with_an_error() {
     let host = format!("127.0.0.1:{port}");
     let waiting = tokio::spawn(window.wait());
     let error = format!("/auth/callback?error=access_denied&state={state}");
-    assert_eq!(ask(port, get(&error, &host)).await, PAGE);
+    assert_eq!(ask(port, get(&error, &host)).await, PAGE_DENIED);
     let arrived = tokio::time::timeout(Duration::from_secs(10), waiting)
         .await
         .expect("closed")
@@ -215,6 +217,54 @@ async fn the_right_state_counts_once_also_with_an_error() {
     assert!(send_raw(port, &get(&error, &host)).is_err());
     let ended = arrived.exchange().await;
     assert_eq!(ended.err().map(|it| it.code()), Some("chatgpt_denied"));
+    assert_eq!(stub.token_requests(), 0);
+}
+
+/// Three pages, each true for what came, and no byte of the request in any.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn callback_page_says_what_came_and_nothing_of_it() {
+    const CANARY: &str = "c4n4ry";
+    let stub = Stub::start(Script::default());
+    let cases = [
+        (format!("code={CANARY}"), PAGE),
+        (
+            format!("error=access_denied&error_description={CANARY}"),
+            PAGE_DENIED,
+        ),
+        (
+            format!("error={CANARY}&error_description={CANARY}"),
+            PAGE_FAILED,
+        ),
+        // Two at once is no plain no.
+        (
+            "error=access_denied&error=server_error".to_owned(),
+            PAGE_FAILED,
+        ),
+        (format!("error=access_denied&code={CANARY}"), PAGE_DENIED),
+    ];
+    for (query, page) in cases {
+        let (window, state) = open(&stub).await;
+        let port = window.port();
+        let host = format!("127.0.0.1:{port}");
+        let waiting = tokio::spawn(window.wait());
+        // A wrong one before it gets the 404 that it always got.
+        for wrong in [
+            get(&format!("/{CANARY}?{query}&state={state}"), &host),
+            get(&format!("/auth/callback?{query}&state={CANARY}"), &host),
+            get(&format!("/auth/callback?{query}&state={state}"), CANARY),
+        ] {
+            assert_eq!(ask(port, wrong).await, NOT_FOUND, "{query}");
+        }
+        let right = format!("/auth/callback?{query}&state={state}&{CANARY}={CANARY}");
+        let answer = ask(port, get(&right, &host)).await;
+        assert_eq!(answer, page, "{query}");
+        let text = String::from_utf8(answer).expect("text");
+        assert!(!text.contains(CANARY) && !text.contains(&state), "{query}");
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .expect("closed")
+            .expect("ran");
+    }
     assert_eq!(stub.token_requests(), 0);
 }
 

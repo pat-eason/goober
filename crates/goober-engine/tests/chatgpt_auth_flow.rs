@@ -250,6 +250,7 @@ fn chatgpt_sign_in_needs_the_notice() {
         .expect("methods")
         .clone();
     for name in [
+        "chatgpt.set_enabled",
         "chatgpt.sign_in_cancel",
         "chatgpt.sign_in_notice",
         "chatgpt.sign_in_start",
@@ -347,6 +348,7 @@ fn chatgpt_token_only_in_keychain() {
     to_the_page.push(failed);
     to_the_page.push(app.call("chatgpt.sign_in_cancel", json!({})));
     to_the_page.push(app.call("chatgpt.sign_out", json!({})));
+    to_the_page.push(app.call("chatgpt.set_enabled", json!({"enabled": true})));
 
     // A program in a terminal, started after all of it.
     let out = temp_dir();

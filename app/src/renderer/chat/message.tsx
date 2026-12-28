@@ -15,7 +15,13 @@ import { BranchIcon } from "../threads/names.tsx";
 import { ReplyCost } from "./cost.tsx";
 import type { Conversation, Line, View } from "./data/conversation.ts";
 import type { Unsent } from "./data/outbox.ts";
-import { outbox, useDayBefore, useIsRecent, useMessage } from "./data/talk.ts";
+import {
+  outbox,
+  useDayBefore,
+  useIsRecent,
+  useMessage,
+  useWaits,
+} from "./data/talk.ts";
 import { Day } from "./day.tsx";
 import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
@@ -74,6 +80,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const heading = useId();
   const agents = useAll("agents");
   const agent = agents.get(agent_id ?? "");
+  const waits = useWaits(props.conversation, agent_id);
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -125,9 +132,10 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           (some ? (
             <span className="note">is writing</span>
           ) : (
-            <Thinking since={message.created_at} />
+            <Thinking since={message.created_at} waits={waits} />
           ))}
-        {message.cost && (
+        {/* A plan has paid for nothing when nothing came. */}
+        {message.cost && (some || message.cost.basis !== "plan") && (
           <span className="note message-cost">
             <ReplyCost cost={message.cost} />
           </span>
@@ -241,8 +249,15 @@ function Ended({
  * An agent that has been asked, before its reply has begun. It looks like the
  * reply will, so that takes its place without a jump.
  */
-export function Soon({ agent }: { agent: string }) {
+export function Soon({
+  agent,
+  conversation,
+}: {
+  agent: string;
+  conversation: Conversation;
+}) {
   const agents = useAll("agents");
+  const waits = useWaits(conversation, agent);
   const [since] = useState(Date.now);
   const name = agents.get(agent)?.name;
   return (
@@ -259,7 +274,7 @@ export function Soon({ agent }: { agent: string }) {
         <span className="note message-time" aria-hidden="true">
           {time.format(since)}
         </span>
-        <Thinking since={since} />
+        <Thinking since={since} waits={waits} />
       </header>
       <Skeleton />
     </div>

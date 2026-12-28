@@ -5,6 +5,7 @@ import type { InboxItem, InboxNews } from "@goober/protocol";
 import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
 import { openMessage } from "../search/go.ts";
 import { wayToProgram } from "../session/address.ts";
+import { COUNTED } from "../settings/limit-units.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 
@@ -71,8 +72,12 @@ export function wayTo(item: InboxItem): WayThere | undefined {
         : to(placeOf.projectPage(project), "Open project");
     case "project":
       return project === null ? undefined : to(placeOf.projectPage(project));
-    case "limits":
-      return to(addressOf("settings", "limits", "limits.daily_stop"));
+    case "limits": {
+      const isPlan =
+        "spending" in item.detail && item.detail.spending.plan_today;
+      const [, stops] = COUNTED[isPlan ? "requests" : "dollars"].cards;
+      return to(addressOf("settings", "limits", stops.id));
+    }
     case "decision":
     case "request":
       return undefined;

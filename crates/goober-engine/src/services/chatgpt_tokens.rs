@@ -38,10 +38,13 @@ use goober_chatgpt_auth::{
     ACCOUNT, Account, AuthError, Ended, Endpoints, Entry, Known, NotRenewed, Over, Renewed, now,
 };
 use goober_protocol::chatgpt_tokens::{
-    ChatGptWords, Revocation, SignInAgain, SignInOver, SignedOut,
+    ChatGptPlanEnabled, ChatGptWords, Revocation, SetChatGptPlan, SignInAgain, SignInOver,
+    SignedOut,
 };
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_secrets::{Secret, SecretError};
+use goober_store::Actor;
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -586,6 +589,19 @@ impl ChatGptTokens {
         }
     }
 
+    /// Whether agents may use the plan. Only the user can say so. What runs goes
+    /// on to its end, and whoever is signed in stays so.
+    async fn set_enabled(&self, params: SetChatGptPlan) -> Result<ChatGptPlanEnabled, ErrorBody> {
+        let SetChatGptPlan { enabled } = params;
+        let set = self.inner.database.run(move |store| {
+            store.write(move |tx| {
+                settings::set_own(tx, Actor::User, CHATGPT_ENABLED, &json!(enabled))
+            })
+        });
+        set.await.map_err(ErrorBody::from)?;
+        Ok(ChatGptPlanEnabled { enabled })
+    }
+
     /// A token for a request, renewed first if it is about to end.
     pub async fn access(&self) -> Result<Access, NoAccess> {
         let sign_outs = self.state().sign_outs;
@@ -1088,6 +1104,14 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
         let it = it.clone();
         async move { Ok::<_, ErrorBody>(it.sign_out().await) }
     });
+    let it = context.chatgpt.clone();
+    registry.method(
+        "chatgpt.set_enabled",
+        move |_: AppOrigin, params: SetChatGptPlan| {
+            let it = it.clone();
+            async move { it.set_enabled(params).await }
+        },
+    );
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

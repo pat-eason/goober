@@ -13,7 +13,7 @@
 use goober_secrets::Secret;
 
 use crate::addresses::{Endpoints, REGISTER_CLIENT, REQUIRED_SCOPES, RESOURCE, SCOPES};
-use crate::callback::Callback;
+use crate::callback::{ACCESS_DENIED, Callback};
 use crate::error::{AuthError, shown_code};
 use crate::http;
 use crate::id_token::{self, Expected};
@@ -118,7 +118,7 @@ impl Arrived {
         }
         if let Some(error) = &callback.error {
             return Err(match error.as_str() {
-                "access_denied" => AuthError::Denied,
+                ACCESS_DENIED => AuthError::Denied,
                 other => AuthError::Provider(shown_code(other)),
             });
         }

@@ -202,6 +202,7 @@ test("what is said in a thread stays out of the main line", async () => {
     state: "running",
     hops: 0,
     question: null,
+    waits_for_place: null,
   });
   talk.receive(event("burst", "b", "burst.started", { message_id: "t" }));
   await settle();
@@ -433,6 +434,7 @@ test("a message waits, has its turn, and is in the line", async () => {
     state: "running",
     hops: 0,
     question: null,
+    waits_for_place: null,
   };
   engine.bursts.set("b", burst);
   engine.change("first", { state: "complete", place: 100, burst_id: "b" });
@@ -466,6 +468,7 @@ test("the end of one burst does not take the next one away", async () => {
     state,
     hops: 0,
     question: null,
+    waits_for_place: null,
   });
   talk.putBurst({ seq: 1, value: burst("one", "running") });
   talk.putBurst({ seq: 3, value: burst("two", "running") });
@@ -478,6 +481,32 @@ test("the end of one burst does not take the next one away", async () => {
   expect(talk.shown().burst).toBeUndefined();
   talk.putBurst({ seq: 7, value: burst("three", "running") });
   expect(talk.shown().burst?.id).toBe("three");
+});
+
+test("a reply waits for its turn, and an older answer can't say so later", async () => {
+  await talk.load();
+  const burst: Burst = {
+    id: "b",
+    session_id: "s",
+    thread_id: null,
+    message_id: null,
+    state: "running",
+    hops: 0,
+    question: null,
+    waits_for_place: "margo",
+  };
+  // Neither is an event, so both answers have the same number.
+  engine.bursts.set("b", burst);
+  engine.hold();
+  talk.refreshBurst("b");
+  engine.bursts.set("b", { ...burst, waits_for_place: null });
+  talk.refreshBurst("b");
+  await settle();
+  expect(engine.asked.filter((it) => it === "burst b")).toHaveLength(1);
+  const seen: unknown[] = [];
+  talk.watch(() => seen.push(talk.shown().burst?.waits_for_place));
+  await engine.release();
+  expect(seen).toEqual(["margo", null]);
 });
 
 test("one that was taken back does not come back with an older answer", async () => {

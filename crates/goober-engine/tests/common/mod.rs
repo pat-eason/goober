@@ -39,6 +39,7 @@ pub fn is_of_the_chat(method: &str) -> bool {
     match service {
         _ if is_of_the_tasks(method) || is_of_the_decisions(method) => false,
         _ if is_of_the_reading(method) || is_of_the_plan_documents(method) => false,
+        _ if is_of_the_claude_plan(method) => false,
         "burst" | "context" | "fake" | "limits" | "message" => true,
         "price" | "provider" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
@@ -63,6 +64,12 @@ pub fn is_of_the_reading(method: &str) -> bool {
 /// The methods about LiteLLM have one in `litellm_keys.rs`.
 pub fn is_of_litellm(method: &str) -> bool {
     method.starts_with("litellm.")
+}
+
+/// Those about the program that answers for a plan have one in
+/// `claude_plan_state.rs`.
+pub fn is_of_the_claude_plan(method: &str) -> bool {
+    method.starts_with("claude_plan.") || method == "fake.claude_plan"
 }
 
 /// The methods about tasks have a test like that as well.

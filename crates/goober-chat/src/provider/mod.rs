@@ -17,6 +17,7 @@ use crate::tools::{Offer, Support, ToolSet};
 
 mod address;
 mod anthropic;
+mod claude_plan;
 mod compatible;
 #[cfg(any(test, feature = "fake-provider"))]
 mod fake;
@@ -30,6 +31,7 @@ mod stub;
 
 pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
+pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Order, Talk};
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
 pub use fake::{FakeProvider, OpenReply, Seen};
@@ -114,6 +116,8 @@ impl ProviderId {
 /// text.
 #[derive(Debug, Clone)]
 pub struct ProviderRequest {
+    /// The tag of the agent that is asked.
+    pub(crate) me: Option<String>,
     pub(crate) model: String,
     pub(crate) system: Vec<String>,
     pub(crate) blocks: Vec<Block>,
@@ -147,6 +151,7 @@ impl ProviderRequest {
         breakpoints: Vec<usize>,
     ) -> Self {
         Self {
+            me: None,
             model,
             system,
             blocks,
@@ -385,6 +390,8 @@ pub enum ProviderError {
     /// The user's plan is used up, until then. None when the provider has not
     /// said until when. Asking again before that is in vain, so nothing does.
     PlanUsedUp { resets_at: Option<SystemTime> },
+    /// The program that answers for the user's plan did not do what it has to.
+    Plan(PlanFault),
     /// The conversation is longer than the model can read.
     ContextFull,
     /// The provider does not know the model, or not for this account.
@@ -407,6 +414,63 @@ pub enum ProviderError {
     BadKey,
 }
 
+/// What was wrong with the program that answers for a plan. The user can do
+/// something about each of them, and nobody can do anything else until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanFault {
+    /// It could not be started.
+    NotStarted,
+    /// It is another file each time that Goober looks.
+    KeepsChanging,
+    /// Its sign-in is not there any more, or is not accepted.
+    SignedOut,
+    /// A key pays and not the plan. It had read nothing by then.
+    PaysByKey,
+    /// The same, and it had the conversation. So a key may have paid for it.
+    PaidByKey,
+    /// It had tools, servers or hooks, though it was told to have none.
+    NotClean,
+    /// It ended before it read anything, and the settings of the user's organization
+    /// don't allow how Goober starts it.
+    NotAllowed,
+    /// It ended before it read anything. So it does not take what Goober passes to
+    /// it.
+    Unfit,
+}
+
+impl PlanFault {
+    pub const ALL: [Self; 8] = [
+        Self::NotStarted,
+        Self::KeepsChanging,
+        Self::SignedOut,
+        Self::PaysByKey,
+        Self::PaidByKey,
+        Self::NotClean,
+        Self::NotAllowed,
+        Self::Unfit,
+    ];
+
+    /// Stable machine-readable code. A question to the user has the same one.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotStarted => "plan_tool_silent",
+            Self::KeepsChanging => "plan_tool_not_safe",
+            Self::SignedOut => "plan_signed_out",
+            Self::PaysByKey => "plan_pays_by_key",
+            Self::PaidByKey => "plan_paid_by_key",
+            Self::NotClean => "plan_tool_not_clean",
+            Self::NotAllowed => "plan_tool_not_allowed",
+            Self::Unfit => "plan_tool_unfit",
+        }
+    }
+
+    /// Whether it says that the program had not read the conversation, also when it
+    /// comes after that was sent.
+    pub(crate) fn is_unread(self) -> bool {
+        matches!(self, Self::NotAllowed | Self::Unfit)
+    }
+}
+
 /// What an error says about money.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Billed {
@@ -424,6 +488,7 @@ impl ProviderError {
             Self::Auth => "auth",
             Self::Billing => "billing",
             Self::PlanUsedUp { .. } => "plan_used_up",
+            Self::Plan(fault) => fault.code(),
             Self::ContextFull => "context_full",
             Self::ModelNotFound => "model_not_found",
             Self::Rejected { .. } => "rejected",
@@ -440,6 +505,9 @@ impl ProviderError {
     /// Only a clear refusal, or a request that never left, is free for sure.
     pub(crate) fn billed(&self) -> Billed {
         match self {
+            Self::Plan(PlanFault::PaidByKey) => Billed::Maybe,
+            // Those that come once the reply has begun count all the same.
+            Self::Plan(_) => Billed::No,
             Self::RateLimited { .. }
             | Self::Overloaded { .. }
             | Self::Auth
@@ -504,6 +572,7 @@ pub struct ChatStream(Source);
 
 enum Source {
     Http(Box<http::HttpStream>),
+    Program(Box<claude_plan::PlanStream>),
     #[cfg(any(test, feature = "fake-provider"))]
     Fake(fake::FakeStream),
 }
@@ -514,8 +583,21 @@ impl ChatStream {
     pub async fn next(&mut self) -> Option<Chunk> {
         match &mut self.0 {
             Source::Http(stream) => stream.next().await,
+            Source::Program(stream) => stream.next().await,
             #[cfg(any(test, feature = "fake-provider"))]
             Source::Fake(stream) => stream.next().await,
+        }
+    }
+
+    /// For a provider that a plan pays for: whether it is known that the plan has
+    /// paid for this one. Asked when nobody wants more of it, at its end or before.
+    pub(crate) fn on_plan(&mut self) -> bool {
+        match &mut self.0 {
+            // None of those that answer like this has a plan.
+            Source::Http(_) => false,
+            Source::Program(stream) => stream.on_plan(),
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(_) => true,
         }
     }
 }

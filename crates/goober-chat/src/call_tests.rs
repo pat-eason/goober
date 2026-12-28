@@ -624,6 +624,37 @@ async fn a_plan_has_no_amount() {
     assert_eq!(provider.requests().len(), 2);
 }
 
+/// Somebody who only wants to know hears the same as one who sends, and takes
+/// nothing away from them.
+#[tokio::test]
+async fn a_look_at_the_limits_of_a_plan_counts_nothing() {
+    let some = Limit::Amount;
+    for (limits, sent) in [
+        (plan_limits(Limit::Unset, some(9)), 0),
+        (plan_limits(some(0), Limit::Off), 0),
+        (plan_limits(some(2), some(9)), 2),
+        (plan_limits(some(9), some(2)), 2),
+        (plan_limits(some(3), some(3)), 3),
+    ] {
+        let books = Books::unpriced();
+        let provider = plan(4);
+        let look = || check_plan(&limits, &books.day, Some(&books.burst));
+        for _ in 0..sent {
+            assert_eq!((look(), look()), (Ok(()), Ok(())));
+            books.go(&provider, &limits).await.expect("sent");
+        }
+        let refusal = look().expect_err("no more");
+        let same = books.go(&provider, &limits).await;
+        assert_eq!(same.expect_err("no more"), refusal);
+        assert_eq!(books.day.requests(), sent);
+        // A yes counts for both.
+        if let Refusal::PlanAsk(ask) = refusal {
+            ask.approve();
+            assert_eq!(look(), Ok(()));
+        }
+    }
+}
+
 /// Only a clear refusal gives a request back. A plan that is used up is one, and
 /// it is asked once: whoever asks again gets the same answer until it resets.
 #[tokio::test]

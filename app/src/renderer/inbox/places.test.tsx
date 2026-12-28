@@ -97,6 +97,14 @@ test("next_reaches_what_is_counted: every kind has a place where it is answered"
   }
 });
 
+test("the limit of a plan is not the one in dollars", async () => {
+  const held = made(CASES.burst_day_limit);
+  const spending = { plan_today: { requests: 300, limit: 300 } };
+  went.length = 0;
+  await wayTo({ ...held, detail: { spending } } as InboxItem)?.go();
+  expect(went).toEqual(["#/settings/limits/limits.plan.daily_requests"]);
+});
+
 test("agents that are held in a thread are answered in that thread", () => {
   const thread = { ...CHAT, thread_id: "a-thread" };
   const held = made({ ...CASES.burst_asks, about: thread });

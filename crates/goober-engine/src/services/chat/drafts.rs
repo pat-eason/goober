@@ -427,6 +427,7 @@ fn refused(held: Held) -> ChatError {
             "provider_unavailable",
             "the engine could not set up a connection; its log says more",
         ),
+        Held::Plan(held) => ChatError::refused(held.code, held.message),
         // The last three are for a reply that looks at files, which is no draft.
         Held::Stopped | Held::Rest(_) | Held::Full | Held::Changed(_) => {
             ChatError::refused("stopped", "it was stopped")

@@ -15,8 +15,10 @@ import { useAll, usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
 import { useSetup } from "../setup/data.ts";
+import { GoOn } from "../setup/go-on.tsx";
 import { SetupLeft, SetupNote } from "../setup/left.tsx";
 import { FirstLimits } from "../setup/limits.tsx";
+import { FirstModels } from "../setup/models.tsx";
 import { HomeIcon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { useIsBusy, YourWork } from "../work/your-work.tsx";
@@ -144,12 +146,18 @@ const Below = ({ children }: { children?: ReactNode }) => (
   </div>
 );
 
-/** `#/home/limits` is a step on the way to the first answer. */
+/** `#/home/models` and `#/home/limits` are steps on the way to the first answer. */
 function Home({ rest: [step, ...from] }: { rest: readonly string[] }) {
-  if (step !== "limits") return <StartScreen name="Home" />;
+  if (step !== "models" && step !== "limits")
+    return (
+      <GoOn>
+        <StartScreen name="Home" />
+      </GoOn>
+    );
+  const Step = step === "models" ? FirstModels : FirstLimits;
   return (
     <Ready>
-      <FirstLimits key={from.join("/")} from={from} />
+      <Step key={from.join("/")} from={from} />
     </Ready>
   );
 }

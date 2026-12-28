@@ -3,7 +3,6 @@
 
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -14,6 +13,7 @@ import type {
   Versioned,
 } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { filesWith } from "./find.ts";
 import {
   expect,
   expectReachable,
@@ -64,31 +64,13 @@ function atAGlance(micro: number): string {
   return inDollars(Math.ceil(micro / step) * step);
 }
 
-/** Files below a folder that have a text in them. */
-async function filesWith(folder: string, text: string): Promise<string[]> {
-  const found: string[] = [];
-  const all = await readdir(folder, { recursive: true, withFileTypes: true });
-  for (const entry of all) {
-    if (!entry.isFile()) continue;
-    const path = join(entry.parentPath, entry.name);
-    // It can be gone by now, as the log of the database can.
-    const content = await readFile(path).catch(() => Buffer.alloc(0));
-    if (
-      content.includes(text) ||
-      content.includes(Buffer.from(text, "utf16le"))
-    )
-      found.push(path);
-  }
-  return found;
-}
-
 test("streaming: a reply grows in place, and what is stored in the end changes nothing", async ({
   ws,
 }) => {
   const { session, margo } = await ws.talk();
   const page = await open(ws, session);
   await expect(
-    page.getByText("Nothing is sent, and nothing costs anything"),
+    page.getByText("No agent reads or answers anything until you write."),
   ).toBeVisible();
   await ws.script([{ text: ["# One\n\nFirst *part*, "], open: true }]);
   await send(page, "Tell me");
@@ -572,9 +554,7 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   await ws.quiet(other.id);
   expect(ledger().at(-1)?.cost).toBeNull();
   await expect(messages(page).last()).toContainText("Cost unknown");
-  await expect(page.locator(".session-cost .code")).toHaveText(
-    "$0.00 and more",
-  );
+  await expect(page.locator(".session-cost .code")).toHaveText("cost unknown");
   await expect(page.locator(".today")).not.toContainText("of");
 });
 
@@ -666,9 +646,10 @@ test("questions: what has to change first has a way there", async ({ ws }) => {
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
   await question.getByRole("button", { name: "Try again" }).click();
   await expect(question).toContainText("Your limit for today");
-  await expect(
-    question.getByRole("link", { name: "Spending limits" }),
-  ).toHaveAttribute("href", "#/settings/limits");
+  await expect(question.getByRole("link", { name: "Limits" })).toHaveAttribute(
+    "href",
+    "#/settings/limits",
+  );
   await ws.call("limits.set", { daily_stop: { micro_usd: 10_000_000 } });
   await ws.call("agent.update", { id: margo, model: "claude-unheard-of" });
   await question.getByRole("button", { name: "Try again" }).click();
@@ -1121,7 +1102,11 @@ test("ends: each bad end says why and what can be done", async ({ ws }) => {
   const alone = { some: "The reply broke off.", none: "could not answer." };
   for (const [reply, words, way] of [
     [{ error: { code: "auth" } }, "refused this key", "Models and keys"],
-    [{ error: { code: "model_not_found" } }, "this model", "Change the model"],
+    [
+      { error: { code: "model_not_found" } },
+      "There is no such model",
+      "Change the model",
+    ],
     [{ error: { code: "provider_failed", status: 503 } }, "(503)", "Ask"],
     [{ error: { code: "unreachable" } }, "Are you online", "Ask"],
     [{ text: ["Half"], error: { code: "interrupted" } }, "hung up", "Ask"],

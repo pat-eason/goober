@@ -34,19 +34,18 @@ fn all(db: &impl Rows, provider: ProviderId) -> Result<Vec<ListedModel>, StoreEr
     let mut models = Vec::new();
     for model in listed(provider) {
         let known = model_prices(db, provider, &model.id)?.model(provider, &model.id);
-        // Every one of them comes with a price. A test of the list sees to it.
-        let Some(price) = known.price else { continue };
+        // Only those of a plan come without a price. A test of the list sees to it.
         models.push(ListedModel {
             id: model.id.clone(),
             name: model.name.clone(),
             usual: model.usual,
             as_of: model.as_of.clone(),
-            rates: ModelRates {
+            rates: known.price.map(|price| ModelRates {
                 input: price.rates.input.micro_usd_per_million(),
                 cache_read: price.rates.cache_read.micro_usd_per_million(),
                 cache_write: price.rates.cache_write.micro_usd_per_million(),
                 output: price.rates.output.micro_usd_per_million(),
-            },
+            }),
         });
     }
     Ok(models)

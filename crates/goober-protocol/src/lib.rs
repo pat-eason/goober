@@ -11,6 +11,7 @@ pub mod changes;
 pub mod chat;
 pub mod chatgpt_auth;
 pub mod chatgpt_tokens;
+pub mod claude_plan;
 pub mod context_meter;
 pub mod decisions;
 pub mod decisions_change;

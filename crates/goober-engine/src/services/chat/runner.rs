@@ -36,6 +36,8 @@ use crate::services::workspace::{Rows, participants};
 
 /// How long the engine waits for replies to be stored when it shuts down.
 const GOODBYE: Duration = Duration::from_secs(2);
+/// And then for the programs that wrote them. They have two seconds to end.
+const PROGRAMS: Duration = Duration::from_secs(3);
 
 /// Everything that is going on. Holds no text.
 #[derive(Default)]
@@ -64,6 +66,28 @@ struct Active {
     stop: watch::Sender<Option<Actor>>,
     /// Set while the burst waits for an answer.
     answer: Option<oneshot::Sender<Yes>>,
+    /// The agent whose reply waits for its turn on a plan.
+    waits_for_place: Option<Id>,
+}
+
+impl Traffic {
+    /// An agent of the burst that goes on here waits for its turn, or none any more.
+    pub(super) fn waits_for_place(&mut self, place: &Place, agent: Option<Id>) {
+        let line = self.lines.get_mut(place);
+        if let Some(active) = line.and_then(|it| it.active.as_mut()) {
+            active.waits_for_place = agent;
+        }
+    }
+
+    /// Put in what is in no book. For a burst that goes on.
+    pub(super) fn fill_in(&self, burst: &mut WireBurst) {
+        let mut active = self.lines.values().filter_map(|it| it.active.as_ref());
+        let active = active.find(|it| it.id.as_str() == burst.id);
+        burst.waits_for_place = active
+            .filter(|_| burst.state == "running")
+            .and_then(|it| it.waits_for_place.as_ref())
+            .map(Id::to_string);
+    }
 }
 
 /// A burst that has begun.
@@ -185,6 +209,7 @@ impl Chat {
                 id: id.clone(),
                 stop: ask,
                 answer: None,
+                waits_for_place: None,
             });
         }
         let here = place.clone();
@@ -414,6 +439,11 @@ impl Chat {
         if tokio::time::timeout(GOODBYE, stored).await.is_err() {
             tracing::warn!("stopped before every reply was stored");
         }
+        // What is left after that is killed, without being asked.
+        let gone = self.inner.claude_plan.all_gone();
+        if tokio::time::timeout(PROGRAMS, gone).await.is_err() {
+            tracing::warn!("a program did not end when it was asked to");
+        }
     }
 
     /// Gives the number of the event.
@@ -543,8 +573,14 @@ impl Asking {
     /// do.
     pub(super) fn used_up(resets_at: Option<SystemTime>) -> Self {
         Self {
-            code: "plan_used_up",
             resets_at: resets_at.and_then(believable),
+            ..Self::plain("plan_used_up")
+        }
+    }
+
+    pub(super) fn plain(code: &'static str) -> Self {
+        Self {
+            code,
             ..Self::default()
         }
     }
@@ -552,10 +588,9 @@ impl Asking {
     pub(super) fn about(held: &Held, turn: &Turn<'_>) -> Self {
         let begun = Some(turn).filter(|turn| turn.has_begun);
         let plain = |code| Self {
-            code,
             message: begun.map(|turn| turn.message.clone()),
             files: begun.map(Turn::files),
-            ..Self::default()
+            ..Self::plain(code)
         };
         let about = |ask: &Ask| Self {
             reason: Some(match ask.reason {
@@ -603,6 +638,10 @@ impl Asking {
             Held::NotChosen => plain("model_not_chosen"),
             Held::Keys(code) => plain(code),
             Held::NoProvider => plain("provider_unavailable"),
+            Held::Plan(held) => Self {
+                resets_at: held.resets_at,
+                ..plain(held.code)
+            },
             // These are not asked about.
             Held::Dearer(..) | Held::Full | Held::Changed(_) | Held::Stopped | Held::Store(_) => {
                 plain("internal")

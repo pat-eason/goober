@@ -47,7 +47,7 @@ export function NewSession({
           {all.length === 1
             ? `${namesOf(who)} takes part and answers you.`
             : `${namesOf(who)} take part. ${plainName(lead.agent.name)} answers when you don't mention anyone.`}{" "}
-          Nothing is sent, and nothing costs anything, until you send it.
+          No agent reads or answers anything until you send it.
         </p>
       )}
     </FirstMessage>

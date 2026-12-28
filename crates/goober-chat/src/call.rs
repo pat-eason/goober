@@ -23,6 +23,11 @@ use crate::tools::{Room, TEXT_PER_ROUND};
 /// long for it.
 const WARN_PERCENT: u64 = 80;
 
+/// How many tokens a prompt on a plan can have beside what Goober sent, and how
+/// many a reply can have there. Both are more than there ever are.
+const PLAN_PROMPT: u64 = 20_000;
+const PLAN_REPLY: u64 = 200_000;
+
 /// Why a request was not sent.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -114,7 +119,8 @@ pub enum CostBasis {
     /// The provider did not report all of them. The amount is the most it can
     /// have been.
     Estimated,
-    /// The model has no price.
+    /// Nobody knows: the model has no price, or it was for a plan and may have been
+    /// paid for in another way.
     Unknown,
     /// A plan of the user's pays. There is no amount, and there never will be.
     Plan,
@@ -140,9 +146,10 @@ pub struct Settlement {
     pub billed: bool,
     /// As far as the provider reported it.
     pub usage: Usage,
-    /// None when the model has no price or a plan pays. Never zero for not
+    /// None when the model has no price or it was for a plan. Never zero for not
     /// knowing.
     pub cost: Option<MicroUsd>,
+    /// [`CostBasis::Plan`] only when it is known that the plan has paid.
     pub basis: CostBasis,
     /// Pass it with the agent's next request, for a closer estimate.
     pub known: Option<KnownPrefix>,
@@ -238,6 +245,23 @@ pub fn reply_ceiling(
     Some(sum)
 }
 
+/// Whether the limits have room for one more request to a plan. For whoever has
+/// something else to do before [`Call::admit`], which says it again: nothing is
+/// counted here.
+pub fn check_plan(limits: &Limits, day: &Ledger, burst: Option<&Ledger>) -> Result<(), Refusal> {
+    if limits.unset(Pays::Plan) {
+        return Err(Refusal::PlanLimitsNotSet);
+    }
+    limits.plan.check(day, burst).map_err(over_a_plan)
+}
+
+fn over_a_plan(over: OverPlan) -> Refusal {
+    match over {
+        OverPlan::Burst(ask) => Refusal::PlanAsk(ask),
+        OverPlan::Day { used, limit } => Refusal::PlanDailyStop { used, limit },
+    }
+}
+
 /// A request that may be sent. Dropping it gives back what was set aside.
 pub struct Call<'a> {
     provider: &'a dyn ChatProvider,
@@ -292,12 +316,7 @@ impl<'a> Call<'a> {
                     },
                 },
             )?,
-            Pays::Plan => {
-                Reservation::on_a_plan(&limits.plan, day, burst).map_err(|over| match over {
-                    OverPlan::Burst(ask) => Refusal::PlanAsk(ask),
-                    OverPlan::Day { used, limit } => Refusal::PlanDailyStop { used, limit },
-                })?
-            }
+            Pays::Plan => Reservation::on_a_plan(&limits.plan, day, burst).map_err(over_a_plan)?,
         };
         Ok(Self {
             provider,
@@ -327,6 +346,7 @@ impl<'a> Call<'a> {
             came: false,
             refused_tools: false,
             takes_tools: None,
+            on_plan: false,
         }
     }
 }
@@ -345,6 +365,8 @@ pub struct Reply<'a> {
     /// It was sent once more without tools.
     refused_tools: bool,
     takes_tools: Option<bool>,
+    /// It has ended, and it is known that a plan has paid for it.
+    on_plan: bool,
 }
 
 enum Stage<'a> {
@@ -376,6 +398,9 @@ impl Reply<'_> {
                 },
                 Stage::Streaming(stream) => {
                     let mut chunk = stream.next().await;
+                    if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
+                        self.on_plan = stream.on_plan();
+                    }
                     match &mut chunk {
                         Some(Chunk::Usage(usage)) => {
                             self.usage = *usage;
@@ -391,6 +416,9 @@ impl Reply<'_> {
                         Some(Chunk::Error(error)) if self.can_do_without_tools(*error) => {
                             self.leave_out_tools();
                             continue;
+                        }
+                        Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
+                            self.stage = Stage::Ended(Billed::No);
                         }
                         // Whatever the error, the model had begun to work.
                         Some(Chunk::Error(_)) | None => {
@@ -434,17 +462,18 @@ impl Reply<'_> {
     /// cost into the ledgers.
     pub fn finish(self) -> Settlement {
         let id = self.call.provider.id();
-        let believed = id.counts_truly() || is_possible(&self.call.request, &self.usage);
+        let believed = id.counts_truly() || is_possible(id.pays(), &self.call.request, &self.usage);
         let Call {
             request,
             price,
             reservation,
             ..
         } = self.call;
-        let billed = match self.stage {
-            Stage::NotSent => Billed::No,
-            Stage::Waiting(_) | Stage::Streaming(_) => Billed::Maybe,
-            Stage::Ended(billed) => billed,
+        let (billed, on_plan) = match self.stage {
+            Stage::NotSent => (Billed::No, false),
+            Stage::Waiting(_) => (Billed::Maybe, false),
+            Stage::Streaming(mut stream) => (Billed::Maybe, stream.on_plan()),
+            Stage::Ended(billed) => (billed, self.on_plan),
         };
         if billed == Billed::No {
             return Settlement {
@@ -469,7 +498,7 @@ impl Reply<'_> {
         };
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
-            None if id.pays() == Pays::Plan => (None, CostBasis::Plan),
+            None if id.pays() == Pays::Plan && on_plan => (None, CostBasis::Plan),
             None => (None, CostBasis::Unknown),
             Some(price) => match measured(price) {
                 Some(cost) => (Some(cost), CostBasis::Measured),
@@ -501,10 +530,17 @@ impl Reply<'_> {
 /// byte of the prompt, and a reply no longer than the longest asked for.
 /// Measured without what was said about earlier prompts, so that a number that
 /// was too low once does not make the right one impossible later.
-fn is_possible(request: &ProviderRequest, usage: &Usage) -> bool {
+///
+/// Who answers for a plan can't be asked for a shorter reply, and puts something of
+/// its own before the conversation.
+fn is_possible(pays: Pays, request: &ProviderRequest, usage: &Usage) -> bool {
     let prompt = usage.prompt_tokens().unwrap_or(0);
     let reply = usage.output_tokens.unwrap_or(0);
-    prompt <= estimate(request, None).at_most && reply <= u64::from(request.max_tokens)
+    let (more, longest) = match pays {
+        Pays::Money => (0, u64::from(request.max_tokens)),
+        Pays::Plan => (PLAN_PROMPT, PLAN_REPLY),
+    };
+    prompt <= estimate(request, None).at_most.saturating_add(more) && reply <= longest
 }
 
 #[cfg(test)]

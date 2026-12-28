@@ -305,6 +305,79 @@ test("file_tab_keys: from the list to the file and back, without a mouse", async
   await expect(page.getByRole("tree", { name: "Files" })).toBeFocused();
 });
 
+test("file_tab_review: from file to file with one key, and all of a file around a change", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws, async (main) => {
+    for (const name of ["a.ts", "b.ts"]) await put(main, name, numbered(400));
+    await git(main, "add", "a.ts", "b.ts");
+    await git(main, "commit", "-q", "-m", "Second");
+  });
+  const { page } = desk;
+  const text = numbered(400)
+    .replace("line 50\n", "line fifty\n")
+    .replace("line 300\n", "line 300.5\n");
+  for (const name of ["a.ts", "b.ts"]) await put(made, name, text);
+  await put(made, "c.ts", "all of it is new\n");
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  await changeOf(page, "a.ts").click();
+  const viewed = drawerOf(page).getByText(/^\d of 3 viewed$/);
+  const head = page.locator(".view-acts");
+  const button = (name: string) => head.getByRole("button", { name });
+  const rows = (name: string) => () => rowsIn(diffOf(page, name));
+
+  // The words that make the difference, on both sides of it.
+  const words = diffOf(page, "a.ts").locator("[data-changed]");
+  await expect(words).toHaveText(["50", "fifty", ".5"]);
+
+  // All of the file, and what was on screen is still there.
+  const second = diffOf(page, "a.ts").getByText("line 300.5");
+  await expect(second).toBeInViewport();
+  await button("Whole file").click();
+  await expect.poll(rows("a.ts")).toContain(" line 40");
+  const first = diffOf(page, "a.ts").getByText("line fifty");
+  await expect(first).toBeInViewport();
+  await expect(second).toHaveCount(0);
+  await button("Next change").click();
+  await expect(second).toBeInViewport();
+  await button("Previous change").click();
+  await expect(first).toBeInViewport();
+  await diffOf(page, "a.ts").focus();
+  await desk.press("n");
+  await expect(second).toBeInViewport();
+  expect(await violations(page)).toEqual([]);
+  await button("Only the changes").click();
+  await expect.poll(rows("a.ts")).not.toContain(" line 290");
+  await expect(second).toBeInViewport();
+
+  // With the mouse and with the key, to the end.
+  await button("Viewed, next file").click();
+  await desk.shows(`${SESSION} [b.ts, File, preview]`);
+  await expect(viewed).toHaveText("1 of 3 viewed");
+  await expect(diffOf(page, "b.ts")).toBeFocused();
+  await desk.press("v");
+  await desk.shows(`${SESSION} [c.ts, File, preview]`);
+  await expect(diffOf(page, "c.ts")).toBeFocused();
+  await expect(button("Whole file")).toHaveCount(0);
+  await expect(button("Mark as viewed")).toBeVisible();
+  await desk.press("v");
+  await expect(head).toContainText("All files are viewed");
+  await expect(viewed).toHaveText("3 of 3 viewed");
+  await desk.shows(`${SESSION} [c.ts, File, preview]`);
+  expect(await violations(page)).toEqual([]);
+
+  // It can be taken back, and a file that changes again is one to view.
+  await button("Viewed").click();
+  await expect(viewed).toHaveText("2 of 3 viewed");
+  await desk.press("v");
+  await expect(viewed).toHaveText("3 of 3 viewed");
+  await put(made, "a.ts", text.replace("line 60\n", "line sixty\n"));
+  await expect(viewed).toHaveText("2 of 3 viewed");
+  await expect(button("Viewed")).toBeVisible();
+  await expect(head).not.toContainText("All files are viewed");
+});
+
 test("file_tab_diff: the lines that git has, also of a file with a new name", async ({
   ws,
 }) => {
@@ -657,4 +730,86 @@ test("editor_opens: a file with its folder, from its tab, from the list and as a
   await writeFile(open, "#!/bin/sh\nexit 1\n");
   await inTab.click();
   await expect(page.locator(".toast")).toContainText("macOS didn't open Nova.");
+});
+
+test("printed_path_opens: a file that a program names, at its line, and nothing else", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "src/pay.ts", numbered(400));
+  await put(made, "secret.txt", "in the project\n");
+  const outside = join(ws.goober.dir, "home/outside.txt");
+  await writeFile(outside, "not in the project\n");
+  await toSize(ws, 1440, 900);
+  await desk.script(
+    "said.txt",
+    [
+      "Update(src/pay.ts:250)",
+      `at ${made}/src/pay.ts:7:3`,
+      outside,
+      "src/none.ts:3",
+      "",
+    ].join("\n"),
+  );
+  await desk.terminalBy("Meta+t");
+  await desk.type("clear; cat ~/said.txt");
+  await desk.reads(/none\.ts:3/);
+  const pane = page.locator(".terminal-pane:visible");
+  /** At a character of a row, both counted from 0. */
+  const click = async (row: number, column: number, keys: "Meta"[]) => {
+    const box = await pane.locator(".xterm-screen").boundingBox();
+    // The field that is typed into is as large as the cell that it is over.
+    const [width, height] = await pane
+      .locator(".xterm-helper-textarea")
+      .evaluate(({ style }) => [style.width, style.height].map(parseFloat));
+    if (!box || !width || !height) throw new Error("there is no screen");
+    const x = box.x + (column + 0.5) * width;
+    const y = box.y + (row + 0.5) * height;
+    // The emulator looks for links where the pointer comes from somewhere else.
+    await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20);
+    await page.mouse.move(x - 2, y);
+    await page.mouse.move(x, y);
+    const isLink = page.locator(
+      ".terminal-pane:visible .xterm[title*=Command]",
+    );
+    const found = await isLink.waitFor({ timeout: 2_000 }).then(
+      () => true,
+      () => false,
+    );
+    for (const key of keys) await page.keyboard.down(key);
+    await page.mouse.click(x, y);
+    for (const key of keys) await page.keyboard.up(key);
+    return found;
+  };
+  const names = () => desk.tabs.allTextContents();
+
+  // Only text for a click without the key, and for what isn't in the project.
+  expect(await click(0, 12, [])).toBe(true);
+  expect(await click(2, 4, ["Meta"])).toBe(false);
+  expect(await click(3, 4, ["Meta"])).toBe(false);
+  expect(await names()).toHaveLength(2);
+
+  await click(0, 12, ["Meta"]);
+  const text = textOf(page, "pay.ts");
+  const marked = text.locator("[data-wanted]");
+  await expect(marked).toHaveText(/line 250$/);
+  await expect(marked).toBeInViewport();
+  await expect(text).toBeFocused();
+  expect(await violations(page)).toEqual([]);
+
+  // The same file again, at another line and by its whole path.
+  await desk.tab("Terminal 1").click();
+  await click(1, 40, ["Meta"]);
+  await expect(marked).toHaveText(/line 7$/);
+  await expect(marked).toBeInViewport();
+  expect(await names()).toHaveLength(3);
+
+  // By the search too.
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox").fill("pay.ts:300");
+  // Not the row that begins a session with these words, which is there before.
+  await expect(page.locator('[role=option][data-kind="file"]')).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(marked).toHaveText(/line 300$/);
 });

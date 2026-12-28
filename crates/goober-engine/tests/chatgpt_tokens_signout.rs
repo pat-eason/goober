@@ -648,11 +648,11 @@ fn a_second_sign_out_has_the_answer_of_the_first() {
 #[test]
 fn chatgpt_disabled_no_refresh_and_still_signs_out() {
     let mut goober = Goober::signed_in(0);
-    goober.call("test.switch", json!({"on": false}));
+    goober.switch(false);
     is_confirmed(&sign_out(&mut goober));
     assert!(goober.stub.renewals().is_empty());
     assert_eq!(goober.stub.revocations(), [TOKEN]);
-    goober.call("test.switch", json!({"on": true}));
+    goober.switch(true);
     nobody_is_signed_in(goober);
 }
 

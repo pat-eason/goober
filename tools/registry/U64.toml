@@ -1,5 +1,17 @@
-# What a tool may do with signing out of ChatGPT. schema.md explains the
-# fields. The texts in `does` are shown to people.
+# What a tool may do with signing out of ChatGPT, and with the switch for agents
+# on that plan. schema.md explains the fields. The texts in `does` are shown to
+# people.
+
+[[entry]]
+method = "chatgpt.set_enabled"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets your agents answer with your ChatGPT plan, or takes that back."
+screen = "settings/keys"
+field = "providers.chatgpt.enabled"
+reason = "spend_lever"
+withheld = "It decides what your plan is used for, for all of Goober and not for a project."
 
 [[entry]]
 method = "chatgpt.sign_out"

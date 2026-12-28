@@ -31,7 +31,7 @@ export const GoIcon = () => (
  * - `second`: everything else.
  * - `quiet`: beside another one, and less likely.
  */
-type Weight = "main" | "second" | "quiet";
+export type Weight = "main" | "second" | "quiet";
 
 const look = (weight: Weight) => `button button-${weight}`;
 

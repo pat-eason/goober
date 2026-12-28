@@ -282,6 +282,7 @@ impl Changes {
             old_path: params.old_path,
             as_text: params.as_text,
             show_anyway: params.show_anyway,
+            all_lines: params.all_lines,
         };
         let base = base(&found);
         let _place = self.place().await?;

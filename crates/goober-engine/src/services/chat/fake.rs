@@ -5,6 +5,7 @@
 //! test starts one.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -18,7 +19,10 @@ use goober_store::Id;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::claude_plan::stand_in::StandIn;
 use super::clock::Clock;
+use super::providers::ClaudeRoute;
+use super::till::PlanRoute;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
@@ -36,6 +40,10 @@ const FAKES: [ProviderId; 4] = [
 
 pub(super) struct Providers {
     all: [Fake; FAKES.len()],
+    claude: Arc<ClaudeRoute>,
+    /// A test has brought a program that stands for the one of the user. Until then
+    /// the plan is a fake like the others.
+    has_program: AtomicBool,
 }
 
 struct Fake {
@@ -44,18 +52,23 @@ struct Fake {
     open: Mutex<VecDeque<OpenReply>>,
 }
 
-impl Default for Providers {
-    fn default() -> Self {
+impl Providers {
+    pub(super) fn new(claude: ClaudeRoute) -> Self {
         Self {
             all: FAKES.map(|id| Fake {
                 provider: Arc::new(FakeProvider::passing_for(id)),
                 open: Mutex::default(),
             }),
+            claude: Arc::new(claude),
+            has_program: AtomicBool::new(false),
         }
     }
-}
 
-impl Providers {
+    pub(super) fn plan(&self, id: ProviderId) -> Option<Arc<dyn PlanRoute>> {
+        let is_there = id == ProviderId::ClaudePlan && self.has_program.load(Ordering::SeqCst);
+        is_there.then(|| Arc::clone(&self.claude) as _)
+    }
+
     pub(super) fn get(&self, id: ProviderId) -> Option<Arc<dyn ChatProvider>> {
         Some(Arc::clone(&self.fake(id)?.provider) as _)
     }
@@ -333,6 +346,13 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     registry.method("fake.documents", |_: AppOrigin, params: Documents| {
         let held = hold::set(params.hold);
         async move { Ok::<_, ErrorBody>(json!({ "held": held })) }
+    });
+    let it = chat.clone();
+    registry.method("fake.claude_plan", move |_: AppOrigin, params: StandIn| {
+        it.inner.claude_plan.stand_in(params);
+        let fakes = it.inner.till.fakes();
+        fakes.has_program.store(true, Ordering::SeqCst);
+        async { Ok::<_, ErrorBody>(Empty {}) }
     });
     let it = chat.clone();
     registry.method("fake.tasks", move |_: AppOrigin, params: Reading| {

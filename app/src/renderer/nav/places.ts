@@ -1,6 +1,7 @@
 // The addresses of everything that has a page. The first part is a screen, and
 // the strip shows which one that is.
 
+import type { PlanId } from "../settings/providers.ts";
 import { addressOf, parseRoute } from "../shell/routes.ts";
 
 export const HOME = "home";
@@ -59,6 +60,9 @@ export const placeOf = {
   newProjectWithTool: addressOf(PROJECTS, "new-project-with-tool"),
   newSession: (project?: string) =>
     addressOf(PROJECTS, "new-session", ...(project ? [project] : [])),
+  /** Where agents get their models, before the limits. `from` is as with those. */
+  firstModels: (from: readonly string[] = []) =>
+    addressOf(HOME, "models", ...(from[0] === HOME ? [] : from)),
   /**
    * The limits with two amounts to begin with. `from` is where the user wanted
    * to go on, and nothing when that is Home.
@@ -87,6 +91,9 @@ export const placeOf = {
       provider === undefined ? "add" : `keys.${provider}`,
       ...from,
     ),
+  /** The row of this plan, and the way back. */
+  aPlan: (plan: PlanId, from: readonly string[]) =>
+    addressOf("settings", "keys", `providers.${plan}.enabled`, ...from),
   tools: addressOf("settings", "tools"),
   /** How a coding tool is allowed to report, and the way back. */
   toolReports: (from: readonly string[] = []) =>

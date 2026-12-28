@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every request to a provider costs the user's money, so there is one way to
-# send one: `Till::call` in crates/goober-engine/src/services/chat/till.rs, which
+# Every request to a provider costs the user's money or some of their plan, so
+# there is one way to send one: `Till::call` in crates/goober-engine/src/services/chat/till.rs, which
 # holds it against the spending limits and writes it down. Fails when other code
 # in crates/*/src gets hold of a provider, admits a request with books of its
 # own, or brings an HTTP client. goober-chat, which the providers are in, is
@@ -20,7 +20,7 @@ exempt="^crates/(goober-chat/|goober-chatgpt-auth/|goober-engine/src/services/ch
 
 # The trait, the types that implement it under whatever path, everything of
 # their module at once, the first step of a request, and the HTTP client.
-providers='(ChatProvider|FakeProvider|(^|[^:A-Za-z0-9_])(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::\*|call::\*|Call::admit|call::Call([^A-Za-z0-9_]|$)|call::\{([^}]*[^A-Za-z0-9_])?Call[^A-Za-z0-9_]|reqwest|hyper(::|[ ="]))'
+providers='(ChatProvider|FakeProvider|(^|[^:A-Za-z0-9_])(Anthropic|OpenAi|Fireworks|LiteLlm|ClaudePlan)([^A-Za-z0-9_]|$)|provider::(Anthropic|OpenAi|Fireworks|LiteLlm|ClaudePlan)([^A-Za-z0-9_]|$)|provider::\*|call::\*|Call::admit|call::Call([^A-Za-z0-9_]|$)|call::\{([^}]*[^A-Za-z0-9_])?Call[^A-Za-z0-9_]|reqwest|hyper(::|[ ="]))'
 gate_fail_if_output "a provider is reached without the till; use Till::call" \
   "$(gate_grep -E "$providers" "$scope" "$exempt" | grep -Ev ':[0-9]+:[[:space:]]*//' || true)"
 
@@ -43,6 +43,14 @@ if [ -f "$till" ]; then
 elif [ -f Cargo.toml ]; then
   gate_fail "$till is missing"
 fi
+
+# Which provider an agent has says who pays for it. It is in the agent's row, and
+# only what the user does to an agent writes that one: nothing puts an agent on
+# another provider because its own is used up or has no key.
+agents=crates/goober-engine/src/services/workspace/agents.rs
+gate_fail_if_output "an agent's row is written outside of $agents" \
+  "$(gate_rust '^crates/[^/]+/src/.*\.rs$' "^$agents\$" |
+    grep -E ':[0-9]+:("agent",$|.*RowChange::[a-z_]+\("agent")' || true)"
 
 # Two functions in all of Goober make an HTTP client: the one for the providers,
 # and the one for OpenAI's sign-in server. Each has a file of its own, and both

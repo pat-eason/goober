@@ -12,8 +12,7 @@ import {
 import type { Locator, Page } from "@playwright/test";
 import { TEST_ENGINE } from "./goober.ts";
 import { readNetworkLog } from "./leaks.ts";
-import { Installed } from "./stand-ins.ts";
-import { TOOL } from "./tools.ts";
+import { installTool, Run, TOOL } from "./tools.ts";
 import {
   checkout,
   expect,
@@ -84,11 +83,12 @@ const setting = async (ws: Workspace, key: SettingKey): Promise<unknown> =>
 test("search_open_close: from every screen, and back to where one was", async ({
   ws,
 }) => {
-  const { session } = await ws.talk();
+  // With an answer Home has a field to write in, and not what is left to do.
+  const { session } = await ws.answered();
   const { page } = ws;
   const places: [string[], () => Locator][] = [
-    [["home"], () => page.locator(".home-card textarea")],
     [["projects", "session", session], () => composer(page)],
+    [["home"], () => page.locator(".home-card textarea")],
     [["settings", "appearance"], () => page.getByRole("radio").first()],
     [["agents"], () => page.getByRole("link", { name: "New agent" }).first()],
   ];
@@ -262,8 +262,10 @@ test("search_settings_synonyms: a setting by the word that people use", async ({
   // A limit of money has its own page with its own words, also from where it is.
   for (const _ of ["from elsewhere", "from there"]) {
     await openSearch(page);
-    await type(page, "stop for the day");
-    await expect(chosen(page)).toContainText("Stop for the day");
+    await type(page, "dollars a day");
+    await expect(chosen(page)).toContainText(
+      "Stop after so many dollars a day",
+    );
     await expect(does(page)).toHaveText("Open in Settings");
     await page.keyboard.press("Enter");
     await expect(search(page)).toHaveCount(0);
@@ -274,7 +276,13 @@ test("search_settings_synonyms: a setting by the word that people use", async ({
       .toBe(true);
   }
 
-  // There is nothing to sign in to, and this is what somebody means by it.
+  // The same words lead there as before the page had this name.
+  await openSearch(page);
+  await type(page, "spending limits");
+  await expect(chosen(page)).toContainText("Limits");
+  await page.keyboard.press("Escape");
+
+  // Where somebody signs in with a plan, and where a key goes.
   await openSearch(page);
   await type(page, "sign in");
   await expect(chosen(page)).toContainText("Models and keys");
@@ -311,8 +319,8 @@ test("search_flip_toggle: Return turns a small switch on and off, and nothing el
 
   // Whether Goober tells somebody that it stopped is more than a look.
   const before = await setting(ws, "notify.limit");
-  await type(page, "spending limit is reached");
-  await expect(chosen(page)).toContainText("A spending limit is reached");
+  await type(page, "limit is reached");
+  await expect(chosen(page)).toContainText("A limit is reached");
   await expect(chosen(page).locator(".search-switch")).toHaveCount(0);
   await expect(does(page)).toHaveText("Open in Settings");
   await page.keyboard.press("Enter");
@@ -561,7 +569,7 @@ test("search_opens_file_tab: one that is gone since is said to be gone", async (
 test("search_actions: a tool, a terminal and a project begin where they are named", async ({
   ws,
 }) => {
-  await new Installed(ws).install("claude");
+  await installTool(ws);
   await ws.onboard();
   const { id: channel } = await ws.call("channel.create", { name: "Growth" });
   const folder = await checkout(ws, "shop");
@@ -608,6 +616,32 @@ test("search_actions: a tool, a terminal and a project begin where they are name
   await expect
     .poll(() => hash(page))
     .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+
+  // What runs is found by what it says that it works on, and by its tool.
+  await ws.open("home");
+  await expect.poll(async () => (await runs())[0]?.terminal_id).toBeTruthy();
+  const [started] = await runs();
+  if (started === undefined) throw new Error("nothing runs");
+  const tool = await new Run(ws, started).ready();
+  await tool.print("\u001b]0;\u2733 Codes that nobody can guess\u0007");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await expect(chosen(page)).toContainText("Codes that nobody can guess");
+  await expect(chosen(page)).toContainText(`${TOOL} in Gift cards`);
+  await expect(does(page)).toHaveText("Go to it");
+  expect(await violations(page)).toEqual([]);
+  await type(page, TOOL);
+  await expect(row(page, "Codes that nobody can guess")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => hash(page))
+    .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+  await expect(page.locator(".tab-bar [role=tab]")).toHaveCount(2);
 
   // The terminal goes where the tool is.
   await openSearch(page);

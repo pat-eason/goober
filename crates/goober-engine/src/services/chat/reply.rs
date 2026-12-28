@@ -212,12 +212,15 @@ impl Chat {
                             // The others would only hear the same, and nobody but
                             // the user may decide to go on with something else.
                             (How::Failed(ProviderError::PlanUsedUp { resets_at }), _) => {
-                                let asking = Asking::used_up(resets_at);
-                                let question = self.question(within, agent, asking).await;
-                                return Ok(match question?.answer().await {
-                                    Answer::Yes(_) => None,
-                                    Answer::Stopped(by) => Some(Next::Stop(by)),
-                                });
+                                return self
+                                    .ask_anew(within, agent, Asking::used_up(resets_at))
+                                    .await;
+                            }
+                            // The same: only the user can do something about it.
+                            (How::Failed(ProviderError::Plan(fault)), _) => {
+                                return self
+                                    .ask_anew(within, agent, Asking::plain(fault.code()))
+                                    .await;
                             }
                             (how, _) => return Ok(Some(self.ended(turn, how).await)),
                         }
@@ -421,6 +424,20 @@ impl Chat {
         Ok(Next::Stop(by))
     }
 
+    /// Ask about a reply that is over. A yes is to another one: None.
+    async fn ask_anew(
+        &self,
+        within: &Within<'_>,
+        agent: &Id,
+        asking: Asking,
+    ) -> Result<Option<Next>, StoreError> {
+        let mut question = self.question(within, agent, asking).await?;
+        Ok(match question.answer().await {
+            Answer::Yes(_) => None,
+            Answer::Stopped(by) => Some(Next::Stop(by)),
+        })
+    }
+
     /// Ask the user and wait, for as long as it takes. Gives back what would be
     /// sent, unless it was let go of: what agents have read is not kept until
     /// somebody comes back from their holidays.
@@ -447,7 +464,8 @@ impl Chat {
 }
 
 /// What the requests from here on may cost, if that was the question. How many
-/// more may go to a plan is a matter of the whole burst, which keeps it itself.
+/// more may go to a plan is a matter of the whole burst, which keeps it itself. What
+/// a plan has asked about is kept there.
 fn allowed(held: Held, yes: Yes) -> Option<Approval> {
     match held {
         Held::Refused(Refusal::Ask(ask)) => Some(ask.approve()),
@@ -459,6 +477,12 @@ fn allowed(held: Held, yes: Yes) -> Option<Approval> {
             Yes::GoOn => rest.most,
             Yes::AnswerNow => rest.answer,
         })),
+        Held::Plan(held) => {
+            if let Some(agreement) = held.agreement {
+                agreement.give();
+            }
+            None
+        }
         _ => None,
     }
 }

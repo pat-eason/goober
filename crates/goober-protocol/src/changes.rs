@@ -144,6 +144,10 @@ pub struct GetDiff {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub show_anyway: bool,
+    /// Show every line of the file, with what has changed in its place.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub all_lines: bool,
 }
 
 /// The answer of `files.diff`.

@@ -1,27 +1,44 @@
-// The two spending limits for somebody who has chosen none yet, with an amount
-// in each to begin with. The amounts are the app's suggestions and stay in this
-// screen: the engine hears of them at the click of the one button that takes
-// them, and until then it has no limit and sends nothing to a model.
+// The limits for somebody who has chosen none yet, with an amount in each to begin
+// with. Only those are here that count for where the agents get their models. The
+// amounts are the app's suggestions and stay in this screen: the engine hears of
+// them at the click of the one button that takes them, and until then it has no
+// limit and sends nothing to a model.
 
-import type { SpendLimit, SpendLimits } from "@goober/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useDraft } from "../chat/data/talk.ts";
 import { begin, NEW, useNewSession } from "../home/new-session.ts";
 import { useTroubles } from "../home/troubles.ts";
 import { plainName } from "../identifiers/names.tsx";
-import { setLimits, useLimits, useOne } from "../nav/data/workspace.ts";
+import {
+  areChosen,
+  type ChangeLimits,
+  type Limits,
+  pairOf,
+  type Unit,
+  unitsOf,
+} from "../nav/data/limits.ts";
+import { setLimits, useAll, useLimits, useOne } from "../nav/data/workspace.ts";
 import {
   addressFrom,
   goTo,
+  HOME,
   NEW as INSIDE,
   PROJECTS,
   placeOf,
 } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
+import { useFacts } from "../providers/place-facts.ts";
+import { USAGE_CREDITS } from "../providers/place-words.ts";
+import { inUse, isSettled } from "../providers/places.ts";
 import { beginIn, draftOfNew, useWho } from "../session/begin.ts";
-import { ASK, DAY } from "../settings/limits.tsx";
-import { bothChosen } from "../settings/limits-first.ts";
-import { formatDollars, parseDollars } from "../settings/money.ts";
+import {
+  COUNTED,
+  COUNTS_AS,
+  fieldName,
+  type Limit,
+  type LimitCard,
+} from "../settings/limit-units.ts";
+import { changeOf } from "../settings/limits.tsx";
 import {
   About,
   Button,
@@ -30,84 +47,124 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { LITELLM, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
+import { WhereInSteps } from "./go-on.tsx";
 
-/** To begin with, in millionths of a dollar. */
-const SUGGESTED = { burst_ask: 2_000_000, daily_stop: 10_000_000 } as const;
-
-type Name = keyof typeof SUGGESTED;
-
-/** What is in one of the two cards. */
+/** What is in one of the cards. */
 interface Draft {
   on: boolean;
   typed: string;
+  /** The user has been there. Until then it is a suggestion. */
+  isTheirs?: boolean;
 }
 
-const NAME = "Spending limits";
+const NAME = "Limits";
+
+/** The ids of the settings of these cards. */
+type Drafts = Readonly<Record<string, Draft>>;
 
 /** What was chosen before, or the suggestion. */
-const startWith = (limit: SpendLimit | null, suggested: number): Draft => ({
-  on: limit !== "off",
-  typed: formatDollars(
-    limit === null || limit === "off" ? suggested : limit.micro_usd,
-  ),
-});
+function startWith(limits: Limits, units: readonly Unit[]): Drafts {
+  const all = units.flatMap((unit) => {
+    const { cards, format } = COUNTED[unit];
+    const pair = pairOf(limits, unit);
+    return cards.map(({ id, suggested }, at): [string, Draft] => {
+      const limit = pair[at] ?? null;
+      const typed = format(
+        limit === null || limit === "off" ? suggested : limit,
+      );
+      return [id, { on: limit !== "off", typed, isTheirs: limit !== null }];
+    });
+  });
+  return Object.fromEntries(all);
+}
 
-function limitOf({ on, typed }: Draft): SpendLimit | undefined {
-  if (!on) return "off";
-  const micro_usd = parseDollars(typed);
-  return micro_usd === undefined ? undefined : { micro_usd };
+/** Undefined when something is typed that is no amount. */
+const limitOf = (unit: Unit, { on, typed }: Draft): Limit | undefined =>
+  on ? COUNTED[unit].parse(typed) : "off";
+
+/**
+ * What the replies are counted in that somebody waits for. Undefined until it is
+ * known: whether there is a key takes a moment to find out.
+ */
+function useUnits(way: Way, from: readonly string[]): Unit[] | undefined {
+  const facts = useFacts({ look: false });
+  const agent = useOne("agents", from[0] === "agents" ? (from[1] ?? "") : "");
+  if (way.asked.length > 0) return unitsOf(way.asked);
+  if (agent !== undefined) return unitsOf([agent.provider]);
+  // A key can be tried out there, and that costs money.
+  if (from[0] === "settings") return ["dollars"];
+  if (!isSettled(facts)) return undefined;
+  const places = inUse(facts);
+  return places.length > 0 ? unitsOf(places) : ["dollars"];
 }
 
 /** `from` is where the user wanted to go on. Empty is Home. */
 export function FirstLimits({ from }: { from: readonly string[] }) {
   const limits = useLimits();
-  // Whoever has both and comes here by going back is through with this.
-  const [over] = useState(() => bothChosen(limits));
+  const way = useWay(from);
+  const units = useUnits(way, from);
+  /** Those that were missing when the page opened. They stay after the click. */
+  const [asked, setAsked] = useState<readonly Unit[]>();
+  if (asked === undefined && limits !== undefined && units !== undefined)
+    setAsked(units.filter((unit) => !areChosen(limits, [unit])));
+  // Whoever has them all and comes here by going back is through with this.
+  const isOver = asked?.length === 0;
   useEffect(() => {
-    if (over) location.replace(addressFrom(from));
-  }, [over, from]);
-  if (limits === undefined || over) return null;
-  return <Choose limits={limits} from={from} />;
+    if (isOver) location.replace(addressFrom(from));
+  }, [isOver, from]);
+  if (limits === undefined || asked === undefined || isOver) return null;
+  return <Choose limits={limits} units={asked} way={way} from={from} />;
 }
 
 function Choose({
   limits,
+  units,
+  way,
   from,
 }: {
-  limits: SpendLimits;
+  limits: Limits;
+  units: readonly Unit[];
+  way: Way;
   from: readonly string[];
 }) {
-  const way = useWay(from);
-  const { title, lead, waiting, starts } = way;
-  const [ask, setAsk] = useState(() =>
-    startWith(limits.burst_ask, SUGGESTED.burst_ask),
-  );
-  const [day, setDay] = useState(() =>
-    startWith(limits.daily_stop, SUGGESTED.daily_stop),
-  );
-  const [touched, setTouched] = useState<readonly Name[]>([]);
+  const { title, waiting, starts } = way;
+  const [drafts, setDrafts] = useState(() => startWith(limits, units));
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const store = useAction("Not saved.");
   const on = useAction("Your limits are saved, but the session didn't start.");
-  const [burst_ask, daily_stop] = [limitOf(ask), limitOf(day)];
-  const none = burst_ask === "off" && daily_stop === "off";
-  const suggested = (Object.keys(SUGGESTED) as Name[]).some(
-    (name) => limits[name] === null && !touched.includes(name),
+  const cards = units.flatMap((unit) =>
+    COUNTED[unit].cards.map((card) => {
+      const draft = drafts[card.id] as Draft;
+      return { unit, card, draft, limit: limitOf(unit, draft) };
+    }),
   );
-  const touch = (name: Name) => setTouched((all) => [...all, name]);
+  const isOff = (unit: Unit) =>
+    cards.every((it) => it.unit !== unit || it.limit === "off");
+  const isNothing = units.every(isOff);
+  const isSuggested = cards.some(({ draft }) => !draft.isTheirs);
 
   const submit = () => {
     setTried(true);
-    if (burst_ask === undefined || daily_stop === undefined) {
+    if (cards.some(({ limit }) => limit === undefined)) {
       requestAnimationFrame(() =>
         form.current?.querySelector<HTMLElement>("[aria-invalid]")?.focus(),
       );
       return;
     }
+    const change = units.map((unit) =>
+      changeOf(
+        unit,
+        Object.fromEntries(
+          cards
+            .filter((it) => it.unit === unit)
+            .map(({ card, limit }) => [card.name, limit]),
+        ),
+      ),
+    );
     void store
-      .run(() => setLimits({ burst_ask, daily_stop }))
+      .run(() => setLimits(Object.assign({}, ...change) as ChangeLimits))
       .then((done) => {
         if (done) void on.run(way.go);
       });
@@ -118,18 +175,26 @@ function Choose({
       <Trail parts={[way.place, { name: NAME }]} />
       <Page
         title={title}
-        lead={lead}
+        lead={leadOf(units, way)}
         before={
-          waiting && (
-            <div className="waiting-message">
-              <p className="note">
-                Your message to {waiting.to} waits here. Nothing has been sent.
+          <>
+            {(from.length === 0 || from[0] === HOME) && (
+              <p className="way-back-line">
+                <WhereInSteps />
               </p>
-              <p className="said" dir="auto">
-                {waiting.text}
-              </p>
-            </div>
-          )
+            )}
+            {waiting && (
+              <div className="waiting-message">
+                <p className="note">
+                  Your message to {waiting.to} waits here. Nothing has been
+                  sent.
+                </p>
+                <p className="said" dir="auto">
+                  {waiting.text}
+                </p>
+              </div>
+            )}
+          </>
         }
       >
         <form
@@ -142,34 +207,43 @@ function Choose({
             submit();
           }}
         >
-          <div className="stack limits">
-            <AmountCard
-              {...ASK}
-              draft={ask}
-              change={(draft) => {
-                setAsk(draft);
-                touch("burst_ask");
-              }}
-              wrong={tried && burst_ask === undefined}
-            />
-            <AmountCard
-              {...DAY}
-              draft={day}
-              change={(draft) => {
-                setDay(draft);
-                touch("daily_stop");
-              }}
-              wrong={tried && daily_stop === undefined}
-            />
-          </div>
+          {units.map((unit) => (
+            <div key={unit} className="stack limits" data-unit={unit}>
+              {units.length > 1 && <h2>{COUNTED[unit].heading}</h2>}
+              {cards
+                .filter((it) => it.unit === unit)
+                .map(({ card, draft, limit }) => (
+                  <AmountCard
+                    key={card.id}
+                    unit={unit}
+                    card={card}
+                    draft={draft}
+                    change={(draft) =>
+                      setDrafts((all) => ({
+                        ...all,
+                        [card.id]: { ...draft, isTheirs: true },
+                      }))
+                    }
+                    wrong={tried && limit === undefined}
+                  />
+                ))}
+              {unit === "requests" && (
+                <p className="note">
+                  {COUNTS_AS}
+                  {way.onClaude && ` ${USAGE_CREDITS}`}
+                </p>
+              )}
+            </div>
+          ))}
           <p className="soft" role="status">
-            {none
-              ? "Both limits are off, so nothing will stop spending."
-              : `${suggested ? "Suggested amounts. " : ""}They count once you ${starts === undefined ? "use them" : "start"}.`}
+            {isNothing
+              ? units.map((unit) => COUNTED[unit].nothingStops).join(" ")
+              : `${isSuggested ? "Suggested limits. " : ""}They count once you ${way.once ?? "use them"}.`}
           </p>
           <div className="buttons">
             <Button type="submit" weight="main" busy={store.busy || on.busy}>
-              {starts ?? (none ? "Go on without limits" : "Use these limits")}
+              {starts ??
+                (isNothing ? "Go on without limits" : "Use these limits")}
             </Button>
             <ButtonLink weight="quiet" href={way.no}>
               {waiting ? "Not now. Keep the message" : "Not now"}
@@ -186,19 +260,35 @@ interface Way {
   /** What this is about, in the top bar. */
   place: { name: string; href: string };
   title: string;
-  lead: string;
+  /** Who pays, as far as anybody knows whom the user asks. */
+  paid: string | undefined;
+  /** The providers of those who would answer. */
+  asked: readonly string[];
+  /** One of them answers on that plan, or the user has chosen it. */
+  onClaude: boolean;
   /** What the user wrote, and the project that it goes to. */
   waiting?: { to: string; text: string } | undefined;
   /** On the button, when a press of it starts a session as well. */
   starts?: string;
-  /** After both are stored. */
+  /** What that press does, for "once you". */
+  once?: "start" | "go on";
+  /** After they are stored. */
   go: () => Promise<void>;
   /** The way on without choosing. */
   no: string;
 }
 
-const TWO =
-  "Here are two limits to start with. Change them or turn one off, now or later in Settings.";
+const PAID: Readonly<Record<Unit, string>> = {
+  requests: "Replies count toward the limits of your plan.",
+  dollars: "You pay for what your agents use, so replies cost money.",
+};
+
+function leadOf(units: readonly Unit[], { paid }: Way): string {
+  if (units.length > 1)
+    return "Replies on a plan count toward its limits, and replies with a key cost money. Here are limits for both to start with. Change them or turn one off, now or later in Settings.";
+  const [unit = "dollars"] = units;
+  return `${paid ?? PAID[unit]} Here are two limits ${unit === "requests" ? "of Goober's own " : ""}to start with. Change them or turn one off, now or later in Settings.`;
+}
 
 /** What comes after this, which is what the button says. */
 function useWay(from: readonly string[]): Way {
@@ -214,22 +304,33 @@ function useWay(from: readonly string[]): Way {
   const ownTroubles = useTroubles(own.all.map(({ agent }) => agent));
   const next = useNewSession(isNew && id !== "" ? id : undefined);
   const leader = (isInside ? own : next).lead?.id ?? "";
-  const agent = useOne(
-    "agents",
+  const agents = useAll("agents");
+  const agent = agents.get(
     session ? (session.lead ?? session.agents[0] ?? "") : leader,
   );
   const text = useDraft(NEW);
   const waits = text.trim() !== "";
   const troubles = useTroubles(next.participants.map(({ agent }) => agent));
+  const facts = useFacts({ look: false });
 
+  const name = agent && plainName(agent.name);
   const paid =
     agent === undefined
-      ? "Agents answer through a provider that you pay, so every reply costs money."
-      : agent.provider === LITELLM
-        ? `${plainName(agent.name)} answers through your LiteLLM, and a reply can cost money.`
-        : `${plainName(agent.name)} answers with your ${providerName(agent.provider)} key, so every reply costs money.`;
-  const lead = `${paid} ${TWO}`;
+      ? undefined
+      : isPlan(agent.provider)
+        ? `${name} answers on ${providerName(agent.provider)}, and every reply counts toward its limits.`
+        : agent.provider === LITELLM
+          ? `${name} answers through your LiteLLM, and a reply can cost money.`
+          : `${name} answers with your ${providerName(agent.provider)} key, so every reply costs money.`;
   const title = "One step before your session starts";
+  const about = (asked: readonly string[]) => ({
+    paid,
+    asked,
+    onClaude:
+      asked.length > 0
+        ? asked.includes("claude_plan")
+        : facts.claude_plan.chosen,
+  });
 
   if (its && !session) {
     const { all, lead: who } = own;
@@ -240,11 +341,13 @@ function useWay(from: readonly string[]): Way {
     const isWaiting = draft.trim() !== "";
     const canStart = isWaiting && ownTroubles.size === 0 && who !== undefined;
     return {
+      ...about(all.map(({ agent }) => agent.provider)),
       title: canStart ? title : NAME,
-      lead,
       place,
       waiting: isWaiting ? { to: name, text: draft } : undefined,
-      ...(canStart ? { starts: `Start your session in ${name}` } : {}),
+      ...(canStart
+        ? { starts: `Start your session in ${name}`, once: "start" }
+        : {}),
       go: async () =>
         goTo(
           canStart
@@ -259,39 +362,45 @@ function useWay(from: readonly string[]): Way {
       name: plainName(its.name),
       href: placeOf.projectPage(its.id),
     };
+    // Somebody in it may answer with a plan from now on, or with a key.
+    const hasBegun = session.first_words !== null || session.title !== null;
     return {
-      title,
-      lead,
+      ...about(session.agents.flatMap((id) => agents.get(id)?.provider ?? [])),
+      title: hasBegun ? "One step before your session goes on" : title,
       place,
-      starts: `Start your session in ${place.name}`,
+      starts: hasBegun
+        ? "Go on with your session"
+        : `Start your session in ${place.name}`,
+      once: hasBegun ? "go on" : "start",
       go: async () => goTo(placeOf.session(session.id)),
       no: place.href,
     };
   }
   const { project, participants } = next;
-  const name = plainName(project?.name);
-  const about =
-    project !== undefined && (waits || isNew)
+  const to = plainName(project?.name);
+  const shared = {
+    ...about(participants.map(({ agent }) => agent.provider)),
+    ...(project !== undefined && (waits || isNew)
       ? {
-          place: { name, href: placeOf.projectPage(project.id) },
-          waiting: waits ? { to: name, text } : undefined,
+          place: { name: to, href: placeOf.projectPage(project.id) },
+          waiting: waits ? { to, text } : undefined,
         }
-      : { place: { name: "Home", href: placeOf.home } };
+      : { place: { name: "Home", href: placeOf.home } }),
+  };
   // Without a message nobody is asked anything yet, so a key can still be missing.
   const canStart = waits ? troubles.size === 0 : isNew;
   if (canStart && project !== undefined && participants.length > 0)
     return {
-      ...about,
+      ...shared,
       title,
-      lead,
-      starts: `Start your session in ${name}`,
+      starts: `Start your session in ${to}`,
+      once: "start",
       go: () => begin(project.id, participants, next.lead, text),
       no: addressFrom(from),
     };
   return {
-    ...about,
+    ...shared,
     title: NAME,
-    lead,
     go: async () => goTo(addressFrom(from)),
     no: addressFrom(from),
   };
@@ -299,21 +408,20 @@ function useWay(from: readonly string[]): Way {
 
 /** On with an amount, or off. Nothing is stored while the user is here. */
 function AmountCard({
-  id,
-  label,
-  note,
+  unit,
+  card,
   draft: { on, typed },
   change,
   wrong,
 }: {
-  id: string;
-  label: string;
-  note: string;
+  unit: Unit;
+  card: LimitCard;
   draft: Draft;
   change: (draft: Draft) => void;
   wrong: boolean;
 }) {
   const amount = useRef<HTMLInputElement>(null);
+  const { id, label, before, after } = card;
   return (
     <div className="card" data-setting-id={id}>
       <label className="limit">
@@ -326,29 +434,25 @@ function AmountCard({
               requestAnimationFrame(() => amount.current?.focus());
           }}
         />
-        <About name={label} note={on ? note : "Off"} />
+        <About name={label} {...(!on && { note: "Off" })} />
       </label>
       <div className="buttons">
-        <span className="soft" aria-hidden="true">
-          $
-        </span>
+        {before && <span aria-hidden="true">{before}</span>}
         <input
           ref={amount}
           className="input amount"
-          inputMode="decimal"
+          inputMode={unit === "dollars" ? "decimal" : "numeric"}
           autoComplete="off"
-          aria-label={`${label}, dollars`}
+          aria-label={fieldName(card)}
           aria-invalid={wrong || undefined}
           disabled={!on}
           value={typed}
           onChange={({ target }) => change({ on, typed: target.value })}
         />
+        <span aria-hidden="true">{after}</span>
       </div>
       {wrong && (
-        <Problem>
-          Enter an amount such as 2.50, up to a million dollars, or turn the
-          limit off.
-        </Problem>
+        <Problem>{COUNTED[unit].wrong}, or turn the limit off.</Problem>
       )}
     </div>
   );

@@ -229,6 +229,10 @@ export type GetDiff = {
    * Show it although it is large.
    */
   show_anyway?: boolean;
+  /**
+   * Show every line of the file, with what has changed in its place.
+   */
+  all_lines?: boolean;
 };
 
 export type HiddenFromGit = "assume_unchanged" | "skip_worktree";

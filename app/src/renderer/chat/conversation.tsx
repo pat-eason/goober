@@ -23,7 +23,7 @@ import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
-import { limitsChosen } from "../settings/limits-first.ts";
+import { limitsChosen, useUnits } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
 import {
@@ -66,6 +66,7 @@ import {
   UnsentItem,
   Waiting,
 } from "./message.tsx";
+import { CantReadNotice, UsingPlans, useCantRead } from "./plans.tsx";
 import { LinkQuestion } from "./text/link.tsx";
 import { Members } from "./text/text.tsx";
 
@@ -120,7 +121,7 @@ function Untouched({
           : `${new Intl.ListFormat("en").format(names)} take part. ${whoIsAsked(who)}`}
       </p>
       <p className="soft">
-        Nothing is sent, and nothing costs anything, until you write.
+        No agent reads or answers anything until you write.
         {title === null &&
           " Your first words name the session until you give it a name."}
       </p>
@@ -206,6 +207,7 @@ function Open({
   const shown = useShown(conversation);
   const unsent = useUnsent(line);
   const limits = useLimits();
+  const units = useUnits(session.agents);
   const { all, lead, others, handles } = useParticipants(session);
   const log = useRef<LogHandle>(null);
   const field = useRef<ComposerHandle>(null);
@@ -251,13 +253,13 @@ function Open({
   const send = useCallback(
     (text: string): boolean => {
       // The text stays in the field and is there again on the way back.
-      if (!limitsChosen(limits)) return false;
+      if (!limitsChosen(limits, units)) return false;
       void outbox.send(line, text, conversation.messages());
       log.current?.toEnd();
       announce("Sent.");
       return true;
     },
-    [limits, line, conversation],
+    [limits, units, line, conversation],
   );
   const say = isOpen ? send : undefined;
   const item = useCallback(
@@ -381,6 +383,7 @@ function Open({
                 send={send}
                 busy={burst !== undefined || waiting.length > 0}
                 buttons={buttons}
+                after={<UsingPlans participants={all} />}
               />
             ) : (
               closed
@@ -430,7 +433,9 @@ function Next(line: Talkers) {
     last,
     next: [first],
   } = answering(line, burst);
-  return last || !first ? null : <Soon key={first.id} agent={first.id} />;
+  return last || !first ? null : (
+    <Soon key={first.id} agent={first.id} conversation={line.conversation} />
+  );
 }
 
 /** What is going on in this line, or what the engine wants to know. */
@@ -459,13 +464,16 @@ function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
   const { conversation, participants } = line;
   const { last, next } = answering(line, burst);
   const hasBegun = useHasWords(conversation, last?.id ?? "");
+  const find = (id: string | null) =>
+    participants.find((each) => each.id === id);
   return (
     <Writing
       conversation={conversation}
       burst={burst}
-      now={last && participants.find(({ id }) => id === last.agent_id)}
+      now={last && find(last.agent_id)}
       hasBegun={hasBegun}
       next={next}
+      waits={find(burst.waits_for_place)}
     />
   );
 }
@@ -496,9 +504,10 @@ function Notices({
   project: string;
   toField: () => void;
 }) {
-  useShown(conversation);
+  const { burst } = useShown(conversation);
   const text = useDraft(line);
   const joined = useJoined(line);
+  const blind = useCantRead(line.session, participants);
   const answered = new Set(before);
   let last: Message | undefined;
   for (const message of conversation.messages()) {
@@ -533,6 +542,9 @@ function Notices({
       />
     );
   if (joined) return <JoinedNotice joined={joined} />;
+  // A question comes first, and there is less to read beside it.
+  if (blind.length > 0 && line.thread === undefined && !burst?.question)
+    return <CantReadNotice session={line.session} who={blind} />;
   if (use?.nearly_full && lastOne)
     return (
       <NearlyFull

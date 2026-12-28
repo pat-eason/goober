@@ -3,19 +3,23 @@
 //
 // Return does what the row says and nothing with more to it. No entry sends
 // something or deletes. One that leads to such a thing opens the place that has its
-// own question. A coding tool starts from here by its name: see work.ts.
+// own question. A coding tool starts from here by its name: see work.ts. What runs
+// already is found by what it works on: see running.tsx.
 
 import { SETTINGS, type SettingInfo } from "@goober/protocol";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { toMessageBox } from "../home/start.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { goTo, placeOf } from "../nav/places.ts";
+import { useOffered } from "../providers/offered.ts";
+import { SWITCHES } from "../providers/place-facts.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { SECTIONS, SETTINGS_REGISTRY } from "../settings/registry.ts";
 import { call } from "../shell/engine.ts";
 import { go } from "../shell/routes.ts";
 import type { Entry } from "./data/results.ts";
 import { Searchable } from "./data/words.ts";
+import { runningOf } from "./running.tsx";
 import { workOf } from "./work.ts";
 
 /** Where the user is, for what is made there. */
@@ -38,6 +42,10 @@ export interface Own extends Entry {
   flip?: (on: boolean) => Promise<void>;
   /** The control itself, for beside the list. */
   itself?: ReactNode;
+  /** In place of the sign of its kind. */
+  mark?: ReactNode;
+  /** What it does right now, at the end of its row. */
+  now?: string | undefined;
 }
 
 const words = (all: readonly string[]) => all.map((it) => new Searchable(it));
@@ -264,11 +272,27 @@ export const OWN: readonly Own[] = [
   ...places,
 ];
 
+/** Those without the row of a plan that isn't there to be set. */
+export function useOwn(): readonly Own[] {
+  const { claude_plan, chatgpt } = useOffered();
+  return useMemo(() => {
+    const hidden: string[] = [];
+    if (!claude_plan) hidden.push(SWITCHES.claude_plan);
+    if (!chatgpt) hidden.push(SWITCHES.chatgpt);
+    return OWN.filter(({ id }) => !hidden.includes(id));
+  }, [claude_plan, chatgpt]);
+}
+
 const byKey = new Map(OWN.map((own) => [`${own.kind} ${own.id}`, own]));
 
-const ACTION = "action ";
+const [ACTION, RUNNING] = ["action ", "running "];
 
 /** What belongs to a row of the list. */
-export const ownOf = ({ key }: { key: string }): Own | undefined =>
-  byKey.get(key) ??
-  (key.startsWith(ACTION) ? workOf(key.slice(ACTION.length)) : undefined);
+export function ownOf({ key }: { key: string }): Own | undefined {
+  const own = byKey.get(key);
+  if (own !== undefined) return own;
+  if (key.startsWith(ACTION)) return workOf(key.slice(ACTION.length));
+  return key.startsWith(RUNNING)
+    ? runningOf(key.slice(RUNNING.length))
+    : undefined;
+}
