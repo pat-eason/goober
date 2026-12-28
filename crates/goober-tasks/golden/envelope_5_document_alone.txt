@@ -1,0 +1,10 @@
+This is what the user wants done: a plan document, version 3. People and agents wrote it, and the user checked it and started you with it.
+```
+Export
+
+## Goal
+
+A file that opens.
+```
+
+There is no separate task list.

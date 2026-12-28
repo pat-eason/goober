@@ -28,6 +28,7 @@ use crate::delivery::Follower;
 use crate::workspace::{self, App, id};
 
 pub mod changes;
+mod documents;
 pub mod errand;
 pub mod files;
 pub mod inbox;
@@ -49,6 +50,7 @@ fn engine_process() {
         removal::add_methods(context, registry);
         errand::add_methods(context, registry);
         inbox::add_methods(context, registry);
+        documents::add_methods(context, registry);
         pr::add_methods(context, registry);
     });
 }

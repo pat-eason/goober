@@ -19,6 +19,7 @@ export const preview = (change: Partial<HandoffPreview> = {}) =>
     size: 9,
     limit: 65_536,
     written_out: [],
+    document: null,
     tool: { id: "claude", title: "claude", version: "2.1.0" },
     folder: {
       id: "w",

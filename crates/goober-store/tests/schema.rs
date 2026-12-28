@@ -371,7 +371,8 @@ fn tasks_confirm_migration() {
     // A run has one kickoff, and that has a confirmation that is used, or none.
     let kickoff = |run: &str, confirmation: &str, skipped: u8| {
         format!(
-            "INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, 0, 0, NULL, 1)"
+            "INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, 0, 0, NULL, 1,
+               NULL, NULL)"
         )
     };
     let another = format!(
@@ -410,6 +411,46 @@ fn tasks_confirm_migration() {
         let again = format!("state = {again}, void_code = NULL");
         refused(&db, "a confirmation is used once", &set("c", &again));
     }
+}
+
+/// A run can have been given a plan document of its project, in a version that there
+/// is, and that never changes afterwards.
+#[test]
+fn kickoff_document_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let document = id("document");
+    for (run, project) in [("r", id("project")), ("o", id("folder project"))] {
+        let run = format!(
+            "INSERT INTO coding_run (id, project_id, tool, cwd_content_id, state, created_seq,
+               updated_seq) VALUES ('{run}', {project}, 'x', 'text', 'starting', 1, 1)"
+        );
+        accepted(&db, &run);
+    }
+    let kickoff = |run: &str, of: &str| {
+        format!("INSERT INTO task_kickoff VALUES ('{run}', NULL, 1, 5, 0, 0, NULL, 1, {of})")
+    };
+    let why = "a run is given a version of a document of its project";
+    refused(&db, why, &kickoff("o", &format!("{document}, 3")));
+    refused(&db, why, &kickoff("r", &format!("{document}, 4")));
+    refused(&db, why, &kickoff("r", &format!("{document}, NULL")));
+    refused(&db, why, &kickoff("r", "'nothing', 1"));
+    refused(&db, "CHECK", &kickoff("r", "NULL, 3"));
+    accepted(&db, &kickoff("r", &format!("{document}, 3")));
+    accepted(&db, &kickoff("o", "NULL, NULL"));
+    let given = format!("document_id = {document}, document_version = 1");
+    for (run, set) in [
+        ("r", "document_version = 2"),
+        ("r", "document_id = NULL, document_version = NULL"),
+        ("o", given.as_str()),
+    ] {
+        let sql = format!("UPDATE task_kickoff SET {set} WHERE coding_run_id = '{run}'");
+        refused(&db, "what a run was given never changes", &sql);
+    }
+    accepted(
+        &db,
+        "UPDATE task_kickoff SET started_seq = 5 WHERE coding_run_id = 'r'",
+    );
 }
 
 /// Whose plan a task is in can change, and only within its project. Whose plan
@@ -487,8 +528,9 @@ fn plan_session_schema() {
     accepted(&db, &run("of-none", "NULL"));
     accepted(&db, &run("of-it", &session));
     accepted(&db, &change("state = 'used'"));
-    let kickoff =
-        |run: &str| format!("INSERT INTO task_kickoff VALUES ('{run}', 'c', 0, 1, 0, 0, NULL, 1)");
+    let kickoff = |run: &str| {
+        format!("INSERT INTO task_kickoff VALUES ('{run}', 'c', 0, 1, 0, 0, NULL, 1, NULL, NULL)")
+    };
     let why = "a run starts with a confirmation of its session";
     refused(&db, why, &kickoff("of-second"));
     refused(&db, why, &kickoff("of-none"));
@@ -908,9 +950,10 @@ fn decisions_schema() {
     );
 
     let asked = format!(
-        "INSERT INTO decision_asked VALUES ({}, 'n', 1, 'open', NULL, 1)",
+        "INSERT INTO decision_asked VALUES ({}, 'n', 1, 'open', NULL, 1, 3)",
         id("run")
     );
+    refused("CHECK", &with(&asked, "1, 3)", "1, 0)"));
     refused("CHECK", &with(&asked, "'open'", "'decided'"));
     refused("CHECK", &with(&asked, "'open'", "'dropped'"));
     refused("CHECK", &with(&asked, "NULL", "1"));

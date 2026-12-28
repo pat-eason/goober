@@ -719,9 +719,16 @@ later a program that can run commands gets to read them.
   all the same. A document can't be deleted while an agent replies in the session whose
   plan it is in, because its next request could have the text again. One that was moved to
   another plan during a reply can be deleted while that reply still has its text.
+- **Handing one off.** A coding tool is started with a document only when you have chosen
+  it and have pressed Start below its whole text. No agent, no assistant and no connected
+  tool can choose one, and no document is ever chosen for you. The start is bound to the
+  document, its version, its text, its marks and what was new in it for you. If one of
+  them is different by then, nothing starts. Goober itself says only numbers about it. The
+  title and the text are inside of the block that the tool is told is somebody's text, and
+  can't get out of it. The run keeps which version it was, and no copy.
 - **What it cannot stop.** An agent can write around your words, so that they read
   differently, without touching one of them. The comparison with what you last read shows
-  that. A clean text can still be wrong, or be written by an agent that a page has misled.
+  that, also on the page where you check a build. A clean text can still be wrong, or be written by an agent that a page has misled.
 
 No event and no line in the log has a word of a document in it.
 

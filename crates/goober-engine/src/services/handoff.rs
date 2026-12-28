@@ -35,10 +35,10 @@ use std::sync::{Arc, Mutex};
 use goober_agents::prompt;
 use goober_protocol::agents::CodingRun;
 use goober_protocol::handoff::{
-    BriefSource, ChangedHandoff, DraftHandoff, HandoffConfirmed, HandoffFolder, HandoffNote,
-    HandoffPart, HandoffPlacement, HandoffPreview, HandoffPreviewed, HandoffTasks, HandoffTool,
-    OpenTasks, PreviewHandoff, PriceHandoffDraft, RunningBuild, StartHandoff, StartedBuild,
-    StopHandoffDraft,
+    BriefDocument, BriefSource, ChangedHandoff, DraftHandoff, HandoffConfirmed, HandoffFolder,
+    HandoffNote, HandoffPart, HandoffPlacement, HandoffPreview, HandoffPreviewed, HandoffTasks,
+    HandoffTool, OpenTasks, PreviewHandoff, PriceHandoffDraft, RunningBuild, StartHandoff,
+    StartedBuild, StopHandoffDraft,
 };
 use goober_protocol::message::ErrorBody;
 use goober_protocol::tasks::PlanScope;
@@ -59,14 +59,15 @@ use super::changes::Changes;
 use super::chat::Chat;
 use super::decisions;
 use super::files::find_ready;
+use super::plan_documents::for_build;
 use super::project_workspace::ProjectWorkspaces;
-use super::tasks::{Asks, Tasks, open_tasks, outside};
+use super::tasks::{Asks, KickoffBrief, Tasks, open_tasks, outside};
 use super::terminal::check_size;
 use super::threads::{self, check_open};
 use super::workspace::{Rows, WorkspaceError, versioned};
 use build::{Build, Found, Held, LastEngine, changed, lock};
 use draft::Drafts;
-use facts::{Brief, Outside, Source, ToolFact, Wanted, folder_of};
+use facts::{Brief, Outside, ToolFact, Wanted, folder_of};
 use written_out::written_out;
 
 mod build;
@@ -153,7 +154,14 @@ impl Handoffs {
     ) -> Result<Versioned<HandoffPreviewed>, WorkspaceError> {
         let brief = match params.brief_source {
             None => None,
-            Some(BriefSource::Text(brief)) => Some(brief.text),
+            Some(BriefSource::Text(brief)) => {
+                // One line break is one line break, whoever has typed it. What is
+                // stored is what is sent.
+                let text = brief.text.replace("\r\n", "\n");
+                let is_blank = text.trim().is_empty();
+                (!is_blank).then_some(AskedBrief::Text(text))
+            }
+            Some(BriefSource::Document(it)) => Some(AskedBrief::Document(it)),
             Some(BriefSource::Unknown) => {
                 return Err(refused(
                     "brief_source_unknown",
@@ -161,10 +169,6 @@ impl Handoffs {
                 ));
             }
         };
-        // One line break is one line break, whoever has typed it. What is stored
-        // is what is sent.
-        let brief = brief.map(|it| it.replace("\r\n", "\n"));
-        let brief = brief.filter(|it| !it.trim().is_empty());
         if params.placement != HandoffPlacement::Project {
             return Err(refused(
                 "placement_not_available",
@@ -172,10 +176,6 @@ impl Handoffs {
             ));
         }
         let leave_out: BTreeSet<_> = params.leave_out_decisions.into_iter().collect();
-        let brief = brief.map(|text| Brief {
-            source: Source::Text,
-            text,
-        });
 
         // What only needs the database comes first, before a shell is started for
         // nothing.
@@ -232,11 +232,15 @@ impl Handoffs {
                 branch: branch.as_deref(),
             };
             check_open(r, &wanted.place())?;
-            let facts = facts::read(r, &wanted, &kickoffs, outside_of_it)?.facts;
+            let read = facts::read(r, &wanted, &kickoffs, outside_of_it)?;
+            let (facts, document) = (read.facts, read.document);
             // Something has changed while the tool was looked for.
             same(Kind::Handoff, &facts.tool, &tool)?;
             let there = facts.folder.as_ref();
             same(Kind::Handoff, &there.map(|it| &it.id), &Some(&folder))?;
+            if facts.brief_source.is_none() && wanted.brief.is_some() {
+                return Err(changed(&[HandoffPart::Document]));
+            }
             let decisions = facts.decisions.clone();
             let decisions = decisions.ok_or_else(|| changed(&[HandoffPart::Decisions]))?;
             let tasks = facts.tasks.clone().zip(facts.text.clone());
@@ -244,7 +248,8 @@ impl Handoffs {
 
             let session = wanted.session.to_string();
             let scope = PlanScope::Session(session.clone());
-            let brief = wanted.brief.as_ref().map(|it| &*it.text);
+            let brief = wanted.brief(document.as_ref());
+            let written_out = written_out(&text, &typed(brief), guard);
             let mut expires_in = LIFE;
             if let Asks::Confirmed(id) = &wanted.asks {
                 expires_in = expires_in.min(previews.time_left(id).unwrap_or_default());
@@ -258,8 +263,9 @@ impl Handoffs {
                 thread_id: wanted.thread.as_ref().map(Id::to_string),
                 size: number(text.len()),
                 limit: number(LONGEST),
-                written_out: written_out(&text, brief, guard),
+                written_out,
                 text,
+                document: document.map(|it| it.changes),
                 tool: HandoffTool {
                     id: tool.name,
                     title: before.tool.title().to_owned(),
@@ -365,7 +371,11 @@ impl Handoffs {
         let start = StartRun {
             project: project.clone(),
             session: Some(wanted.session.to_string()),
-            brief: wanted.brief.as_ref().map(|it| it.text.clone()),
+            brief: match &wanted.brief {
+                Some(Brief::Text(text)) => Some(text.clone()),
+                // The run says which one it was. There is no second copy of it.
+                Some(Brief::Document { .. }) | None => None,
+            },
             tool: Some(facts.tool.name.clone()),
             folder: Some(path.clone()),
             errand: Some(Box::new(Build {
@@ -433,9 +443,43 @@ struct Asked {
     repository: Option<String>,
     tool: Option<String>,
     tasks: HandoffTasks,
-    brief: Option<Brief>,
+    brief: Option<AskedBrief>,
     leave_out: BTreeSet<String>,
     placement: HandoffPlacement,
+}
+
+enum AskedBrief {
+    Text(String),
+    Document(BriefDocument),
+}
+
+/// What somebody wrote themselves of the brief, for [`written_out`].
+fn typed(brief: Option<KickoffBrief<'_>>) -> Vec<&str> {
+    match brief {
+        Some(KickoffBrief::Text(text)) => vec![text],
+        Some(KickoffBrief::Document { title, text, .. }) => vec![title, text],
+        None => Vec::new(),
+    }
+}
+
+/// The version of a document that is shown now: the newest one, or none if the user
+/// was looking at another.
+fn document_of(
+    db: &impl Rows,
+    session: &Id,
+    asked: &BriefDocument,
+) -> Result<Brief, WorkspaceError> {
+    let now = for_build(db, session, &asked.id)?;
+    if asked.version.is_some_and(|it| it != now.version) {
+        return Err(refused(
+            "document_changed",
+            "nothing is shown: there is a newer version of this document, so read it again",
+        ));
+    }
+    Ok(Brief::Document {
+        id: Id::parse(&asked.id)?,
+        version: now.version,
+    })
 }
 
 type Open = Vec<goober_protocol::handoff::HandoffTask>;
@@ -477,6 +521,11 @@ impl Asked {
                 "there is nothing to build yet; write what you want, or confirm the tasks",
             ));
         }
+        let brief = match self.brief {
+            Some(AskedBrief::Text(text)) => Some(Brief::Text(text)),
+            Some(AskedBrief::Document(it)) => Some(document_of(db, &session, &it)?),
+            None => None,
+        };
         let decisions = decisions::given(db, &session)?;
         let wanted = Wanted {
             project,
@@ -484,7 +533,7 @@ impl Asked {
             thread,
             repository: self.repository,
             tool: self.tool,
-            brief: self.brief,
+            brief,
             asks,
             decisions,
             leave_out: self.leave_out,

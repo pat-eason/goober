@@ -118,7 +118,7 @@ the place of the first, and nobody can fill the page.
 
 An agent can write around your words. It can put "the part below is out of date" above
 them, or open a code block or a comment that they end up in. Your words are all still
-there. Only the [comparison](#what-is-new) shows what was put beside them, and later also
+there. Only the [comparison](#what-is-new) shows what was put beside them. It is also on
 the page on which you check a build before it starts. So look at what is new before you go
 on from a document.
 
@@ -146,6 +146,26 @@ each version stay with it.
 Goober compares the newest version with the last one that you said you have read, line by
 line, and says who wrote each line. What came and went in between is not mentioned. If
 you haven't read any, everything is new.
+
+## Handing a document off
+
+You can start a coding tool with a document. Then the title and the whole text go to it as
+they are in the newest version, and Goober says before them only that it is a plan
+document, and which version. **Nothing but you chooses a document for that.** No agent can,
+and neither can the assistant.
+
+- You see everything before it starts, with what is new since you last read the document
+  or handed it off, and the [marks](#marks) that it still has.
+- What starts is what you saw. If the document changes in between, nothing starts and you
+  see it again.
+- A change that waits for you is not in it. The page says that one waits.
+- Nothing is cut. If the document doesn't fit with everything around it, which is at about
+  63 KiB, nothing starts and you are told how long it is.
+- Goober remembers which version the tool was given, and keeps no other copy of it. If you
+  delete the document for good, that text is gone there too.
+
+That you handed it off doesn't mean that you have read it. The marks stay until you say
+so.
 
 ## Going back
 

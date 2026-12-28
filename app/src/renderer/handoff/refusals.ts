@@ -88,6 +88,13 @@ const WAYS: Readonly<Record<string, Way>> = {
 const HERE: Readonly<Record<string, string>> = {
   handoff_too_large:
     "This is more than a coding tool can be started with. There is room for about 63 KB, so make the text shorter.",
+  document_too_large:
+    "With the plan document this is more than a coding tool can be started with. There is room for about 63 KB, and Goober never leaves out a part of it by itself.",
+  document_empty: "There is nothing in this plan document yet.",
+  document_archived:
+    "This plan document is in the archive, so nothing can be handed off with it.",
+  document_moved:
+    "This plan document is in another plan by now, so it can't be handed off from here.",
   folder_not_found: "The folder of this project isn't where it was.",
   folder_not_a_folder:
     "There is a file where the folder of this project should be.",

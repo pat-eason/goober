@@ -2489,8 +2489,12 @@ With the `confirmation_id` a build is started: see [Handoff](#handoff).
 
 `tasks.of_run` has what a run was started with. `kickoff` is null for one that was
 not started from the list. `start` is `unknown` when the engine ended at the moment
-of the start. `left_out` is how many open tasks the user started without. `text` is null
-when it cannot be told to the letter.
+of the start. `left_out` is how many open tasks the user started without. `text` is all
+that the tool was given, to the letter: with the fixed first line, and with the decisions
+as they were then. What was deleted since is a placeholder in it, and `purged` says so. It
+is null when nobody can say how it was, for example for a run of an earlier Goober with
+several decisions. Say that then, and don't show what is left. `document` is the plan
+document that was the brief, with its version. The run has no copy of what it said.
 
 | Event | About | When |
 |---|---|---|
@@ -3427,9 +3431,15 @@ again after a new connection. The text is in none of them: only who asked for it
 
 ### The preview
 
-A brief is enough. It goes with `brief_source`, as `{"kind": "text", "text": …}`, and it
-makes no difference whether the user typed it or picked a message. More kinds can come
-later, so an engine answers `brief_source_unknown` to one that it does not know.
+A brief is enough. It goes with `brief_source`:
+
+| `brief_source` | For |
+|---|---|
+| `{"kind": "text", "text": …}` | Words. It makes no difference whether the user typed them or picked a message |
+| `{"kind": "document", "id": …}` | A [plan document](#plan-documents) in the plan of this session, with its title and all of its text. Add `version` to say which one is on the screen: if there is a newer one, the answer is `document_changed` |
+
+Send a document only when the user has chosen it. More kinds can come later, so an engine
+answers `brief_source_unknown` to one that it does not know.
 
 `tasks` cannot be left out, because a build never leaves out open tasks without somebody
 having said so:
@@ -3453,6 +3463,13 @@ The answer has an `outcome`:
 one say that nobody could have seen it, and for a `tool_command` that this coding tool would
 take it for something to do. Show it when the list is not empty.
 
+`document` is null, or the plan document that is the brief. It is like the answer of
+`docs.changes`, but compares with the last version that the user said they have read, **or
+has handed off**, whichever is newer. With `since` null there is none, so say that they
+have not marked it as read. Being on the screen does not count. Show these changes, and
+the `marks` that the document still has, before the user can start. A change that is
+`waiting` is not in the text. Say so, so that nobody thinks that it is.
+
 `running` is the build that works in this folder now. While it does, `handoff.confirm`
 starts none. `placements` says where another one can work meanwhile, and is empty when it
 has to wait.
@@ -3474,7 +3491,7 @@ and with the engine. `expires_in_ms` says when. The answer has an `outcome`:
 | `outcome` | What it means |
 |---|---|
 | `started` | The program runs, with exactly the `text` of the preview. `decisions_since` are decisions that came into the plan after the preview. The build was not told of them, so name them |
-| `changed` | Nothing was started. `what` says what is different from the preview: `tasks`, `decisions`, `thread`, `tool`, `folder` or `branch`. It can be empty when nobody can say. Show another preview |
+| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `thread`, `tool`, `folder` or `branch`. It can be empty when nobody can say. Show another preview |
 | `build_in_progress` | Nothing was started, because `run` works in this folder |
 
 The `code` of `changed` is `tasks_changed` when it is the tasks and nothing else, and they
@@ -3482,7 +3499,10 @@ have to be confirmed again. Otherwise it is `preview_stale`.
 
 Everything is compared again in the transaction that stores the run. The tool, its version
 and the branch are looked at right before that. A change of a decision that was shown takes
-the preview back, also when it was left out. One that is new does not.
+the preview back, also when it was left out. One that is new does not. A document takes it
+back when it has another version, is in the archive, in another plan or deleted, and also
+when something else is new in it or its marks are others, because the user has read it or
+handed it off meanwhile. A change that waits in it does not.
 
 The run is a [coding run](#coding-runs) like any other. `tasks.of_run` and
 `decisions.of_run` say what it was started with, each with a `start`: `started`, or
@@ -3503,6 +3523,11 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `price_changed` | The draft can cost more than the user was shown, something else would pay for it, or the agent has another model |
 | `handoff_empty` | There is neither a brief nor a confirmed task |
 | `handoff_too_large` | With everything written out it is longer than `limit` |
+| `document_too_large` | The same, when the brief is a document. Nothing of it is ever cut. The message says how long both are |
+| `document_empty` | There is nothing in the document yet |
+| `document_changed` | There is a newer version than the one in `version` |
+| `document_not_found`, `document_archived` | As for [plan documents](#plan-documents) |
+| `document_moved` | The document is not in the plan of this session |
 | `placement_not_available` | This engine starts builds in the project's own folder only |
 | `session_not_found`, `session_not_open`, `project_closed` | |
 | `thread_not_found`, `thread_parked`, `thread_closed` | About `thread_id` |

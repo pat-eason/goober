@@ -68,7 +68,7 @@ fn handoff_draft_inputs() {
     with_agent(&mut desk);
     let session = desk.session.clone();
     let here = from(&session, None);
-    let all: [Canary; 9] = std::array::from_fn(|_| Canary::new());
+    let all: [Canary; 11] = std::array::from_fn(|_| Canary::new());
     let [
         said,
         answered,
@@ -79,9 +79,11 @@ fn handoff_draft_inputs() {
         question,
         tool,
         card,
+        title,
+        document,
     ] = &all;
     let known = [said, answered, inside];
-    let unknown = [name, file, task, question, tool, card];
+    let unknown = [name, file, task, question, tool, card, title, document];
     let named = desk.folder.join(format!("{}.md", name.0));
     for path in [
         named,
@@ -94,6 +96,11 @@ fn handoff_draft_inputs() {
     desk.ask(&format!("Why {}?", question.0), &["This", "That"]);
 
     let app = desk.app();
+    // The agent may read the plan documents, so a reply is given a list of them.
+    let agent = app.query("SELECT id FROM agent")[0][0].clone();
+    app.run("agent.set_plan_documents", json!({"id": agent, "on": true}));
+    let plan = json!({"session_id": session, "title": title.0, "text": document.0});
+    app.value("docs.create", plan);
     let ask_for = format!("Look at README.md and {}", said.0);
     let main = app.talk(&session, None, &ask_for, &[&answered.0]);
     let thread = app.fork(&session, None, &main[1]);
@@ -120,7 +127,9 @@ fn handoff_draft_inputs() {
     let app = desk.app();
     app.talk(&session, None, "Good.", &["Good."]);
     let reply = last_request(app)["blocks"].to_string();
-    assert!(tool.is_in(reply.as_bytes()) && card.is_in(reply.as_bytes()));
+    for looked_at in [tool, card, title] {
+        assert!(looked_at.is_in(reply.as_bytes()), "{reply}");
+    }
     let shown = offer(app, &here);
     let done = draft(app, &here, BRIEF);
     for counts in [&shown, &done] {

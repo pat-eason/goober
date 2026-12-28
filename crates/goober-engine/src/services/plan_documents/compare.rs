@@ -8,16 +8,18 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use goober_protocol::plan_documents::{
-    PlanDocumentChange, PlanDocumentChanges, PlanDocumentPart, PlanDocumentPassage,
+    PlanDocument, PlanDocumentChange, PlanDocumentChanges, PlanDocumentPart, PlanDocumentPassage,
 };
 use goober_protocol::workspace::{ById, StoredText, Versioned};
 
 use super::lines::{in_both, lines, says};
-use super::rows::{check_may_read, find, no_version, parse, passages, stored, title_for_others};
+use super::rows::{
+    Stored, check_may_read, find, no_version, parse, passages, stored, title_for_others,
+};
 use super::who::{Caller, Who};
 use super::words::{for_others, written_out};
 use super::{DocumentError, PlanDocuments, fault};
-use crate::services::workspace::versioned;
+use crate::services::workspace::{Rows, versioned};
 
 /// Lines of the older text, and what is there instead. One of the two can be
 /// empty, and then it says where that is.
@@ -125,6 +127,51 @@ fn number(it: usize) -> u32 {
     u32::try_from(it).unwrap_or(u32::MAX)
 }
 
+/// What is different in the newest version from the version `since`. Without that one
+/// all of it is new.
+pub(super) fn changes_since(
+    db: &impl Rows,
+    mut document: PlanDocument,
+    newest: &Stored,
+    since: Option<u32>,
+    for_app: bool,
+) -> Result<PlanDocumentChanges, DocumentError> {
+    let id = parse(&document.id)?;
+    let before = since.map(|it| stored(db, &id, it)?.ok_or_else(no_version));
+    let before = before.transpose()?;
+    let is = shows(&newest.text, for_app);
+    let is = Side::new(&newest.text, &is, passages(db, &id, document.version)?)?;
+    let text = before.as_ref().map_or("", |it| &it.text);
+    let was = shows(text, for_app);
+    let of_it = since.map_or(Ok(Vec::new()), |it| passages(db, &id, it))?;
+    let was = Side::new(text, &was, of_it)?;
+    let differs = compare(&was.says, &is.says);
+    let count = |of: fn(&Differs) -> usize| number(differs.iter().map(of).sum());
+    let title_before = before.as_ref().map(|it| &it.title_text);
+    let mut title_before = title_before
+        .filter(|it| **it != newest.title_text)
+        .map(|it| StoredText::Text(it.clone()));
+    if !for_app {
+        title_for_others(&mut document.title);
+        title_before.iter_mut().for_each(title_for_others);
+    }
+    Ok(PlanDocumentChanges {
+        since,
+        title_before,
+        lines_gone: count(|it| it.was.len()),
+        lines_new: count(|it| it.is.len()),
+        changes: differs
+            .iter()
+            .map(|it| PlanDocumentChange {
+                after_line: number(it.is.start),
+                gone: was.parts(&it.was),
+                new: is.parts(&it.is),
+            })
+            .collect(),
+        document,
+    })
+}
+
 impl PlanDocuments {
     /// What is different in the newest version from the one that the user has read.
     pub async fn changes(
@@ -151,50 +198,13 @@ impl PlanDocuments {
     ) -> Result<Versioned<PlanDocumentChanges>, DocumentError> {
         let id = parse(&params.id)?;
         self.read(move |r| {
-            let mut document = find(r, &id)?;
+            let document = find(r, &id)?;
             check_may_read(r, who.as_ref(), &document)?;
             let newest = stored(r, &id, document.version)?.ok_or_else(no_version)?;
             let since = document.read;
-            let read = since.map(|it| stored(r, &id, it)?.ok_or_else(no_version));
-            let read = read.transpose()?;
             let for_app = who.is_none();
-            let is = shows(&newest.text, for_app);
-            let is = Side::new(&newest.text, &is, passages(r, &id, document.version)?)?;
-            let text = read.as_ref().map_or("", |it| &it.text);
-            let was = shows(text, for_app);
-            let was = Side::new(
-                text,
-                &was,
-                since.map_or(Ok(Vec::new()), |it| passages(r, &id, it))?,
-            )?;
-            let differs = compare(&was.says, &is.says);
-            let count = |of: fn(&Differs) -> usize| number(differs.iter().map(of).sum());
-            let title_before = read.as_ref().map(|it| &it.title_text);
-            let mut title_before = title_before
-                .filter(|it| **it != newest.title_text)
-                .map(|it| StoredText::Text(it.clone()));
-            if !for_app {
-                title_for_others(&mut document.title);
-                title_before.iter_mut().for_each(title_for_others);
-            }
-            versioned(
-                r,
-                PlanDocumentChanges {
-                    since,
-                    title_before,
-                    lines_gone: count(|it| it.was.len()),
-                    lines_new: count(|it| it.is.len()),
-                    changes: differs
-                        .iter()
-                        .map(|it| PlanDocumentChange {
-                            after_line: number(it.is.start),
-                            gone: was.parts(&it.was),
-                            new: is.parts(&it.is),
-                        })
-                        .collect(),
-                    document,
-                },
-            )
+            let changes = changes_since(r, document, &newest, since, for_app)?;
+            versioned(r, changes)
         })
         .await
     }

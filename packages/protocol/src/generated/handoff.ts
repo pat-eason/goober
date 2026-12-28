@@ -3,19 +3,32 @@ import type { CodingRun } from "./agents.js";
 import type { Cost, ProviderProblem } from "./chat.js";
 import type { UsageCredits } from "./claude_plan.js";
 import type { HandoffDecisions } from "./decisions.js";
-import type { PlanDocumentMarks } from "./plan_documents.js";
+import type {
+  PlanDocumentChanges,
+  PlanDocumentMarks,
+} from "./plan_documents.js";
 import type { SetupFailure } from "./project_workspace.js";
 import type { OutsideScope } from "./tasks.js";
 import type { StoredText } from "./workspace.js";
 
+export type BriefDocument = {
+  id: string;
+  /**
+   * The version that the user looks at. An older one than the newest is
+   * `document_changed`. Left out, it is the newest, and the preview says which
+   * that was. Either way only that version can be started.
+   */
+  version?: number;
+};
+
 /**
  * Where a brief comes from.
  *
- * More kinds can be added beside this one, such as a document by its id and
- * version. An engine that does not know a kind answers `brief_source_unknown` and
- * starts nothing.
+ * More kinds can be added beside these. An engine that does not know a kind answers
+ * `brief_source_unknown` and starts nothing.
  */
-export type BriefSource = { kind: "text" } & BriefText;
+export type BriefSource =
+  ({ kind: "text" } & BriefText) | ({ kind: "document" } & BriefDocument);
 
 export type BriefText = { text: string };
 
@@ -251,6 +264,7 @@ export type HandoffNote = {
  * A part of what the user was shown.
  */
 export type HandoffPart =
+  | "document"
   | "tasks"
   | "decisions"
   | "thread"
@@ -298,6 +312,14 @@ export type HandoffPreview = {
    * when all is as it was written.
    */
   written_out: Array<WrittenOut>;
+  /**
+   * The plan document that is the brief, in the version that the text has, and what
+   * is different in it from the last version that the user said they have read or
+   * has handed off, whichever is newer. That one is `since`, and it is null when
+   * there is none. Then the whole text is new. The marks go by what the user has
+   * read, and `waiting` changes are not in the text. Null for any other brief.
+   */
+  document: PlanDocumentChanges | null;
   tool: HandoffTool;
   /**
    * The project's folder. With `separate`, the one that the build's folder is
