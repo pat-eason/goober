@@ -280,7 +280,12 @@ const SOURCES: [Source; 10] = [
     },
     Source {
         table: "review_send",
+        // A note was sent without any comment.
         of_project: "
+            SELECT id FROM review_send
+            WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)
+              OR build_worktree_id IN (SELECT id FROM build_worktree WHERE project_id = ?1)
+            UNION
             SELECT send_id FROM review_send_comment WHERE comment_id IN (
               SELECT id FROM review_comment
               WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)

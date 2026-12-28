@@ -23,6 +23,7 @@ use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
 use providers_litellm::LiteLlmSettings;
+use review::Reviews;
 use search::Search;
 use settings::Settings;
 use tasks::Tasks;
@@ -53,6 +54,7 @@ pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
 pub mod providers_litellm;
+pub mod review;
 pub mod search;
 pub mod settings;
 pub mod tasks;
@@ -95,6 +97,7 @@ pub struct Context {
     pub inbox: Inbox,
     pub plan_documents: PlanDocuments,
     pub pr_statuses: PrStatuses,
+    pub reviews: Reviews,
     pub work_overviews: WorkOverviews,
 }
 
@@ -177,7 +180,9 @@ impl Context {
             changes.clone(),
             project_workspaces.clone(),
         );
+        let reviews = Reviews::new(database.clone(), files.clone(), changes.clone());
         Self {
+            reviews,
             work_overviews,
             pr_statuses,
             decisions,
@@ -236,6 +241,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     files::register(&mut registry, &context.files);
     editors::register(&mut registry, &context.editors);
     changes::register(&mut registry, &context.changes);
+    review::register(&mut registry, &context.reviews);
     work_layout::register(&mut registry, context);
     inbox::register(&mut registry, context);
     pr_status::register(&mut registry, &context.pr_statuses);
