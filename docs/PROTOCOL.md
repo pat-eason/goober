@@ -2183,6 +2183,7 @@ task.
 | `decisions.past` | `ListPastDecisions` | `Page<Decision>` |
 | `decisions.get` | `ById` | `Versioned<Decision>` |
 | `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
+| `decisions.reply_price` | `PriceReply` | `Versioned<ReplyPrice>` |
 | `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
 | `decisions.add` | `AddDecision` | `Versioned<Decision>` |
 | `decisions.edit` | `EditDecision` | `Versioned<Decision>` |
@@ -2248,7 +2249,9 @@ that, it is taken back with `message.purged` and there is another one, or none. 
 
 Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
 money like any reply. Make that a choice of its own that is off, and say what it can
-cost. If this agent cannot reply there, nothing is done and nothing is decided.
+cost. `decisions.reply_price` has the most that all requests of that reply come to, for
+whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
+is spent. If this agent cannot reply there, nothing is done and nothing is decided.
 
 **The message** has the kind `decision` and the author `system`. Draw it as Goober's
 and never as the user's. Its `body` is what the agents are told, to the letter.

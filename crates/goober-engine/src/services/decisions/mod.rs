@@ -27,13 +27,14 @@
 //! what one says, `answer` has the commands with which the user decides, `change`
 //! those for later, and `own` what they write themselves. `tell` says what the
 //! agents have to know after each of these, and `handoff` what a build is told.
-//! `setting` turns the asking on and off, `follow` says what happens to decisions
+//! `reply_price` says what it costs when an agent goes on with an answer. `setting`
+//! turns the asking on and off, `follow` says what happens to decisions
 //! when the conversation they came from is let go or deleted, `outside` is for
 //! those who act for the user or are connected to Goober, and `words` is what
 //! Goober says about a message that asked something.
 
 use goober_protocol::decisions::{
-    AnswerDecision, ListDecisionBlocks, ListDecisions, ListPastDecisions, MoveDecision,
+    AnswerDecision, ListDecisionBlocks, ListDecisions, ListPastDecisions, MoveDecision, PriceReply,
     SetDecisionsSuggest,
 };
 use goober_protocol::decisions_change::{AddDecision, ChangeDecision, EditDecision, ShownDecision};
@@ -55,6 +56,7 @@ mod handoff;
 mod outside;
 mod own;
 mod raise;
+mod reply_price;
 mod rows;
 mod setting;
 mod tell;
@@ -267,6 +269,7 @@ pub(super) fn register(registry: &mut Registry, decisions: &Decisions) {
     on.add("decisions.get", |it, _, p: ById| async move { it.decision(p.id).await });
     on.add("decisions.blocks", |it, _, p: ListDecisionBlocks| async move { it.blocks(p).await });
     on.add("decisions.for_handoff", |it, _, p: ById| async move { it.for_handoff(p.id).await });
+    on.add("decisions.reply_price", |it, _, p: PriceReply| async move { it.reply_price(p).await });
     on.add("decisions.of_run", |it, _, p: ById| async move { it.of_run(p.id).await });
 
     on.add("decisions.answer", |it, app, p: AnswerDecision| async move { it.answer(&app, p).await });
