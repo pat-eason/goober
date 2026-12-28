@@ -563,14 +563,16 @@ pub(super) fn turns(db: &impl Rows, id: &str) -> Result<Turns, StoreError> {
 /// Whether nothing was said yet in the conversation that a run is in. False when
 /// nobody can say, such as for one that an older engine has looked after.
 ///
-/// The report of a turn's beginning can get lost, so its end counts as well.
+/// The report of a turn's beginning can get lost, so its end counts as well, and so does
+/// a question of the tool. To take a conversation for an empty one is the worse mistake
+/// of the two: the user's own would be left behind, and nothing would say so.
 pub(super) fn is_empty(db: &impl Rows, id: &str) -> Result<bool, StoreError> {
     let sql = "
         SELECT json_extract(e.payload, '$.data.empty') AND NOT EXISTS (
           SELECT 1 FROM events AS said WHERE said.entity_type = 'coding_run'
             AND said.entity_id = e.entity_id AND said.seq > e.seq
             AND said.kind IN ('coding_run.working', 'coding_run.working_background',
-              'coding_run.done', 'coding_run.errored'))
+              'coding_run.needs_you', 'coding_run.done', 'coding_run.errored'))
         FROM events AS e WHERE e.entity_type = 'coding_run' AND e.entity_id = ?1
           AND json_extract(e.payload, '$.data.empty') IS NOT NULL
         ORDER BY e.seq DESC LIMIT 1";

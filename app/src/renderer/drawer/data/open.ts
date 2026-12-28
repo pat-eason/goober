@@ -13,7 +13,7 @@ import {
   lookAtChanges,
   lookAtMarks,
 } from "./changes.ts";
-import { Look, type Seen, Turns } from "./look.ts";
+import { BACK, Look, type Seen, Turns } from "./look.ts";
 import { FolderWatch } from "./watching.ts";
 
 /** From one session to the next the same folder can stay on display. */
@@ -92,8 +92,8 @@ export class OpenFolder {
     for (const look of this.#looks()) look.refresh();
   }
 
-  makeSure(age: number): void {
-    for (const look of this.#looks()) look.makeSure(age);
+  makeSure(age: number, rarely?: number): void {
+    for (const look of this.#looks()) look.makeSure(age, rarely);
   }
 
   *#looks(): Iterable<CanBeOld> {
@@ -118,16 +118,16 @@ const leaving = new Set<Promise<void>>();
  * Only for a window that somebody can see. It can be beside the one that they
  * work in, or on another screen.
  */
-function makeSure(age: number): void {
+function makeSure(age: number, rarely?: number): void {
   if (document.visibilityState !== "visible") return;
   for (const { folder, holders } of all.values())
-    if (holders > 0) folder.makeSure(age);
+    if (holders > 0) folder.makeSure(age, rarely);
 }
 for (const [target, back] of [
   [window, "focus"],
   [document, "visibilitychange"],
 ] as const)
-  target.addEventListener(back, () => makeSure(SOON_MS));
+  target.addEventListener(back, () => makeSure(SOON_MS, BACK));
 let ticking: ReturnType<typeof setInterval> | undefined;
 
 function letGo(held: Held): void {

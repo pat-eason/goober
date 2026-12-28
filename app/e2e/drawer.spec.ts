@@ -237,6 +237,12 @@ test("drawer_narrow_overlay: it lies over the tabs, and nothing below it moves",
   await expect(desk.inUse).toHaveCount(1);
   expect(JSON.stringify(await desk.stored())).toBe(before);
 
+  // The button that has opened it closes it as well.
+  await buttonOf(page).click();
+  await expect(drawer).toBeVisible();
+  await buttonOf(page).click();
+  await expect(drawer).toHaveCount(0);
+
   // Whoever goes on beside it sees everything again.
   await buttonOf(page).click();
   await expect(drawer).toBeVisible();

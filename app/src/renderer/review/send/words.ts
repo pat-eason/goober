@@ -114,6 +114,8 @@ export const LOOK = {
   inThread: (who: string) => `${who}, new thread in this session`,
   /** What the tab of a conversation says, if that is more than the tool. */
   titled: (title: string) => `“${title}”`,
+  goesTo: (who: string, title: string | undefined) =>
+    `To ${who}${title === undefined ? "" : `, “${title}”`}`,
   /** `when` is a time, such as "2:46 pm". */
   goOn: (when: string) => `last used ${when}`,
   runs: (when: string) => `started ${when}`,

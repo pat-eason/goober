@@ -3268,8 +3268,8 @@ conversation with messages, and ends with `No conversation found with session ID
 there is none. A text for it would be lost. So a run that was opened and never asked
 anything, or that was emptied with `/clear` since its last message, begins a new
 conversation with `--session-id`, in the same run. Whether something was said is known
-from its reports: of a `SessionStart` with `startup` or `clear`, and of a turn since
-then. For a run that an engine from before this has looked after, nobody knows, and it
+from its reports: of a `SessionStart` with `startup` or `clear`, and of anything of a
+turn since then: its beginning, its end or a question to the user. For a run that an engine from before this has looked after, nobody knows, and it
 goes on with `--resume`. All of this is from Claude Code's documentation. No test starts
 the real one, and the stand-in in the tests refuses such an id.
 
@@ -3377,7 +3377,9 @@ day, in dollars or in requests to a plan, and nobody is asked about it.
 
 **What it is made from.** What people and agents have said in this conversation and what
 came back from threads: with `thread_id` that of the thread, with what it began with.
-`messages` says how many that is. No file is in it and no list of tasks. The agent is not
+`messages` says how many that is. Comments on a change that were sent to an agent are such
+messages, with the lines that they are about. Nothing else of a file is in it, and no list
+of tasks. The agent is not
 given the decisions of the plan either, because Goober puts those below the brief itself,
 as they are when the build starts. But when the user decides something, Goober tells the
 agents in the conversation, and that is a part of it. So a brief can repeat an answer that

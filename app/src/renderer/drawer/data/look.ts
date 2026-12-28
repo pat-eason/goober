@@ -17,6 +17,11 @@ const SLOW = 1_000;
 const PAUSE = [100, 5_000] as const;
 /** Making sure takes no more of the time than one part in this many. */
 const RARELY = 20;
+/**
+ * The same for somebody who has just come back and wants to see how it is. A busy
+ * machine is slow to answer, and it is also the one that loses changes.
+ */
+export const BACK = 2;
 /** Seconds before each time that an answer is asked for again to be complete. */
 const LATER = [2, 4, 8, 16, 30];
 
@@ -129,11 +134,11 @@ export class Look<T> {
    * at it sees nothing of this unless there is something new. A file that is gone
    * can be back, and what failed can work again, and that gets lost as well.
    */
-  makeSure(age: number): void {
+  makeSure(age: number, rarely = RARELY): void {
     if (this.#listeners.size === 0 || this.#isAsking) return;
     // It is going to be asked, for a change or because something was left open.
     if (this.#old !== undefined || this.#isUnfinished()) return;
-    const rest = Math.max(age, this.#took.all * RARELY);
+    const rest = Math.max(age, this.#took.all * rarely);
     if (performance.now() - this.#ended >= rest) void this.#look(true);
   }
 

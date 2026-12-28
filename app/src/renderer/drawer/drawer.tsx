@@ -228,9 +228,13 @@ export function WithDrawer({
   useKeys({ drawer: toggle, find_in_files: find }, false);
   const isOnPullRequest = isOpen && drawer?.part === "pull_request";
 
-  /** Whoever goes on beside one that lies over it wants to see it all. */
+  /**
+   * Whoever goes on beside one that lies over it wants to see it all. React tells of
+   * the buttons in the top bar as well, and those open and close it themselves.
+   */
   const leave = ({ target }: { target: EventTarget }) => {
-    if (isOver && isOpen && !panel.current?.contains(target as Node))
+    const isAt = (it: HTMLElement | null) => it?.contains(target as Node);
+    if (isOver && isOpen && isAt(row.current) && !isAt(panel.current))
       setOpenOver(false);
   };
 
