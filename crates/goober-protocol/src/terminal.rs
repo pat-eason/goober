@@ -118,7 +118,7 @@ pub struct TerminalScreen {
     /// Null when it says nothing, and for every other program. It is one line of
     /// at most [`TerminalLimits::TITLE`] characters, and signs that are not seen
     /// are written out. The program can say anything, so it is text to be shown
-    /// and nothing else. No event, log or database has it: `terminal.titled` tells
+    /// and nothing else. No event and no log has it, and the last one stays with its run: `terminal.titled` tells
     /// that it is another one.
     pub title: Option<String>,
 }

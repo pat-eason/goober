@@ -833,7 +833,7 @@ const rowBox = ({ x, y, width }: Rect) => ({
 function TipLine({ each: { mark, facts } }: { each: DrawnTab }) {
   const text =
     sentenceOn(mark) ?? (facts.over ? `It ${endedWords(facts)}.` : undefined);
-  const lines = [facts.given && saidBy(facts.given.by), text];
+  const lines = [facts.given && saidBy(facts.given), text];
   return lines
     .filter((line) => line !== undefined)
     .map((line) => (

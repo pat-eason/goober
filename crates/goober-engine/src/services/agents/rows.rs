@@ -41,11 +41,12 @@ const RUN: &str = "
     SELECT r.id, r.project_id, r.session_id, r.tool, c.body, r.state,
       (SELECT t.id FROM terminal AS t WHERE t.coding_run_id = r.id
        ORDER BY t.created_seq DESC LIMIT 1),
-      r.tool_session_id, made.ts, changed.ts, r.created_seq, r.tool_session_changed
+      r.tool_session_id, made.ts, changed.ts, r.created_seq, r.tool_session_changed, said.body
     FROM coding_run AS r
       JOIN events AS made ON made.seq = r.created_seq
       JOIN events AS changed ON changed.seq = r.updated_seq
-      LEFT JOIN content AS c ON c.id = r.cwd_content_id";
+      LEFT JOIN content AS c ON c.id = r.cwd_content_id
+      LEFT JOIN content AS said ON said.id = r.title_content_id";
 
 /// A run, and the conversation it can go on with.
 pub(super) struct Found {
@@ -70,6 +71,7 @@ fn found(row: &Row<'_>) -> rusqlite::Result<Found> {
             session_changed: row.get::<_, Option<i64>>(11)?.is_some(),
             created_at: row.get(8)?,
             changed_at: row.get(9)?,
+            last_title: row.get(12)?,
             live: None,
         },
         session,
@@ -433,6 +435,54 @@ pub(super) fn change(
     Ok(true)
 }
 
+/// Keep what the tool of a run said last, in the place of what it said before,
+/// which is gone then. The state of the run stays, and so does the time of it.
+///
+/// Not when its session or project was purged after the event `heard`, the last one
+/// before the tool said it: then it is something that the user has deleted.
+pub(super) fn keep_title(
+    tx: &mut WriteTx<'_>,
+    id: &Id,
+    title: &str,
+    heard: i64,
+) -> Result<(), WorkspaceError> {
+    let before = tx.one(
+        "SELECT r.title_content_id, c.body FROM coding_run AS r
+           LEFT JOIN content AS c ON c.id = r.title_content_id
+         WHERE r.id = ?1 AND NOT EXISTS (
+           SELECT 1 FROM events AS e WHERE e.seq > ?2 AND (
+             (e.entity_type = 'session' AND e.entity_id = r.session_id
+               AND e.kind = 'session.purged')
+             OR (e.entity_type = 'project' AND e.entity_id = r.project_id
+               AND e.kind = 'project.purged')))",
+        (id.as_str(), heard),
+        |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+            ))
+        },
+    )?;
+    let Some((before, said)) = before else {
+        return Ok(());
+    };
+    if said.as_deref() == Some(title) {
+        return Ok(());
+    }
+    let title = tx.text(ContentKind::TITLE, title);
+    let row = RowChange::update(
+        "coding_run",
+        [("id", id.into())],
+        [("title_content_id", (&title).into())],
+    );
+    tx.append(NewEvent::new(Actor::Hook, "coding_run.titled", "coding_run", id).row(row))?;
+    if said.is_some() {
+        let before = before.as_deref().map(ContentId::parse).transpose()?;
+        tx.purge(Actor::System, &before)?;
+    }
+    Ok(())
+}
+
 /// Say that a run begins again. It has to be in this state.
 pub(super) fn resume(tx: &mut WriteTx<'_>, id: &Id, from: &str) -> Result<(), WorkspaceError> {
     let now = find(tx, id.as_str())?;
@@ -493,6 +543,7 @@ mod tests {
     fn queries_leave_out_the_same_states() {
         let over = OVER.map(|it| format!("'{it}'")).join(", ");
         assert_eq!(GOES_ON, format!("r.state NOT IN ({over})"));
+        assert_eq!(GOES_ON, crate::services::workspace::run_titles::GOES_ON);
     }
 
     #[test]

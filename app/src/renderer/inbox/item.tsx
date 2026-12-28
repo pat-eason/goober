@@ -32,13 +32,14 @@ import {
   toast,
 } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
+import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
 import { AskedBy, DecisionBody } from "./decision.tsx";
 import { backAt, type Choice } from "./later.ts";
 import { LATER_KEY, LaterButton } from "./later-button.tsx";
-import { ProjectOf } from "./line.tsx";
+import { ProjectOf, What } from "./line.tsx";
 import { wayTo, wayToQuestion } from "./places.ts";
 import { Words } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
@@ -237,6 +238,8 @@ function Heading({
   const { detail } = item;
   const title = titleOf(item);
   const held = useHeld(item);
+  // Which of several it is, of one tool in one project.
+  const work = useTitleOfRun(item.about.run_id) ?? "";
   // What there is to answer says more than what kind of thing it is.
   const question =
     "decision" in detail ? (
@@ -248,7 +251,13 @@ function Heading({
     <header>
       <div className="waiting-kind">
         <State item={item} isOver={isOver} />
-        {question === undefined ? <h3 id={id}>{title}</h3> : <p>{title}</p>}
+        {question === undefined ? (
+          <h3 id={id}>
+            <What title={title} about={work} />
+          </h3>
+        ) : (
+          <p>{title}</p>
+        )}
         <Since since={item.since} time={time} />
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}

@@ -41,11 +41,15 @@ export function runWords(
 export const withTool = (words: string, tool: string | undefined): string =>
   tool === undefined ? words : `${words}, ${tool}`;
 
-/** "Claude Code, yesterday". */
-export function stoppedWords(tool: string, at: number, now: number): string {
+/** "just now", "6 min", "yesterday". */
+export function sinceWords(at: number, now: number): string {
   const since = ago(at, now);
-  return since === "now" ? `${tool}, just now` : `${tool}, ${since}`;
+  return since === "now" ? "just now" : since;
 }
+
+/** With a capital at its beginning, as every row has. */
+export const startOf = (words: string): string =>
+  words.charAt(0).toUpperCase() + words.slice(1);
 
 const ASKS: readonly string[] = ["needs_you"];
 /** It is at work, and can change files. */

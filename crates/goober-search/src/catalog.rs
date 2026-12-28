@@ -54,6 +54,7 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("channel", "purpose_content_id", Body(Channel)),
     ("coding_run", "brief_content_id", Never("a run cannot be found, and its brief repeats a session")),
     ("coding_run", "cwd_content_id", Never(PLACE)),
+    ("coding_run", "title_content_id", Never("whatever gets into the output of a tool can set it")),
     ("decision_option", "text_content_id", Never(DECISION)),
     ("decision_version", "question_content_id", Never(DECISION)),
     ("decision_version", "why_content_id", Never(DECISION)),

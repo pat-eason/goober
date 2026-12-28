@@ -221,7 +221,7 @@ test("tab_rename: that of a coding run keeps its icon and mark, and all of it is
   );
 });
 
-test("program_titles_off: only that of a coding tool is on a tab, and none is kept", async ({
+test("program_titles_off: only that of a coding tool is on a tab, and is kept with its run", async ({
   ws,
 }) => {
   const desk = await Desk.open(ws);
@@ -273,11 +273,15 @@ test("program_titles_off: only that of a coding tool is on a tab, and none is ke
   }).filter((it) => it.isFile() && !it.parentPath.includes("/home"));
   const databases = files.filter(({ name }) => /\.db|sqlite/.test(name));
   expect(databases.length).toBeGreaterThan(0);
-  const holding = files.filter(({ parentPath, name }) => {
-    const held = readFileSync(join(parentPath, name));
-    return held.includes(CANARY) || held.includes(TITLE);
-  });
-  expect(holding.map(({ name }) => name)).toEqual([]);
+  const holding = (title: string) =>
+    files.filter(({ parentPath, name }) =>
+      readFileSync(join(parentPath, name)).includes(title),
+    );
+  expect(holding(CANARY).map(({ name }) => name)).toEqual([]);
+  // In no log and no other file.
+  const kept = holding(TITLE);
+  expect(kept).not.toHaveLength(0);
+  expect(kept.filter((file) => !databases.includes(file))).toEqual([]);
 });
 
 test("arrange_by_menu_keys: in its row, into another pane and to every edge", async ({
