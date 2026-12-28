@@ -1032,8 +1032,8 @@ have put something into a file for an agent to repeat.
   is one. A ChatGPT plan
   counts as new beside a key for OpenAI, because of what OpenAI may do with it. The
   project's settings name each agent with its company at any time. When an archived agent
-  or a closed project comes back, or the address of LiteLLM changes, only the settings
-  say it.
+  or channel or a closed project comes back, or the address of LiteLLM changes, only the
+  settings say it.
 - **The folder is a wall.** An agent names a path in the project. It can't name another
   folder, a command or an address. The engine looks up where the folder is and goes
   from there as in [Reading files](#reading-files), so no `..`, no link and no swap in
