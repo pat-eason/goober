@@ -44,7 +44,12 @@ import {
   type Row,
   rowsOf,
 } from "./data/results.ts";
-import { hasTooManyWords, MOST_WORDS, typedWords } from "./data/words.ts";
+import {
+  hasTooManyWords,
+  lineIn,
+  MOST_WORDS,
+  typedWords,
+} from "./data/words.ts";
 import { BEGINNINGS, OWN, ownOf } from "./entries.ts";
 import { type FilesNear, useFilesNear } from "./files.ts";
 import {
@@ -262,7 +267,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     if ("hit" in row) {
       const { kind, hit } = row;
       if (kind === "message") void show(hit.id);
-      else if (kind === "file") leave(() => void openFound(hit, here));
+      else if (kind === "file")
+        leave(() => void openFound(hit, here, lineIn(text).line));
       else leave(() => goTo(addressOfThing(kind, hit)));
       return;
     }
@@ -515,7 +521,8 @@ function useFinder(near: string | undefined): {
   place.current = near;
   const [finder] = useState(
     () =>
-      new Finder((query) => {
+      new Finder((asked) => {
+        const query = { ...asked, text: lineIn(asked.text).text };
         const near = place.current;
         return call("search.query", near ? { ...query, near } : query);
       }),

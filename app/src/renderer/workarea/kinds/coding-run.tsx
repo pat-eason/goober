@@ -30,6 +30,7 @@ import {
   type TabFacts,
 } from "./kinds.ts";
 import { givenName, ownName } from "./names.ts";
+import { filesFor } from "./printed-files.ts";
 import { goOnWith } from "./start-run.ts";
 
 const KIND: TabKind = "coding_run";
@@ -99,7 +100,8 @@ function GoOn({ id, place }: { id: string } & Pick<PanelProps, "place">) {
   );
 }
 
-function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
+function Panel(props: PanelProps) {
+  const { id, place, facts, shown, held, turned, close } = props;
   const terminal = terminalOf(id);
   useSeen(id, shown);
   const canGoOn = facts.over && readRuns().get(id ?? "")?.can_resume;
@@ -123,6 +125,7 @@ function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
       shown={shown}
       held={held}
       turned={turned}
+      files={filesFor(props, terminal)}
       onClose={close}
     >
       {goOn}

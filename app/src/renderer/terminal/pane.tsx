@@ -11,7 +11,11 @@ import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { isFinishing, refreshTerminal, useTerminal } from "./data.ts";
-import { TerminalView, type ViewState } from "./emulator/view.ts";
+import {
+  type FindFile,
+  TerminalView,
+  type ViewState,
+} from "./emulator/view.ts";
 import type { Link } from "./input/links.ts";
 import type { Paste } from "./input/paste.ts";
 import { PasteQuestion } from "./input/paste-question.tsx";
@@ -31,6 +35,7 @@ export function TerminalPane({
   shown,
   held = false,
   turned = 0,
+  files,
   onAgain,
   onClose,
   children,
@@ -45,6 +50,8 @@ export function TerminalPane({
   held?: boolean;
   /** Each time this grows, the keyboard goes to the terminal. */
   turned?: number;
+  /** For the paths that a program prints. None of them opens without it. */
+  files?: FindFile | undefined;
   /** Offered when nothing is left in it: start another one in its place. */
   onAgain?: (() => Promise<unknown>) | undefined;
   /** Offered when nothing is left in it. */
@@ -62,8 +69,8 @@ export function TerminalPane({
   const help = useId();
 
   // What changes while it is there. The view itself is made once.
-  const now = useRef({ shown, held, readAloud });
-  now.current = { shown, held, readAloud };
+  const now = useRef({ shown, held, readAloud, files });
+  now.current = { shown, held, readAloud, files };
 
   useEffect(() => {
     const { current } = now;
@@ -71,6 +78,7 @@ export function TerminalPane({
       state: setState,
       paste: (paste) => setQuestion(aboutPaste(paste)),
       link: (link) => setQuestion(aboutLinks([link])),
+      file: async (path) => now.current.files?.(path),
       untyped: (code) => {
         const text = untyped(code);
         if (text !== undefined) toast({ text });

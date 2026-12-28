@@ -65,7 +65,11 @@ test("drawer_folder_states: which folder it is comes from one answer of the engi
 });
 
 test("drawer_not_a_mode: the lists are in the drawer, and nowhere else", () => {
-  expect(using(/"files\.list"/)).toEqual(["drawer/data/open.ts"]);
+  // The other one only looks whether a file is there that a program named.
+  expect(using(/"files\.list"/)).toEqual([
+    "drawer/data/open.ts",
+    "files/printed.ts",
+  ]);
   expect(using(/"workspace\.changes"/)).toEqual(["drawer/data/changes.ts"]);
   const kinds = using(/\bregisterKind\(/).filter((it) => it !== KINDS);
   expect(kinds).toEqual([

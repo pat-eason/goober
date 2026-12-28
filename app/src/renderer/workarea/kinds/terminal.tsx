@@ -26,6 +26,7 @@ import {
   type TabFacts,
 } from "./kinds.ts";
 import { defaultName, ownName } from "./names.ts";
+import { filesFor } from "./printed-files.ts";
 
 const KIND: TabKind = "terminal";
 
@@ -117,7 +118,8 @@ async function startAgain(
   await terminals.closeTerminal(id);
 }
 
-function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
+function Panel(props: PanelProps) {
+  const { id, place, facts, shown, held, turned, close } = props;
   if (id === null) return null;
   const name = fullName(facts);
   return (
@@ -128,6 +130,7 @@ function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
       shown={shown}
       held={held}
       turned={turned}
+      files={filesFor(props, id)}
       onAgain={async () => {
         const terminal = terminals.all().get(id);
         if (terminal) await startAgain(areaOf(place), terminal);
