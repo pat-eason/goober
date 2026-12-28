@@ -19,11 +19,11 @@ import { OpenLinks } from "../../settings/parts/open-links.tsx";
 const Ask = createContext<(href: string, always: Always) => void>(() => {});
 
 /**
- * Why every link asks, whichever sites the user has allowed. Somebody can have put
- * into a file what an agent should repeat after reading it. And a plan is written by
- * several, so that nobody knows of a link in it who had the idea.
+ * Whether every link asks, whichever sites the user has allowed. Somebody can have
+ * put into a file what an agent should repeat after reading it. And a plan is written
+ * by several, so that nobody knows of a link in it who had the idea.
  */
-type Always = "after reading" | "in a plan" | false;
+type Always = boolean | "in a plan";
 export const AlwaysAsk = createContext<Always>(false);
 
 const LEARNS = "The site learns everything that is in this address.";
@@ -114,7 +114,7 @@ function Question({
       close={close}
     >
       <p className="soft">
-        {why === "after reading"
+        {why === true
           ? LINK_AFTER_READING
           : why === "in a plan"
             ? `Links in a plan always ask, because agents write in it too. ${LEARNS}`

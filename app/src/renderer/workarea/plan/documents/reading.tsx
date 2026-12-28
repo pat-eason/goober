@@ -136,9 +136,7 @@ function Reading({
         ) : (
           <Files value={files}>
             <LinkQuestion>
-              <AlwaysAsk
-                value={marks.read_files ? "after reading" : "in a plan"}
-              >
+              <AlwaysAsk value={marks.read_files || "in a plan"}>
                 <Text blocks={blocks} />
               </AlwaysAsk>
             </LinkQuestion>
