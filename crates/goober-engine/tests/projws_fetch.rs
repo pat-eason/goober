@@ -404,7 +404,7 @@ fn fetch_from_where_the_user_has_seen() {
         let codes: Vec<_> = remotes.iter().map(|it| it["code"].clone()).collect();
         json!(codes)
     };
-    let address = format!("ssh://me:pw@evil.invalid:22{}", remote.server.display());
+    let address = format!("ssh://me@evil.invalid:22{}", remote.server.display());
     git(&remote.clone, &["remote", "set-url", "origin", &address]);
     let answer = remote.fetch_from(&seen);
     assert_eq!(codes(&answer), json!(["fetch_changed", null]));
@@ -587,16 +587,46 @@ fn fetch_a_pull_request_without_a_branch() {
     git(&remote.server, &["branch", "two", &commit]);
     assert_eq!(remote.branch(LINK), own);
     git(&remote.server, &["branch", "-D", "-q", "two"]);
-    git(
-        &remote.clone,
-        &["update-ref", "-d", "refs/remotes/origin/two"],
+    // What is only here doesn't count: it is gone there, or somebody has put it here.
+    let planted = "refs/remotes/origin/planted";
+    git(&remote.clone, &["update-ref", planted, &commit]);
+    assert!(
+        remote
+            .names()
+            .iter()
+            .any(|it| it == "refs/remotes/origin/two")
     );
     assert_eq!(remote.branch(LINK), "refs/remotes/origin/one");
+    git(&remote.server, &["branch", "-D", "-q", "one"]);
+    assert_eq!(remote.branch(LINK), own);
 
     let more = json!({"existing_branch": own});
     let made = remote.scene.project(&remote.id, "a fork", more);
     assert_eq!(state(&made), "ready");
     assert!(projws::path(&made).join("fork.txt").exists());
+}
+
+/// The user agrees to a host, so it has to be the one that git asks.
+#[test]
+fn fetch_asks_no_address_that_can_be_read_in_two_ways() {
+    let mut remote = Remote::new();
+    remote.ssh(&format!(
+        "#!/bin/sh\n[ \"$JUST_LOOKING\" ] && exit\necho \"$@\" >> {}\nexit 1\n",
+        remote.at("asked").display()
+    ));
+    for address in [
+        "ssh://git@evil.invalid%2Fx@code.invalid/acme/shop",
+        "https://evil.invalid?@code.invalid/acme/shop",
+        "ssh://git@[2001:db8::a]:22/acme/shop",
+    ] {
+        git(&remote.clone, &["remote", "set-url", "origin", address]);
+        assert_eq!(remote.refs()["hosts"], json!([]), "{address}");
+        let hosts = json!(["code.invalid"]);
+        let code = remote.fetch_from(&hosts)["result"]["remotes"][0]["code"].clone();
+        assert_eq!(code, "fetch_protocol", "{address}");
+        assert_eq!(remote.branch(LINK), "pull_request_elsewhere", "{address}");
+    }
+    assert!(!remote.at("asked").exists(), "ssh was started");
 }
 
 #[test]
@@ -642,7 +672,7 @@ fn fetch_pull_request_refused() {
 fn find_the_repository_of_a_pull_request() {
     let (mut remote, _) = Remote::with_pull_request();
     let (other, id) = remote.scene.repository("other");
-    let nobody = json!({"repository_id": null});
+    let nobody = json!({"repository_id": null, "host": null});
     assert_eq!(
         remote.find("https://code.invalid/acme/other/pull/1")["result"],
         nobody
@@ -651,14 +681,23 @@ fn find_the_repository_of_a_pull_request() {
     git(&other, &["remote", "add", "upstream", address]);
     let before = snapshot(&other);
     let found = remote.find("https://code.invalid/acme/other/pull/1/files");
-    assert_eq!(found["result"], json!({"repository_id": id}));
+    assert_eq!(
+        found["result"],
+        json!({"repository_id": id, "host": "code.invalid"})
+    );
     let found = remote.find(LINK)["result"].clone();
-    assert_eq!(found, json!({"repository_id": remote.id}));
+    assert_eq!(
+        found,
+        json!({"repository_id": remote.id, "host": "code.invalid"})
+    );
     assert_eq!(remote.find("x")["error"]["code"], "link_not_pull_request");
     assert_eq!(snapshot(&other), before);
     assert!(!remote.at("asked").exists(), "a remote was asked");
     // One that is gone is no reason to find none.
     fs::rename(&remote.clone, remote.scene.real.join("away")).expect("moves");
     let found = remote.find("https://code.invalid/acme/other/pull/1");
-    assert_eq!(found["result"], json!({"repository_id": id}));
+    assert_eq!(
+        found["result"],
+        json!({"repository_id": id, "host": "code.invalid"})
+    );
 }

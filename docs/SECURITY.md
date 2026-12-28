@@ -949,7 +949,8 @@ the remotes of a repository. It never does so by itself: it takes a click each t
   it takes for harmless are listed in `crates/goober-worktree/src/fetch.rs`. A new
   one of git's is not among them. They are looked at again before each remote.
 - The button names the hosts that git will ask. When a remote is at another one by
-  the time of the click, it isn't asked.
+  the time of the click, it isn't asked. An address that programs could read in
+  different ways has no host for Goober, and isn't asked either.
 - Git is told what to fetch and where that goes. It knows other things by the name
   of a remote too, such as groups and files of an old format, and those don't count.
 - Only https and ssh are allowed.
@@ -963,7 +964,8 @@ the remotes of a repository. It never does so by itself: it takes a click each t
   its logs has no words of a repository in it, and it writes no `FETCH_HEAD`.
 - The link of a pull request only says which remote is meant, and the number. It is
   fetched from the remote as your settings have it, by the click that makes the
-  project.
+  project. The form names its host before that. Only a branch that the server has at
+  the commit of the pull request is taken for the one that it is from.
 - What git printed is not kept, not logged and not shown, because it can have
   addresses and names in it.
 

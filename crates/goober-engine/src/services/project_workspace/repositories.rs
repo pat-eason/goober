@@ -169,10 +169,8 @@ fn pull_link(link: &str) -> Result<PullLink, WorkspaceError> {
 }
 
 /// The first remote that a pull request is at.
-fn remote_of(there: Vec<Address>, pull: &PullLink) -> Option<String> {
-    let mut there = there.into_iter();
-    let found = there.find(|it| pull.is_at(&it.address));
-    found.map(|it| it.remote)
+fn remote_of(there: Vec<Address>, pull: &PullLink) -> Option<Address> {
+    there.into_iter().find(|it| pull.is_at(&it.address))
 }
 
 /// The folder whose path the client sent, or that is stored. A drive can take
@@ -392,7 +390,8 @@ impl ProjectWorkspaces {
         pull: &PullLink,
     ) -> Result<RepositoryFetched, WorkspaceError> {
         let git = self.git();
-        let remote = remote_of(self.addresses(repository).await?, pull).ok_or_else(|| {
+        let found = remote_of(self.addresses(repository).await?, pull);
+        let Address { remote, .. } = found.ok_or_else(|| {
             refused(
                 "pull_request_elsewhere",
                 "this pull request is of another repository",
@@ -451,14 +450,16 @@ impl ProjectWorkspaces {
                 continue;
             };
             let there = self.addresses(&found).await.unwrap_or_default();
-            if remote_of(there, &pull).is_some() {
+            if let Some(at) = remote_of(there, &pull) {
                 return Ok(PullRequestFound {
                     repository_id: Some(known.id.to_string()),
+                    host: host_of(&at.address),
                 });
             }
         }
         Ok(PullRequestFound {
             repository_id: None,
+            host: None,
         })
     }
 

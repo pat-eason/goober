@@ -637,7 +637,7 @@ pull request is from, by its full name. One from another repository, or one whos
 branch can't be told from others at the same commit, gets the name
 `refs/remotes/<remote>/pull/<number>`. Nothing is fetched from the link itself.
 `repository.find_pull_request` says before that which repository in the list has a
-remote where the link leads, and uses no network. Both know the links that GitHub
+remote where the link leads and what `host` that is, and uses no network. Both know the links that GitHub
 has: `https://<host>/<owner>/<name>/pull/<number>`, and anything after that.
 
 `remotes` has at most one entry for each remote. The `code` of an entry says why
@@ -647,7 +647,7 @@ nothing came from it:
 |---|---|
 | `fetch_unreachable` | There is no way to it at the moment |
 | `fetch_no_access` | It did not let git in, or git or ssh would have asked something |
-| `fetch_protocol` | It is reached by something else than https or ssh |
+| `fetch_protocol` | It is reached by something else than https or ssh, or programs could read its address in different ways |
 | `fetch_left_out` | There are more than ten remotes |
 | `fetch_changed` | Its host is none of `hosts` |
 | `fetch_linked` | In git's folder there is a link where a fetch writes |

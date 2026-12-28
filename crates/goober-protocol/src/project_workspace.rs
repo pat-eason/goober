@@ -200,6 +200,9 @@ pub struct FindPullRequest {
 pub struct PullRequestFound {
     /// Null when none of them has a remote that leads there.
     pub repository_id: Option<String>,
+    /// Where that remote is, as `hosts` in `RepositoryRefs` has it. It can be the
+    /// user's own name for the host in the link. Show it before you ask to fetch.
+    pub host: Option<String>,
 }
 
 /// How it went with one of them.

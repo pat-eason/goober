@@ -63,8 +63,10 @@ impl PullLink {
         if name == self.host {
             return true;
         }
+        // A number is an address, and nobody calls a host of theirs that.
+        let is_alias = !name.contains('.') && name.starts_with(|it: char| it.is_ascii_lowercase());
         by_ssh
-            && (!name.contains('.')
+            && (is_alias
                 || name.strip_prefix("ssh.") == Some(&self.host)
                 || name
                     .strip_prefix(&self.host)
@@ -111,6 +113,9 @@ struct Host<'a> {
 
 /// The host and the path of `https://host/path`, `ssh://git@host:22/path` or
 /// `git@host:path`. A name, a password and a port are left out.
+///
+/// Git, `curl` and `ssh` each read an address in their own way, and the user agrees to
+/// the host that is found here. So nothing is found in one that can be read in two ways.
 fn parts_of(address: &str) -> Option<(Host<'_>, &str)> {
     let (place, path, by_ssh) = if let Some(rest) = address.strip_prefix("https://") {
         let (place, path) = rest.split_once('/')?;
@@ -126,13 +131,27 @@ fn parts_of(address: &str) -> Option<(Host<'_>, &str)> {
         }
         (place, path, true)
     };
-    let host = place.rsplit_once('@').map_or(place, |(_, host)| host);
-    let name = match host.rsplit_once(':') {
-        Some((name, port)) if port.bytes().all(|it| it.is_ascii_digit()) => name,
-        Some(_) => return None,
-        None => host,
+    // These begin what is after the host, or are read as something else.
+    let is_plain = |it: u8| it.is_ascii_graphic() && !b"\"#<>?[\\]^`{|}".contains(&it);
+    if !place.bytes().all(is_plain) {
+        return None;
+    }
+    let (user, host) = match place.split_once('@') {
+        Some((user, host)) => (user, host),
+        None => ("", place),
     };
-    (!name.is_empty()).then_some((Host { name, by_ssh }, path))
+    // Git decodes all of it for `ssh`, and only then looks where the host begins.
+    if by_ssh && user.contains(['%', ':']) {
+        return None;
+    }
+    let (name, port) = host.split_once(':').unwrap_or((host, ""));
+    let is_name = !name.is_empty()
+        && !name.starts_with(['-', '.'])
+        && name
+            .bytes()
+            .all(|it| it.is_ascii_alphanumeric() || b"._-".contains(&it));
+    let is_port = port.bytes().all(|it| it.is_ascii_digit());
+    (is_name && is_port).then_some((Host { name, by_ssh }, path))
 }
 
 #[cfg(test)]
@@ -199,8 +218,25 @@ mod tests {
             ),
             ("git@github.com-work:acme/shop.git", Some("github.com-work")),
             ("ssh://git@code.example:2222/~/shop", Some("code.example")),
-            // Git and curl take what is after the last one.
             ("https://github.com@evil.example/x", Some("evil.example")),
+            ("https://a%40b:pw@github.com/x", Some("github.com")),
+            // Git asks evil.example for all of these.
+            ("https://evil.example?@github.com/acme/shop", None),
+            ("https://evil.example#@github.com/acme/shop", None),
+            ("https://evil.example\\@github.com/acme/shop", None),
+            ("ssh://git@evil.example%2Fx@github.com/acme/shop", None),
+            ("ssh://git%40evil.example%2F@github.com/acme/shop", None),
+            // And these can be read in two ways.
+            ("https://a@evil.example@github.com/acme/shop", None),
+            ("ssh://git@evil.example:22@github.com/acme/shop", None),
+            ("ssh://git:22@github.com/acme/shop", None),
+            ("git@evil.example@github.com:acme/shop", None),
+            ("ssh://git@[2001:db8::a]:22/acme/shop", None),
+            ("[github.com:22]:acme/shop", None),
+            ("https://github.com\t/acme/shop", None),
+            ("https://github.com%2eevil.example/acme/shop", None),
+            ("https://g\u{456}thub.com/acme/shop", None),
+            ("ssh://-oProxyCommand=x/acme/shop", None),
             ("https://github.com", None),
             ("ssh://git@code.example:x/shop", None),
             ("http://github.com/acme/shop", None),
@@ -251,6 +287,12 @@ mod tests {
             "git@github.com-evil.example:acme/shop.web.git",
             "ssh://git@github.com_evil.example/acme/shop.web.git",
             "ssh://git@github.com:x/acme/shop.web",
+            // 1.2.3.4, in two ways.
+            "ssh://git@16909060/acme/shop.web",
+            "git@0x01020304:acme/shop.web",
+            "ssh://git@[2001:db8::a]:22/acme/shop.web",
+            "https://evil.example?@github.com/acme/shop.web",
+            "ssh://git@evil.example%2Fx@github.com/acme/shop.web",
             "http://github.com/acme/shop.web",
             "file:///acme/shop.web",
             "/acme/shop.web",

@@ -541,7 +541,7 @@ test("pull_request_by_link: the work of a colleague is a pasted link and two cli
   await expect(repository).toHaveValue(added.repository.id);
   await expect(branchField(page)).toHaveValue(link);
   await expect(page.locator(".branch-part")).toContainText(
-    '"Create project" gets the branch of acme/billing #31 from its remote.',
+    '"Create project" gets the branch of acme/billing #31 from code.invalid.',
   );
   expect(await violations(page)).toEqual([]);
   await page.getByRole("radio", { name: "Your agents" }).check();

@@ -175,6 +175,8 @@ interface Opening {
   way: Way;
   /** The name of a branch, or the link of a pull request. */
   typed: string;
+  /** Where that pull request is, once a repository was found for it. */
+  host?: string | undefined;
 }
 
 interface Made {
@@ -245,14 +247,14 @@ export function ProjectForm({
     setStrange(undefined);
     if (pull === undefined) return;
     // It only helps. The name is there already, and the rest can be chosen.
-    const id = await findPullRequest(pull.link).catch(() => null);
-    if (id === null || link.current !== pull.link) return;
-    if (id === undefined) {
+    const found = await findPullRequest(pull.link).catch(() => null);
+    if (found === null || link.current !== pull.link) return;
+    if (found === undefined) {
       setStrange(pull);
       return;
     }
-    setRepository(id);
-    setOpening({ repository: id, way: "existing", typed: pull.link });
+    setRepository(found.repository);
+    setOpening({ ...found, way: "existing", typed: pull.link });
   };
   const choose = (id: string) => {
     setStrange(undefined);
@@ -601,7 +603,7 @@ function FromRepository({
   const then = chosenThen ?? usual;
   const { way, typed: typedExisting } = opening;
   const setExisting = (typed: string) =>
-    setOpening({ ...opening, way: "existing", typed });
+    setOpening({ repository: id, way: "existing", typed });
   const [ownBranch, setBranch] = useState(draft?.branch);
   const existing = useExisting(typedExisting, id, refs);
   const [chosen, setBase] = useState(draft?.base);
@@ -882,6 +884,7 @@ function FromRepository({
               typed={typedExisting}
               setTyped={setExisting}
               onLink={onLink}
+              host={opening.host}
               existing={existing}
               // Asked for here, for the form to hear who says it.
               problems={{

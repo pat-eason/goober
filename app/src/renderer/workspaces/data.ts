@@ -197,12 +197,17 @@ export const fetchFrom = async (
     ({ code }) => code !== null,
   );
 
-/** The id of the repository that a pull request is of. Undefined if none is. */
-export const findPullRequest = async (
+/** The repository that a pull request is of, and the host that has it. */
+export async function findPullRequest(
   link: string,
-): Promise<string | undefined> =>
-  (await call("repository.find_pull_request", { link })).repository_id ??
-  undefined;
+): Promise<{ repository: string; host: string | undefined } | undefined> {
+  const asked = { link };
+  const found = await call("repository.find_pull_request", asked);
+  const { repository_id: repository, host } = found;
+  return repository === null
+    ? undefined
+    : { repository, host: host ?? undefined };
+}
 
 /**
  * Get the branch of a pull request from its remote, and say what it is called in
