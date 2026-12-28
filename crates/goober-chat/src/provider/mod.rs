@@ -555,6 +555,18 @@ impl ChatStream {
             Source::Fake(stream) => stream.next().await,
         }
     }
+
+    /// For a provider that a plan pays for: whether it is known that the plan has
+    /// paid for this one. Asked when nobody wants more of it, at its end or before.
+    pub(crate) fn on_plan(&mut self) -> bool {
+        match &mut self.0 {
+            // None of those that answer like this has a plan.
+            Source::Http(_) => false,
+            Source::Program(stream) => stream.on_plan(),
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(_) => true,
+        }
+    }
 }
 
 impl fmt::Debug for ChatStream {

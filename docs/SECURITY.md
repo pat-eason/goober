@@ -1535,9 +1535,11 @@ and Goober can't turn them off.
 reply, and its first message has to say the same. A key of the user's in Goober is never
 looked up for this, and never used in its place. When the program says that a key pays
 once it has the conversation, the cost of that reply is unknown, and the user is told
-so. When it says that usage credits pay, nothing else starts until the user has said
-yes, by a click in the session that it is for. A yes counts for no other session, and
-for no other time that the plan is used up. See
+so. When usage credits pay, nothing else starts until the user has said yes, by a click
+in the session that it is for. A yes counts for no other session, for no other time that
+the plan is used up, and for a day at most. **No limit in dollars holds what credits
+cost**, because the program doesn't say how much that is. The limits in requests count
+every reply, whoever has paid for it. See
 [CLAUDE-PLAN.md](CLAUDE-PLAN.md#when-the-plan-is-used-up).
 
 **What it prints is not trusted.** One line is one message, and nothing inside a text is

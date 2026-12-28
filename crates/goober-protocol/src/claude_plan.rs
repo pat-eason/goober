@@ -120,7 +120,8 @@ pub enum UsageCredits {
     /// so in none.
     Asks,
     /// The user has said yes in one session or more. That holds there, until the plan
-    /// has usage again or the engine ends. Every other session still asks.
+    /// has usage again or the engine ends, and for 24 hours at most. Every other
+    /// session still asks.
     Allowed,
 }
 
@@ -160,7 +161,9 @@ pub enum PlanTrouble {
     /// Signed in, but not with a plan, or nobody can tell.
     PlanOtherSignIn,
     /// The plan is used up, and going on uses credits, which cost money. A yes is
-    /// good for this session with its threads, until the plan has usage again.
+    /// good for this session with its threads, until the `resets_at` of the question
+    /// or for 24 hours after the click, whichever is first. No limit in dollars
+    /// counts what they cost, because nobody says it.
     PlanUsageCredits,
 
     /// A key pays, not the plan. At the end of a reply: it was stopped before the

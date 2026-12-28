@@ -12,7 +12,8 @@
 //!    whole answer comes once more in `assistant`, which is not added again. The
 //!    program also writes such messages itself, for example that a limit is
 //!    reached, and those are errors.
-//! 3. `rate_limit_event` says how much is left of the plan.
+//! 3. `rate_limit_event` says how much is left of the plan, and who pays. What it
+//!    leaves out nobody knows: that a request is allowed is no word about money.
 //! 4. `result` is the last one. The reply is complete when that is a good one and
 //!    the program then ends well.
 //!
@@ -50,7 +51,7 @@ pub(super) struct Reading {
     trouble: Option<Trouble>,
     /// The plan has refused this, until then.
     refused: Option<Option<SystemTime>>,
-    /// It has said how much is left.
+    /// It has said who pays, or that nothing is left.
     knows_limits: bool,
     has_result: bool,
     chunks: VecDeque<Chunk>,
@@ -134,6 +135,12 @@ impl Reading {
 
     pub(super) fn is_checked(&self) -> bool {
         self.is_checked
+    }
+
+    /// As far as this one knows. Before the program has said how it is set up nobody
+    /// does.
+    pub(super) fn is_paid_by_plan(&self) -> bool {
+        self.is_checked && self.refused.is_none()
     }
 
     /// Whether it has said the last thing that matters.
@@ -255,18 +262,25 @@ impl Reading {
         let Some(info) = info else {
             return;
         };
-        let is = |name| info.get(name).and_then(Value::as_bool) == Some(true);
+        let is = |name| info.get(name).and_then(Value::as_bool);
+        let credits = [is("isUsingOverage"), is("overageInUse")];
+        // There is another one for when credits have usage again, which says nothing
+        // about the plan.
         let resets_at = info.get("resetsAt").and_then(moment);
         let status = info.get("status").and_then(Value::as_str);
         // Before the status, which can say of either that all is well.
-        let news = if is("isUsingOverage") || is("overageInUse") {
+        let news = if credits.contains(&Some(true)) {
             News::Credits { resets_at }
         } else if status == Some("rejected") {
             self.refused = Some(resets_at);
             News::UsedUp { resets_at }
-        } else if status.is_some_and(|it| it.starts_with("allowed")) {
+        } else if status.is_some_and(|it| it.starts_with("allowed"))
+            && credits.contains(&Some(false))
+        {
+            self.refused = None;
             News::Fine
         } else {
+            // That it is allowed does not say who pays.
             return;
         };
         self.knows_limits = true;
@@ -365,8 +379,11 @@ impl Reading {
             return Err(ProviderError::BadResponse);
         };
         self.has_result = true;
-        // Something was left for this one, but not who has paid for it.
-        if !self.knows_limits {
+        if let Some(resets_at) = self.refused {
+            // The plan has refused this, and here is the answer all the same. So
+            // something else has paid for it.
+            self.news.push(News::Credits { resets_at });
+        } else if !self.knows_limits {
             self.news.push(News::Answered);
         }
         Ok(())

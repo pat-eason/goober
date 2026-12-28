@@ -1524,9 +1524,12 @@ one with `price.set`.
 
 `cost.basis` says what an amount is: `measured`; `estimated`, when the provider
 did not report everything and the amount is the most it can have been; or
-`unknown`, without an amount. It is `plan`, also without one, when a monthly plan
-of the user's pays. What a LiteLLM proxy reports is `estimated` as well
-when it is more than the request could have used, and then no tokens are stored.
+`unknown`, without an amount, because the model has no price. It is `plan`, also
+without one, when a monthly plan of the user's has paid, and nobody has seen
+otherwise. A reply for a plan that something else can have paid for is `unknown`: it
+can have cost money, and nobody knows how much. What a LiteLLM proxy reports is
+`estimated` as well when it is more than the request could have used, and then no
+tokens are stored.
 
 A day begins when the date where the user is becomes later than it ever was. When
 the clock is set back or the user travels west, the day goes on. A date that was
@@ -1557,7 +1560,10 @@ clearly refused it, so after a crash the count is never too low. On the
 `claude_plan` that means that the program has read nothing of it.
 
 `usage.today`, `usage.session` and what an agent did today have the number in
-`plan_requests`. In a preview of something that an agent would write, `on_plan` says
+`plan_requests`. Every request to a plan is in it and counts for its limits, whoever
+has paid for it in the end. Those with an `unknown` cost are in `unpriced` as well, so
+the amount beside it is not all that was spent. A request that is still under way is
+not: who pays for that is known at its end. In a preview of something that an agent would write, `on_plan` says
 that a plan pays. Send it back as `shown_on_plan`: who has agreed to use the plan has
 not agreed to pay, and the other way round.
 
@@ -1590,15 +1596,20 @@ ask for the state again.
 
 When the Claude plan is used up, it can go on with usage credits, which the user pays
 for beside the plan. The program says so once a reply has begun to use them. That
-reply goes on to its end, and nothing else starts without a yes.
+reply goes on to its end, and nothing else starts without a yes. An answer that comes
+although the plan has refused it was paid with credits too.
 
 - The yes is `burst.continue` for the question `plan_usage_credits`, and there is no
   other way to give one. It is good for the session of that question, with all of its
   threads. Every other session has a question of its own, and a yes in one leaves
   those in all others open.
-- It is good until `plan.resets_at` of that question, or until a reply says that the
-  plan pays again. When the plan is used up another time, the user is asked again. The
-  engine keeps it in memory only, so it is gone when that ends.
+- It is good until `plan.resets_at` of that question or for 24 hours after the click,
+  whichever is first. It ends before that when a reply says that credits don't pay any
+  more. When the plan is used up another time, the user is asked again. The engine
+  keeps it in memory only, so it is gone when that ends.
+- **No limit in dollars counts what credits cost**, because the program doesn't say it.
+  Their `cost.basis` is `unknown`, and only the limits in requests hold them. A
+  question about credits has to say so.
 - A draft is made in a session: `thread.merge.draft` and `tasks.check` run when that
   session has a yes. Without one they are refused with `plan_usage_credits`, and
   nothing is sent. `provider.test` is in no session and is always refused then.

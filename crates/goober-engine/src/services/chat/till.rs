@@ -27,10 +27,15 @@
 //!
 //! What a request costs that a monthly plan pays for nobody can say. So such
 //! requests are counted instead, against two limits of their own, and their row
-//! has no amount and the basis `plan`. All the rest is the same: a request is
-//! counted before it leaves, whatever it is for, and only one that was clearly
-//! refused is taken back. Which of the two it is comes from
-//! [`ProviderId::pays`]; nothing here asks which provider it has.
+//! has no amount. All the rest is the same: a request is counted before it leaves,
+//! whatever it is for, and only one that was clearly refused is taken back. Which of
+//! the two it is comes from [`ProviderId::pays`]; nothing here asks which provider
+//! it has.
+//!
+//! That a request was for a plan does not say that the plan has paid. So its row
+//! begins as `unknown` and becomes `plan` at its end, if that is known by then.
+//! Where the engine dies in between it stays `unknown`. The limits count it either
+//! way: they go by the provider of a row, see [`Counted`].
 //!
 //! A plan can need more than a key: that somebody is signed in, or that not too
 //! many use it at once. That comes before the first of the four steps, see
@@ -56,6 +61,7 @@
 //! That name is made from that address. Nothing is read a second time, so no key
 //! and no text can end up at an address that came in between.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -70,14 +76,14 @@ use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
-use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
+use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
 use tokio::sync::{Mutex, OwnedSemaphorePermit, watch};
 use tokio::time::Instant;
 
 use super::clock::Clock;
 use super::drafts::Shown;
 use super::providers::{Providers, Proxy};
-use super::{look_up, settings};
+use super::{lock, look_up, settings};
 use crate::Secrets;
 use crate::database::Database;
 use crate::services::providers_litellm::{Auth, chosen};
@@ -342,6 +348,70 @@ pub(super) struct Till {
     /// None until it is first needed. Held while a day begins, so that two
     /// requests cannot begin it twice.
     day: Mutex<Option<Day>>,
+    under_way: UnderWay,
+}
+
+/// The rows of the requests to a plan that have not ended yet. Who pays for one of
+/// those is known at its end, and until then it is not told as a cost that nobody
+/// knows.
+#[derive(Debug, Clone, Default)]
+pub(super) struct UnderWay(Arc<std::sync::Mutex<HashSet<String>>>);
+
+impl UnderWay {
+    /// It is under way until what this gives is dropped.
+    fn add(&self, row: &Id) -> OneUnderWay {
+        let row = row.as_str().to_owned();
+        lock(&self.0).insert(row.clone());
+        OneUnderWay {
+            all: self.clone(),
+            row,
+        }
+    }
+
+    fn has(&self, row: &str) -> bool {
+        lock(&self.0).contains(row)
+    }
+}
+
+struct OneUnderWay {
+    all: UnderWay,
+    row: String,
+}
+
+impl Drop for OneUnderWay {
+    fn drop(&mut self) {
+        lock(&self.all.0).remove(&self.row);
+    }
+}
+
+/// What rows without an amount are counted as. The same request can be both.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Counted {
+    /// For a plan, whoever has paid for it.
+    pub plan_requests: u64,
+    /// What it has cost nobody knows.
+    pub unpriced: u64,
+}
+
+impl Counted {
+    /// The columns that [`Self::add`] takes.
+    pub(super) const COLUMNS: &str = "id, provider, cost_basis = 'unknown'";
+
+    /// `at` is where those columns begin.
+    pub(super) fn add(
+        &mut self,
+        row: &Row<'_>,
+        at: usize,
+        under_way: &UnderWay,
+    ) -> rusqlite::Result<()> {
+        let provider = row.get::<_, Option<String>>(at + 1)?;
+        let provider = provider.and_then(|name| ProviderId::from_name(&name));
+        let is_for_plan = provider.is_some_and(|it| it.pays() == Pays::Plan);
+        let is_unknown = row.get(at + 2)? && !under_way.has(&row.get::<_, String>(at)?);
+        self.plan_requests += u64::from(is_for_plan);
+        self.unpriced += u64::from(is_unknown);
+        Ok(())
+    }
 }
 
 struct Day {
@@ -395,7 +465,12 @@ impl Till {
             proxy: Proxy::default(),
             clock: std::sync::RwLock::new(clock),
             day: Mutex::new(None),
+            under_way: UnderWay::default(),
         }
+    }
+
+    pub(super) fn under_way(&self) -> UnderWay {
+        self.under_way.clone()
     }
 
     #[cfg(feature = "test-providers")]
@@ -484,6 +559,7 @@ impl Till {
 
         let row = Id::new();
         let started = errand.started(call.context());
+        let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
         let books = opened(&row, id, token, purpose, &belongs, call.reserve());
         self.write(move |tx| {
             started(tx)?;
@@ -529,6 +605,8 @@ impl Till {
         let settlement = reply.finish();
         let known = settlement.known.clone();
         let ended = errand.ended(how);
+        // Before anybody can be told of its end, and ask what it has cost.
+        drop(under_way);
         self.write(move |tx| {
             ended(tx)?;
             tx.append(settled(&row, &settlement)).map(drop)
@@ -692,7 +770,8 @@ impl Till {
 
     /// The day as the last engine left it.
     async fn load(&self) -> Result<Option<Day>, StoreError> {
-        look_up(&self.database, |r| {
+        let under_way = self.under_way();
+        look_up(&self.database, move |r| {
             let last = r.one(
                 "SELECT start_seq, day FROM spend_day ORDER BY start_seq DESC LIMIT 1",
                 [],
@@ -702,11 +781,11 @@ impl Till {
                 return Ok(None);
             };
             let spent = Ledger::new(MicroUsd::new(spent_since(r, start)?));
-            let requests = counted_since(r, start, CostBasis::Plan)?;
+            let counted = counted_since(r, start, &under_way)?;
             Ok(Some(Day {
                 day,
                 start,
-                ledger: spent.with_requests(requests),
+                ledger: spent.with_requests(counted.plan_requests),
             }))
         })
         .await
@@ -738,31 +817,22 @@ impl Till {
         let Some((start, _)) = self.shown_day().await? else {
             return Ok(AgentToday::default());
         };
+        let under_way = self.under_way();
         look_up(&self.database, move |r| {
-            let calls = r.rows(
-                "SELECT cost_micro_usd, purpose = 'reply', cost_basis = 'plan' FROM usage_event
+            let (mut today, mut counted) = (AgentToday::default(), Counted::default());
+            let calls = format!(
+                "SELECT cost_micro_usd, purpose = 'reply', {} FROM usage_event
                  WHERE seq > ?1 AND source = 'chat' AND agent_id = ?2",
-                (start, agent.as_str()),
-                |row| {
-                    Ok((
-                        row.get::<_, Option<i64>>(0)?,
-                        row.get::<_, bool>(1)?,
-                        row.get::<_, bool>(2)?,
-                    ))
-                },
-            )?;
-            let mut today = AgentToday::default();
-            for (cost, is_reply, on_plan) in calls {
-                today.replies += u64::from(is_reply);
-                match cost {
-                    Some(cost) => {
-                        today.cost_micro_usd =
-                            today.cost_micro_usd.saturating_add(cost.unsigned_abs());
-                    }
-                    None if on_plan => today.plan_requests += 1,
-                    None => today.unpriced += 1,
-                }
-            }
+                Counted::COLUMNS
+            );
+            r.rows(&calls, (start, agent.as_str()), |row| {
+                let cost = row.get::<_, Option<i64>>(0)?.map_or(0, i64::unsigned_abs);
+                today.cost_micro_usd = today.cost_micro_usd.saturating_add(cost);
+                today.replies += u64::from(row.get::<_, bool>(1)?);
+                counted.add(row, 2, &under_way)
+            })?;
+            today.plan_requests = counted.plan_requests;
+            today.unpriced = counted.unpriced;
             Ok(today)
         })
         .await
@@ -778,29 +848,26 @@ impl Till {
                 plan_requests: 0,
             });
         };
-        let unpriced = self
-            .database
-            .run(move |store| store.read(|r| counted_since(r, start, CostBasis::Unknown)))
-            .await?;
+        let under_way = self.under_way();
+        let counted = look_up(&self.database, move |r| counted_since(r, start, &under_way)).await?;
         Ok(UsageToday {
             spent_micro_usd: ledger.spent().get(),
             reserved_micro_usd: ledger.reserved().get(),
-            unpriced,
+            unpriced: counted.unpriced,
             plan_requests: ledger.requests(),
         })
     }
 }
 
-/// How many requests there were that go with this basis. Both that have no amount
-/// are the same from the start of a request to its end.
-fn counted_since(db: &impl Rows, start: i64, basis: CostBasis) -> Result<u64, StoreError> {
-    let count = db.one(
-        "SELECT count(*) FROM usage_event
-         WHERE seq > ?1 AND source = 'chat' AND cost_basis = ?2",
-        (start, basis.as_str()),
-        |row| row.get::<_, i64>(0),
-    )?;
-    Ok(count.unwrap_or(0).unsigned_abs())
+fn counted_since(db: &impl Rows, start: i64, under_way: &UnderWay) -> Result<Counted, StoreError> {
+    let mut counted = Counted::default();
+    let rows = format!(
+        "SELECT {} FROM usage_event
+         WHERE seq > ?1 AND source = 'chat' AND cost_micro_usd IS NULL",
+        Counted::COLUMNS
+    );
+    db.rows(&rows, [start], |row| counted.add(row, 0, under_way))?;
+    Ok(counted)
 }
 
 /// Added up here: SQLite's `sum` fails on an amount that does not fit, and the
@@ -826,10 +893,10 @@ fn opened(
     belongs: &Belongs,
     reserve: Option<MicroUsd>,
 ) -> NewEvent {
-    let basis = match (provider.pays(), reserve) {
-        (Pays::Plan, _) => CostBasis::Plan,
-        (Pays::Money, Some(_)) => CostBasis::Estimated,
-        (Pays::Money, None) => CostBasis::Unknown,
+    let basis = match reserve {
+        Some(_) => CostBasis::Estimated,
+        // Also for a plan. Whether that pays is known at the end.
+        None => CostBasis::Unknown,
     };
     NewEvent::new(Actor::System, "call.started", "usage_event", row)
         .data("purpose", purpose)

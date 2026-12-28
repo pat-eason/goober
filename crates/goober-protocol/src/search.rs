@@ -261,9 +261,9 @@ pub struct AgentToday {
     pub replies: u64,
     /// Includes the most that requests under way can cost.
     pub cost_micro_usd: u64,
-    /// Requests to models without a price, which are not in the amount.
+    /// Requests whose cost nobody knows, so it is not in the amount.
     pub unpriced: u64,
-    /// Requests to a plan, which are in none of the two.
+    /// All requests to a plan. Some of them can be in `unpriced` as well.
     pub plan_requests: u64,
 }
 

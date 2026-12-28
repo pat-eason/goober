@@ -61,16 +61,18 @@ impl Launcher for Launch {
                 return fault(PlanFault::NotStarted);
             };
             let inner = &self.program.inner;
-            let began = {
-                // Another reply can have said so since this one was let in.
-                let mut usage = lock(&inner.usage);
-                if let Some(ask) = usage.asks(now_ms(), self.session.as_ref()) {
-                    let after = |at: i64| Duration::from_millis(at.unsigned_abs());
-                    let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
-                    return Err(ProviderError::PlanUsedUp { resets_at });
-                }
-                usage.began()
+            // Right before each start: another reply can have shown since this one was
+            // let in that credits pay.
+            let begin = || {
+                let (mut usage, now) = (lock(&inner.usage), now_ms());
+                let Some(ask) = usage.asks(now, self.session.as_ref()) else {
+                    return Ok(usage.began(now));
+                };
+                let after = |at: i64| Duration::from_millis(at.unsigned_abs());
+                let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
+                Err(ProviderError::PlanUsedUp { resets_at })
             };
+            let mut began = begin()?;
             let mut started = inner.starter.reply(&self.tool.program, &order).await;
             if let Err(NotStarted::Changed) = started {
                 // It can have been updated just now. Then it is another program, and
@@ -84,6 +86,7 @@ impl Launcher for Launch {
                     }
                     Err(_) => return fault(PlanFault::NotStarted),
                 };
+                began = begin()?;
                 started = inner.starter.reply(&tool.program, &order).await;
             }
             match started {
@@ -144,6 +147,10 @@ impl Talk for Conversation {
         Box::pin(async move { self.heard.recv().await.unwrap_or(Heard::TooSlow) })
     }
 
+    fn left(&mut self) -> Option<Heard> {
+        self.heard.try_recv().ok()
+    }
+
     fn say(&mut self, line: String) {
         if let Some(say) = &self.say {
             // Fails when the program has ended, which it says itself.
@@ -169,6 +176,10 @@ impl Talk for Conversation {
                 usage.is_used_up(now, resets_at.and_then(believable), true);
             }
         }
+    }
+
+    fn no_credits(&self) -> bool {
+        lock(&self.program.inner.usage).no_credits(self.began)
     }
 }
 
