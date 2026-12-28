@@ -1,0 +1,93 @@
+/* The field that looks for a text in what is on display. */
+
+.find-here {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: 0;
+}
+
+.find-box {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 2 * var(--space-4));
+  padding: 3px;
+  background: var(--color-raised);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-control);
+  box-shadow: 0 4px 16px var(--color-ground);
+  font-size: var(--text-interface);
+}
+
+.find-box > input {
+  flex: 0 1 22ch;
+  min-width: 8ch;
+  height: calc(var(--size-control) - 4px);
+  padding-inline: var(--space-2);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.find-box > input::placeholder {
+  color: var(--color-ink-soft);
+}
+
+/* As wide as most of what it says, so the buttons stay where they are. */
+.find-count {
+  flex: none;
+  min-width: 9ch;
+  padding-inline: var(--space-2);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.find-box > button {
+  --size-icon: var(--size-icon-small);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--size-control) - 6px);
+  height: calc(var(--size-control) - 6px);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.find-box > button:hover {
+  background: var(--color-card);
+  color: var(--color-ink);
+}
+
+.find-box > button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.find-box > button[data-up] > .icon {
+  rotate: 180deg;
+}
+
+/* The line below it is as in the list of what was found in files. The ground alone is
+   hardly seen on that of the user's own messages. */
+::highlight(found) {
+  background-color: var(--color-activity-2);
+  text-decoration: underline 2px var(--color-focus);
+}
+
+::highlight(found-front) {
+  text-decoration: none;
+  background-color: var(--color-focus);
+  color: var(--color-panel);
+}

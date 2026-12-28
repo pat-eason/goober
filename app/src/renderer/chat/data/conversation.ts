@@ -400,6 +400,11 @@ export class Conversation {
     }
   }
 
+  /** Only to read what is before this place. None of it stays here. */
+  pageBefore(place: number, limit: number): Promise<MessagePage> {
+    return this.#source.list(this.#ask(limit, place));
+  }
+
   /** The part before the first message here. */
   async loadEarlier(limit = NEXT_PAGE): Promise<void> {
     const before = this.#earlier;

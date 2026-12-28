@@ -224,6 +224,9 @@ export type MenuChoice =
   | "forward"
   | "next_waiting"
   | "search"
+  | "find"
+  | "find_next"
+  | "find_before"
   | "standard_look";
 
 /** The channels between preload and main. */

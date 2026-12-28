@@ -7,6 +7,7 @@ import { listenForStandard } from "./appearance/change.ts";
 import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { SidebarEdge } from "./appearance/sidebar-edge.tsx";
 import { EditorQuestion } from "./editors/question.tsx";
+import { FindKeys } from "./find/keys.tsx";
 import { home } from "./home/home.tsx";
 import { listenForNext, listenForNotified } from "./inbox/next.ts";
 import { beginAtLastPlace } from "./nav/last-place.ts";
@@ -40,6 +41,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       sidebarEdge={<SidebarEdge />}
     />
     <Search />
+    <FindKeys />
     <Toasts />
     <EditorQuestion />
     <SendDialog />

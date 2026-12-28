@@ -18,8 +18,10 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { readingOf, useReadings } from "../context-meter/data.ts";
+import { FindHere } from "../find/here.tsx";
 import { isNamesake, plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
@@ -61,6 +63,7 @@ import {
   useWanted,
 } from "./data/talk.ts";
 import { filesIn } from "./files.ts";
+import { TalkFinder } from "./finder.ts";
 import { JoinedNotice, join } from "./join.tsx";
 import { Log, type LogHandle } from "./log.tsx";
 import {
@@ -225,6 +228,14 @@ function Open({
   const log = useRef<LogHandle>(null);
   const field = useRef<ComposerHandle>(null);
   const toField = useCallback(() => field.current?.focus(), []);
+  const [finder] = useState(
+    () =>
+      new TalkFinder(conversation, () => {
+        const { current: it } = log;
+        const box = it?.box();
+        return it && box ? { box, toMessage: it.bring } : undefined;
+      }),
+  );
   const { phase, burst, waiting } = shown;
   const places = useAsksToRead(closed === undefined ? project : undefined);
   useSpoken(conversation);
@@ -327,6 +338,7 @@ function Open({
             }}
             ref={talk}
           >
+            <FindHere finder={finder} />
             <Log
               ref={log}
               conversation={conversation}

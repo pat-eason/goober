@@ -43,6 +43,10 @@ export interface LogHandle {
   toEnd(): void;
   /** Go to a message that the conversation has, with the keyboard. */
   toMessage(id: string): Promise<void>;
+  /** Only bring it there. The keyboard stays where it is. */
+  bring(id: string): Promise<void>;
+  /** What scrolls. */
+  box(): HTMLElement | null;
   focus(): void;
 }
 
@@ -150,8 +154,8 @@ export function Log({
     tellAway(false);
     if (scroller.current) goDown(scroller.current);
   }, [goDown, tellAway]);
-  const toMessage = useCallback(
-    async (id: string) => {
+  const bring = useCallback(
+    async (id: string, then?: (message: HTMLElement) => void) => {
       const box = scroller.current;
       const at = conversation
         .shown()
@@ -172,7 +176,7 @@ export function Log({
         box.scrollTop += top - edge - box.clientHeight / 4;
         last.current = box.scrollTop;
         if (message) {
-          point(message);
+          then?.(message);
           return;
         }
         await new Promise(requestAnimationFrame);
@@ -182,8 +186,14 @@ export function Log({
   );
   useImperativeHandle(
     ref,
-    () => ({ toEnd, toMessage, focus: () => scroller.current?.focus() }),
-    [toEnd, toMessage],
+    () => ({
+      toEnd,
+      toMessage: (id) => bring(id, point),
+      bring: (id) => bring(id),
+      box: () => scroller.current,
+      focus: () => scroller.current?.focus(),
+    }),
+    [toEnd, bring],
   );
 
   useLayoutEffect(() => {

@@ -21,6 +21,7 @@ import {
 import { bracketed, inspectPaste, type Paste } from "../input/paste.ts";
 import { Typing } from "../input/typing.ts";
 import { CREDIT, Feed } from "./feed.ts";
+import { type Marking, TerminalFinder } from "./finder.ts";
 import { type Drawer, graphics } from "./graphics.ts";
 import { silence } from "./silence.ts";
 import { takeTurn } from "./turns.ts";
@@ -36,6 +37,8 @@ export interface Look
   > {
   /** Say what is printed to a screen reader. It slows output down. */
   readAloud: boolean;
+  /** Where a text is that is looked for. */
+  found: Marking;
 }
 
 /** Lines that can be scrolled back to. The engine keeps about as many. */
@@ -114,6 +117,7 @@ export interface ViewEvents {
 export class TerminalView implements Drawer {
   readonly id: string;
   readonly term: Terminal;
+  readonly finder: TerminalFinder;
   /** Undefined until there is a port. The benchmark reads its numbers. */
   feed: Feed | undefined;
   state: ViewState = { is: "opening" };
@@ -151,7 +155,7 @@ export class TerminalView implements Drawer {
       (data) => call("terminal.input", { id, data }),
       (error) => events.untyped(codeOf(error)),
     );
-    const { readAloud, ...drawn } = look;
+    const { readAloud, found: _, ...drawn } = look;
     this.term = new Terminal({
       // For the widths of characters. It is the same in every version.
       allowProposedApi: true,
@@ -171,6 +175,11 @@ export class TerminalView implements Drawer {
       },
     });
     const { term } = this;
+    this.finder = new TerminalFinder(
+      term,
+      () => this.#look.found,
+      () => this.focus(),
+    );
     silence(term.parser);
     setWidths(term);
     // Only written down, and then xterm.js draws it.
@@ -284,7 +293,7 @@ export class TerminalView implements Drawer {
     this.#look = look;
     await fontsReady(look);
     if (this.#disposed || this.#look !== look) return;
-    const { readAloud, ...drawn } = look;
+    const { readAloud, found: _, ...drawn } = look;
     Object.assign(this.term.options, drawn, { screenReaderMode: readAloud });
     this.#fit();
   }
@@ -292,6 +301,7 @@ export class TerminalView implements Drawer {
   dispose(): void {
     this.#disposed = true;
     this.#attempt += 1;
+    this.finder.end();
     this.#opened?.();
     this.feed?.close();
     clearTimeout(this.#settling);

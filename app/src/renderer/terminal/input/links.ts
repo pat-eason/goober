@@ -71,20 +71,33 @@ interface Found {
 
 interface Printed {
   text: string;
+  /** How many it takes on the screen. */
+  rows: number;
   /** Where on the screen `length` characters of it are, from `at` on. */
   rangeOf(at: number, length: number): IBufferRange | undefined;
 }
 
 /** The line that row `y` is a part of. Rows count from 0. */
-export function lineAt({ buffer, cols }: Terminal, y: number): Printed {
-  const { active } = buffer;
+export function lineAt(term: Terminal, y: number): Printed {
+  const { active } = term.buffer;
   let first = y;
   while (first > 0 && y - first < MOST_ROWS && active.getLine(first)?.isWrapped)
     first -= 1;
+  return lineFrom(term, first, 2 * MOST_ROWS);
+}
+
+/** The line that begins at row `first`, or what is in so many rows of it. */
+export function lineFrom(
+  { buffer, cols }: Terminal,
+  first: number,
+  most: number,
+): Printed {
+  const { active } = buffer;
   let text = "";
   /** The cell of each character of the text. */
   const places: [x: number, y: number][] = [];
-  for (let row = first; row - first < 2 * MOST_ROWS; row++) {
+  let row = first;
+  for (; row - first < most; row++) {
     const line = active.getLine(row);
     if (!line || (row > first && !line.isWrapped)) break;
     for (const [x, characters] of cellsOf(line, cols)) {
@@ -94,6 +107,7 @@ export function lineAt({ buffer, cols }: Terminal, y: number): Printed {
   }
   return {
     text,
+    rows: row - first,
     rangeOf(at, length) {
       const start = places[at];
       const end = places[at + length - 1];

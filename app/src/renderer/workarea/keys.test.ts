@@ -39,10 +39,15 @@ const OF_ROLES: Readonly<Record<string, readonly string[]>> = {
   togglefullscreen: ["Control+Meta+F"],
   reload: ["Meta+R"],
   toggleDevTools: ["Alt+Meta+I"],
-  editMenu: [
-    ...["Meta+Z", "Shift+Meta+Z", "Meta+X", "Meta+C", "Meta+V", "Meta+A"],
-    "Alt+Shift+Meta+V",
-  ],
+  editMenu: [],
+  undo: ["Meta+Z"],
+  redo: ["Shift+Meta+Z"],
+  cut: ["Meta+X"],
+  copy: ["Meta+C"],
+  paste: ["Meta+V"],
+  pasteAndMatchStyle: ["Alt+Shift+Meta+V"],
+  delete: [],
+  selectAll: ["Meta+A"],
   windowMenu: ["Meta+M"],
 };
 
@@ -98,7 +103,7 @@ test("session_and_tab_keys: the menu bar has the same key for the same thing", (
     ]);
   const entries = all(menu);
   const both = actions.filter((action) => KEYS[action].inMenu);
-  expect(both).toHaveLength(11);
+  expect(both).toHaveLength(14);
   for (const action of both) {
     const key = shortcutOf(action);
     const entry = entries.find(
