@@ -262,7 +262,7 @@ test("found_and_said: each state has its line and its way out", async ({
     [ON_MAX, "Claude Code is signed in with your Max plan.", "Use it"],
     [
       { ...ON_MAX, plan: null },
-      "Claude Code is signed in with your Claude plan.",
+      "Claude Code is signed in with your plan.",
       "Use it",
     ],
   ];
@@ -315,7 +315,7 @@ test("not_signed_in: the tool's own sign-in, in a terminal below the row", async
   await button(page, "Sign in").click();
   await shows("asked for: auth login");
   await expect(mine).toContainText("Claude Code asks you itself");
-  await expect(main(page)).not.toContainText("Sign in with Claude");
+  await expect(main(page)).not.toContainText(/sign in with (your )?Claude/i);
   expect(await violations(page)).toEqual([]);
 
   // Changing one's mind ends what runs there.
@@ -805,6 +805,17 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await expect(main(page)).toContainText("Then the total.");
   await expect(bar(page)).toHaveCount(0);
   expect(await plans.times("burst.continue")).toBe(1);
+  // Nobody says what they cost, and the plan's own limits count them all the same.
+  await ws.quiet(session);
+  const costs = page.locator(".session-body > .talk .message-cost");
+  await expect(costs.last()).toHaveText("Cost unknown");
+  await expect(page.locator(".session-cost")).toHaveAttribute(
+    "title",
+    /Goober can't tell what 2 replies cost, so there is more$/,
+  );
+  await expect(footer(page)).toContainText(
+    /Today2 of 300 requests\$.* and more of \$/,
+  );
   // It is in no setting.
   expect(await ws.call("settings.get", {})).toEqual(settings);
 

@@ -4,6 +4,11 @@ import type { UsageToday } from "@goober/protocol";
 import { areChosen, type Limits, type Unit } from "../nav/data/limits.ts";
 import type { Facts } from "../providers/places.ts";
 import { inFull } from "../settings/limit-units.ts";
+import {
+  formatDollars,
+  roundDollars,
+  spentDollars,
+} from "../settings/money.ts";
 import { PLANS } from "../settings/providers.ts";
 
 /**
@@ -27,6 +32,34 @@ export function unitsToday(
   const units = { requests: isCounted, dollars: isPaid };
   return (["requests", "dollars"] as const).filter((unit) => units[unit]);
 }
+
+/** With "and more" or "up to" beside it, it is no less than it says. */
+export const soFar = (
+  micro: number,
+  unpriced: number,
+  isMost = false,
+): string =>
+  unpriced > 0
+    ? `${roundDollars(micro)} and more`
+    : isMost
+      ? roundDollars(micro)
+      : spentDollars(micro);
+
+/**
+ * "$1.20 and more of $10.00". Whoever has only a plan, and used credits or
+ * stopped a reply at once, has no amount to see.
+ */
+export const sayDollars = (
+  spent: number,
+  unpriced: number,
+  most: number | undefined,
+): string =>
+  most !== undefined
+    ? // With its cents, as the amount before it has them.
+      `${soFar(spent, unpriced)} of $${formatDollars(most)}`
+    : spent === 0 && unpriced > 0
+      ? "cost unknown"
+      : soFar(spent, unpriced);
 
 /** "3 of 300 requests". */
 export const sayRequests = (used: number, most: number | undefined): string =>

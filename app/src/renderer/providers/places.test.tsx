@@ -175,7 +175,7 @@ describe("what is said about them", () => {
       words.CANT_READ("Margo"),
     ].join("\n");
     expect(text).not.toMatch(
-      /\bfree\b|no extra|provider|OAuth|\bCLI\b|headless|quota|allow|support|permit|Sign in with Claude/i,
+      /\bfree\b|no extra|provider|OAuth|\bCLI\b|headless|quota|allow|support|permit|sign in with (your )?Claude/i,
     );
   });
 
@@ -195,9 +195,7 @@ describe("what is said about them", () => {
       "Claude Code is signed in with your Ultra plan.",
     );
     for (const plan of [null, "something_new"])
-      expect(said(plan)).toBe(
-        "Claude Code is signed in with your Claude plan.",
-      );
+      expect(said(plan)).toBe("Claude Code is signed in with your plan.");
   });
 
   test("not signed by its maker and not safe to start are two things", () => {

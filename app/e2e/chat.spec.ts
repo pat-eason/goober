@@ -554,7 +554,7 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   await ws.quiet(other.id);
   expect(ledger().at(-1)?.cost).toBeNull();
   await expect(messages(page).last()).toContainText("Cost unknown");
-  await expect(page.locator(".session-cost")).toHaveText("$0.00 and more");
+  await expect(page.locator(".session-cost")).toHaveText("Cost unknown");
   await expect(page.locator(".today")).not.toContainText("of");
 });
 
@@ -1102,7 +1102,11 @@ test("ends: each bad end says why and what can be done", async ({ ws }) => {
   const alone = { some: "The reply broke off.", none: "could not answer." };
   for (const [reply, words, way] of [
     [{ error: { code: "auth" } }, "refused this key", "Models and keys"],
-    [{ error: { code: "model_not_found" } }, "this model", "Change the model"],
+    [
+      { error: { code: "model_not_found" } },
+      "There is no such model",
+      "Change the model",
+    ],
     [{ error: { code: "provider_failed", status: 503 } }, "(503)", "Ask"],
     [{ error: { code: "unreachable" } }, "Are you online", "Ask"],
     [{ text: ["Half"], error: { code: "interrupted" } }, "hung up", "Ask"],

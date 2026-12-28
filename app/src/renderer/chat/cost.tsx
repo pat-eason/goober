@@ -7,17 +7,12 @@ import { pairOf, usedToday } from "../nav/data/limits.ts";
 import { useLimits } from "../nav/data/workspace.ts";
 import { useFacts } from "../providers/place-facts.ts";
 import { COUNTS_AS, inFull } from "../settings/limit-units.ts";
-import {
-  formatDollars,
-  roundDollars,
-  showDollars,
-  spentDollars,
-} from "../settings/money.ts";
+import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import type { Conversation } from "./data/conversation.ts";
 import { useAmount, useToday } from "./data/talk.ts";
-import { sayRequests, unitsToday } from "./today.ts";
+import { sayDollars, sayRequests, soFar, unitsToday } from "./today.ts";
 
 /**
  * A cost at a glance. All of its digits are there for whoever points at it, and
@@ -48,7 +43,11 @@ export function ReplyCost({ cost }: { cost: Cost }) {
   if (basis === "plan")
     return <span title="Your plan pays for this reply">On your plan</span>;
   if (micro_usd === null)
-    return <span title="Goober has no price for this model">Cost unknown</span>;
+    return (
+      <span title="Goober has no price for this model, or your plan may not have paid for this reply">
+        Cost unknown
+      </span>
+    );
   if (basis === "measured") return <Amount micro={micro_usd} />;
   return (
     <span title="The provider did not say everything that it used">
@@ -57,16 +56,9 @@ export function ReplyCost({ cost }: { cost: Cost }) {
   );
 }
 
-const replies = (count: number) =>
-  `${count} ${count === 1 ? "reply has" : "replies have"} no known price`;
-
-/** So far. With "and more" or "up to" beside it, it is no less than it says. */
-const soFar = (micro: number, unpriced: number, isMost = false): string =>
-  unpriced > 0
-    ? `${roundDollars(micro)} and more`
-    : isMost
-      ? roundDollars(micro)
-      : spentDollars(micro);
+/** A model without a price, or usage credits: nobody says what those cost. */
+const cantTell = (count: number) =>
+  `Goober can't tell what ${count} ${count === 1 ? "reply" : "replies"} cost`;
 
 /**
  * Of everything in a session, with its threads. While somebody is writing, the
@@ -100,10 +92,17 @@ export function SessionCost({
     costs[0]?.micro_usd === cost_micro_usd
   )
     return null;
+  // Nothing that is known is not the same as nothing.
+  if (cost_micro_usd === 0)
+    return (
+      <span className="session-cost" title={cantTell(unpriced)}>
+        Cost unknown
+      </span>
+    );
   return (
     <span
       className="session-cost"
-      title={`This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}${unpriced > 0 ? `, and ${replies(unpriced)}` : ""}`}
+      title={`This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}${unpriced > 0 ? `. ${cantTell(unpriced)}, so there is more` : ""}`}
     >
       {writing && "up to "}
       {soFar(cost_micro_usd, unpriced, writing)}
@@ -129,7 +128,7 @@ export function TodayMeter() {
       `Spent today: ${showDollars(spent)}.`,
       reserved_micro_usd > 0 &&
         `Up to ${showDollars(reserved_micro_usd)} more is set aside for what is being written now.`,
-      unpriced > 0 && `${replies(unpriced)}, and is not in this.`,
+      unpriced > 0 && `${cantTell(unpriced)}, so that is not in this.`,
     ].filter((each) => each !== false),
   };
   return (
@@ -165,10 +164,7 @@ export function TodayMeter() {
             )}
             <span className="code">
               {unit === "dollars"
-                ? most === undefined
-                  ? soFar(spent, unpriced)
-                  : // With its cents, as the amount before it has them.
-                    `${soFar(spent, unpriced)} of $${formatDollars(most)}`
+                ? sayDollars(spent, unpriced, most)
                 : sayRequests(used, most)}
             </span>
           </Fragment>

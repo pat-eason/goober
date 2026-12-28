@@ -131,9 +131,9 @@ function claudeWords(fact: Facts["claude_plan"]): Found | undefined {
     return { text: `Looking for ${TOOL}`, isSoft: true };
   if (fact.is === "ready") {
     const { plan, used_up } = fact;
-    const kind = KINDS[plan ?? ""] ?? PLAN_NAMES.claude_plan;
+    const kind = KINDS[plan ?? ""];
     const over = usedUp(used_up);
-    const signedIn = `${TOOL} is signed in with your ${kind} plan`;
+    const signedIn = `${TOOL} is signed in with your ${kind ? `${kind} ` : ""}plan`;
     if (over === undefined) return { text: `${signedIn}.` };
     const pays = used_up?.credits === "allowed";
     return {

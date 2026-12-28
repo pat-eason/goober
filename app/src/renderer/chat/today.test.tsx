@@ -5,7 +5,7 @@ import type { Facts } from "../providers/places.ts";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { sayRequests, unitsToday } = await import("./today.ts");
+const { sayDollars, sayRequests, unitsToday } = await import("./today.ts");
 
 const NEVER = { burst_ask: null, daily_stop: null };
 const NOT_CHOSEN: Limits = { ...NEVER, plan: NEVER };
@@ -72,6 +72,14 @@ describe("what of today is in the status bar", () => {
   test("limits in dollars without a key are still to be seen", () => {
     expect(units({}, {}, DOLLARS)).toEqual(["dollars"]);
   });
+});
+
+test("an amount that nobody knows is never said to be nothing", () => {
+  expect(sayDollars(0, 1, undefined)).toBe("cost unknown");
+  expect(sayDollars(0, 0, undefined)).toBe("$0.00");
+  expect(sayDollars(1_200_000, 1, undefined)).toBe("$1.20 and more");
+  expect(sayDollars(1_200_000, 1, 10_000_000)).toBe("$1.20 and more of $10.00");
+  expect(sayDollars(1_200_000, 0, 10_000_000)).toBe("$1.20 of $10.00");
 });
 
 test("requests are said beside their limit, if there is one", () => {
