@@ -147,28 +147,35 @@ test("only those who can write have an offer, the engine's choice first", async 
 });
 
 test("the click says back what was shown, all of it", async () => {
-  const offer = offerOf("margo", {
-    provider: "claude_plan",
-    model: "best",
-    micro_usd: null,
-    on_plan: true,
-    credits: "allowed",
-  });
-  await begun(offer);
-  expect(engine.yes).toEqual([
-    {
-      session_id: "s",
-      agent_id: "margo",
-      shown_provider: "claude_plan",
-      shown_model: "best",
-      shown_micro_usd: null,
-      shown_on_plan: true,
-      shown_credits: "allowed",
-    },
-  ]);
+  const said = {
+    session_id: "s",
+    agent_id: "margo",
+    shown_provider: "anthropic",
+    shown_model: "large",
+    shown_micro_usd: 20_000,
+    shown_on_plan: false,
+    shown_credits: "no",
+  };
+  await begun();
+  expect(engine.yes).toEqual([said]);
   // One click after the other is one.
-  await draft.write(offer);
+  void draft.write(offerOf("margo"));
   expect(engine.yes).toHaveLength(1);
+  engine.answer(stopped);
+  await settled();
+
+  const onCredits = { provider: "claude_plan", model: "best", micro_usd: null };
+  await begun(
+    offerOf("margo", { ...onCredits, on_plan: true, credits: "allowed" }),
+  );
+  expect(engine.yes[1]).toEqual({
+    ...said,
+    shown_provider: "claude_plan",
+    shown_model: "best",
+    shown_micro_usd: null,
+    shown_on_plan: true,
+    shown_credits: "allowed",
+  });
 });
 
 test("it is the text then, and the one from before is a click away", async () => {
