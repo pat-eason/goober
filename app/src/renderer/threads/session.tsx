@@ -43,19 +43,18 @@ const actions = (message: Message) => (
     <BranchHere message={message} />
   </>
 );
-const says = (message: Message, text: string, whole: ReactNode) => (
-  <MessageWithDecision message={message} text={text}>
-    <MessageWithTasks message={message} text={text}>
-      {whole}
-    </MessageWithTasks>
+const says = (
+  message: Message,
+  text: string,
+  whole: ReactNode,
+  made: ReactNode,
+) => (
+  <MessageWithDecision {...{ message, text, made }}>
+    <MessageWithTasks {...{ message, text, made }}>{whole}</MessageWithTasks>
   </MessageWithDecision>
 );
-const below = (message: Message) => (
-  <>
-    <WroteLine message={message} />
-    <Branches message={message} />
-  </>
-);
+const made = (message: Message) => <WroteLine message={message} />;
+const below = (message: Message) => <Branches message={message} />;
 
 const NONE: Threads = new Map();
 const NOBODY: readonly string[] = [];
@@ -80,6 +79,7 @@ export function MainLine(props: TabProps) {
       {...props}
       actions={isOpenIn(props) ? actions : undefined}
       says={says}
+      made={made}
       below={below}
       alone={<AskAgents {...props} />}
       buttons={<StartThread line={line} />}
@@ -133,6 +133,7 @@ export function OneThread({
           isOpen={isOpen}
           actions={isOpen ? actions : undefined}
           says={says}
+          made={made}
           below={below}
           turned={turned}
         />

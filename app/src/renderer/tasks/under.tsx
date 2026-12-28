@@ -39,11 +39,14 @@ const SETTLES_MS = 1_500;
 export function MessageWithTasks({
   message,
   text,
+  made,
   children,
 }: {
   message: Message;
   /** With what has come of it since. */
   text: string;
+  /** What it has made besides. Its words stand before that. */
+  made: ReactNode;
   /** All of the text, for when there is no list in it. */
   children: ReactNode;
 }): ReactNode {
@@ -66,16 +69,24 @@ export function MessageWithTasks({
     return (
       <>
         {children}
+        {made}
         <p className="under-line task-soft">{notTaken}</p>
       </>
     );
-  if (!project || !session || (!block && !parted)) return children;
+  if (!project || !session || (!block && !parted))
+    return (
+      <>
+        {children}
+        {made}
+      </>
+    );
   const name = plainName(agent?.name, "An agent");
   return (
     <>
       {blocks === undefined
         ? children
         : blocks.length > 0 && <Text blocks={blocks} />}
+      {made}
       {block ? (
         <Suggestions
           block={block}

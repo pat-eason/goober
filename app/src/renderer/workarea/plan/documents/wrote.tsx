@@ -1,10 +1,13 @@
-// Under a message: which plan documents an agent wrote in for it. The engine says so,
-// and not the agent. It is one quiet line, and leads to the document.
+// After the words of a reply: the plan documents that the agent wrote in for it. The
+// engine says so, and not the agent. This is what the reply was for, so each one is
+// something to open, and leads to the document.
 
 import type { Message, ReplyDocument } from "@goober/protocol";
 import { Name } from "../../../identifiers/names.tsx";
 import { placeOf } from "../../../nav/places.ts";
-import { WROTE } from "./words.ts";
+import { GoIcon } from "../../../settings/parts/parts.tsx";
+import { KindIcon } from "../../kinds/icon.tsx";
+import { WROTE, wroteIn } from "./words.ts";
 import "./documents.css";
 
 export function WroteLine({
@@ -31,18 +34,15 @@ function Line({
   of: ReplyDocument;
   session: string;
 }) {
-  const what = version === null ? WROTE.suggested : WROTE.wrote;
+  if (title === "purged") return <p className="doc-gone">{WROTE.gone}</p>;
   return (
-    <>
-      {what}{" "}
-      {title === "purged" ? (
-        WROTE.gone
-      ) : (
-        <a className="doc-link" href={placeOf.document(session, id)}>
-          <Name of={title} />
-        </a>
-      )}
-      {version !== null && ` (version ${version})`}
-    </>
+    <a className="doc-card" href={placeOf.document(session, id)}>
+      <KindIcon kind="file" />
+      <span className="doc-card-title">
+        <Name of={title} />
+      </span>{" "}
+      <span className="doc-card-what">{wroteIn(version)}</span>
+      <GoIcon />
+    </a>
   );
 }

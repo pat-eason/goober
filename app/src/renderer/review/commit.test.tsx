@@ -6,6 +6,7 @@ import {
   commitLabel,
   commitText,
   isAllThere,
+  isLooking,
   type OnBranch,
   whoCommits,
 } from "./commit.ts";
@@ -66,6 +67,20 @@ test("commit_branch: what is checked out counts, and the base only for the branc
     wasThere: false,
     isSeen: true,
   });
+});
+
+test("commit_looking: nobody asks for a commit before it is known what is checked out", () => {
+  const not = { changes: { state: "not_read" } } as unknown as WorkItem;
+  const failed = {
+    changes: { state: "unknown", why: "diff_unavailable" },
+  } as unknown as WorkItem;
+  expect(isLooking(folder, undefined)).toBe(true);
+  expect(isLooking(folder, not)).toBe(true);
+  // From here on nothing more is coming.
+  expect(isLooking(folder, item("goober/abc-412"))).toBe(false);
+  expect(isLooking(folder, failed)).toBe(false);
+  expect(isLooking(folder, "none")).toBe(false);
+  expect(isLooking({ kind: "build" }, undefined)).toBe(false);
 });
 
 test("commit_base: only a branch takes a pull request, and none is for itself", () => {
