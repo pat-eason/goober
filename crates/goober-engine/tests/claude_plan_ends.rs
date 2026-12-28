@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use chat::Talk;
-use claude_plan::says::{READ, begins, good, good_with, init, piece, stubborn};
+use claude_plan::says::{READ, begins, credits, good, good_with, init, piece, stubborn};
 use claude_plan::{Stand, lines};
 use common::wait_for;
 use nix::sys::signal::Signal;
@@ -192,6 +192,39 @@ fn tool_found_and_checked_like_gh() {
     let code = stand.held(&room.session, "Hello.");
     assert_eq!(code, "plan_tool_not_original");
     assert_eq!(stand.answered(), 1);
+}
+
+/// While an update is looked at another reply shows that credits pay. Then the new
+/// one is not started either.
+#[test]
+fn credits_during_an_update() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let writes = stand.app.session(&room.project);
+    let shows = [json!("@wait credits"), credits(Value::Null), piece(" more")];
+    stand.reply(good_with("One", shows));
+    stand.app.say(&writes, "Hello.");
+    stand.app.until_text("One");
+    stand.say(
+        "status.sh",
+        &format!(
+            "if [ -e \"$say/once\" ]; then\n: >\"$say/looks\"\n\
+             until [ -e \"$say/looked\" ]; do /bin/sleep 0.02; done\n\
+             /bin/cat \"$say/status\"; exit; fi\n: >\"$say/once\"\n{SWAPS}"
+        ),
+    );
+    stand.app.say(&room.session, "Hello.");
+    wait_for("the second look", || {
+        stand.says("looks").exists().then_some(())
+    });
+    stand.say("credits", "");
+    stand.app.until_text(" more");
+    stand.say("looked", "");
+    assert_eq!(stand.until_held(), "plan_used_up");
+    // The next try asks what it is about.
+    stand.go_on(&room.session);
+    assert_eq!(stand.until_held(), "plan_usage_credits");
+    assert_eq!((stand.answered(), stand.counted()), (1, 1));
 }
 
 /// Whatever it prints, it ends within the limits, and the next reply works.

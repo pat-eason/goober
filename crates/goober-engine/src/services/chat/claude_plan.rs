@@ -271,7 +271,7 @@ impl PlanProgram {
         };
         let agreement = session.map(|session| {
             let (inner, session) = (Arc::clone(&self.inner), session.clone());
-            Agreement::new(move || lock(&inner.usage).allow(ask, session))
+            Agreement::new(move || lock(&inner.usage).allow(now_ms(), ask, session))
         });
         Err(Held::Plan(PlanHeld {
             resets_at: ask.resets_at,

@@ -10,7 +10,7 @@ use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
-use super::till::Today;
+use super::till::{Counted, Today};
 use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -303,37 +303,36 @@ impl Chat {
     /// Everything that was spent in a session, drafts included.
     pub async fn usage_session(&self, session: String) -> Result<UsageSession, ChatError> {
         let session = Id::parse(&session).map_err(|_| send::no_session())?;
+        let under_way = self.inner.till.under_way();
         self.read(move |r| {
             check_session(r, &session)?;
-            let used = r.rows(
+            let mut counted = Counted::default();
+            let used = format!(
                 "SELECT cost_micro_usd, input_tokens, output_tokens, cache_read_tokens,
-                   cache_write_tokens, cost_basis = 'plan'
+                   cache_write_tokens, {}
                  FROM usage_event WHERE session_id = ?1 AND source = 'chat'",
-                [session.as_str()],
-                |row| {
-                    let number = |column| {
-                        let number = row.get::<_, Option<i64>>(column)?;
-                        Ok::<_, rusqlite::Error>(number.map(i64::unsigned_abs))
-                    };
-                    let tokens = [number(1)?, number(2)?, number(3)?, number(4)?];
-                    Ok((number(0)?, tokens, row.get::<_, bool>(5)?))
-                },
-            )?;
+                Counted::COLUMNS
+            );
+            let used = r.rows(&used, [session.as_str()], |row| {
+                counted.add(row, 5, &under_way)?;
+                let number = |column| {
+                    let number = row.get::<_, Option<i64>>(column)?;
+                    Ok::<_, rusqlite::Error>(number.map_or(0, i64::unsigned_abs))
+                };
+                let tokens = [number(1)?, number(2)?, number(3)?, number(4)?];
+                Ok((number(0)?, tokens))
+            })?;
             let mut sum = UsageSession {
                 cost_micro_usd: 0,
-                unpriced: 0,
-                plan_requests: 0,
+                unpriced: counted.unpriced,
+                plan_requests: counted.plan_requests,
                 input_tokens: 0,
                 output_tokens: 0,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
             };
-            for (cost, tokens, on_plan) in used {
-                match cost {
-                    Some(cost) => sum.cost_micro_usd = sum.cost_micro_usd.saturating_add(cost),
-                    None if on_plan => sum.plan_requests += 1,
-                    None => sum.unpriced += 1,
-                }
+            for (cost, tokens) in used {
+                sum.cost_micro_usd = sum.cost_micro_usd.saturating_add(cost);
                 let sums = [
                     &mut sum.input_tokens,
                     &mut sum.output_tokens,
@@ -341,7 +340,7 @@ impl Chat {
                     &mut sum.cache_write_tokens,
                 ];
                 for (sum, tokens) in sums.into_iter().zip(tokens) {
-                    *sum = sum.saturating_add(tokens.unwrap_or(0));
+                    *sum = sum.saturating_add(tokens);
                 }
             }
             Ok(sum)

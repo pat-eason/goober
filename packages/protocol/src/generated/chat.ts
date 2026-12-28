@@ -112,13 +112,14 @@ export type ContinueBurst = {
  */
 export type Cost = {
   /**
-   * Null when the model has no price or a plan pays.
+   * Null when the model has no price or it was for a plan.
    */
   micro_usd: number | null;
   /**
    * `measured`; `estimated`, when the amount is the most it can have been;
-   * `unknown`; or `plan`, when a monthly plan of the user's pays, so that
-   * there is no amount for one reply.
+   * `unknown`, when the model has no price, or when it was for a plan and can have
+   * been paid for in another way; or `plan`, when a monthly plan of the user's has
+   * paid, so that there is no amount for one reply.
    */
   basis: string;
 };
@@ -610,11 +611,12 @@ export type UsageSession = {
    */
   cost_micro_usd: number;
   /**
-   * Requests to models without a price, which are not in the amount.
+   * Requests whose cost nobody knows, so it is not in the amount.
    */
   unpriced: number;
   /**
-   * Requests to plans, which are in none of the two. Their tokens are below.
+   * All requests to plans. Some of them can be in `unpriced` as well. Their tokens
+   * are below.
    */
   plan_requests: number;
   input_tokens: number;
@@ -634,11 +636,13 @@ export type UsageToday = {
    */
   reserved_micro_usd: number;
   /**
-   * Requests to models without a price. What they cost is in neither amount.
+   * Requests whose cost nobody knows, so it is in neither amount: to a model
+   * without a price, or to a plan that may not have paid for them. One to a plan
+   * that is under way is not here yet.
    */
   unpriced: number;
   /**
-   * Requests to plans, which are in none of the others.
+   * All requests to plans. Some of them can be in `unpriced` as well.
    */
   plan_requests: number;
 };

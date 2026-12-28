@@ -134,11 +134,12 @@ pub struct ContextSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct Cost {
-    /// Null when the model has no price or a plan pays.
+    /// Null when the model has no price or it was for a plan.
     pub micro_usd: Option<u64>,
     /// `measured`; `estimated`, when the amount is the most it can have been;
-    /// `unknown`; or `plan`, when a monthly plan of the user's pays, so that
-    /// there is no amount for one reply.
+    /// `unknown`, when the model has no price, or when it was for a plan and can have
+    /// been paid for in another way; or `plan`, when a monthly plan of the user's has
+    /// paid, so that there is no amount for one reply.
     pub basis: String,
 }
 
@@ -448,9 +449,11 @@ pub struct UsageToday {
     pub spent_micro_usd: u64,
     /// Set aside for requests that are under way.
     pub reserved_micro_usd: u64,
-    /// Requests to models without a price. What they cost is in neither amount.
+    /// Requests whose cost nobody knows, so it is in neither amount: to a model
+    /// without a price, or to a plan that may not have paid for them. One to a plan
+    /// that is under way is not here yet.
     pub unpriced: u64,
-    /// Requests to plans, which are in none of the others.
+    /// All requests to plans. Some of them can be in `unpriced` as well.
     pub plan_requests: u64,
 }
 
@@ -460,9 +463,10 @@ pub struct UsageToday {
 pub struct UsageSession {
     /// Includes the most that requests under way can cost.
     pub cost_micro_usd: u64,
-    /// Requests to models without a price, which are not in the amount.
+    /// Requests whose cost nobody knows, so it is not in the amount.
     pub unpriced: u64,
-    /// Requests to plans, which are in none of the two. Their tokens are below.
+    /// All requests to plans. Some of them can be in `unpriced` as well. Their tokens
+    /// are below.
     pub plan_requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,

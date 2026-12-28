@@ -207,7 +207,8 @@ fn plan_limits_are_kept() {
     assert_eq!(app.call("test.rebuild", json!({})), true);
 }
 
-/// The row of a request to a plan has no amount, and says why.
+/// The row of a request to a plan has no amount, and says why. That the plan has
+/// paid is not known before its end.
 #[test]
 fn plan_basis_in_the_ledger() {
     let engine = start();
@@ -222,7 +223,11 @@ fn plan_basis_in_the_ledger() {
     app.until_text("One");
     let rows = "SELECT provider, cost_micro_usd, cost_basis, output_tokens
                 FROM usage_event ORDER BY seq";
-    assert_eq!(app.query(rows), [[PLAN, "null", "plan", "null"]]);
+    assert_eq!(app.query(rows), [[PLAN, "null", "unknown", "null"]]);
+    // Until then nobody is told that it has a cost that nobody knows.
+    let today = app.call("usage.today", json!({}));
+    let counted = (&today["unpriced"], &today["plan_requests"]);
+    assert_eq!(counted, (&json!(0), &json!(1)));
     app.more(PLAN, json!({}));
     app.until("burst.finished");
     assert_eq!(

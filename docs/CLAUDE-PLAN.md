@@ -83,20 +83,37 @@ the user is asked. A time is only shown if the program gave one that can be righ
 A plan can go on with **usage credits**, which cost money, if the user has turned them on
 in their account (<https://claude.ai/settings/usage>). The program says so once it has
 begun to use them. **Goober can't notice it any earlier**, so up to two replies can have
-used credits by then. They may end, and nothing else starts until the user has said yes.
+used credits by then. An answer that comes although the plan has refused it was paid
+with credits as well, whatever the program says about them.
+
+**The reply in which the credits show up runs to its end**, and its text is kept. Most
+of it is paid for by then. Ending it would lose the text, and asking once more would
+cost the same again. Nothing else starts until the user has said yes.
 
 That yes is for one session with its threads, and for this one time that the plan is
-used up. It never holds for longer than the question said. It is in no setting, and a
-new start of the engine forgets it. Then one reply can use credits before Goober knows
-of them again.
+used up. It ends when the plan has usage again, as the question said, or 24 hours after
+the click, whichever is first. It is in no setting, and a new start of the engine
+forgets it. Then up to two replies can use credits before Goober knows of them again.
 
 Every session with such a question needs a yes of its own. A recap, a handoff or
 suggested tasks run when their session has one, and are refused without. The inbox shows
 the question and has no button for it.
 
-Goober believes that the plan pays again only when the program says so, or when the time
-has come that it gave. A reply that says nothing about it can have been paid with
-credits.
+Goober believes that the plan pays again only when the program says that credits don't,
+or when the time has come that it gave. That a request is allowed says nothing about who
+pays for it. When the program names more than one time, the last one counts: one limit is
+for some hours and another for the week.
+
+**The limits in dollars don't count what credits cost.** The program doesn't say how
+much that is. While somebody has said yes, only the limits in requests hold such
+replies, and with those turned off nothing does. The question has to say so. Such a
+reply has the cost "unknown", and never "on your plan".
+
+A reply is only called paid by the plan when that is known: the program has said at its
+start that no key pays, the plan has not refused it, and nobody has seen credits before
+or while it was written. Every other one is "unknown": one that was stopped before the
+program had said a word, for example, or that a crash of the engine has ended. All of
+them count for the limits in requests, also after a new start.
 
 > [!NOTE]
 > The message about credits was never seen. Its names are from the texts in the program:
@@ -170,5 +187,17 @@ By hand, with a word that is nowhere else:
 - [ ] The names of the files below the program's own folder that have the word after one
       reply. They belong in this file.
 - [ ] A program that was installed with npm, and one with Homebrew.
-- [ ] The message about usage credits, on a plan that is used up.
+- [ ] The message about usage credits, on a plan that is used up. When does it come, and
+      does it name the time for the hours, for the week or both? Does an ordinary reply
+      say that credits don't pay (`isUsingOverage` is `false`)? Without that word a yes
+      and the question stay until their time is over.
 - [ ] A minute after Stop, no process of the program is left.
+- [ ] The engine is killed right when a reply starts. The note about the program is
+      written just after its start, so one that has none is not ended by the next engine.
+- [ ] The program is killed by itself, while something that it has started goes on. The
+      note is about the program alone, so the next engine leaves the rest running.
+- [ ] A hook of an organization. Goober ends a reply when a hook tells of itself, and it
+      isn't known whether one does without being asked. Does `--include-hook-events` make
+      it, and does the program take that argument with all others?
+- [ ] A reply while the connection is bad. The program can try again by itself, and then
+      Goober counts one request where the plan counts more.

@@ -55,6 +55,9 @@ pub trait Talk: Send {
     /// is dropped before it is ready.
     fn next(&mut self) -> BoxFuture<'_, Heard>;
 
+    /// What it has said and nobody has taken yet. None when that is all by now.
+    fn left(&mut self) -> Option<Heard>;
+
     /// Give it this line.
     fn say(&mut self, line: String);
 
@@ -63,6 +66,10 @@ pub trait Talk: Send {
 
     /// It has said something about the plan.
     fn learned(&mut self, news: News);
+
+    /// Whether nothing is known of the user paying beside the plan, from when this
+    /// one began until now. Any reply can have shown it, this one included.
+    fn no_credits(&self) -> bool;
 }
 
 /// What comes from the program.
@@ -93,9 +100,9 @@ pub enum Ending {
 /// What a reply has shown about the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum News {
-    /// There is something left, and the plan pays.
+    /// The plan pays: it was said that the user does not pay beside it.
     Fine,
-    /// All of an answer is there, and nothing was said about how much is left.
+    /// All of an answer is there, and nothing was said about who has paid for it.
     Answered,
     /// There is nothing left until then.
     UsedUp { resets_at: Option<SystemTime> },
@@ -206,6 +213,19 @@ impl PlanStream {
             self.talk.close();
         }
         taken
+    }
+
+    /// Whether the plan has paid for this, now that nobody wants more of it. It has
+    /// to be known: the program has said how it is set up, the plan has not refused
+    /// this, and nobody has seen that the user pays beside it.
+    pub(super) fn on_plan(&mut self) -> bool {
+        // Stopped by the user, for example. What it had said by then counts.
+        while !self.is_over
+            && let Some(heard) = self.talk.left()
+        {
+            self.is_over = self.take(heard).unwrap_or(true);
+        }
+        self.reading.is_paid_by_plan() && self.talk.no_credits()
     }
 }
 

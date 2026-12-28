@@ -22,6 +22,8 @@ struct Log {
     said: Vec<String>,
     closed: usize,
     learned: Vec<News>,
+    /// Another reply has shown that credits pay.
+    credits: bool,
 }
 
 /// Says these things, whatever it is told.
@@ -62,6 +64,10 @@ impl Talk for Running {
         })
     }
 
+    fn left(&mut self) -> Option<Heard> {
+        self.before.pop_front().or_else(|| self.after.pop_front())
+    }
+
     fn say(&mut self, line: String) {
         self.log.lock().expect("free").said.push(line);
     }
@@ -72,6 +78,12 @@ impl Talk for Running {
 
     fn learned(&mut self, news: News) {
         self.log.lock().expect("free").learned.push(news);
+    }
+
+    fn no_credits(&self) -> bool {
+        let log = self.log.lock().expect("free");
+        let is_credits = |it: &News| matches!(it, News::Credits { .. });
+        !log.credits && !log.learned.iter().any(is_credits)
     }
 }
 
@@ -173,7 +185,21 @@ impl Told {
 
 /// Send one request through a [`Call`], as the engine does.
 async fn ask(request: ProviderRequest, before: Vec<Heard>, after: Vec<Heard>) -> Told {
-    let log = Arc::new(Mutex::new(Log::default()));
+    let (told, end) = read(Log::default(), request, before, after, usize::MAX).await;
+    let end = end.expect("has an end");
+    Told { end, ..told }
+}
+
+/// The same, but nobody wants more than this many pieces. Without an end it is told
+/// as one that was interrupted.
+async fn read(
+    log: Log,
+    request: ProviderRequest,
+    before: Vec<Heard>,
+    after: Vec<Heard>,
+    most: usize,
+) -> (Told, Option<Result<StopReason, ProviderError>>) {
+    let log = Arc::new(Mutex::new(log));
     let provider = ClaudePlan::new(Script {
         before: Mutex::new(before.into()),
         after: Mutex::new(after.into()),
@@ -203,7 +229,10 @@ async fn ask(request: ProviderRequest, before: Vec<Heard>, after: Vec<Heard>) ->
     let mut reply = call.start(&key);
     let mut text = String::new();
     let mut end = None;
-    while let Some(chunk) = reply.next().await {
+    for _ in 0..most {
+        let Some(chunk) = reply.next().await else {
+            break;
+        };
         assert!(end.is_none(), "{chunk:?} after the end");
         match chunk {
             Chunk::Text(more) => text.push_str(&more),
@@ -216,12 +245,13 @@ async fn ask(request: ProviderRequest, before: Vec<Heard>, after: Vec<Heard>) ->
     let settlement = reply.finish();
     drop(provider);
     let log = Arc::into_inner(log).expect("nobody has it any more");
-    Told {
+    let told = Told {
         text,
-        end: end.expect("has an end"),
+        end: Err(ProviderError::Interrupted),
         settlement,
         log: log.into_inner().expect("free"),
-    }
+    };
+    (told, end)
 }
 
 async fn after(all: Vec<Heard>) -> Told {
@@ -614,24 +644,126 @@ async fn credits_are_noticed() {
             assert_eq!(told.end, Ok(StopReason::EndTurn));
             assert_eq!(told.text, "Hello there.");
             assert_eq!(told.log.learned, [News::Credits { resets_at }]);
+            let settlement = &told.settlement;
+            let paid = (settlement.billed, settlement.basis, settlement.cost);
+            assert_eq!(paid, (true, CostBasis::Unknown, None));
         }
     }
-    // The last three say nothing, and then an answer can have been paid with credits.
+    // The plan pays when it says that credits don't. That a request is allowed is no
+    // word about that, and then an answer can have been paid with credits.
     for (info, news) in [
-        (json!({"status": "allowed"}), News::Fine),
         (
-            json!({"status": "allowed_warning", "isUsingOverage": false}),
+            json!({"status": "allowed", "isUsingOverage": false}),
             News::Fine,
         ),
-        (json!({"status": "canary"}), News::Answered),
+        (
+            json!({"status": "allowed_warning", "overageInUse": false}),
+            News::Fine,
+        ),
+        (json!({"status": "allowed"}), News::Answered),
+        (json!({"status": "allowed_warning"}), News::Answered),
+        (
+            json!({"status": "allowed", "isUsingOverage": "false"}),
+            News::Answered,
+        ),
+        (
+            json!({"status": "canary", "isUsingOverage": false}),
+            News::Answered,
+        ),
         (json!({}), News::Answered),
         (json!("canary"), News::Answered),
     ] {
         let mut all = good();
-        all.insert(1, line(&limits(info)));
+        all.insert(1, line(&limits(info.clone())));
         let told = after(all).await;
         assert_eq!(told.end, Ok(StopReason::EndTurn));
-        assert_eq!(told.log.learned, [news]);
+        assert_eq!(told.log.learned, [news], "{info}");
+        assert_eq!(told.settlement.basis, CostBasis::Plan, "{info}");
+    }
+}
+
+/// The plan has refused it and the answer is there. So something else has paid.
+#[tokio::test]
+async fn an_answer_after_a_refusal_was_paid_for() {
+    let resets_at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000));
+    let refused = || {
+        line(&limits(
+            json!({"status": "rejected", "resetsAt": 1_900_000_000}),
+        ))
+    };
+    let used_up = News::UsedUp { resets_at };
+    for at in [1, 4, 8] {
+        let mut all = good();
+        all.insert(at, refused());
+        let told = after(all).await;
+        assert_eq!(told.end, Ok(StopReason::EndTurn), "{at}");
+        assert_eq!(told.text, "Hello there.");
+        assert_eq!(told.log.learned, [used_up, News::Credits { resets_at }]);
+        assert_eq!(told.settlement.basis, CostBasis::Unknown);
+    }
+    // Then it says that the plan pays after all.
+    let mut all = good();
+    let fine = json!({"status": "allowed", "isUsingOverage": false});
+    all.splice(1..1, [refused(), line(&limits(fine))]);
+    let told = after(all).await;
+    assert_eq!(told.log.learned, [used_up, News::Fine]);
+    assert_eq!(told.settlement.basis, CostBasis::Plan);
+}
+
+/// That the plan has paid is only said when it is known. However a reply ends, it
+/// counts.
+#[tokio::test]
+async fn only_what_is_known_to_be_on_the_plan() {
+    let credits = || {
+        line(&limits(
+            json!({"status": "allowed", "isUsingOverage": true}),
+        ))
+    };
+    let refused = || line(&limits(json!({"status": "rejected"})));
+    let half = || lines([init(), begins(), piece("Hello ")]);
+    let with = |more: Heard| [half(), vec![more]].concat();
+    let rest = |all: &[Heard]| [all, &[line(&piece("there."))]].concat();
+    let all = usize::MAX;
+    let (plan, unknown) = (CostBasis::Plan, CostBasis::Unknown);
+    for (what, says, credits_before, most, basis) in [
+        ("it is good", good(), false, all, plan),
+        ("credits paid when it began", good(), true, all, unknown),
+        // The usage and a piece of text are two. Then somebody stops it.
+        ("stopped", rest(&half()), false, 2, plan),
+        ("stopped on credits", half(), true, 2, unknown),
+        ("not read yet", rest(&with(credits())), false, 2, unknown),
+        ("read", with(credits()), false, 2, unknown),
+        ("refused", with(refused()), false, 2, unknown),
+        // Nobody has said how it is set up.
+        ("silent", Vec::new(), false, all, unknown),
+        (
+            "ends at once",
+            vec![Heard::Ended(Ending::Bad)],
+            false,
+            all,
+            unknown,
+        ),
+        (
+            "breaks off",
+            with(Heard::Ended(Ending::Bad)),
+            false,
+            all,
+            plan,
+        ),
+        ("too slow", half(), false, all, plan),
+        ("too much", with(Heard::TooMuch), false, all, plan),
+    ] {
+        let log = Log {
+            credits: credits_before,
+            ..Log::default()
+        };
+        let (told, _) = read(log, hello(), Vec::new(), says, most).await;
+        let paid = (told.settlement.billed, told.settlement.basis);
+        assert_eq!(paid, (true, basis), "{what}");
+        // What it had said by then is not lost.
+        let is_credits = |it: &News| matches!(it, News::Credits { .. });
+        let has_said = what == "not read yet" || what == "read";
+        assert_eq!(told.log.learned.iter().any(is_credits), has_said, "{what}");
     }
 }
 

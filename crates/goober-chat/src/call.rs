@@ -12,8 +12,8 @@ use goober_secrets::Secret;
 use crate::money::MicroUsd;
 use crate::prices::{Price, Prices};
 use crate::provider::{
-    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, PlanFault, ProviderError, ProviderId,
-    ProviderRequest, Usage,
+    Billed, BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest,
+    Usage,
 };
 use crate::spend::{Approval, Ask, Ledger, Limits, Over, OverPlan, Pays, PlanAsk, Reservation};
 use crate::tokens::{KnownPrefix, estimate, most_of_any_round, most_of_the_end};
@@ -119,7 +119,8 @@ pub enum CostBasis {
     /// The provider did not report all of them. The amount is the most it can
     /// have been.
     Estimated,
-    /// The model has no price.
+    /// Nobody knows: the model has no price, or it was for a plan and may have been
+    /// paid for in another way.
     Unknown,
     /// A plan of the user's pays. There is no amount, and there never will be.
     Plan,
@@ -145,9 +146,10 @@ pub struct Settlement {
     pub billed: bool,
     /// As far as the provider reported it.
     pub usage: Usage,
-    /// None when the model has no price or a plan pays. Never zero for not
+    /// None when the model has no price or it was for a plan. Never zero for not
     /// knowing.
     pub cost: Option<MicroUsd>,
+    /// [`CostBasis::Plan`] only when it is known that the plan has paid.
     pub basis: CostBasis,
     /// Pass it with the agent's next request, for a closer estimate.
     pub known: Option<KnownPrefix>,
@@ -344,7 +346,7 @@ impl<'a> Call<'a> {
             came: false,
             refused_tools: false,
             takes_tools: None,
-            by_key: false,
+            on_plan: false,
         }
     }
 }
@@ -363,8 +365,8 @@ pub struct Reply<'a> {
     /// It was sent once more without tools.
     refused_tools: bool,
     takes_tools: Option<bool>,
-    /// It was for a plan, and a key may have paid for it.
-    by_key: bool,
+    /// It has ended, and it is known that a plan has paid for it.
+    on_plan: bool,
 }
 
 enum Stage<'a> {
@@ -396,6 +398,9 @@ impl Reply<'_> {
                 },
                 Stage::Streaming(stream) => {
                     let mut chunk = stream.next().await;
+                    if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
+                        self.on_plan = stream.on_plan();
+                    }
                     match &mut chunk {
                         Some(Chunk::Usage(usage)) => {
                             self.usage = *usage;
@@ -416,11 +421,9 @@ impl Reply<'_> {
                             self.stage = Stage::Ended(Billed::No);
                         }
                         // Whatever the error, the model had begun to work.
-                        Some(Chunk::Error(error)) => {
-                            self.by_key = *error == ProviderError::Plan(PlanFault::PaidByKey);
+                        Some(Chunk::Error(_)) | None => {
                             self.stage = Stage::Ended(Billed::Maybe);
                         }
-                        None => self.stage = Stage::Ended(Billed::Maybe),
                         Some(Chunk::Done(_)) => {
                             self.works();
                             self.stage = Stage::Ended(Billed::Maybe);
@@ -466,10 +469,11 @@ impl Reply<'_> {
             reservation,
             ..
         } = self.call;
-        let billed = match self.stage {
-            Stage::NotSent => Billed::No,
-            Stage::Waiting(_) | Stage::Streaming(_) => Billed::Maybe,
-            Stage::Ended(billed) => billed,
+        let (billed, on_plan) = match self.stage {
+            Stage::NotSent => (Billed::No, false),
+            Stage::Waiting(_) => (Billed::Maybe, false),
+            Stage::Streaming(mut stream) => (Billed::Maybe, stream.on_plan()),
+            Stage::Ended(billed) => (billed, self.on_plan),
         };
         if billed == Billed::No {
             return Settlement {
@@ -494,7 +498,7 @@ impl Reply<'_> {
         };
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
-            None if id.pays() == Pays::Plan && !self.by_key => (None, CostBasis::Plan),
+            None if id.pays() == Pays::Plan && on_plan => (None, CostBasis::Plan),
             None => (None, CostBasis::Unknown),
             Some(price) => match measured(price) {
                 Some(cost) => (Some(cost), CostBasis::Measured),
