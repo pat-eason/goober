@@ -136,6 +136,13 @@ export const TASK_LIMITS = {
   waiting: 30,
 } as const;
 
+/** The same for decisions. `answers` is how many a question can have at most. */
+export const DECISION_LIMITS = {
+  question: 200,
+  answer: 200,
+  answers: 4,
+} as const;
+
 /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */
 export const LAYOUT_LIMITS = {
   depth: 6,

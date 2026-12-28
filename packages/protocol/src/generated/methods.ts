@@ -58,6 +58,7 @@ export const METHODS = [
   "decisions.of_run",
   "decisions.past",
   "decisions.reopen",
+  "decisions.reply_price",
   "decisions.restore",
   "docs.archive",
   "docs.changes",

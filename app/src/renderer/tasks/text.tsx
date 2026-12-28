@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Plain } from "../chat/text/text.tsx";
 import { Name, plainName, plainSession } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
+import { AfterReading } from "../reading/ask.tsx";
 import { openMessage } from "../search/go.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
@@ -96,6 +97,12 @@ export function Source({ of }: { of: Task }) {
         <CameUp of={of} session={session} />
       )}{" "}
       <ToMessage of={of.source} />
+      {of.after_reading && (
+        <>
+          {" "}
+          <AfterReading />
+        </>
+      )}
     </p>
   );
 }

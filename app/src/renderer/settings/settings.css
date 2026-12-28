@@ -259,3 +259,8 @@
     border-block-end: var(--edge) solid var(--color-panel-edge);
   }
 }
+
+/* Who can't read files, each on a line of its own below what is said to all. */
+.reading-cant {
+  display: block;
+}

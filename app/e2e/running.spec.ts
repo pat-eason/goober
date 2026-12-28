@@ -39,6 +39,7 @@ async function projects(ws: Workspace): Promise<string[]> {
   const made: string[] = [];
   for (const name of ["Refunds", "Search", "Gift cards"]) {
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel.id,
       name,
       workspace: {

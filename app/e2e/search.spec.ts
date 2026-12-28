@@ -199,6 +199,7 @@ test("search_results_grouping: the best first, then by kind, in the same order t
   for (const title of ["Payment terms", "The payment page is slow", "Refunds"])
     await ws.call("session.create", { project_id: project, title });
   await ws.call("project.create", {
+    agent_reading: false,
     channel_id: (
       await ws.call("channel.create", {
         name: "Payments",
@@ -361,6 +362,7 @@ test("search_preview_pane: each kind shows what it is", async ({ ws }) => {
     agents: [margo],
   });
   const { workspace } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name: "docs",
     workspace: { kind: "folder", path: folder },
@@ -426,6 +428,7 @@ async function withFile(ws: Workspace, margo: string) {
     agents: [margo],
   });
   const { id: project, workspace } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name: "docs",
     workspace: { kind: "folder", path: folder },
@@ -515,6 +518,7 @@ test("search_finds_files: at once, and first those of the project one is in", as
   const sessions: string[] = [];
   for (const name of ["First copy", "Second copy"]) {
     const { id: project } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel,
       name,
       workspace: {
@@ -578,6 +582,7 @@ test("search_actions: a tool, a terminal and a project begin where they are name
     main_path: await checkout(ws, "docs"),
   });
   const { id: project } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name: "Gift cards",
     workspace: {

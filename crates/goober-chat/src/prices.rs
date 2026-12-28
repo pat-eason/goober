@@ -54,6 +54,23 @@ impl Rates {
         }
     }
 
+    /// The same for a model of Anthropic's behind a proxy that was told up to where
+    /// to cache. What [`entered`](Self::entered) filled in is for the case that
+    /// nobody knows the company. Anthropic takes a quarter more than for the input
+    /// for writing to the cache for five minutes, and at most a tenth for reading.
+    /// What the user has entered stays.
+    fn with_marks(self) -> Self {
+        let filled_in = Self::entered(ProviderId::LiteLlm, self.input, self.output, None, None);
+        if self != filled_in {
+            return self;
+        }
+        Self {
+            cache_read: self.input.times(1, 10),
+            cache_write: self.input.times(5, 4),
+            ..self
+        }
+    }
+
     fn dearest_input(&self) -> Rate {
         self.input.max(self.cache_read).max(self.cache_write)
     }
@@ -67,6 +84,14 @@ pub struct Price {
 }
 
 impl Price {
+    /// See [`Rates::with_marks`].
+    pub(crate) fn with_marks(self) -> Self {
+        Self {
+            rates: self.rates.with_marks(),
+            long: self.long.map(|(over, rates)| (over, rates.with_marks())),
+        }
+    }
+
     /// What it costs at most to read a prompt that is in nobody's cache.
     pub fn reading(&self, provider: ProviderId, tokens: u64) -> MicroUsd {
         self.reserve(provider, tokens, 0)

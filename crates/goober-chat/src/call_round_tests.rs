@@ -10,6 +10,8 @@ use crate::abilities::{DocumentAccess, FileAccess};
 use crate::context::{Viewer, render};
 use crate::decision::Writer;
 use crate::documents::{After, Listed};
+use crate::money::Rate;
+use crate::prices::Rates;
 use crate::provider::{
     Answer as Http, Anthropic, FakeProvider, Fireworks, LiteLlm, OpenAi, StopReason, Stub, Usage,
 };
@@ -363,6 +365,194 @@ async fn unknown_model_rules() {
     let (chunks, _) = go(&*proxy, request().last(), &day).await;
     assert_eq!(text_of(&chunks), "Beans.");
     assert_eq!(stub.seen()[1].json()["tool_choice"], "none");
+}
+
+/// Sends it to a proxy with marks, for a model that costs $4 and $20.
+async fn go_marked(
+    stub: &Stub,
+    request: ProviderRequest,
+    prices: &Prices,
+) -> (Vec<Chunk>, Settlement) {
+    let (key, day) = (key(), Ledger::default());
+    let terms = Terms {
+        prices,
+        limits: &OFF,
+        day: &day,
+        burst: None,
+        known: None,
+        approval: None,
+    };
+    let proxy = LiteLlm::stub(stub.address);
+    let call = Call::admit(&proxy, request, terms).expect("no limits");
+    let set_aside = call.reserve();
+    let call = call.marking();
+    assert_eq!(
+        call.reserve(),
+        set_aside,
+        "for a prompt that nobody has cached"
+    );
+    let (chunks, settlement) = read(call.start(&key)).await;
+    assert!(settlement.cost <= set_aside);
+    assert_eq!(day.spent(), settlement.cost.unwrap_or_default());
+    (chunks, settlement)
+}
+
+fn priced(cache_read: Option<&str>, cache_write: Option<&str>) -> Prices {
+    let rate = |dollars: &str| Rate::parse(dollars).expect("a rate");
+    let id = ProviderId::LiteLlm;
+    let (read, write) = (cache_read.map(rate), cache_write.map(rate));
+    let rates = Rates::entered(id, rate("4"), rate("20"), read, write);
+    let mut prices = Prices::built_in();
+    prices.set(id, "a-model", rates);
+    prices
+}
+
+/// Marks that are refused go first, because nobody misses them.
+#[tokio::test]
+async fn marks_refused_are_free() {
+    let id = ProviderId::LiteLlm;
+    let prices = priced(None, None);
+    let has_marks = |body: &Value| body.to_string().contains("cache_control");
+    let has_tools = |body: &Value| body.get("tools").is_some();
+    let asked = Asked::scripted("", &[FILE]).expect("a call");
+    let round = asked.answered(vec![Answer::new("Runner beans.")]);
+    let first = question("Which beans?", "a-model");
+    let refuse = |status| Http::status(status, "", "{}");
+    let late = json!({"error": {"message": "x", "type": "None", "code": "422"}});
+    // The answers of the proxy, and for each request if it had marks and tools.
+    for (request, answers, sent, refused_marks, takes_tools) in [
+        (
+            first.clone(),
+            vec![beans(id)],
+            vec![(true, true)],
+            false,
+            None,
+        ),
+        (
+            first.clone(),
+            vec![refuse(400), beans(id)],
+            vec![(true, true), (false, true)],
+            true,
+            None,
+        ),
+        (
+            first.clone(),
+            vec![refuse(422), beans(id)],
+            vec![(true, true), (false, true)],
+            true,
+            None,
+        ),
+        (
+            first.clone(),
+            vec![sse(&[late]), beans(id)],
+            vec![(true, true), (false, true)],
+            true,
+            None,
+        ),
+        // Also in the middle of a reply.
+        (
+            first.clone().after(round),
+            vec![refuse(400), beans(id)],
+            vec![(true, true), (false, true)],
+            true,
+            None,
+        ),
+        // It was the tools. So nothing is known about the marks.
+        (
+            first.clone(),
+            vec![refuse(400), refuse(400), beans(id)],
+            vec![(true, true), (false, true), (false, false)],
+            false,
+            Some(false),
+        ),
+    ] {
+        let stub = Stub::start(answers).await;
+        let (chunks, settlement) = go_marked(&stub, request, &prices).await;
+        assert_eq!(text_of(&chunks), "Beans.");
+        let seen = stub.seen().iter().map(|it| it.json()).collect::<Vec<_>>();
+        let had: Vec<_> = seen
+            .iter()
+            .map(|it| (has_marks(it), has_tools(it)))
+            .collect();
+        assert_eq!(had, sent);
+        assert_eq!(settlement.refused_marks, refused_marks);
+        assert_eq!(settlement.takes_tools, takes_tools);
+        // One request is paid for: 100 tokens in and 10 out.
+        assert_eq!(settlement.cost, Some(MicroUsd::new(100 * 4 + 10 * 20)));
+    }
+
+    // Everything is refused, so it was something else. One error, and nothing is
+    // learned.
+    let stub = Stub::start(vec![refuse(400)]).await;
+    let (chunks, settlement) = go_marked(&stub, first.clone(), &prices).await;
+    assert_eq!(
+        chunks,
+        [Chunk::Error(ProviderError::Rejected { status: 400 })]
+    );
+    assert_eq!((stub.count(), settlement.refused_marks), (3, false));
+    assert_eq!(settlement.cost, Some(MicroUsd::ZERO));
+    // And no other error is a reason to leave them out.
+    for status in [401, 429, 500] {
+        let stub = Stub::start(vec![refuse(status)]).await;
+        let (_, settlement) = go_marked(&stub, first.clone(), &prices).await;
+        assert!(!settlement.refused_marks);
+        assert!(
+            stub.seen().iter().all(|it| has_marks(&it.json())),
+            "{status}"
+        );
+    }
+}
+
+/// What it costs goes by what the proxy has counted.
+#[tokio::test]
+async fn marks_and_what_they_cost() {
+    let counted = |usage: Value| {
+        sse(&[
+            json!({"choices": [{"delta": {"content": "Beans."}, "finish_reason": "stop"}]}),
+            json!({"choices": [], "usage": usage}),
+        ])
+    };
+    // 100 tokens, of which 60 are read from the cache and 30 written to it.
+    let some = json!({"prompt_tokens": 100, "completion_tokens": 10,
+        "prompt_tokens_details": {"cached_tokens": 60}, "cache_creation_input_tokens": 30});
+    let none = json!({"prompt_tokens": 100, "completion_tokens": 10});
+    let own = priced(Some("1"), Some("6"));
+    for (prices, usage, millionths) in [
+        // A tenth of the input for reading, and a quarter more for writing.
+        (
+            priced(None, None),
+            &some,
+            10 * 40 + 60 * 4 + 30 * 50 + 10 * 200,
+        ),
+        // The proxy has dropped them without a word: nothing looks saved.
+        (priced(None, None), &none, 100 * 40 + 10 * 200),
+        // What the user has entered goes first.
+        (own, &some, 10 * 40 + 60 * 10 + 30 * 60 + 10 * 200),
+    ] {
+        let stub = Stub::start(vec![counted(usage.clone())]).await;
+        let request = question("Which beans?", "a-model");
+        let (_, settlement) = go_marked(&stub, request, &prices).await;
+        assert_eq!(settlement.basis, CostBasis::Measured);
+        assert_eq!(settlement.cost, Some(MicroUsd::new(millionths / 10)));
+    }
+
+    // Without marks nobody knows whose model it is, so nothing is taken to be cheap.
+    let stub = Stub::start(vec![counted(some)]).await;
+    let (key, day) = (key(), Ledger::default());
+    let prices = priced(None, None);
+    let terms = Terms {
+        prices: &prices,
+        limits: &OFF,
+        day: &day,
+        burst: None,
+        known: None,
+        approval: None,
+    };
+    let proxy = LiteLlm::stub(stub.address);
+    let call = Call::admit(&proxy, question("Which beans?", "a-model"), terms);
+    let (_, settlement) = read(call.expect("no limits").start(&key)).await;
+    let cost = 10 * 4 + 60 * 4 + 30 * 8 + 10 * 20;
+    assert_eq!(settlement.cost, Some(MicroUsd::new(cost)));
 }
 
 /// Some models refuse a conversation with tools in which their earlier thinking

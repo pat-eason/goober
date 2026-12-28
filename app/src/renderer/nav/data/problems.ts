@@ -80,6 +80,8 @@ const SENTENCES: Record<string, string> = {
   nobody_to_answer:
     "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
   question_answered: "This question has been answered already.",
+  answer_not_offered:
+    "An answer with what was read so far isn't possible any more. The agent can go on, or stop.",
   session_busy:
     "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
   profile_text:
@@ -141,6 +143,23 @@ const SENTENCES: Record<string, string> = {
     "These are more tasks than a coding tool can be started with. Leave some of them out.",
   task_text_deleted:
     "The words of one of these were deleted for good. Leave it out, or write it again.",
+
+  // Decisions. A card says most of this itself, right where the click was.
+  decision_not_found: "This question isn't there any more.",
+  decision_stale:
+    "This isn't what you saw any more, so nothing was decided. Look at it again.",
+  decision_moved:
+    "This question is in another plan by now, so it wasn't moved. Look at it again.",
+  decision_wrong_state:
+    "Something was done to this question in the meantime, so this can't be done to it now.",
+  decision_limit:
+    "There is no room for another question in this project. Answer some, or drop what you don't need.",
+  answer_not_found: "This answer isn't there any more. Look at them again.",
+  answer_unclear: "Goober's engine couldn't tell which answer you meant.",
+  answer_repeated:
+    "There is an answer like this already. Choose that one, or write another.",
+  answer_count: "A question needs two to four answers.",
+  question_repeated: "This project has a question like this already.",
 
   // On the way from a session to a coding tool.
   handoff_empty: "There is nothing to hand off yet.",

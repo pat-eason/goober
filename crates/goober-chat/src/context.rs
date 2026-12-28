@@ -320,6 +320,12 @@ impl Render {
         request
     }
 
+    /// As it will be once Goober has said this as well.
+    pub fn saying(mut self, text: &str) -> Self {
+        self.push(Part::Plan, from_others(&app_tag(), text));
+        self
+    }
+
     /// Asks the agent for a draft, such as a recap. The instruction is the last
     /// block and everything before it is what a chat request would send, so the
     /// agent's cached prompt is used and not paid for again. Use the agent that

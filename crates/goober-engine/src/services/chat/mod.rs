@@ -17,7 +17,8 @@
 //! - `documents` is what an agent can do with plan documents while it replies.
 //! - `claude_plan` is the program of the user's that answers for their Claude plan.
 //! - `messages` reads all of it back, and `purge` deletes it.
-//! - `context_meter` says how much each agent has to read by now.
+//! - `context_meter` says how much each agent has to read by now, and
+//!   `reply_price` what its next reply can cost.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
 //!   [`thread_merge`](super::thread_merge).
 //! - `told` is how the agents learn what the user decided. Deciding is the
@@ -77,6 +78,7 @@ mod purge;
 pub(super) mod reading;
 mod recover;
 mod reply;
+mod reply_price;
 mod runner;
 mod send;
 mod settings;

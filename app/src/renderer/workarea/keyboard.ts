@@ -107,10 +107,13 @@ export function useKeptFocus(turned: unknown, rest: () => void) {
     const it = last.current;
     if (it === undefined || it.checkVisibility()) return;
     last.current = undefined;
-    const { activeElement } = document;
-    const isLost = activeElement === document.body || activeElement === it;
     // A field for a name says itself where the keyboard goes after it.
-    if (isLost && !isTurning && !it.matches(".tab-field")) rest();
+    if (isTurning || it.matches(".tab-field")) return;
+    // What is in the tab may know better where it goes, and says so by then.
+    queueMicrotask(() => {
+      const { activeElement } = document;
+      if (activeElement === document.body || activeElement === it) rest();
+    });
   });
   return {
     onFocus: ({ target }: { target: EventTarget }) => {

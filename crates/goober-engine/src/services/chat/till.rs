@@ -616,9 +616,10 @@ impl Till {
             return Err(Held::Refused(Refusal::not_set(id.pays())));
         }
         let route = route?;
+        let proxy = route.proxy.as_ref().and_then(|it| self.proxy.at(it));
         let (provider, own_key) = match (pass, &route.proxy) {
             (Some(Pass { provider, key }), _) => (Some(provider), Some(key)),
-            (None, Some(address)) => (self.proxy.at(address).map(|it| it as _), None),
+            (None, Some(_)) => (proxy.clone().map(|it| it as _), None),
             (None, None) => (self.providers.get(id), None),
         };
         let provider: Arc<dyn ChatProvider> = provider.ok_or(Held::NoProvider)?;
@@ -664,6 +665,17 @@ impl Till {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
             key = key => key?,
+        };
+        let call = match &proxy {
+            Some(proxy) => tokio::select! {
+                biased;
+                _ = stop.asked() => return Err(Held::Stopped),
+                yes = proxy.is_marked(request.model(), &key) => match yes {
+                    true => call.marking(),
+                    false => call,
+                },
+            },
+            None => call,
         };
 
         let row = Id::new();
@@ -727,6 +739,9 @@ impl Till {
         // Before the text is written, so that a slow disk does not keep the
         // connection open.
         let mut settlement = reply.finish();
+        if let Some(proxy) = proxy.filter(|_| settlement.refused_marks) {
+            proxy.leave_unmarked(request.model()).await;
+        }
         let (known, approval) = (settlement.known.clone(), settlement.approval.take());
         let further = further(&settlement, id, &token, purpose, &belongs);
         let ended = errand.ended(how);
@@ -1133,6 +1148,7 @@ fn further(
             further: 0,
             known: None,
             takes_tools: None,
+            refused_marks: false,
             approval: None,
         };
         [

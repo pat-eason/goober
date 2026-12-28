@@ -357,6 +357,34 @@ fn the_answer_is_kept() {
     drop(dir);
 }
 
+/// Whoever is in the channel joins every new session. So before the first session it
+/// is known already who would get what is read, and the user can be asked.
+#[test]
+fn those_of_the_channel_count() {
+    let mut shop = Shop::new();
+    let [ana, ben] = [0, 1].map(|at| shop.room.agents[at].clone());
+    let app = &mut shop.app;
+    app.value("agent.update", json!({"id": ben, "provider": "anthropic"}));
+    let channel = json!({"name": "Garden", "purpose": "", "agents": [ben]});
+    let channel = app.value("channel.create", channel)["id"].clone();
+    let beds = tempfile::tempdir().expect("creates");
+    let folder = json!({"kind": "folder", "path": beds.path()});
+    let project = json!({"name": "Beds", "channel_id": channel, "workspace": folder});
+    let project = app.value("project.create", project)["id"].clone();
+    let of = |app: &mut Follower| {
+        let found = app.value("project.agent_reading", json!({"id": project}));
+        let all = found["places"].as_array().expect("a list").iter();
+        let all = all.map(|it| it["provider"].as_str().expect("a name").to_owned());
+        all.collect::<Vec<_>>()
+    };
+    assert_eq!(of(app), ["anthropic"]);
+    let both = json!({"id": channel, "agents": [ana, ben]});
+    app.value("channel.set_agents", both);
+    assert_eq!(of(app), ["openai", "anthropic"]);
+    app.value("agent.archive", json!({"id": ben}));
+    assert_eq!(of(app), ["openai"]);
+}
+
 /// What the notice says: to whom it goes, and who can't.
 #[test]
 fn whom_it_goes_to() {

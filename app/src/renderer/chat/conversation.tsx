@@ -23,6 +23,8 @@ import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
+import { ReadingQuestion, useAsksToRead } from "../reading/ask.tsx";
+import { useRefusing } from "../reading/data.ts";
 import { limitsChosen, useUnits } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
@@ -214,6 +216,7 @@ function Open({
   const field = useRef<ComposerHandle>(null);
   const toField = useCallback(() => field.current?.focus(), []);
   const { phase, burst, waiting } = shown;
+  const places = useAsksToRead(closed === undefined ? project : undefined);
   useSpoken(conversation);
 
   const isOpen = closed === undefined;
@@ -363,6 +366,9 @@ function Open({
                 lead={lead}
               />
               {bar}
+              {places && !burst?.question && (
+                <ReadingQuestion project={project} places={places} />
+              )}
               {isOpen && waiting.length > 0 && !burst && (
                 <LeftWaiting line={line} waiting={waiting} />
               )}
@@ -482,6 +488,7 @@ function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
       burst={burst}
       now={last && find(last.agent_id)}
       hasBegun={hasBegun}
+      isReading={(last?.reading?.rounds ?? 0) > 0}
       next={next}
       waits={find(burst.waits_for_place)}
     />
@@ -517,7 +524,11 @@ function Notices({
   const { burst } = useShown(conversation);
   const text = useDraft(line);
   const joined = useJoined(line);
-  const blind = useCantRead(line.session, participants);
+  const blind = useCantRead(
+    line.session,
+    participants,
+    useRefusing(line.thread === undefined ? project : undefined),
+  );
   const answered = new Set(before);
   let last: Message | undefined;
   let hasBegun = false;

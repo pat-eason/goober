@@ -43,6 +43,8 @@ export interface Asked {
   other?: WayOut;
   /** What the agent waits for, where nothing is missing that comes by itself. */
   waits?: string;
+  /** For the answer with what the agent has read so far, with what it costs. */
+  now?: string;
 }
 
 /** The agent that is held back. */

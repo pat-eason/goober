@@ -1220,6 +1220,7 @@ test("sidebar: it scrolls only when there is more than fits, and the search stay
   // More than there is room for.
   for (const name of ["second", "third"]) {
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel,
       name,
       workspace: { kind: "folder", path: await ws.folder(name) },

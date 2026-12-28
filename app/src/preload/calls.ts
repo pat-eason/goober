@@ -11,6 +11,7 @@ import type {
   AdoptWorkLayout,
   Agent,
   AgentDetails,
+  AgentFiles,
   AllowedSite,
   AnswerDecision,
   AnswerInboxItem,
@@ -58,6 +59,7 @@ import type {
   FileContent,
   FileDiff,
   FileList,
+  FilesRead,
   FindProgram,
   ForkThread,
   GetDiff,
@@ -82,6 +84,7 @@ import type {
   ListFiles,
   ListMessages,
   ListModels,
+  ListPastDecisions,
   ListPastTasks,
   ListProjects,
   ListRecent,
@@ -105,6 +108,7 @@ import type {
   ModelList,
   ModelName,
   ModelPrice,
+  MoveDecision,
   MoveProject,
   MoveTask,
   OfProject,
@@ -118,12 +122,14 @@ import type {
   PreviewOf,
   PreviewTaskCheck,
   PrFolder,
+  PriceReply,
   Profile,
   ProgramElsewhere,
   ProgramPlace,
   Project,
   ProjectFolder,
   ProjectPurge,
+  ProjectReading,
   ProjectToolSettings,
   ProjectToolSettingsFound,
   ProviderTest,
@@ -143,6 +149,7 @@ import type {
   RenameTerminal,
   RenameThread,
   ReorderTask,
+  ReplyPrice,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
@@ -163,10 +170,12 @@ import type {
   SendMessage,
   Session,
   SessionAgentAdded,
+  SetAgentReading,
   SetChannelAgents,
   SetChatGptPlan,
   SetClaudePlan,
   SetCodingToolPath,
+  SetDecisionsSuggest,
   SetLimits,
   SetLiteLlm,
   SetLiteLlmModels,
@@ -314,6 +323,7 @@ export interface Calls {
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "burst.answer_now": Call<ContinueBurst, Versioned<Burst>>;
   "context.meter": Call<ReadContext, Versioned<ContextMeter>>;
   "thread.fork": Call<ForkThread, Versioned<Thread>>;
   "thread.get": Call<ById, Versioned<Thread>>;
@@ -357,14 +367,31 @@ export interface Calls {
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
   "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
+  "decisions.get": Call<ById, Versioned<Decision>>;
+  "decisions.past": Call<ListPastDecisions, Page<Decision>>;
+  "decisions.reply_price": Call<PriceReply, Versioned<ReplyPrice>>;
+  // Only for a button that the user pressed below that question.
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
   "decisions.edit": Call<EditDecision, Versioned<Decision>>;
   "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
   "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
+  "decisions.move": Call<MoveDecision, Versioned<Decision>>;
+  "decisions.restore": Call<ById, Versioned<Decision>>;
+  // Only for what the user said when they saw who gets what is read.
+  "project.set_agent_reading": Call<SetAgentReading, Versioned<Project>>;
+  "project.agent_reading": Call<ById, Versioned<ProjectReading>>;
+  "agent.file_access": Call<ById, Versioned<AgentFiles>>;
+  "agent.try_files_again": Call<ById, Versioned<AgentFiles>>;
+  "message.files_read": Call<ById, Versioned<FilesRead>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
+  "project.set_decisions_suggest": Call<
+    SetDecisionsSuggest,
+    Versioned<Project>
+  >;
+  "project.decisions_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
   "limits.get_plan": Call<Empty, PlanLimits>;

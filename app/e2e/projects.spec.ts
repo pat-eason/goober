@@ -293,6 +293,7 @@ test("worktree: a project in one can be used, whatever became of its folder", as
   const id = await repository(ws);
   const create = (name: string) =>
     ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel,
       name,
       workspace: { kind: "worktree", repository_id: id, setup: "run" },
