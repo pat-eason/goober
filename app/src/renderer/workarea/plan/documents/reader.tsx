@@ -33,13 +33,7 @@ export function OpenedDocument({
         <BackIcon />
         <span>{DOCUMENTS.back}</span>
       </button>
-      <Document
-        id={id}
-        session={session}
-        project={project}
-        isOpen={isOpen}
-        heading="h2"
-      />
+      <Document id={id} project={project} isOpen={isOpen} heading="h2" />
     </div>
   );
 }
