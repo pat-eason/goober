@@ -484,9 +484,10 @@ impl Events {
                 let is_ours = ["", NAMESPACE].contains(&text("namespace"));
                 let name = if is_ours { text("name") } else { "" };
                 if !is_whole {
-                    let begun = self.gathering.call(name)?;
-                    let other = self.call.replace(begun);
-                    return other.map_or(Ok(()), |_| Err(Refused));
+                    // If there was another one, it stays without its end, and nothing
+                    // comes of any of them.
+                    self.call = Some(self.gathering.call(name)?);
+                    return Ok(());
                 }
                 let at = self.call.take().ok_or(Refused)?;
                 let begun = self.gathering.tool_of(at).map(Tool::name);
