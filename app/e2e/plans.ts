@@ -255,6 +255,14 @@ export class Plans {
     return (await this.asked()).filter((it) => it === method).length;
   }
 
+  /** The page hears of this agent that it is on ChatGPT, once it asks again. */
+  moves(agent: string): Promise<void> {
+    return this.#goober.app.evaluate((_, agent) => {
+      const { said } = globalThis as unknown as { said: Said };
+      said.agents.push(agent);
+    }, agent);
+  }
+
   /** The user has chosen it, and the limits for it. */
   async use(plan: PlanId): Promise<void> {
     if (plan === "claude_plan") await this.claude(ON_MAX);

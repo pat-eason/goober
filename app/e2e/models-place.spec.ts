@@ -99,6 +99,15 @@ async function onPlan(ws: Workspace) {
   return { ...talk, plans };
 }
 
+/** As far as the page knows, Margo answers with ChatGPT. The engine has a key. */
+async function onChatGpt(ws: Workspace) {
+  const talk = await ws.answered();
+  const plans = await Plans.begin(ws.goober);
+  await plans.moves(talk.margo);
+  await plans.use("chatgpt");
+  return { ...talk, plans };
+}
+
 /** Say something in the session that is open. */
 async function send(page: Page, text: string) {
   await field(page).fill(text);
@@ -555,7 +564,8 @@ test("settings_has_the_same_four: with the same words, and a way out of each", a
   await expect(main(page)).toContainText(
     `You don't use that plan here now. So ${MARGO} can't answer.`,
   );
-  await expect(main(page)).toContainText(`${MARGO} can't read files yet.`);
+  // It has the same tools there as with a key.
+  await expect(main(page)).not.toContainText("can't read files");
   await expect(main(page)).not.toContainText("$");
   await expect(main(page).getByText(/price/i)).toHaveCount(0);
 
@@ -646,7 +656,15 @@ test("session_label: who answers on a plan, and who has a key", async ({
     "href",
     "https://claude.ai/settings/usage",
   );
-  // Said once, and not again after that.
+  await expect(page.locator('[data-bar="cant-read"]')).toHaveCount(0);
+});
+
+test("cant_read: said once for an agent on ChatGPT, and on its own page", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { margo, session } = await onChatGpt(ws);
+  await ws.open("projects", "session", session);
   const note = page.locator('[data-bar="cant-read"]');
   await expect(note).toContainText(`${MARGO} can't read files yet.`);
   await note.getByRole("button", { name: "Got it" }).click();
@@ -655,6 +673,9 @@ test("session_label: who answers on a plan, and who has a key", async ({
   await ws.open("projects", "session", session);
   await expect(field(page)).toBeVisible();
   await expect(note).toHaveCount(0);
+
+  await ws.open("agents", margo);
+  await expect(main(page)).toContainText(`${MARGO} can't read files yet.`);
 });
 
 test("plan_question: signing in elsewhere is seen, said once, and not looked for while hidden", async ({
@@ -724,7 +745,7 @@ test("plan_got_it: after a notice is closed, the keyboard is in the field", asyn
   ws,
 }) => {
   const { page } = ws;
-  const { session, project } = await onPlan(ws);
+  const { session, project } = await onChatGpt(ws);
   const notice = page.locator('[data-bar="cant-read"]');
   const gotIt = notice.getByRole("button", { name: "Got it" });
   /** Each session says it once. */

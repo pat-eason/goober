@@ -1,5 +1,5 @@
 // What a session says about agents who answer with a plan of the user's: that they
-// do, where the plan shows its own usage, and what such an agent can't do yet.
+// do, where the plan shows its own usage, and what an agent can't do yet on one.
 // Somebody with a key says nothing of this, because their replies have a price.
 
 import type { Message } from "@goober/protocol";
@@ -8,10 +8,11 @@ import { plainName } from "../identifiers/names.tsx";
 import {
   CANT_READ,
   isUsedUpWords,
+  isWithoutTools,
   USAGE_PAGES,
 } from "../providers/place-words.ts";
 import { Button } from "../settings/parts/parts.tsx";
-import { isPlan, PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
+import { PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
 import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation } from "./data/conversation.ts";
@@ -130,7 +131,7 @@ export function useCantRead(
   const isKnown = useSyncExternalStore(watch, () => read.has(session));
   return isKnown
     ? []
-    : participants.filter(({ agent }) => isPlan(agent.provider));
+    : participants.filter(({ agent }) => isWithoutTools(agent.provider));
 }
 
 export function CantReadNotice({
