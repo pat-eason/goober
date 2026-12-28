@@ -605,6 +605,11 @@
   border-radius: var(--radius-panel);
 }
 
+/* Nothing goes on until it is answered, and all of it has to be read for that. */
+.talk-end:where(:has(> [data-bar="question"])) {
+  max-height: 72%;
+}
+
 .talk-end:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
@@ -873,14 +878,22 @@
     width: calc(100% - 16px);
     margin-block-end: 8px;
   }
+
+  /* Who answers and who pays stands beside it, and has only what is left. */
+  .composer-row > .button > .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
-/* Two conversations side by side in a small window. Buttons that have a picture
-   leave their word, and the agents their names, to the tooltip and to a screen
-   reader, so that each header and each field keeps to one row. A header that
-   can't goes on in a second one, or it would cut off who takes part. */
+/* Two conversations side by side in a small window. The agents leave their names,
+   as the buttons do, to the tooltip and to a screen reader, so that each header
+   keeps to one row. A header that can't goes on in a second one, or it would cut
+   off who takes part. */
 @container session (width < 520px) {
-  .composer-row > .button > .word,
   .session-header [data-level="calm"] > .name,
   .session-header .context-chip:not([data-level]) > .name {
     position: absolute;

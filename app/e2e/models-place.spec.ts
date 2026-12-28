@@ -426,10 +426,15 @@ test("only_a_plan: somebody without a key is told nothing about keys or dollars"
   await silent("agents", "new");
   await silent("settings", "limits");
   await expect(page.locator(".limits")).toHaveCount(1);
+  const unseen = "Goober can't see what these replies cost";
+  await expect(main(page)).toContainText(`${unseen}.`);
   await silent("settings", "notifications");
-  // Whoever looks for the other limits finds them.
+  // Whoever looks for the other limits finds them, and what they don't stop.
   await ws.open("settings", "limits", "limits.daily_stop");
   await expect(page.locator(".limits")).toHaveCount(2);
+  await expect(main(page)).toContainText(
+    `${unseen}, so no limit in dollars counts them.`,
+  );
 
   await plans.claude(SIGNED_OUT);
   await held(ws, session, "plan_signed_out");
@@ -744,11 +749,13 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await held(ws, asked.id, "plan_usage_credits");
   await held(ws, session, "plan_usage_credits");
   await expect(bar(page)).toContainText("They cost money.");
-  await expect(bar(page)).toContainText("A yes is for this session only");
+  await expect(bar(page)).toContainText(
+    "A yes is for this session only, until then. Goober can't see what these replies cost, so no limit in dollars counts them.",
+  );
   expect(await plans.times("burst.continue")).toBe(0);
 
   const settings = await ws.call("settings.get", {});
-  await plans.tool.reply("Then the total.");
+  await plans.tool.reply(answers("Then the total.", withCredits(later())));
   await bar(page).getByRole("button", { name: "Use credits" }).click();
   await expect(main(page)).toContainText("Then the total.");
   await expect(bar(page)).toHaveCount(0);
@@ -757,7 +764,7 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   expect(await ws.call("settings.get", {})).toEqual(settings);
 
   // Here nobody is asked again. Where it was asked before it still is, and where
-  // it wasn't it is now.
+  // it wasn't it is now. A reply that says nothing about credits changes nothing.
   await plans.tool.reply("Nothing.");
   await send(page, "And after that?");
   await expect(main(page)).toContainText("Nothing.");
@@ -765,6 +772,10 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await expect(bar(page)).toHaveAttribute("data-code", "plan_usage_credits");
   await held(ws, later_on.id, "plan_usage_credits");
   expect(await plans.times("burst.continue")).toBe(1);
+  await ws.open("settings", "keys");
+  await expect(found(page, "claude_plan")).toContainText(
+    "Sessions in which you said yes use your usage credits.",
+  );
 });
 
 test("plan_credits_draft: a draft says where a yes can be given, and goes by it", async ({
@@ -785,6 +796,7 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
     text: "What comes first?",
   });
   await ws.quiet(session, thread_id);
+  await toSize(ws, 1024, 700);
   await sideBySide(ws, session, thread_id);
   const thread = page.locator(".thread");
   const form = page.locator(".ending");
@@ -792,10 +804,15 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
   const write = form.getByRole("button", { name: /^Let .*Margo.* write it/ });
   await bringBack.click();
   await write.click();
-  await expect(form.getByRole("alert")).toHaveText(
+  const refused = form.getByRole("alert");
+  await expect(refused).toHaveText(
     `Your plan is used up, so nothing was sent. Send ${MARGO} a message in this session to use your usage credits, which cost money, or write it yourself.`,
   );
-  await form.getByRole("button", { name: "Not yet" }).click();
+  // All of it can be read, though the buttons stay in sight.
+  const notYet = form.getByRole("button", { name: "Not yet" });
+  const [end, top] = [await refused.boundingBox(), await notYet.boundingBox()];
+  expect((end?.y ?? 0) + (end?.height ?? 0)).toBeLessThan(top?.y ?? 0);
+  await notYet.click();
 
   await thread.locator("textarea").fill("And then?");
   await page.keyboard.press("Enter");
@@ -806,6 +823,13 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
   await plans.tool.reply("They pay the tax first.");
   await write.click();
   await expect(form.locator("textarea")).toHaveValue("They pay the tax first.");
+
+  // It was for the session, and the thread is a part of that.
+  await plans.tool.reply("Yes, first.");
+  await ws.open("projects", "session", session);
+  await send(page, "The tax?");
+  await expect(main(page)).toContainText("Yes, first.");
+  expect(await plans.times("burst.continue")).toBe(1);
 });
 
 test("plan_waits_for_place: the third reply says that it waits, and then comes", async ({

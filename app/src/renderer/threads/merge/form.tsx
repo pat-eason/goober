@@ -78,6 +78,12 @@ export function MergeForm({
   useEffect(() => {
     form.current?.scrollIntoView({ block: "start" });
   }, [look?.seq, isOutdated]);
+  // What went wrong is at its end, and says what helps.
+  useEffect(() => {
+    if (error === undefined) return;
+    const problem = form.current?.querySelector(":scope > .problem");
+    problem?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   const preview = look?.preview;
   const writer = useOne("agents", preview?.draft?.agent_id ?? "");
