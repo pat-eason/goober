@@ -102,7 +102,7 @@ fn handoff_draft_by_whom() {
 fn handoff_draft_costs() {
     let engine = start();
     let mut app = Follower::enter(&engine);
-    let (room, _) = app.started(&["ana"]);
+    let (room, said) = app.started(&["ana"]);
     let here = from(&room.session, None);
     let sent = app.requests("openai").len();
     let shown = offer(&mut app, &here);
@@ -121,7 +121,7 @@ fn handoff_draft_costs() {
     let done = app.value("handoff.draft", click(&here, &shown));
     let expected = json!({
         "outcome": "draft", "agent_id": room.agents[0], "text": BRIEF,
-        "taken_off": null, "messages": 2, "left_out": 0,
+        "taken_off": null, "messages": 2, "made_from": said, "left_out": 0,
         "marks": {"read_files": false, "read_web": false, "outside": false},
         "cost": {"micro_usd": REPLY_COST, "basis": "measured"},
     });
