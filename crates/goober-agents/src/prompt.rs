@@ -84,13 +84,18 @@ pub fn argument_for(text: &str, guard: Guard) -> Result<Argument, Refused> {
     if text.len() > BYTES {
         return Err(Refused::TooLong);
     }
-    let text = text.replace("\r\n", "\n");
-    let shown = guarded(&goober_text::visible(&text, "\n\t"), guard);
-    let argument = format!("{FIRST_LINE}\n\n{shown}");
+    let argument = format!("{FIRST_LINE}\n\n{}", written_out(text, guard));
     if argument.len() > BYTES {
         return Err(Refused::TooLong);
     }
     Ok(Argument(argument))
+}
+
+/// A text, or a part of one that begins a line, as it stands in an argument. For
+/// whoever shows it in parts, or shows one that is too long to be sent.
+pub fn written_out(text: &str, guard: Guard) -> String {
+    let text = text.replace("\r\n", "\n");
+    guarded(&goober_text::visible(&text, "\n\t"), guard)
 }
 
 /// Write out what the guard names, in the same form as a hidden character.

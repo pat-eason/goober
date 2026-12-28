@@ -8,10 +8,10 @@ import type {
   ReviewSend,
   ReviewTarget,
 } from "@goober/protocol";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useKnownTools } from "../../handoff/tools.ts";
 import { nameOf } from "../../tools/names.ts";
-import { goesOn, useRuns } from "../../workarea/data/runs.ts";
+import { areRunsKnown, goesOn, useRuns } from "../../workarea/data/runs.ts";
 
 export type Recipient =
   | { kind: "run"; run: CodingRun }
@@ -81,6 +81,52 @@ export function useRecipients(
     () => recipientsIn(runs.values(), folder, tool),
     [runs, folder, tool],
   );
+}
+
+export interface HeldRecipient {
+  recipients: Recipients;
+  /**
+   * Undefined while nobody knows yet who there is, and once the one that was meant
+   * can't get it any more.
+   */
+  to: Recipient | undefined;
+  /** The one that was meant, also when it is gone. */
+  meant: Recipient | undefined;
+  choose: (it: Recipient) => void;
+}
+
+/**
+ * Who gets it, from the moment at which the page opens. Whatever begins or ends
+ * after that, nobody else takes that place: only the user chooses another one.
+ */
+export function useHeldRecipient(
+  project: Project,
+  folder: ProjectFolder,
+): HeldRecipient {
+  const recipients = useRecipients(project, folder);
+  const [meant, choose] = useState<Recipient>();
+  const held = holdOn(meant, recipients, areRunsKnown());
+  if (held.meant !== meant) choose(held.meant);
+  return { recipients, ...held, choose };
+}
+
+/** What it is after `meant`, now that these are the ones there are. */
+export function holdOn(
+  meant: Recipient | undefined,
+  recipients: Recipients,
+  areKnown: boolean,
+): Pick<HeldRecipient, "to" | "meant"> {
+  if (meant === undefined)
+    return areKnown
+      ? { to: recipients[0], meant: recipients[0] }
+      : { to: undefined, meant };
+  const now = recipients.find((it) => idOf(it) === idOf(meant));
+  // What it does and what it is called can change, and it stays the same one.
+  if (now?.kind !== "new_run") return { to: now, meant };
+  // Which tool a new one is can become known, and is never another one after that.
+  return toolOf(meant) === undefined && now.tool !== undefined
+    ? { to: now, meant: now }
+    : { to: meant, meant };
 }
 
 /**

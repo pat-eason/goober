@@ -12,6 +12,7 @@ import { listenForNext, listenForNotified } from "./inbox/next.ts";
 import { beginAtLastPlace } from "./nav/last-place.ts";
 import { projects } from "./nav/projects.tsx";
 import { Sidebar } from "./nav/sidebar.tsx";
+import { SendDialog } from "./review/send/dialog.tsx";
 import { listenForSearch } from "./search/open.ts";
 import { Search } from "./search/search.tsx";
 import { agents } from "./settings/agents.tsx";
@@ -41,5 +42,6 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <Search />
     <Toasts />
     <EditorQuestion />
+    <SendDialog />
   </StrictMode>,
 );

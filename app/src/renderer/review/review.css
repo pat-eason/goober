@@ -1,5 +1,5 @@
-/* What the user writes about lines: below these, and in the drawer. White is still
-   to be sent, blue was sent, and grey is done. */
+/* What the user writes about lines: below these, and in the drawer. The blue bar is
+   for those that want a look. Grey is done. Words say the rest. */
 
 .comment {
   display: flex;
@@ -97,8 +97,8 @@
   margin-block-end: var(--space-2);
 }
 
-.comment:is([data-state="sent"], [data-state="answered"]) {
-  border-color: var(--color-track);
+/* A blue border all around is only for the field in which somebody writes. */
+.comment[data-state="answered"] {
   box-shadow: inset 3px 0 var(--color-track);
 }
 
@@ -152,16 +152,36 @@
   overflow-y: auto;
 }
 
-.review-rows:focus-visible {
+.review-rows > div > [role="listbox"]:focus-visible {
   outline: none;
 }
 
+/* It stays in view while any of its comments is. Halfway down nobody could tell
+   what was sent from what wasn't. */
 .review-group {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: var(--space-2) var(--space-3) var(--space-1);
+  background: var(--color-panel);
   font-weight: var(--weight-medium);
 }
 
+/* No higher than the name, so that the first row is as far from it as elsewhere.
+   Its words end where the rows do. */
+.review-group > .button {
+  min-height: 24px;
+  margin-block: calc((1lh - 24px) / 2);
+  margin-inline-end: -7px;
+  padding-inline: 7px;
+}
+
+/* The arrows bring it into view below the name of its group. */
 .review-row {
+  scroll-margin-block-start: calc(1lh + var(--space-2) + var(--space-1));
   padding: var(--space-1) var(--space-3);
   user-select: none;
 }
@@ -199,7 +219,7 @@
   color: var(--color-ink-soft);
 }
 
-.review-row:is([data-state="sent"], [data-state="answered"]) {
+.review-row[data-state="answered"] {
   box-shadow: inset 3px 0 var(--color-track);
 }
 
@@ -215,7 +235,7 @@
   background: var(--color-raised);
 }
 
-.review-rows:focus-visible .review-row[aria-selected="true"] {
+[role="listbox"]:focus-visible > .review-row[aria-selected="true"] {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge-focus));
 }

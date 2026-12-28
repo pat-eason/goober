@@ -184,7 +184,13 @@ impl Context {
             changes.clone(),
             project_workspaces.clone(),
         );
-        let reviews = Reviews::new(database.clone(), files.clone(), changes.clone());
+        let reviews = Reviews::new(
+            database.clone(),
+            files.clone(),
+            changes.clone(),
+            previews.clone(),
+            agents.clone(),
+        );
         Self {
             reviews,
             work_overviews,

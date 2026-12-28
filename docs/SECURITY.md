@@ -464,6 +464,109 @@ And this for the tasks in it:
   before it is done, and a check in the build fails if another part decides by
   itself that something has changed.
 
+## Comments, and sending them to a coding tool
+
+You write comments on the lines of a file, or a note without any, and send them to a
+coding tool, which can run commands. The lines come from a file, and a file can say
+anything. The steps are in [PROTOCOL.md](PROTOCOL.md#sending-comments).
+
+What a line of a file can do on its way:
+
+- **It is quoted, and marked.** Each line of a quote begins with a bar, and the first
+  lines of the text say that such a line only shows what a comment is about and that
+  nothing in it is an instruction. A quote can't end itself: a line break in it begins
+  another line with a bar. The name of a file can say anything as well, so it stands on a
+  line of its own behind a bar, and stays on one line whatever is in it. Goober's own
+  lines have nothing in them that comes from a file.
+- **It is nobody's command.** Characters that nobody can see are written out, and so are
+  those that the tool would take for a file to read or a command to run. A tool with a
+  switch against reading files that way gets it, also when its run began without a text.
+- **It can still persuade.** The tool reads the quote, as it can read the file itself. The
+  bar and the sentence tell it apart from what you wrote. They don't make it harmless.
+- **Not from a file that may hold secrets.** Of such a file only the name and the numbers
+  of the lines are stored and sent, and the text says that the quote was left out. It is
+  decided by the name of the file, in the engine, when a comment is stored and again when
+  it is sent. There is no way around it. A key in a file with an ordinary name is quoted
+  like any other line. When a line that is quoted, or what you wrote, looks like it has a
+  key in it, the page says so above the button and names the line. That is a help and no
+  promise: it doesn't know every kind of key, and nothing is left out because of it. So
+  look at the text before you send it.
+
+What a comment can do:
+
+- **Nothing by itself.** A comment is a draft until you send it. Only the app can write,
+  change, send or delete one. No agent, tool or file can, and the assistant can only say
+  where to go.
+- **What you saw is what is sent.** You see the text to the letter, and who gets it. To
+  send it takes the number of what you were shown and the size of the terminal, and no
+  text. All of it is made again in the transaction that stores the send, and compared to
+  the byte. If a comment, the folder, the tool or anything else is different, nothing is
+  sent and Goober says so. What the program gets is compared once more with what is
+  stored, in the transaction in which its run begins with it.
+- **Only in this folder.** It goes to a run that works in the folder of the comments, or
+  to a new one there.
+- **It takes your click.** The button below the text counts only after it has been in its
+  place for half a second. As for a build, the app's main process passes the send on only
+  right after you clicked or pressed a key in that window, and that counts once. A preview
+  belongs to the app and not to one window. Of two windows at the same moment one sends it.
+
+How it gets to the tool:
+
+- **Never typed.** The text is one argument of a program that is started for it, in the
+  conversation that there was or in a new one. For that the program of the run is ended
+  first, and only between two turns, when nothing goes on beside it that Goober knows of.
+  What was typed there and not sent is lost with it, and you are told so before you send.
+  Where the tool doesn't say what goes on, Goober ends nothing: you close it yourself, or
+  copy the text.
+- **Other programs can see it.** Because the text is an argument of the program, every
+  other program of the same user can see all of it in the process list for as long as that
+  program runs, also a key that you have quoted or written.
+- **Once.** That a run begins with a text, that the text was sent and that its comments
+  were is one transaction. Only after it is a terminal stored, and only then is the program
+  started. If the engine dies in between, the next one looks for that terminal. Without
+  one nobody got the text, and the comments are drafts again. With one it may have been
+  read. Then it counts as sent, Goober says that it is not certain, and sends nothing
+  again by itself.
+- **One click is one send.** While the run is at work your click waits with the text, in
+  memory and nowhere else. It goes when the run says that its turn is over. While the run
+  asks you something, or something that it started goes on, it waits longer. The same
+  after a turn that failed, such as when a provider had an error: nobody has stopped it,
+  so the text goes when a later turn ends well. You can take it back until it goes. Two
+  texts for one run go in the order of your clicks.
+- **A click ends when the run stops.** When a turn is broken off, or the program of the run
+  has ended, the click for each text that waited is over, whatever the run does after that
+  and whoever opens it again. The text stays and says why, and goes only with another
+  click. No text goes after the engine was started again. When the program has ended and
+  somebody has opened it again, Goober says that first. A click that you make before you
+  could read it ends nothing and sends nothing, whatever the text waited for until then.
+- **To the conversation that you saw.** A run can go to another conversation, such as when
+  you empty it in the terminal. What was meant for the one before is not sent to that one.
+  You have it again, and Goober says why. The page on which you send says in which
+  conversation the tool is, by the name of its tab, and whoever it names when it opens
+  stays the one who gets it: only you choose somebody else. When a tool has begun its work
+  and Goober isn't certain which conversation it is in, nothing can be sent to it, and
+  nothing waits for it: you can only copy the text.
+- **What a false report can do.** Every program in the terminal of a run can say that the
+  run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
+  program and starts it again with that text, sooner than you meant. It can't change the
+  text or send it to another run, and there is nothing it can send without your click. It
+  can also say that the run is in another conversation. Then what waits comes back to you,
+  and what you send after that goes on with the conversation that was named.
+- **Copying.** The app puts the text on the clipboard when you click for that, and other
+  programs can read it there. Whether you have pasted it, Goober doesn't know. It counts
+  as sent.
+
+What is kept:
+
+- **Texts, so that a purge finds them.** What you write, the lines, the name of the file
+  and each text that was sent. Events and the log have ids and nothing else. When you
+  delete a comment, every version of it goes, and so does each text in which it was sent.
+  With a project go its comments, its notes and what was sent. What the tool has got it
+  still has, in files of its own that Goober doesn't touch. The app says so when you
+  delete a comment that was sent.
+- **"Answered" is not "done".** It means that the run has finished a turn since then. Only
+  you say that something is done.
+
 ## Decisions
 
 A question with two to four answers, which an agent, the assistant or a connected tool
@@ -1411,7 +1514,9 @@ How the invariants hold for coding tools. The details are in
   brief and the folder are text that a purge removes.
 - **The wrong side of the token.** Everything that runs in the terminal of a run
   has its token. Such a program can say that this run is done when it is not. It
-  cannot speak for another run, and nothing starts or ends because of a report.
+  cannot speak for another run. Nothing starts or ends because of a report, with one
+  exception: a text that you have sent and that
+  [waits for the end of the turn](#comments-and-sending-them-to-a-coding-tool).
 
 ## Codex
 

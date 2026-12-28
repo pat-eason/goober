@@ -74,7 +74,7 @@ export function useComments(about: About): Comments {
           item={item}
           folder={open.id}
           send={send}
-          tool={nameFor(send)}
+          who={nameFor(send)}
           followUp={() => followUp(item)}
           back={back}
         />

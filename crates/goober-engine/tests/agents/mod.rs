@@ -7,12 +7,13 @@
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use serde_json::{Value, json};
 
 use crate::common::{Client, PATIENCE, wait_for};
@@ -244,9 +245,12 @@ impl Tool {
         }
     }
 
-    /// None when its program has ended.
+    /// None when its program has ended, also when the run goes on with another one.
     fn counted(&mut self) -> Option<Counted> {
         let it = self.engine.call("test.reports", json!({"id": self.run}));
+        if it["terminal"] != self.terminal.as_str() {
+            return None;
+        }
         let number = |name: &str| it[name].as_u64();
         Some(Counted {
             taken: number("taken")?,
@@ -286,10 +290,14 @@ impl Tool {
 
     /// Give it an order without waiting for anything.
     pub fn tell(&mut self, order: Value) {
+        // It has the pipe open for as long as it runs. Without the flag this would
+        // wait forever for one that has ended. A long order has to wait, though.
         let mut orders = fs::File::options()
             .write(true)
+            .custom_flags(libc::O_NONBLOCK)
             .open(self.dir.join("orders"))
-            .expect("opens");
+            .expect("its program is still there");
+        fcntl(&orders, FcntlArg::F_SETFL(OFlag::empty())).expect("sets it back");
         writeln!(orders, "{order}").expect("writes");
         self.ordered += 1;
     }

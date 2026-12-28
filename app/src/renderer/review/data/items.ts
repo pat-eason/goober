@@ -1,7 +1,13 @@
 // The comments of a folder as they are shown: what the engine has, and in place of
 // some of these what the user is writing right now.
 
-import type { CompareWith, ReviewComment, ReviewPlace } from "@goober/protocol";
+import type {
+  CompareWith,
+  ReviewComment,
+  ReviewList,
+  ReviewPlace,
+  ReviewSend,
+} from "@goober/protocol";
 import type { Row } from "../../files/data/lines.ts";
 import { type Picked, pick, rowBelow, rowOf } from "../../files/data/picked.ts";
 import type { Placed } from "../../files/data/places.ts";
@@ -66,6 +72,35 @@ export const isDraft = ({ comment, writing }: Item): boolean =>
   writing !== undefined && writing.text !== comment?.body
     ? writing.text.trim() !== ""
     : comment?.state === "draft";
+
+const AFTER = {
+  queued: "queued",
+  sent: "sent",
+  cancelled: "draft",
+  returned_to_draft: "draft",
+} as const satisfies Record<ReviewSend["state"], ReviewComment["state"]>;
+
+/**
+ * The list once this has become of a send, until the engine says so itself. `goes`
+ * are those that are in it. One that is further than that stays as it is.
+ */
+export function withSend(
+  list: ReviewList,
+  send: ReviewSend,
+  goes: ReadonlySet<string>,
+): ReviewList {
+  const { id: send_id } = send;
+  const state = AFTER[send.state];
+  const comments = list.comments.map((it) => {
+    const isNew = it.state === "draft" && goes.has(it.id);
+    const isIn =
+      it.send_id === send_id &&
+      (it.state === "queued" || (it.state === "sent" && state === "draft"));
+    return isNew || isIn ? { ...it, state, send_id } : it;
+  });
+  const others = list.sends.filter(({ id }) => id !== send_id);
+  return { ...list, comments, sends: [send, ...others] };
+}
 
 /** What it says. */
 export const textOf = ({ comment, writing }: Item): string =>

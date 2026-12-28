@@ -1,8 +1,16 @@
 // All comments on a folder, below the files that have changed in it: how many can
 // be sent, which ones wait, and which ones the tool has had. One button sends them.
 
-import type { Project, ReviewList } from "@goober/protocol";
-import { type KeyboardEvent, useId, useMemo, useState } from "react";
+import type { Project, ReviewList, ReviewSend } from "@goober/protocol";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Cut } from "../drawer/cut.tsx";
 import type { OpenFolder } from "../drawer/data/open.ts";
 import type { PartProps } from "../drawer/parts.ts";
@@ -12,16 +20,23 @@ import { marked } from "../identifiers/names.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { toast } from "../settings/parts/messages.ts";
+import { Button } from "../settings/parts/parts.tsx";
 import { unhidden } from "../shell/hidden.ts";
+import { useRuns } from "../workarea/data/runs.ts";
 import { type Item, isDraft, itemsOf, textOf } from "./data/items.ts";
 import { markDone, useReviewList, useWritings } from "./data/reviews.ts";
+import { askToSend } from "./send/asking.ts";
 import { useToolNames } from "./send/recipient.ts";
+import { showTerminal } from "./send/send.ts";
+import { openIn, Waits } from "./send/waits.tsx";
+import { LOOK, sendTo } from "./send/words.ts";
 import {
   doneCount,
   GROUPS,
   LIST,
   linesOf,
   noteOnLines,
+  SOME_TOOL,
   stateOf,
 } from "./words.ts";
 import "./review.css";
@@ -59,6 +74,52 @@ function sorted(items: readonly Item[]) {
   };
 }
 
+interface Group {
+  name: string;
+  items: readonly Item[];
+  /** The one that has them, when its terminal can be shown. */
+  run?: string | undefined;
+}
+
+/** The run that got the last of these. */
+function useWithTool(
+  { sends }: ReviewList,
+  items: readonly Item[],
+): string | undefined {
+  const runs = useRuns();
+  const ids = new Set(items.map(({ comment }) => comment?.send_id));
+  const has = ({ id, run_id }: ReviewSend) =>
+    ids.has(id) && run_id !== null && runs.has(run_id);
+  return sends.find(has)?.run_id ?? undefined;
+}
+
+/** Give the keys to the group with this row in it. */
+function focusOn(id: string | undefined): void {
+  const row = id === undefined ? null : document.getElementById(id);
+  row?.closest<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * A comment goes from one group to another by itself, and its group with it when it
+ * was the last one there. Whoever was in that goes on where the comment is now.
+ */
+function useKeptFocus(id: string | undefined) {
+  const isIn = useRef(false);
+  useLayoutEffect(() => {
+    if (isIn.current && document.activeElement === document.body) focusOn(id);
+  });
+  return {
+    onFocus: () => {
+      isIn.current = true;
+    },
+    // It is still there while only the window has lost the focus.
+    onBlur: ({ target }: FocusEvent) => {
+      isIn.current = document.activeElement === target;
+    },
+  };
+}
+
 function Known({
   props,
   open,
@@ -77,12 +138,28 @@ function Known({
   const { drafts, waiting, sent, done } = sorted(items);
   const [showsDone, setShowsDone] = useState(false);
   const [current, setCurrent] = useState<string>();
-  const shown = [...drafts, ...waiting, ...sent, ...(showsDone ? done : [])];
+  const withTool = useWithTool(list, sent);
+  const groups: Group[] = [
+    { name: GROUPS.drafts, items: drafts },
+    { name: GROUPS.waiting, items: waiting },
+    { name: GROUPS.sent, items: sent, run: withTool },
+    { name: GROUPS.done, items: showsDone ? done : [] },
+  ].filter(({ items }) => items.length > 0);
+  const shown = groups.flatMap(({ items }) => items);
   const at = Math.max(
     0,
     shown.findIndex(({ key }) => key === current),
   );
-  if (items.length === 0) return null;
+  const idOf = (item: Item | undefined) => item && `${uid}${item.key}`;
+  const keptFocus = useKeptFocus(idOf(shown[at]));
+  const waits = openIn(list);
+  if (items.length === 0 && waits.length === 0) return null;
+  const where = { project, folder, session };
+  /** With the keys, which are for the group that it is in. */
+  const goTo = (item: Item | undefined) => {
+    setCurrent(item?.key);
+    focusOn(idOf(item));
+  };
 
   const show = ({ key, place }: Item, keyboard: boolean) => {
     setCurrent(key);
@@ -105,17 +182,12 @@ function Known({
       Home: 0,
       End: shown.length - 1,
     }[event.key];
-    if (to !== undefined) {
-      const next = shown[Math.max(0, Math.min(to, shown.length - 1))];
-      setCurrent(next?.key);
-      if (next)
-        document
-          .getElementById(`${uid}${next.key}`)
-          ?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter" && item) show(item, true);
+    if (to !== undefined)
+      goTo(shown[Math.max(0, Math.min(to, shown.length - 1))]);
+    else if (event.key === "Enter" && item) show(item, true);
     else if (event.key === "d" && item?.comment && canBeDone(item)) {
       // It goes away from here, and the next one is what the keys are for.
-      setCurrent((shown[at + 1] ?? shown[at - 1])?.key);
+      goTo(shown[at + 1] ?? shown[at - 1]);
       markDone(item.comment.id, true).catch(say);
     } else return;
     event.preventDefault();
@@ -125,7 +197,7 @@ function Known({
     return (
       <Row
         key={item.key}
-        id={`${uid}${item.key}`}
+        id={idOf(item)}
         item={item}
         // The names of the first two groups say it, and the box below them.
         state={
@@ -138,48 +210,74 @@ function Known({
       />
     );
   };
-  const group = (name: string, items: readonly Item[]) =>
-    items.length > 0 && (
-      // biome-ignore lint/a11y/useSemanticElements: it is a group of a listbox.
-      <div role="group" aria-label={name}>
-        <p className="review-group" aria-hidden="true">
-          {name} <span className="soft">{items.length}</span>
-        </p>
-        {items.map(row)}
+  // Each group is a list of its own, so that a button can stand beside its name. For
+  // the keys they are one.
+  const group = ({ name, items, run }: Group) => {
+    const isCurrent = items.some((item) => item === shown[at]);
+    return (
+      <div key={name}>
+        <div className="review-group">
+          <p aria-hidden="true">
+            {name} <span className="soft">{items.length}</span>
+          </p>
+          {run && (
+            <Button weight="quiet" onClick={() => showTerminal(run)}>
+              {LOOK.open}
+            </Button>
+          )}
+        </div>
+        <div
+          role="listbox"
+          tabIndex={isCurrent ? 0 : -1}
+          aria-label={name}
+          aria-describedby={`${uid}keys`}
+          aria-activedescendant={isCurrent ? idOf(shown[at]) : undefined}
+          onKeyDown={onKeyDown}
+        >
+          {items.map(row)}
+        </div>
       </div>
     );
+  };
   return (
     <section className="review-list" aria-label={LIST.title}>
       {shown.length > 0 && (
-        <div
-          className="review-rows"
-          role="listbox"
-          tabIndex={0}
-          aria-label={LIST.keys}
-          aria-activedescendant={shown[at] && `${uid}${shown[at].key}`}
-          onKeyDown={onKeyDown}
-        >
-          {group(GROUPS.drafts, drafts)}
-          {group(GROUPS.waiting, waiting)}
-          {group(GROUPS.sent, sent)}
-          {showsDone && group(GROUPS.done, done)}
+        <div className="review-rows" {...keptFocus}>
+          <p id={`${uid}keys`} hidden>
+            {LIST.keys}
+          </p>
+          {groups.map(group)}
         </div>
       )}
-      {done.length > 0 && (
+      {waits.map((send) => (
+        <Waits key={send.id} who={nameFor(send)} {...{ send, list, where }} />
+      ))}
+      {(drafts.length > 0 || done.length > 0) && (
         <div className="review-acts">
-          <button
-            type="button"
-            className="drawer-link"
-            aria-expanded={showsDone}
-            onClick={() => setShowsDone(!showsDone)}
-          >
-            {doneCount(done.length, showsDone)}
-          </button>
+          {drafts.length > 0 && (
+            <Button onClick={() => void askToSend(where).catch(say)}>
+              {sendTo(drafts.length, nameFor() ?? SOME_TOOL)}
+            </Button>
+          )}
+          {done.length > 0 && (
+            <button
+              type="button"
+              className="drawer-link"
+              aria-expanded={showsDone}
+              onClick={() => setShowsDone(!showsDone)}
+            >
+              {doneCount(done.length, showsDone)}
+            </button>
+          )}
         </div>
       )}
     </section>
   );
 }
+
+/** With what it takes to stand beside another one. */
+const sentence = (words: string): string =>
+  words.endsWith(".") ? words : `${words}.`;
 
 function Row({
   id,
@@ -188,7 +286,7 @@ function Row({
   isCurrent,
   press,
 }: {
-  id: string;
+  id: string | undefined;
   item: Item;
   /** Undefined for one that can be sent. */
   state: string | undefined;
@@ -219,9 +317,9 @@ function Row({
       <p className="review-text">{unhidden(textOf(item), "\t\n")}</p>
       {(state || note) && (
         <p className="review-state">
-          {note && <strong>{state ? `${note}.` : note}</strong>}
+          {note && <strong>{state ? sentence(note) : note}</strong>}
           {note && state && " "}
-          {note && state ? `${state}.` : state}
+          {note && state ? sentence(state) : state}
         </p>
       )}
     </div>

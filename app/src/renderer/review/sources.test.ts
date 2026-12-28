@@ -45,6 +45,45 @@ test("one place writes comments, and only what the user does leads there", () =>
   ]);
 });
 
+test("one place sends, and only the button below the whole text leads there", () => {
+  expect(using(/"review\.preview"/)).toEqual(["review/send/preview.ts"]);
+  expect(using(/"review\.(send|send_now|cancel|copied)"/)).toEqual([
+    "review/send/send.ts",
+  ]);
+  // The page with all of the text on it.
+  for (const what of [/\bsendShown\(/, /\bsayCopied\(/])
+    expect(using(what)).toEqual([
+      "review/send/dialog.tsx",
+      "review/send/send.ts",
+    ]);
+  const dialog = sources.get("review/send/dialog.tsx") ?? "";
+  expect(dialog.match(/\bsendShown\(/g)).toHaveLength(1);
+  // It counts only when it has been in its place for a moment.
+  const pressed = dialog.match(
+    /<StartButton[\s\S]*?press=\{\(\) => void send\(\)\}/g,
+  );
+  expect(pressed).toHaveLength(1);
+  expect(dialog.match(/\bsend\(\)/g)).toHaveLength(1);
+  // The buttons beside what waits.
+  for (const what of [/\bsendNow\(/, /\bcancelSend\(/])
+    expect(using(what)).toEqual([
+      "review/send/send.ts",
+      "review/send/waits.tsx",
+    ]);
+});
+
+test("nothing opens the page for a text but what the user presses", () => {
+  // In the drawer, and above the text of a file.
+  expect(using(/\baskToSend\(/)).toEqual([
+    "review/list.tsx",
+    "review/send-button.tsx",
+    "review/send/asking.ts",
+    "review/send/waits.tsx",
+  ]);
+  // A text that is there already, to be changed and sent.
+  expect(using(/\baskToSendText\(/)).toEqual(["review/send/waits.tsx"]);
+});
+
 test("the page stores nothing of it, and what a file says is only text", () => {
   for (const [path, code] of own)
     expect(code, path).not.toMatch(

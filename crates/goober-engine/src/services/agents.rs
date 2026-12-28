@@ -11,6 +11,7 @@
 //! - `hooks` is the socket that reports come in on.
 //! - `tool` chooses the tool of a run, finds it and asks for its version.
 //! - `files` has the settings files.
+//! - `going_on` is for a service that gives a run a text.
 //! - `unseen` finds the runs that nobody has looked at since they were done.
 //! - `project` says where a project has settings of a tool's own.
 //!
@@ -58,6 +59,7 @@ use super::workspace::{Rows, WorkspaceError};
 
 mod errand;
 mod files;
+mod going_on;
 mod hooks;
 mod project;
 mod rows;
@@ -66,8 +68,9 @@ mod tool;
 mod unseen;
 
 pub use errand::{Entered, Errand, Looking};
+pub(super) use going_on::{Delivery, ResumeRun, Stands, Takes, Until, Why, elsewhere};
 use rows::NewRun;
-pub(super) use rows::{GOES_ON, began, not_ready};
+pub(super) use rows::{GOES_ON, TURNS, began, not_ready};
 use run::{Live, Message};
 pub use tool::Found;
 pub(super) use unseen::{Left, unseen};
@@ -238,9 +241,12 @@ impl Agents {
 
     /// For tests, which have to know whether a hook got through: how many reports
     /// of a run have counted, and how many connections of its hooks are still
-    /// being looked at. None when its program does not run.
-    pub fn reports(&self, run: &str) -> Option<(u64, usize)> {
-        Some(self.live(run)?.reports())
+    /// being looked at. The terminal says of which program, because a run can go
+    /// on with another one. None when its program does not run.
+    pub fn reports(&self, run: &str) -> Option<(String, u64, usize)> {
+        let live = self.live(run)?;
+        let (taken, open) = live.reports();
+        Some((live.terminal.to_string(), taken, open))
     }
 
     /// Why each run is in its state, by its id. None where the state says it
@@ -450,6 +456,7 @@ impl Agents {
             session,
             tool: adapter.name(),
             brief: start.brief,
+            has_text,
         };
         if let Some(errand) = &errand {
             errand.look().await?;
@@ -634,15 +641,16 @@ impl Agents {
         params: ResumeCodingRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
         let service = self.clone();
-        to_its_end(async move { service.resume_now(&origin, params).await }).await
+        to_its_end(async move { service.resume_now(&origin, params.into()).await }).await
     }
 
     async fn resume_now(
         &self,
         origin: &AppOrigin,
-        params: ResumeCodingRun,
+        params: ResumeRun,
     ) -> Result<Versioned<CodingRun>, WorkspaceError> {
         let id = params.id;
+        let delivery = params.delivery;
         let _turn = self.turn(&id)?;
         let key = id.clone();
         let found = self.read(move |r| rows::find(r, &key)).await?;
@@ -650,13 +658,20 @@ impl Agents {
         let adapter = tool::adapter(&found.run.tool)?;
         let argument = argument("prompt", params.prompt.as_deref(), adapter.guard())?;
         let runs = !rows::OVER.contains(&found.run.state.as_str());
+        let is_for = params.conversation.as_deref();
+        if is_for.is_some() && found.session.as_deref() != is_for {
+            return Err(elsewhere());
+        }
+        let busy = || {
+            refused(
+                "run_busy",
+                "this run is at work; wait until it is done, or go to its terminal",
+            )
+        };
         if runs {
             let waits = [State::Done, State::Idle].map(State::as_str);
             if argument.is_none() || !waits.contains(&found.run.state.as_str()) {
-                return Err(refused(
-                    "run_busy",
-                    "this run is at work; wait until it is done, or go to its terminal",
-                ));
+                return Err(busy());
             }
         }
         let unverified = || {
@@ -690,6 +705,15 @@ impl Agents {
             .await?;
         // Everything that can be wrong is looked at before the run is ended.
         let tool = self.find_tool(adapter).await?;
+        if let Some(stood) = params.stood {
+            let now = self.stands(&id).await?;
+            if now.is_elsewhere(Some(&session)) {
+                return Err(elsewhere());
+            }
+            if now.takes != stood {
+                return Err(busy());
+            }
+        }
         if runs {
             self.park_now(origin, &id).await?;
         }
@@ -702,9 +726,14 @@ impl Agents {
             found.run.state
         };
         let from = before.clone();
+        let (gets, told) = (argument.clone(), delivery.clone());
         let entered = self.write(move |tx| {
             rows::settle(tx, &of, Some(&at), Some(key.as_str()), has_text)?;
-            rows::resume(tx, &key, &from)
+            rows::resume(tx, &key, &from, has_text)?;
+            match (told, gets) {
+                (Some(told), Some(gets)) => told.enter(tx, &key, gets.as_str()),
+                _ => Ok(()),
+            }
         });
         entered.await?;
         let program = Program {
@@ -720,7 +749,12 @@ impl Agents {
         };
         if let Err(err) = self.run_program(origin, program, Some(session)).await {
             let key = run.clone();
-            let back = self.write(move |tx| rows::not_resumed(tx, &key, &before));
+            let back = self.write(move |tx| {
+                if let Some(told) = delivery.filter(|_| has_text) {
+                    told.not_started(tx, &key)?;
+                }
+                rows::not_resumed(tx, &key, &before)
+            });
             if let Err(err) = back.await {
                 tracing::error!(%run, %err, "could not say that a coding run was not resumed");
             }
@@ -731,7 +765,7 @@ impl Agents {
 }
 
 /// Do it to its end, also when whoever asked is gone.
-async fn to_its_end<T: Send + 'static>(
+pub(super) async fn to_its_end<T: Send + 'static>(
     job: impl Future<Output = Result<T, WorkspaceError>> + Send + 'static,
 ) -> Result<T, WorkspaceError> {
     let done = tokio::spawn(job).await;

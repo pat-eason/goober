@@ -31,15 +31,18 @@ export const announce = (text: string): void =>
 
 /**
  * Replaces the one before. What comes back takes this one away again, for when
- * it is no longer true, and leaves any other that has come since.
+ * it is no longer true, and leaves any other that has come since. It says whether
+ * this one was still there.
  */
-export function toast(message: Message): () => void {
+export function toast(message: Message): () => boolean {
   const number = ++last;
   set({ ...state, shown: { ...message, number } });
   const { text, undo } = message;
   announce(undo ? `${text} You can undo this.` : text);
   return () => {
-    if (state.shown?.number === number) dismiss();
+    const isThere = state.shown?.number === number;
+    if (isThere) dismiss();
+    return isThere;
   };
 }
 

@@ -1089,7 +1089,8 @@ changes without an event, so ask again after a message about
 
 `state` is `draft`, `queued`, `sent`, `answered` or `done`. Only `review.mark_done`
 makes it `done`, and only the user calls that. With `done: false` the comment is what
-it was before.
+it was before. When there is too much for one answer, `review.list` leaves out the ones
+that have been done for longest. Those that are not done are always in it.
 
 Of a file that may contain secrets no line is stored, whatever the client sends:
 `quote` is null, and `lines` is never `changed`. It goes by the name of the file, as
@@ -1114,10 +1115,116 @@ They have the id of the comment and `workspace_id`, and nothing that somebody wr
 | `client_id_invalid` | Something else than up to 64 letters, digits and dashes, or a hash |
 | `lines_out_of_range` | No line, lines in the wrong order, or more than 200 |
 | `quote_has_other_lines` | `quote` has more or fewer lines than `place` |
-| `review_full` | The folder has 500 comments that are not done |
+| `review_full` | The folder has 500 comments that are not done, or they and their lines take more than 1.3 MB |
 | `workspace_not_found` | There is no such folder, or it was given up |
 
 The path can be refused as in [files](#errors-of-files).
+
+### Sending comments
+
+Comments of a folder, or a note, go to a coding tool in two steps: the user sees the
+text, and then sends that.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `review.preview` | `PreviewReview` | `Versioned<ReviewPreview>` |
+| `review.send` | `SendReview` | `Versioned<ReviewSent>` |
+| `review.send_now` | `SendReviewNow` | `Versioned<ReviewSent>` |
+| `review.copied` | `ReviewCopied` | `Versioned<ReviewSend>` |
+| `review.cancel` | `ById` | `Versioned<ReviewSend>` |
+
+**First the preview.** `what` is `{"kind": "comments", "ids": […]}` with drafts of this
+folder, or `{"kind": "note", "text": …}` with a text of the user's own. `to` is
+`{"kind": "run", "run_id": …}`, a run that works in this folder, or
+`{"kind": "new_run"}` with a `tool` and a `session_id` if you like. Show `text` as plain
+text: it is what the tool gets, to the letter. `parts` is the same in pieces, with whose
+each one is. A text longer than `limit` can be shown and copied, and not sent. `keys` has
+the lines that look like they have a key in them. Say so before the user sends it: the
+engine sends it all the same.
+
+`how` says what a send would do:
+
+| `how` | |
+|---|---|
+| `now` | The program of the run is ended, and its conversation goes on with the text. With the `reason` `interrupted` the last turn was broken off, so say that |
+| `waits` | The same happens when the turn is over. `reason` says why that can take longer |
+| `resumes` | The program has ended, and the conversation goes on |
+| `starts` | A new run begins with the text |
+| `by_hand` | Goober can't send it, and `by_hand` says why. The user copies `text`; then call `review.copied` |
+
+**Then the send.** `review.send` takes the `preview_id` and the size of the terminal, and
+nothing that could say something else than the preview. A preview can be used once, within
+30 minutes, and not by the next engine. If anything is different by then the code is
+`preview_stale` and nothing was sent: show another one. A run that has more to do than when
+the preview was made gets the text later, and one that was broken off or has ended since
+then does not get it without another click. When `how` was `resumes` and somebody has
+opened the run since then, it is `preview_stale` as well.
+
+**In which conversation.** `conversation` in the preview is another text when the run is in
+another conversation, and says nothing else. The text goes to that one only. When the run
+has left it, the code is `conversation_changed` and nothing was sent. When the
+`conversation` of one preview differs from the last one, say so. When the tool has begun to
+work and nobody is certain which one it is in, `how` is `by_hand` with
+`conversation_unknown`. For a tool that has only just started, `conversation` is null, and
+the text goes to the first one that it names.
+
+When the answer has a `run`, that run has the text. When `run` is null, the send waits.
+Its `state` is `queued`, and its comments are `queued` too and can't be changed. It goes by
+itself, once, when the run is `done` and nothing goes on beside it. Those for one run go in
+the order in which the user has sent them. `reason` says what keeps it from that:
+
+| `reason` | |
+|---|---|
+| null | The run is at work |
+| `needs_you` | It asks the user something |
+| `interrupted` | Its turn was broken off |
+| `errored` | Its turn ended with an error. It goes when a later one ends well |
+| `background_work`, `background_unknown` | Something that it has started goes on, or nobody knows |
+| `run_ended` | Its program has ended |
+| `reopened` | Its program has ended, and somebody has opened it again |
+| `not_taken` | It should have gone, and that failed |
+
+After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
+so again, with `review.send_now`. That stays so whatever the run does by then. The end of
+the program counts more than what was before it, so after `interrupted` the reason can
+still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
+the user has read. When the run is there again and that was not `reopened`, the answer is
+`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
+send back until it goes, and its comments are drafts again. While it is going, both
+answer `send_on_its_way`.
+
+**What comes back.** When the engine ends, nothing waits any more. The next one has such a
+send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
+conversation while a send waits, that is `returned_to_draft` with `conversation_changed`.
+Its comments are drafts. A note has no other place, so its text stays in `note` until
+`review.cancel` says that it is not needed.
+
+**Whether it was read.** A comment is `sent` when its run was started with it, and
+`answered` when that run has begun and ended a turn since then. When the program ended and
+never said that it had begun, the send has the reason `run_ended`: nobody knows. The
+user can take it back with `review.cancel` then, and send it again.
+
+`review.list` has the sends of the folder in `sends`, without those that were taken back.
+Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.returned` and
+`.cancelled`, and for the comments in it `review_comment.queued`, `.sent`, `.answered` and
+`.returned`. They have ids and no text.
+
+| Code | When |
+|---|---|
+| `nothing_to_send` | No comment, or nothing but spaces |
+| `comment_not_draft` | One of them is gone, belongs to another folder or was sent already |
+| `review_target_unknown` | This engine knows no such kind of `to` |
+| `run_not_in_workspace` | The run works in another folder |
+| `workspace_has_run` | `to` is a new run, and another one is at work in this folder |
+| `review_too_long` | It is more than anybody could shorten here |
+| `prompt_too_long` | It is longer than `limit` |
+| `preview_over`, `preview_stale` | It was used or is too old; or something is not what was shown any more |
+| `conversation_changed` | The run is in another conversation than the one that was shown |
+| `send_by_hand` | `how` was `by_hand`, or the run can't get it any more |
+| `send_not_found`, `send_is_over` | There is no such send, or it has gone or was taken back |
+| `send_on_its_way` | It is being sent at this moment |
+
+What starts a run can also be refused with the codes of [coding runs](#coding-runs).
 
 ## The settings
 

@@ -24,6 +24,10 @@ impl ReviewLimits {
     pub const LINE: usize = 1_000;
     /// Comments of one folder that are not done.
     pub const COMMENTS: usize = 500;
+    /// Bytes that all of these take in an answer. Those that are done get as many
+    /// once more, and so do the sends: together they fit into one message. One
+    /// comment always does, whatever is in it.
+    pub const LIST: usize = 1_300_000;
     /// Characters in the id that a client gives a comment.
     pub const CLIENT_ID: usize = 64;
 }
@@ -183,7 +187,7 @@ pub struct ReviewList {
 // Sending ---------------------------------------------------------------------
 
 /// A text that was sent, or that waits for that.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
 pub struct ReviewSend {
     pub id: String,
@@ -194,9 +198,13 @@ pub struct ReviewSend {
     /// The run that gets it. Null for a new one that has not started.
     pub run_id: Option<String>,
     /// Why it still waits, or why it did not go. Null when there is nothing to say
-    /// but that the run is at work.
+    /// but that the run is at work. For one that was sent it is `run_ended` when the
+    /// program ended and never said that it had begun with it.
     #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
     pub reason: Option<String>,
+    /// What the user has written, for a note that waits or that did not go. Null for
+    /// all others.
+    pub note: Option<String>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
     pub sent_at: Option<i64>,
@@ -253,10 +261,14 @@ pub enum ReviewReason {
     BackgroundUnknown,
     /// Its program has ended.
     RunEnded,
+    /// Its program has ended, and somebody has opened it again.
+    Reopened,
     /// It could not be parked or could not go on. Nobody knows more.
     NotTaken,
     /// The engine was started again, and that ends every yes.
     EngineRestarted,
+    /// The run is in another conversation than the one that it was sent to.
+    ConversationChanged,
 }
 
 /// Parameters of `review.preview`.
@@ -353,9 +365,29 @@ pub struct ReviewPreview {
     /// Such as `claude`.
     pub tool: String,
     pub run_id: Option<String>,
+    /// Another text when the run is in another conversation. It says nothing else.
+    /// Null for a new run, and while nobody knows which one it is.
+    pub conversation: Option<String>,
     /// The comments whose lines are left out of the text, because their files may
     /// contain secrets.
     pub without_quote: Vec<String>,
+    /// Where a key seems to be in the text. A help and no promise: it can be none, and
+    /// there can be others. It is sent all the same.
+    pub keys: Vec<ReviewKey>,
+}
+
+/// A line that looks like it has a key in it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewKey {
+    /// `file` for a line that is quoted, and `user` for what the user has written.
+    pub from: ReviewPartFrom,
+    /// The file that the comment is on. Null in a text of the user's own.
+    pub path: Option<String>,
+    pub side: ReviewSide,
+    /// In the file, and for what is written in a comment the last line that it is
+    /// about. In a text of the user's own the line of that.
+    pub line: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -424,6 +456,10 @@ pub struct SendReview {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
 pub struct SendReviewNow {
     pub id: String,
+    /// Its `reason`, as the user has read it. When its run was opened again since
+    /// then, nothing is ended and nothing is sent.
+    #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
+    pub reason: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -465,8 +501,10 @@ prints_without_text!(
     PreviewReview,
     ReviewWhat,
     ReviewNote,
+    ReviewKey,
     ReviewPreview,
-    ReviewPart
+    ReviewPart,
+    ReviewSend
 );
 
 #[cfg(test)]

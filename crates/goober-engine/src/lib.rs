@@ -145,13 +145,15 @@ pub fn run_with(
     let served = runtime.block_on(async {
         // Before anybody can look at what the last engine left.
         context.chat.recover().await?;
+        // While the runs that never started are still there.
+        context.reviews.recover().await;
         context.agents.recover().await;
         context.project_workspaces.recover().await?;
         context.tasks.recover().await?;
-        context.reviews.recover().await;
         context.search.check();
         context.removal.recover_all();
         context.inbox.start();
+        context.reviews.start();
         hooks.set_nonblocking(true)?;
         let hooks = UnixListener::from_std(hooks)?;
         tokio::spawn(context.agents.clone().listen(hooks));

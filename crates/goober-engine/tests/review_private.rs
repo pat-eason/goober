@@ -112,6 +112,25 @@ fn review_events_ids_only() {
         ask("review.update", change(id, &now["revision"], word));
         ask("review.delete", json!({ "id": id }));
     }
+    // Without a coding tool. With one it is in `reviewc_private.rs`.
+    let to = json!({"kind": "run", "run_id": word});
+    for what in [
+        json!({"kind": "note", "text": word}),
+        json!({"kind": "comments", "ids": [word]}),
+        json!({ word: word }),
+    ] {
+        let params = json!({"workspace_id": folder, "what": what, "to": to});
+        ask("review.preview", params);
+    }
+    for method in ["review.send", "review.copied"] {
+        ask(method, json!({ "preview_id": word }));
+    }
+    let of = json!({"preview_id": word, "cols": 80, "rows": 24});
+    ask("review.send", of);
+    for method in ["review.send_now", "review.cancel"] {
+        ask(method, json!({ "id": word }));
+        ask(method, json!({"id": word, "cols": 80, "rows": 24}));
+    }
 
     let described = describe_protocol();
     let all = described["methods"].as_array().expect("methods").iter();
