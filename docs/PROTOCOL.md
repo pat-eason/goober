@@ -3530,8 +3530,9 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 
 When a run of the chosen tool is open in exactly this folder, a second one beside it is
 seldom what the user wants. `open` in the preview is that run. Of several it is one that
-can take the text now, and of those the one that was used last; `is_one_of_several` says
-that it needs a name. While something is at work in the folder it is that run or null.
+can take the text now, and of those the one that was used last. That the user has seen what
+it did counts as well. `is_one_of_several` says that it needs a name. While something is at
+work in the folder it is that run or null.
 
 | `how`, `can_send` | What to offer |
 |---|---|
@@ -3560,10 +3561,11 @@ text of a plan waits at a time. Another one is refused with `handoff_waits`.
 
 `handoff.sends` has the sends from the plan of a session, the last one first, without
 those that were taken back. One that waits has its `text`, to the letter. What the user
-saw is what goes, also when the plan is another one by then. `plan_changed` says so while it waits: a task or a decision was changed or is new, or
-the document has a newer version. When something in the text was deleted for good it does
-not go, and is `returned_to_draft` with `content_purged`. When a send comes back, the text
-that the user wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
+saw is what goes, also when the plan is another one by then. `plan_changed` says so while
+it waits: a task or a decision was changed or is new, or the document has a newer version.
+When something in the text was deleted for good it does not go, and is
+`returned_to_draft` with `content_purged`. When a send comes back, the text that the user
+wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff
 
