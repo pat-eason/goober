@@ -574,7 +574,7 @@ test("a coding tool is started only after a click, and one click starts one", as
 
 test.each([
   ["review.send", { preview_id: "p", cols: 80, rows: 24 }],
-  ["review.send_now", { id: "s", cols: 80, rows: 24 }],
+  ["review.send_now", { id: "s", reason: null, cols: 80, rows: 24 }],
 ] as const)(
   "%s takes a click, and one click sends one",
   async (method, params) => {

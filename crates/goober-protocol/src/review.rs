@@ -456,6 +456,10 @@ pub struct SendReview {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
 pub struct SendReviewNow {
     pub id: String,
+    /// Its `reason`, as the user has read it. When its run was opened again since
+    /// then, nothing is ended and nothing is sent.
+    #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
+    pub reason: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }

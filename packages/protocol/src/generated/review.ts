@@ -344,7 +344,16 @@ export type SendReview = { preview_id: string; cols: number; rows: number };
  * Parameters of `review.send_now`: a send that waits, although nothing says that
  * its run has finished what it was doing.
  */
-export type SendReviewNow = { id: string; cols: number; rows: number };
+export type SendReviewNow = {
+  id: string;
+  /**
+   * Its `reason`, as the user has read it. When its run was opened again since
+   * then, nothing is ended and nothing is sent.
+   */
+  reason: ReviewReason | null;
+  cols: number;
+  rows: number;
+};
 
 /**
  * Parameters of `review.update`. Only a draft can be changed: what somebody has

@@ -461,6 +461,13 @@ fn one_that_is_opened_again_is_not_ended() {
     looked(&mut bench, &mut other);
     bench.until_reason(&send, "reopened");
     assert_eq!(bench.state(&comment), "queued");
+    // Clicked for what was there a moment before.
+    for read in [Some("run_ended"), Some("interrupted"), None] {
+        let stays = bench.go_after(&send, read);
+        assert_eq!(stays["run"], Value::Null);
+        assert_eq!(stays["send"]["reason"], "reopened");
+    }
+    assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
     assert_eq!(bench.started(), 3);
     let gone = bench.go(&send);
     assert_eq!(gone["send"]["state"], "sent");

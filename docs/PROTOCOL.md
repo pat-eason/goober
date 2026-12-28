@@ -1176,11 +1176,11 @@ the order in which the user has sent them. `reason` says what keeps it from that
 After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
 so again, with `review.send_now`. That stays so whatever the run does by then. The end of
 the program counts more than what was before it, so after `interrupted` the reason can
-still become `run_ended`, and then `reopened`. When the run is there again and the reason
-was not `reopened` yet, the answer to `review.send_now` is `reopened`, and nothing was
-sent: they have not agreed to end it. `review.cancel` takes a send back until
-it goes, and its comments are drafts again. While it is going, both answer
-`send_on_its_way`.
+still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
+the user has read. When the run is there again and that was not `reopened`, the answer is
+`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
+send back until it goes, and its comments are drafts again. While it is going, both
+answer `send_on_its_way`.
 
 **What comes back.** When the engine ends, nothing waits any more. The next one has such a
 send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another

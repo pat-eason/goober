@@ -386,10 +386,12 @@ impl Reviews {
     }
 
     /// The user wants it to go although its run did not finish by itself, or once
-    /// more after it could not. While the run is at work it waits again.
+    /// more after it could not. While the run is at work it waits again. `read` is why
+    /// it did not go, as they have read it.
     pub(super) async fn send_again(
         &self,
         send: &Id,
+        read: Option<&str>,
         size: (u16, u16),
         click: AppOrigin,
     ) -> Result<Option<CodingRun>, WorkspaceError> {
@@ -412,9 +414,10 @@ impl Reviews {
                     "Goober cannot send this to its run; copy the text and paste it there",
                 ));
             }
-            // Somebody has opened it again, and they have not read that yet.
-            let has_read = about.needs_a_word == Some(ReviewReason::Reopened);
-            if now == Next::Stops(ReviewReason::Reopened) && !has_read {
+            // Somebody has opened it again. That can be written down already, and the
+            // user has clicked before they could read it.
+            let opened = Next::Stops(ReviewReason::Reopened);
+            if now == opened && read != Some(sends::word(ReviewReason::Reopened)) {
                 self.stays(send, now).await?;
                 return Ok(None);
             }

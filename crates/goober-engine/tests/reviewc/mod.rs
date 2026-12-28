@@ -136,12 +136,18 @@ impl Bench {
 
     /// The user wants it to go although nothing says that it can.
     pub fn go(&mut self, send: &str) -> Value {
-        let params = json!({"id": send, "cols": 80, "rows": 24});
+        let (_, reason) = self.stands(send);
+        self.go_after(send, reason.as_deref())
+    }
+
+    /// The same after they have read this of it, which can be old by then.
+    pub fn go_after(&mut self, send: &str, reason: Option<&str>) -> Value {
+        let params = json!({"id": send, "reason": reason, "cols": 80, "rows": 24});
         self.desk.app().value("review.send_now", params)
     }
 
     pub fn go_refused(&mut self, send: &str) -> String {
-        let params = json!({"id": send, "cols": 80, "rows": 24});
+        let params = json!({"id": send, "reason": null, "cols": 80, "rows": 24});
         self.desk.app().code("review.send_now", params)
     }
 

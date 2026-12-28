@@ -54,9 +54,13 @@ export async function sendShown(
   return sent;
 }
 
-/** A text that waits, although the tool didn't finish by itself. */
-export async function sendNow({ id }: ReviewSend): Promise<void> {
-  const { value } = await call("review.send_now", { id, ...usualSize });
+/**
+ * A text that waits, although the tool didn't finish by itself. `reason` is what the
+ * user has read of it, so nothing is ended that was opened since then.
+ */
+export async function sendNow({ id, reason }: ReviewSend): Promise<void> {
+  const params = { id, reason, ...usualSize };
+  const { value } = await call("review.send_now", params);
   putSend(value.send);
 }
 

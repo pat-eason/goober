@@ -335,12 +335,14 @@ impl Reviews {
         check_size(params.cols, params.rows)?;
         let (service, size) = (self.clone(), (params.cols, params.rows));
         to_its_end(async move {
-            let send = service.read(move |r| sends::find(r, &params.id)).await?;
+            let id = params.id;
+            let send = service.read(move |r| sends::find(r, &id)).await?;
             if send.state != ReviewSendState::Queued {
                 return Err(sends::over());
             }
             let send = Id::parse(&send.id)?;
-            let run = service.send_again(&send, size, origin).await?;
+            let read = params.reason.as_deref();
+            let run = service.send_again(&send, read, size, origin).await?;
             service.sent(send, run).await
         })
         .await
