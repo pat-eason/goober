@@ -91,9 +91,11 @@ fn envelope_decisions_section() {
     assert!(!fences.is_open());
     let label = review["tasks"][0]["label"].as_str().expect("a label");
     let from_the_plan = "Goober added this from this session's plan. ";
-    assert!(outside[0].starts_with("Background. ") && outside[1].starts_with(from_the_plan));
+    // A character is written out in one of the answers.
+    assert!(outside[0].starts_with("In this text, <U+XXXX> "), "{got}");
+    assert!(outside[1].starts_with("Background. ") && outside[2].starts_with(from_the_plan));
     assert_eq!(
-        outside[2..],
+        outside[3..],
         [
             "Decided",
             "Decision 1 of 2 (id 11111111)",
