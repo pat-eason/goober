@@ -82,13 +82,19 @@ describe("an agent on a plan that can't answer", () => {
   });
 
   test("a yes to usage credits says that they cost money, and how far it reaches", () => {
+    const HOUR = 3_600_000;
     const { title, text, yes, other } = ask("plan_usage_credits", {
-      resets_at: Date.now() + 60_000,
+      resets_at: Date.now() + HOUR,
     });
     expect(title).toContain("They cost money");
     expect(text).toMatch(
-      /used up until .* A yes is for this session only, until your plan has usage again\.$/,
+      /used up until .* A yes is for this session only, until then\. Goober can't see what these replies cost, so no limit in dollars counts them\.$/,
     );
+    // It never holds for longer than a day, whatever is known about the plan.
+    for (const resets_at of [Date.now() + 70 * HOUR, null, Date.now() - HOUR])
+      expect(ask("plan_usage_credits", { resets_at }).text).toContain(
+        "A yes is for this session only, for 24 hours at most.",
+      );
     expect(yes).toBe("Use credits");
     // Nobody has to say yes to go on.
     expect(other).toMatchObject({ label: "Choose another model" });

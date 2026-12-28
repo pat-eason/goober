@@ -7,7 +7,12 @@ import { useEffect, useState } from "react";
 import { explainCode } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { useIsOnlyPlace, usePlanIsBack } from "../providers/place-facts.ts";
-import { upper, usedUpWords, WAY_WORDS } from "../providers/place-words.ts";
+import {
+  creditsCost,
+  upper,
+  usedUpWords,
+  WAY_WORDS,
+} from "../providers/place-words.ts";
 import type { MakerWay } from "../providers/places.ts";
 import {
   COMPANIES,
@@ -232,6 +237,17 @@ export function usePlanWay(
   return held && plan && wayOut(first, held, isOnly);
 }
 
+/**
+ * How long a yes to usage credits is good for, after a sentence that says until when
+ * the plan is used up. It ends then, and in any case after a day.
+ */
+function yesHolds(resetsAt: number | null, now = Date.now()): string {
+  const left = resetsAt === null ? 0 : resetsAt - now;
+  return left > 0 && left <= 24 * 3_600_000
+    ? "until then"
+    : "for 24 hours at most";
+}
+
 /** `held` is undefined for an agent that isn't there any more. */
 export function askAboutPlan(
   { code, plan }: Question,
@@ -285,7 +301,7 @@ export function askAboutPlan(
     case "plan_usage_credits":
       return {
         title: "Continue with usage credits? They cost money.",
-        text: `${upper(whose)} is ${usedUpWords(resetsAt)}. A yes is for this session only, until your plan has usage again.`,
+        text: `${upper(whose)} is ${usedUpWords(resetsAt)}. A yes is for this session only, ${yesHolds(resetsAt)}. ${creditsCost(true)}`,
         yes: "Use credits",
         ...(other && { other }),
       };

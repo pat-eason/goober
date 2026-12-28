@@ -170,6 +170,7 @@ describe("what is said about them", () => {
       ...Object.values(words.WAY_WORDS),
       ...Object.values(words.PLACE_NAMES),
       words.USAGE_CREDITS,
+      words.creditsCost(true),
       words.STORES,
       words.CANT_READ("Margo"),
     ].join("\n");

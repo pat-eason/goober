@@ -9,7 +9,7 @@ import {
 import { Refusal } from "../nav/data/problems.ts";
 import { setLimits, useLimits } from "../nav/data/workspace.ts";
 import { useChosenPlans, useFacts } from "../providers/place-facts.ts";
-import { USAGE_CREDITS } from "../providers/place-words.ts";
+import { creditsCost, USAGE_CREDITS } from "../providers/place-words.ts";
 import { isSettled, type PlaceId } from "../providers/places.ts";
 import { addressOf } from "../shell/routes.ts";
 import {
@@ -89,7 +89,9 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
           <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
             <Pair unit={unit} limits={limits} />
             {unit === "requests" && plans.includes("claude_plan") && (
-              <p className="note">{USAGE_CREDITS}</p>
+              <p className="note">
+                {USAGE_CREDITS} {creditsCost(shown.includes("dollars"))}
+              </p>
             )}
           </div>
         ))}

@@ -80,6 +80,13 @@ export const paysWords = (facts: Facts): Record<PlaceId, string> => ({
  */
 export const USAGE_CREDITS = `If usage credits are on for your ${PLAN_NAMES.claude_plan} account, replies can cost money once the plan is used up. Goober sees that only once it has begun. Then it stops and asks you.`;
 
+/**
+ * Of replies that are paid with usage credits. The amount isn't told, so a limit in
+ * dollars doesn't stop them. Whoever has no such limit doesn't have to hear of one.
+ */
+export const creditsCost = (hasDollars: boolean): string =>
+  `Goober can't see what these replies cost${hasDollars ? ", so no limit in dollars counts them" : ""}.`;
+
 /** So far only what is said in the session goes to a plan. */
 export const CANT_READ = (name: string): string =>
   `${name} can't read files yet. On a plan an agent only knows what is said in the session.`;
