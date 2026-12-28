@@ -6,10 +6,10 @@ import type {
   ReviewPreview,
   ReviewSend,
   ReviewSent,
+  Versioned,
 } from "@goober/protocol";
 import { showRun } from "../../handoff/start.ts";
 import { explain } from "../../nav/data/problems.ts";
-import { listen } from "../../nav/data/workspace.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { call } from "../../shell/engine.ts";
 import { usualSize } from "../../terminal/emulator/view.ts";
@@ -39,34 +39,19 @@ const commentsIn = ({ parts }: ReviewPreview): ReadonlySet<string> =>
 export async function sendShown(
   preview: ReviewPreview,
   session: string | undefined,
-): Promise<ReviewSent> {
+): Promise<Versioned<ReviewSent>> {
   const { preview_id, how } = preview;
   const area = session === undefined ? undefined : areaOf({ session });
   // Whatever stands in the way of a tab is said before anything runs.
   if (area && how === "starts") checkRoom(area, RUN);
   const params = { preview_id, ...usualSize };
-  const { seq, value } = await call("review.send", params);
-  putSend(value.send, commentsIn(preview));
-  if (value.run === null) return value;
-  learnRun({ seq, value: value.run });
-  if (how === "starts" && area) await openBehind(area, value.run);
-  return value;
-}
-
-/**
- * Say that it waits, for as long as that is so. When it goes while somebody can
- * still read that, they read that it has gone.
- */
-export function sayItWaits({ id, reason }: ReviewSend, who: string): void {
-  const dismiss = toast({ text: SENT.waits(who, reason) });
-  const stop = listen((message) => {
-    const isAboutIt = message.push === "event" && message.entity_id === id;
-    // An engine that was started again sends nothing that waited before.
-    if (!isAboutIt && message.push !== "subscribed") return;
-    stop();
-    const hasGone = isAboutIt && message.kind === "review_send.sent";
-    if (dismiss() && hasGone) toast({ text: SENT.now(who) });
-  });
+  const sent = await call("review.send", params);
+  const { send, run } = sent.value;
+  putSend(send, commentsIn(preview));
+  if (run === null) return sent;
+  learnRun({ seq: sent.seq, value: run });
+  if (how === "starts" && area) await openBehind(area, run);
+  return sent;
 }
 
 /** A text that waits, although the tool didn't finish by itself. */

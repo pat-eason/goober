@@ -351,12 +351,39 @@ test("review_recipient_held: nobody else takes the place of the one that the pag
   expect(await gotBy(ws, await nextOf(ws, other))).toBe(shown);
 });
 
+test("review_send_look: when the button has moved, it counts once it looks ready again", async ({
+  ws,
+}) => {
+  const { desk, folder, run } = await made(ws);
+  const { page } = desk;
+  const other = await startRun(ws, desk.project);
+  await isDone(other);
+  await isDone(run);
+  await writeTwo(page);
+  await above(page, "2 comments").click();
+  const look = lookIn(page);
+  const button = look.getByRole("button", { name: "Send", exact: true });
+  await expect(look.getByRole("radio").first()).toBeChecked();
+  await expect(button).toHaveAttribute("data-ready", "true");
+  const before = await button.boundingBox();
+
+  // There is nothing to choose any more, so the page is smaller.
+  await other.ends();
+  await expect(look.getByRole("radio")).toHaveCount(0);
+  expect((await button.boundingBox())?.y).not.toBe(before?.y);
+  await send(look);
+  await expect(look).toHaveCount(0);
+  await expect.poll(() => statesIn(ws, folder)).toEqual(["sent", "sent"]);
+});
+
 test("review_conversation_changed: it goes to the one that the user has seen, or comes back", async ({
   ws,
 }) => {
   const { desk, folder, run } = await made(ws);
   const { page } = desk;
-  await isDone(run);
+  // Nothing else about the run changes when it goes to another conversation then.
+  await run.fire("Interrupt");
+  await expect.poll(() => run.state()).toBe("idle");
   await writeTwo(page);
   await above(page, "2 comments").click();
   const look = lookIn(page);

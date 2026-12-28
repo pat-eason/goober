@@ -8,6 +8,7 @@
 import type { ReviewPreview } from "@goober/protocol";
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -35,7 +36,8 @@ import {
   toolOf,
   useHeldRecipient,
 } from "./recipient.ts";
-import { sayCopied, sayItWaits, sendShown, showTerminal } from "./send.ts";
+import { sayItWaits } from "./say-waits.ts";
+import { sayCopied, sendShown, showTerminal } from "./send.ts";
 import { CommentsText, NoteText } from "./text.tsx";
 import {
   BY_HAND,
@@ -101,10 +103,10 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
     setTaken(shown);
     setRefused(undefined);
     try {
-      const { send } = await sendShown(shown, session);
+      const sent = await sendShown(shown, session);
       close();
       then?.().catch(say);
-      if (send.state === "queued") sayItWaits(send, who);
+      if (sent.value.send.state === "queued") sayItWaits(sent, who);
       else toast({ text: SENT.now(who) });
     } catch (error) {
       const why = isOld(error) ? LOOK.changed : explain(error);
@@ -168,6 +170,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
             ? tooMuch(who, preview, !isNote)
             : undefined));
   const parts = preview?.parts ?? [];
+  const sizes = useSizes(dialog);
   useTerminals();
   const title = run && titleOfRun(run);
   return (
@@ -256,7 +259,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
           />
         ) : (
           <StartButton
-            what={shown?.preview_id ?? ""}
+            what={`${sizes} ${shown?.preview_id}`}
             off={shown === undefined || isTooLong || taken !== undefined}
             describedBy={says}
             press={() => void send()}
@@ -271,6 +274,21 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
       </div>
     </dialog>
   );
+}
+
+/**
+ * How often it has had another size. Then its button is in another place, and
+ * without this it would look ready there although the first press doesn't count.
+ */
+function useSizes(ref: RefObject<HTMLElement | null>): number {
+  const [sizes, setSizes] = useState(0);
+  useEffect(() => {
+    if (ref.current === null) return;
+    const observer = new ResizeObserver(() => setSizes((so) => so + 1));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref]);
+  return sizes;
 }
 
 function whatHappens(

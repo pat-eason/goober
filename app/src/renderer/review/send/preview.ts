@@ -9,6 +9,7 @@ import type {
   ReviewWhat,
 } from "@goober/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 import type { What } from "./asking.ts";
 
@@ -106,6 +107,16 @@ export function usePreview(
   const now = answer?.for === asked ? answer : undefined;
   const shown = now?.preview;
   const again = useCallback(() => setTimes((times) => times + 1), []);
+  // Another conversation alone changes nothing that a run says about itself.
+  const id = run?.id;
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.push !== "event" || message.entity_id !== id) return;
+        if (message.kind === "coding_run.session") again();
+      }),
+    [id, again],
+  );
   // It ends by itself after a while.
   const ends = shown?.expires_in_ms;
   useEffect(() => {
