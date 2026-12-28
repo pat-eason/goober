@@ -70,6 +70,8 @@ async function say(
   await expect(
     messages(ws.page).filter({ hasText: text }).last(),
   ).toBeVisible();
+  // The engine has it by then, so whoever answers has begun.
+  await expect(ws.page.locator("[data-unsent]")).toHaveCount(0);
   await ws.quiet(session);
   await expect(bar(ws.page, "writing")).toHaveCount(0);
   return messages(ws.page).last();
