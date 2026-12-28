@@ -207,7 +207,17 @@ function Open({
     () => ({ session: session.id, thread }),
     [session.id, thread],
   );
-  const files = useMemo(() => filesIn(line, project.id), [line, project.id]);
+  const files = useMemo(
+    () =>
+      filesIn(
+        session.id,
+        project.id,
+        thread === undefined
+          ? { kind: "session", ref: session.id }
+          : { kind: "thread", ref: thread },
+      ),
+    [session.id, thread, project.id],
+  );
   const conversation = useConversation(line);
   const shown = useShown(conversation);
   const unsent = useUnsent(line);

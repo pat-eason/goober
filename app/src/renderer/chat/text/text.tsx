@@ -4,6 +4,7 @@
 
 import {
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useContext,
@@ -70,18 +71,33 @@ const BETWEEN_BACKTICKS = /`([^`\n]+)`/;
  * agents write like that in tasks and questions too. Never for what a coding tool
  * would run, where a backtick means something.
  */
-export const Coded = ({ children }: { children: string }): ReactNode =>
-  children.split(BETWEEN_BACKTICKS).map((piece, at) =>
-    at % 2 === 0 ? (
+export function Coded({
+  children,
+  files = false,
+}: {
+  children: string;
+  /** A file that is named in it can be opened. Never inside of a button. */
+  files?: boolean;
+}): ReactNode {
+  return children.split(BETWEEN_BACKTICKS).map((piece, at) => {
+    if (at % 2 === 0)
       // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
-      <Plain key={at}>{piece}</Plain>
-    ) : (
-      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
-      <code key={at} className="code coded">
+      return <Plain key={at}>{piece}</Plain>;
+    const code = (
+      <code className="code coded">
         <Plain>{piece}</Plain>
       </code>
-    ),
-  );
+    );
+    // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+    if (!files) return <Fragment key={at}>{code}</Fragment>;
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+      <MaybeFile key={at} name={piece}>
+        {code}
+      </MaybeFile>
+    );
+  });
+}
 
 const HiddenCharacter = ({ name }: { name: string }) => (
   <span
@@ -284,20 +300,23 @@ function Piecewise({ of }: { of: Inline }): ReactNode {
 }
 
 /** What an agent puts between backticks. A file of the project can be opened. */
-function CodeView({ text }: { text: string }) {
-  const code = (
+const CodeView = ({ text }: { text: string }) => (
+  <MaybeFile name={text}>
     <code className="code">
       <Plain>{text}</Plain>
     </code>
-  );
+  </MaybeFile>
+);
+
+function MaybeFile({ name, children }: { name: string; children: ReactNode }) {
   const find = useContext(Files);
-  const [named, more] = findPaths(text);
+  const [named, more] = findPaths(name);
   // All of it, so that what is pressed is what opens.
-  const isPath = more === undefined && named?.length === text.length;
-  if (find === undefined || !isPath) return code;
+  const isPath = more === undefined && named?.length === name.length;
+  if (find === undefined || !isPath) return children;
   return (
     <FileName path={named.path} line={named.line} find={find}>
-      {code}
+      {children}
     </FileName>
   );
 }

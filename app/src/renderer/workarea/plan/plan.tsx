@@ -13,6 +13,8 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { filesIn } from "../../chat/files.ts";
+import { Files } from "../../chat/text/text.tsx";
 import { setSessionState } from "../../nav/data/workspace.ts";
 import { placeOf } from "../../nav/places.ts";
 import {
@@ -46,7 +48,11 @@ export function PlanTab({ session, project }: PlanProps) {
   const isOpen = session.state === "open" && project.state === "open";
   const back = () => showView(id, "page");
   const covers = useCovers(parts, project.id, id);
-  return (
+  const files = useMemo(
+    () => filesIn(id, project.id, { kind: "plan", ref: id }),
+    [id, project.id],
+  );
+  const page = (
     <Sheet session={id} view={view}>
       {view === "everything" && (
         <Everything
@@ -88,6 +94,7 @@ export function PlanTab({ session, project }: PlanProps) {
       )}
     </Sheet>
   );
+  return <Files value={files}>{page}</Files>;
 }
 
 /**

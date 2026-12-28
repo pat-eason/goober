@@ -1,5 +1,6 @@
 // What a task says, who wrote that, and what it said before. Anybody can have
-// written it, so nothing in it can be clicked, and code is all that looks different.
+// written it, so no address in it can be clicked, and code is all that looks
+// different. The one thing that opens is a file of the project that it names.
 
 import type {
   StoredText,
@@ -25,7 +26,7 @@ import { TASK } from "./words.ts";
 /** Some lines that somebody wrote, with every line break where it was. */
 export const Lines = ({ children }: { children: string }) => (
   <p className="task-text" dir="auto">
-    <Coded>{children}</Coded>
+    <Coded files>{children}</Coded>
   </p>
 );
 
