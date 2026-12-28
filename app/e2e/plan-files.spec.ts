@@ -5,7 +5,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { type Asks, ClaudeTool, looks } from "./claude-tool.ts";
+import { type Asks, ClaudeTool, FILES, looks } from "./claude-tool.ts";
 import { OpenAi } from "./openai.ts";
 import { ON_MAX, Plans } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
@@ -45,7 +45,6 @@ const TRAINING =
 const OPT_OUT =
   "https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt";
 
-const FILES = ["list_files", "read_file", "search_files"];
 const DOCUMENTS = [
   "list_documents",
   "read_document",

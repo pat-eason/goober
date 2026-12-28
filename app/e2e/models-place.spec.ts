@@ -10,7 +10,14 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ClaudePlanState } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
-import { answers, paidByKey, usedUp, withCredits } from "./claude-tool.ts";
+import {
+  answers,
+  FILES,
+  looks,
+  paidByKey,
+  usedUp,
+  withCredits,
+} from "./claude-tool.ts";
 import { sideBySide } from "./desk.ts";
 import { NO_TOOL, ON_MAX, Plans, SIGNED_OUT } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
@@ -184,7 +191,8 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   await expect(page.locator(".model-group .code")).toHaveCount(0);
   await act(page.keyboard.press("Enter"));
   await expect(box(page)).toBeFocused();
-  await plans.tool.reply("With the prices.");
+  // It may read the files of the new project, and doesn't need to.
+  await plans.tool.reply(looks(FILES, [], "With the prices."));
   await page.keyboard.type("Where do we start?");
   await act(page.keyboard.press("Enter"));
   await ws.begun();
@@ -225,7 +233,7 @@ test("models_place_keys: the same with the keyboard only", async ({ ws }) => {
   await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(box(page)).toBeFocused();
-  await plans.tool.reply("With the prices.");
+  await plans.tool.reply(looks(FILES, [], "With the prices."));
   await page.keyboard.type("Where do we start?");
   await page.keyboard.press("Enter");
   await ws.begun();

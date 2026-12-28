@@ -96,6 +96,9 @@ export const answers = (text: string, ...more: Printed[]): Printed[] => [
   result(),
 ];
 
+/** What an agent has where it may read the files of its project. */
+export const FILES = ["list_files", "read_file", "search_files"];
+
 /** What a model asks of Goober: one of its tools, and what that is to do. */
 export interface Asks {
   tool: string;
