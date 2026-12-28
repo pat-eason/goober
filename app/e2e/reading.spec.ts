@@ -8,6 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { listed, Plan } from "./plan.ts";
 import { goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
 import {
+  checkout,
   expect,
   test,
   toSize,
@@ -490,6 +491,60 @@ test("reading_a11y_narrow: the question and the line fit a small window", async 
   await expect(lines(page).locator("li")).toBeVisible();
   expect(await fits()).toBe(true);
   expect(await violations(page)).toEqual([]);
+});
+
+test("a file is named without its folders, and only one of the project is like that", async ({
+  ws,
+}) => {
+  // Only a repository has a list of all its files.
+  const at = await checkout(ws, "shop");
+  await mkdir(join(at, "lib"));
+  await writeFile(join(at, "lib/deliver.md"), "# Deliver\n");
+  const { session } = await shop(ws);
+  const { page } = ws;
+  await writeFile(join(at, "src/deliver.md"), "# Deliver\n");
+  const reply = await say(ws, session, "Where are the waits?", {
+    text: [
+      "In `long.ts:700`. Read `lib/deliver.md` too. Nobody knows which `deliver.md` is meant, and `ong.ts` is none.",
+    ],
+    usage: NEEDS,
+  });
+  const files = reply.locator(".text").getByRole("button");
+  await expect(files).toHaveText(["long.ts:700", "lib/deliver.md"]);
+  await expect(files.first()).toHaveAttribute("title", "Open src/long.ts");
+  await files.first().click();
+  await expect(page.locator("[data-wanted]")).toContainText("line 700");
+});
+
+test("beside a file the line above a message stays one line", async ({
+  ws,
+}) => {
+  const { session } = await shop(ws);
+  const { page } = ws;
+  const reply = await say(ws, session, "Where are the waits?", {
+    text: ["In `src/long.ts`."],
+    usage: NEEDS,
+  });
+  await toSize(ws, 1024, 700);
+  await reply.getByRole("button", { name: "src/long.ts" }).click();
+  await expect(page.getByRole("tab", { name: "long.ts" })).toBeVisible();
+  const header = reply.locator("header");
+  const height = (what: string) =>
+    header.locator(what).evaluate((it) => it.getClientRects()[0]?.height ?? 0);
+  const word = await height(".message-time");
+  expect(await height(".message-kind")).toBeLessThan(word * 1.6);
+  expect(await height("h2")).toBeLessThan(word * 1.6);
+
+  // The buttons lie over the end of it. They are there for the mouse and for keys.
+  const bin = reply.getByRole("button", { name: "Delete this message" });
+  await page.mouse.move(1, 1);
+  await expect(bin).toBeHidden();
+  await header.hover();
+  await expect(bin).toBeVisible();
+  const within = await header.boundingBox();
+  const last = await bin.boundingBox();
+  if (!within || !last) throw new Error("nothing is drawn");
+  expect(last.x + last.width).toBeLessThanOrEqual(within.x + within.width + 1);
 });
 
 test("a file that an agent names opens beside the conversation, at its line", async ({
