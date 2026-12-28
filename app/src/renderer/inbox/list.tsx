@@ -9,6 +9,7 @@ import { useAll } from "../nav/data/workspace.ts";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { DownIcon } from "../shell/icons.tsx";
+import { HowMuch } from "./after-run.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
@@ -218,6 +219,7 @@ function Line({
         isQuestion={"decision" in item.detail}
         isSaid={isSaid(item)}
       />
+      {item.kind === "run_finished" && !isOver && <HowMuch item={item} />}
       {isOver ? (
         <span className="soft">over</span>
       ) : (

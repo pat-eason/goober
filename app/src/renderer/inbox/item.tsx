@@ -264,7 +264,10 @@ function Heading({
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
-      {!isOver && <p className="soft">{held?.waits ?? item.waits}</p>}
+      {/* Nothing waits for a tool that is over, and the heading of its group says so. */}
+      {!isOver && !("run" in detail) && (
+        <p className="soft">{held?.waits ?? item.waits}</p>
+      )}
     </header>
   );
 }

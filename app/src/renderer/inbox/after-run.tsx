@@ -7,14 +7,14 @@ import { written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useOverview } from "../work/data.ts";
-import { files } from "../work/words.ts";
+import { files, NONE } from "../work/words.ts";
 import { useRuns } from "../workarea/data/runs.ts";
 import { type WayThere, wayTo, wayToChanges } from "./places.ts";
 import { changedSince, SEE_CHANGES } from "./words.ts";
 
 /**
- * What has changed. Undefined while nobody knows, and when it worked somewhere else than in the
- * project's own folder.
+ * What has changed. Undefined while nobody knows, and when it worked somewhere else
+ * than in the project's own folder.
  */
 function useChanged({
   about,
@@ -49,6 +49,19 @@ export function Changed({ item }: { item: InboxItem }) {
         </>
       )}
     </p>
+  );
+}
+
+/** The same in a line of the list, to see at a glance which one is quick to look at. */
+export function HowMuch({ item }: { item: InboxItem }) {
+  const changed = useChanged(item);
+  if (changed === undefined) return null;
+  const { files: count, added, removed, is_all } = changed;
+  return (
+    <span className="waiting-much">
+      <span className="soft">{count === 0 ? NONE : files(count, is_all)}</span>
+      {count > 0 && <Lines added={added} removed={removed} />}
+    </span>
   );
 }
 

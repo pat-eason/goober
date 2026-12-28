@@ -25,7 +25,7 @@ vi.mock(import("../nav/data/workspace.ts"), async (original) => ({
   ...(await original()),
   useOne: (() => ({ workspace: { kind, path: FOLDER } })) as never,
 }));
-const { AfterRun, Changed } = await import("./after-run.tsx");
+const { AfterRun, Changed, HowMuch } = await import("./after-run.tsx");
 
 const item = {
   project_id: "garden",
@@ -105,4 +105,19 @@ test("a tool that worked somewhere else says nothing about this folder", () => {
     folder = other;
     expect(seen()).toEqual({ says: undefined, buttons: ONLY_TERMINAL });
   }
+});
+
+test("in a line there is only how much it is", () => {
+  const says = () =>
+    renderToStaticMarkup(<HowMuch item={item} />)
+      .replaceAll(/<[^>]+>/g, " ")
+      .replaceAll(/\s+/g, " ")
+      .trim();
+  expect(says()).toBe("");
+  changes = read(3);
+  expect(says()).toMatch(/^3 files \+12 .*4/);
+  changes = read(0);
+  expect(says()).toBe("No changes");
+  changes = read(0, { read_at: 999 });
+  expect(says()).toBe("");
 });
