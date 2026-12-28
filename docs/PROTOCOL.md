@@ -3560,6 +3560,32 @@ A folder that is not there now has the codes of
 `problem` can also have the codes of [changes](#errors-of-changes) that are about
 git and the repository.
 
+## What the user is still writing
+
+| Method | Parameters | Result |
+|---|---|---|
+| `unsent.list` | | `UnsentTexts` |
+| `unsent.keep` | `KeepUnsent` | `UnsentKept` |
+
+A message, a task, a plan or the text of a handoff that nobody has got yet. The app
+has all of it, and gives a copy to the engine a moment after each change, so that it is
+there again after Goober was quit or has crashed. `text` is null when it was sent or
+thrown away. Ask for the list once, when the app starts.
+
+A name is the app's own: a kind, and the ids of what the text is about, with
+slashes in between. It has letters, digits, dashes, dots and slashes, at most
+`UNSENT_LIMITS.name`. Anything else is refused with `bad_params`. The engine doesn't look
+into a text, with one exception: when something is deleted for good, everything goes
+that has its id in the name or in the text. So put the id of a message into the text
+that was begun with it.
+
+`kept` is false when the text is longer than `UNSENT_LIMITS.text`, or all of them
+together would be more than `UNSENT_LIMITS.all`. What was kept under that name is gone
+then too, because it is older than what the user sees.
+
+No event and no live message tells of any of this, and no other client than the app
+gets it. An older engine doesn't have these methods.
+
 ## The decision inbox
 
 One list of everything that waits for the user, in all projects that are open. The

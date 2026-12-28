@@ -124,7 +124,7 @@ mod tests {
     use crate::history::{
         projections, seed_chat, seed_decisions, seed_document_replies, seed_documents,
         seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plan_use, seed_plans,
-        seed_reading, seed_tasks, seed_viewed,
+        seed_reading, seed_tasks, seed_unsent, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -204,6 +204,7 @@ mod tests {
         let world = seed_plans(&store, world);
         let world = seed_layout(&store, world);
         let world = seed_inbox(&store, world);
+        let world = seed_unsent(&store, world);
         let world = seed_decisions(&store, world);
         let world = seed_documents(&store, world);
         let world = seed_plan_use(&store, world);

@@ -41,6 +41,7 @@ import {
 import { useFolded } from "./data/folds.ts";
 import { useAll, useOne } from "./data/workspace.ts";
 import { type Foldable, FoldButton, turnByKey } from "./fold-button.tsx";
+import { WrittenMark } from "./written.tsx";
 import "./nav.css";
 import { goTo, PROJECTS, placeOf } from "./places.ts";
 import { Ready } from "./ready.tsx";
@@ -336,6 +337,9 @@ function ProjectItem({
             <Name of={name} />
             {folds && <Hidden count={hidden.length} />}
             {state !== undefined && <RowState state={state} />}
+            {state === undefined && both && (
+              <WrittenMark session={both.id} open={isHere} />
+            )}
           </a>
         )}
         {/* There is room for one mark, and somebody who waits comes first. */}
@@ -414,7 +418,11 @@ function SessionItem({ session, open }: { session: Session; open: boolean }) {
             aria-current={open ? "page" : undefined}
           >
             <SessionName of={session} />
-            {state !== undefined && <RowState state={state} />}
+            {state === undefined ? (
+              <WrittenMark session={session.id} open={open} />
+            ) : (
+              <RowState state={state} />
+            )}
           </a>
         )}
         {menu.button}

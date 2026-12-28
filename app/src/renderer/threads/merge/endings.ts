@@ -2,13 +2,13 @@
 
 import type { Thread } from "@goober/protocol";
 import { useMemo, useSyncExternalStore } from "react";
+import { unsent } from "../../nav/data/unsent.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { call, EngineError } from "../../shell/engine.ts";
 import { Ending, type Kept, type State } from "./ending.ts";
 
 /**
- * In the same place as the drafts of the chat: see chat/data/outbox.ts. The app
- * keeps it in its memory and in no file.
+ * In the same place as the drafts of the chat: see nav/data/unsent-texts.ts.
  */
 const PREFIX = "goober.ending/";
 const keyOf = ({ session_id, id }: Thread) => `${PREFIX}${session_id}/${id}`;
@@ -27,7 +27,7 @@ function setOpen(id: string, isOpen: boolean): void {
 }
 
 function read(key: string): Kept | undefined {
-  const text = localStorage.getItem(key);
+  const text = unsent.getItem(key);
   return text === null ? undefined : (JSON.parse(text) as Kept);
 }
 
@@ -51,7 +51,7 @@ function endingOf(thread: Thread): Ending {
     read(key),
     (kept) => {
       // It can be over by the time that an answer comes.
-      if (endings.has(id)) localStorage.setItem(key, JSON.stringify(kept));
+      if (endings.has(id)) unsent.setItem(key, JSON.stringify(kept));
     },
   );
   endings.set(id, { session, ending });
@@ -61,7 +61,7 @@ function endingOf(thread: Thread): Ending {
 /** It has ended, or its text is to be gone. */
 function forget(id: string, session: string): void {
   endings.delete(id);
-  localStorage.removeItem(`${PREFIX}${session}/${id}`);
+  unsent.removeItem(`${PREFIX}${session}/${id}`);
   setOpen(id, false);
 }
 
@@ -77,9 +77,7 @@ listen((message) => {
     forget(entity_id, String(data.session_id));
   if (kind !== "session.purged") return;
   // Also those of which this page has not read anything yet.
-  const gone = Object.keys(localStorage).filter((key) =>
-    key.startsWith(`${PREFIX}${entity_id}/`),
-  );
+  const gone = unsent.names(`${PREFIX}${entity_id}/`);
   for (const key of gone)
     forget(key.slice(PREFIX.length + entity_id.length + 1), entity_id);
 });

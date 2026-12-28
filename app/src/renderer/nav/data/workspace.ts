@@ -43,6 +43,7 @@ import {
 } from "./limits.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
 import { hasCode, Refusal } from "./problems.ts";
+import { bringBack } from "./unsent.ts";
 
 /** Lists leave the persona out, so it is undefined until it was asked for. */
 export type AgentEntry = Agent & { persona?: StoredText | null };
@@ -230,13 +231,16 @@ let following = false;
  */
 export const isFollowing = (): boolean => following;
 
-const mirror = new Mirror(KINDS, (since, handler) =>
-  hear(since, (message) => {
-    if (message.push === "subscribed") following = true;
-    if (message.push === "resync_required") following = false;
-    handler(message);
-    for (const listener of listeners) listener(message);
-  }),
+const mirror = new Mirror(
+  KINDS,
+  (since, handler) =>
+    hear(since, (message) => {
+      if (message.push === "subscribed") following = true;
+      if (message.push === "resync_required") following = false;
+      handler(message);
+      for (const listener of listeners) listener(message);
+    }),
+  bringBack,
 );
 window.goober.onStatus(({ state }) => {
   if (state === "connected") mirror.connected();

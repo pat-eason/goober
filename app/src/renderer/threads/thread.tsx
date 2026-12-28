@@ -15,7 +15,7 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { SavedText } from "../settings/parts/saved.tsx";
-import { Icon } from "../shell/icons.tsx";
+import { Icon, PencilIcon } from "../shell/icons.tsx";
 import { Begins, useAuthor } from "./begins.tsx";
 import { type Beginning, useBeginnings } from "./data/beginnings.ts";
 import { rename, setParked } from "./data/threads.ts";
@@ -423,11 +423,5 @@ function Actions({
 const BackIcon = () => (
   <Icon>
     <path d="M9.500 4 5.500 8l4 4" />
-  </Icon>
-);
-
-const PencilIcon = () => (
-  <Icon>
-    <path d="M3 13l.7-3L10.500 3.200l2.300 2.300L6 12.300z" />
   </Icon>
 );

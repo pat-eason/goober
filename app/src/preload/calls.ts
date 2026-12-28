@@ -75,6 +75,7 @@ import type {
   Inbox,
   InboxNewsList,
   InPlace,
+  KeepUnsent,
   LastSession,
   LayoutFile,
   LeaveOutTask,
@@ -246,6 +247,8 @@ import type {
   Thread,
   UndoSetting,
   UnmarkViewed,
+  UnsentKept,
+  UnsentTexts,
   UpdateAgent,
   UpdateChannel,
   UpdateProfile,
@@ -447,6 +450,8 @@ export interface Calls {
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;
+  "unsent.keep": Call<KeepUnsent, UnsentKept>;
+  "unsent.list": Call<Empty, UnsentTexts>;
   "usage.today": Call<Empty, UsageToday>;
   "usage.session": Call<ById, UsageSession>;
   "provider.test": Call<ModelName, ProviderTest>;

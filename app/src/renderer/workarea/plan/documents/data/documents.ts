@@ -14,6 +14,7 @@ import type { Delivery } from "../../../../../preload/api.ts";
 import { written } from "../../../../identifiers/names.tsx";
 import { Asked } from "../../../../nav/data/asked.ts";
 import { hasCode } from "../../../../nav/data/problems.ts";
+import { unsent } from "../../../../nav/data/unsent.ts";
 import { listen } from "../../../../nav/data/workspace.ts";
 import { call, EngineError } from "../../../../shell/engine.ts";
 import { type Copy, type Paper, Papers } from "./papers.ts";
@@ -182,10 +183,14 @@ export const papers = new Papers(
     },
     codeOf: (error) => (error instanceof EngineError ? error.code : undefined),
   },
-  localStorage,
+  unsent,
 );
 
-window.addEventListener("pagehide", () => papers.saveAll());
+window.addEventListener("pagehide", () => papers.goAway());
+// What was there when the app was closed. Other windows have their own papers.
+window.addEventListener("storage", ({ key }) => {
+  if (key === null) papers.comeBack();
+});
 
 let hasBegun = false;
 listen((message) => {
