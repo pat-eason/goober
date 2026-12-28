@@ -38,7 +38,7 @@ import { useKeys } from "../workarea/keyboard.ts";
 import { shortcutOf, signsOf } from "../workarea/keys.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
 import { LEAST_WIDTH, useRoom } from "../workarea/room.ts";
-import { finderOf, pickedText, wantFind } from "./data/find.ts";
+import { isFindWanted, onFind, pickedText, wantFind } from "./data/find.ts";
 import { shownOf, useFolders } from "./data/folders.ts";
 import { FIRST_VIEW, isUnused } from "./data/view.ts";
 import { useFit } from "./fit.ts";
@@ -210,15 +210,21 @@ export function WithDrawer({
     if (isInside) backToWork(area);
   };
   const toggle = () => (isOpen ? hide() : show());
+  const ready = folder?.state === "ready" ? folder.id : undefined;
   const find = () => {
-    if (folder?.state !== "ready") return;
     const picked = pickedText(document.getSelection()?.toString());
-    if (picked !== undefined) finderOf(folder.id).type(picked);
+    if (ready !== undefined) wantFind(ready, picked);
+  };
+  const showFind = useEffectEvent(() => {
+    if (ready === undefined || !isFindWanted(ready)) return;
     showPart("files");
     // The field takes it, and not the name of the part.
     takesKeys.current = false;
-    wantFind(folder.id);
-  };
+  });
+  useEffect(() => {
+    if (ready !== undefined) showFind();
+    return onFind(() => showFind());
+  }, [ready]);
   useKeys({ drawer: toggle, find_in_files: find }, false);
   const isOnPullRequest = isOpen && drawer?.part === "pull_request";
 

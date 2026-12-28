@@ -976,11 +976,9 @@ test("search_local_only: nothing found is said with what one can do", async ({
   await openSearch(page);
   await type(page, "zebra crossing");
   await expect(search(page)).toContainText('Nothing matches "zebra crossing"');
-  // It is there and not chosen: Return alone begins nothing.
-  await expect(rows(page)).toHaveCount(1);
-  await expect(chosen(page)).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(search(page)).toBeVisible();
+  // Return alone begins nothing. It only looks further.
+  await expect(rows(page)).toHaveCount(2);
+  await expect(does(page)).toHaveText("Find in files");
   await page.keyboard.press("ArrowDown");
   await expect(does(page)).toHaveText("Put it in the message box");
   await page.keyboard.press("Enter");
@@ -1021,9 +1019,9 @@ test("search_local_only: what is only in a plan document is nothing found", asyn
   await type(page, "zebra");
   await expect(search(page)).toContainText('Nothing matches "zebra"');
   await expect(status).toHaveText("No results.");
-  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(2);
   await expect(row(page, 'Start a session about "zebra"')).toHaveCount(1);
-  await expect(chosen(page)).toHaveCount(0);
+  await expect(chosen(page)).toContainText('Find "zebra" in files');
 
   // It doesn't count beside something that is found either.
   await ws.call("session.rename", { id: session, title: "Zebra stripes" });

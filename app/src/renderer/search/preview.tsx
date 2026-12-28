@@ -186,6 +186,16 @@ function Own({ row }: { row: Exclude<Row, { hit: unknown }> }) {
         </>
       );
     }
+    case "inside":
+      return (
+        <>
+          <h2>Find in files</h2>
+          <p>
+            Lists every line that has this text in the files of{" "}
+            <Name of={row.in.project.name} />, beside your session.
+          </p>
+        </>
+      );
     case "start":
       return (
         <>

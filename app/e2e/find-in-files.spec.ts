@@ -86,6 +86,35 @@ test("find_in_files: from anywhere by its key, line by line, and back to the tre
   await expect.poll(() => treeIn(page)).toContain("src, New");
 });
 
+test("find_in_files: the search leads there, with what was typed", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await put(made, "src/pay.ts", PAY);
+  await toSize(ws, 1440, 900);
+  const search = page.getByRole("dialog", { name: "Search" });
+  const chosen = search.getByRole("option", { selected: true });
+  await desk.press("Meta+KeyK");
+  await page.keyboard.type("nextFee");
+  await expect(chosen).toContainText('Find "nextFee" in files');
+  await desk.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(fieldOf(page)).toBeFocused();
+  await expect(fieldOf(page)).toHaveValue("nextFee");
+  await expect(linesOf(page)).toHaveCount(3);
+
+  // From another page it is the session that was used last.
+  await ws.open("home");
+  await expect(drawerOf(page)).toHaveCount(0);
+  await desk.press("Meta+KeyK");
+  await page.keyboard.type("export function");
+  await expect(chosen).toContainText('Find "export function" in files');
+  await desk.press("Enter");
+  await expect(fieldOf(page)).toBeFocused();
+  await expect(linesOf(page)).toHaveCount(2);
+});
+
 test("find_in_files: it says when something has changed since, and moves nothing", async ({
   ws,
 }) => {

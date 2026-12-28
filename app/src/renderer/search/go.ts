@@ -3,6 +3,7 @@
 
 import type { Message, SearchHit } from "@goober/protocol";
 import { showMessage } from "../chat/data/talk.ts";
+import { wantFind } from "../drawer/data/find.ts";
 import { openFile } from "../files/open.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { marked } from "../identifiers/names.tsx";
@@ -13,7 +14,7 @@ import { lastSessionOf } from "../session/last.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { areaOf } from "../workarea/data/areas.ts";
 import { goToArea } from "../workspaces/making.ts";
-import type { EngineKind, Row } from "./data/results.ts";
+import type { EngineKind, Inside, Row } from "./data/results.ts";
 import { type Here, ownOf } from "./entries.ts";
 
 const THINGS: Record<EngineKind, string> = {
@@ -38,6 +39,8 @@ export function doesOf(row: Row, on: boolean): string {
   switch (row.kind) {
     case "more":
       return "Show them";
+    case "inside":
+      return "Find in files";
     case "start":
       return "Put it in the message box";
     case "assistant":
@@ -61,7 +64,7 @@ export function doesOf(row: Row, on: boolean): string {
  * somebody who pressed it before the row was there to be read.
  */
 export function isPlace(row: Row): boolean {
-  if ("hit" in row) return true;
+  if ("hit" in row || row.kind === "inside") return true;
   const own = ownOf(row);
   return own !== undefined && own.flip === undefined && !own.changes;
 }
@@ -122,6 +125,19 @@ export function openMessage(message: Message): void {
   const thread = thread_id ?? undefined;
   if (place !== null) showMessage({ session, thread }, { id, place });
   goTo(placeOf.thread(session, thread));
+}
+
+/** In the files of a project, beside a session of it. */
+export async function findInside(
+  text: string,
+  { project, session }: Inside,
+): Promise<void> {
+  try {
+    await goToArea(placeOf.session(session), areaOf({ session }));
+    wantFind(project.workspace.id, text);
+  } catch (error) {
+    toast({ text: explain(error) });
+  }
 }
 
 /** The words of somebody who found nothing go where they can become a session. */

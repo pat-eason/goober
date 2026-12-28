@@ -38,6 +38,7 @@ import {
   type Asked,
   arrange,
   firstOf,
+  type Inside,
   KINDS,
   type Kind,
   type Listing,
@@ -56,6 +57,7 @@ import { type FilesNear, useFilesNear } from "./files.ts";
 import {
   addressOfThing,
   doesOf,
+  findInside,
   isPlace,
   openFound,
   openMessage,
@@ -177,6 +179,16 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
   const near =
     here.project ?? (last && sessions.get(last)?.project_id) ?? undefined;
   const { finder, found } = useFinder(near);
+  const inside = useMemo<Inside | undefined>(() => {
+    const project = near ? projects.get(near) : undefined;
+    const session =
+      here.project === near && here.session !== undefined
+        ? here.session
+        : used.order?.find((id) => sessions.get(id)?.project_id === near);
+    return project?.workspace.state === "ready" && session !== undefined
+      ? { project, session }
+      : undefined;
+  }, [near, projects, sessions, here.project, here.session, used.order]);
   const listing = useMemo(
     () =>
       typedWords(found.text).length === 0
@@ -196,9 +208,10 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             results: found.results,
             entries,
             known,
+            inside,
             asked: assistant,
           }),
-    [found, used.order, here.session, tools, entries, known, assistant],
+    [found, used.order, here.session, tools, entries, known, inside, assistant],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;
@@ -292,6 +305,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     switch (row.kind) {
       case "more":
         return look(text, row.of);
+      case "inside":
+        return leave(() => void findInside(row.text, row.in));
       case "start":
         return leave(() => startAbout(row.text, here));
       case "assistant":

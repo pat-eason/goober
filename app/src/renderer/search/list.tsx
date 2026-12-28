@@ -13,6 +13,7 @@ import { ago, onDay } from "../home/when.ts";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import {
   isNamesake,
+  Name,
   plainName,
   plainSession,
   SessionName,
@@ -156,6 +157,23 @@ function RowView({ row, around }: { row: Row; around: Around }) {
         />
       );
     }
+    case "inside":
+      return (
+        <Line
+          mark={<SearchIcon />}
+          name={
+            <>
+              Find "
+              <Marked of={{ text: row.text.trim(), marks: [] }} />" in files
+            </>
+          }
+          about={
+            <>
+              Lines in the files of <Name of={row.in.project.name} />
+            </>
+          }
+        />
+      );
     case "start":
       return (
         <Line

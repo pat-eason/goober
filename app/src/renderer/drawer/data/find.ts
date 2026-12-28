@@ -154,19 +154,28 @@ export const useFinding = ({ watch, seen }: Finder): Finding =>
 
 // The keyboard ----------------------------------------------------------------------
 
-let wanted: string | undefined;
+/** How long somebody waits for the field. After that they do something else. */
+const WAITS_MS = 5_000;
+let wanted: { folder: string; until: number } | undefined;
 const waiting = new Set<() => void>();
 
-/** The user wants to type what to look for in this folder. */
-export function wantFind(folder: string): void {
-  wanted = folder;
+/**
+ * The user wants to look for something in this folder, and this `text` if there is
+ * one. Whoever shows its drawer opens it on the field, which gets the keyboard.
+ */
+export function wantFind(folder: string, text?: string): void {
+  if (text !== undefined) finderOf(folder).type(text);
+  wanted = { folder, until: performance.now() + WAITS_MS };
   for (const listener of [...waiting]) listener();
 }
 
+export const isFindWanted = (folder: string): boolean =>
+  wanted?.folder === folder && performance.now() < wanted.until;
+
 /** Whether the field gets the keyboard. It is said once. */
 export function takeFind(folder: string): boolean {
-  const isWanted = wanted === folder;
-  wanted = undefined;
+  const isWanted = isFindWanted(folder);
+  if (isWanted) wanted = undefined;
   return isWanted;
 }
 

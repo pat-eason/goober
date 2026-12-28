@@ -396,6 +396,24 @@ describe("when there is nothing", () => {
     expect(rowsOf(list("quokka", { only: "message" }))).toEqual([]);
   });
 
+  test("the files of the project are the next place to look", () => {
+    const inside = { project: { id: "p" } as Project, session: "s" };
+    const keysOf = (text: string, more: Parameters<typeof list>[1] = {}) =>
+      rowsOf(list(text, { inside, ...more })).map(({ key }) => key);
+    const nothing = list("quokka", { inside });
+    expect(keysOf("quokka")).toEqual(["inside", "start"]);
+    expect(firstOf(nothing)?.key).toBe("inside");
+    // Only what is found is counted.
+    expect(nothing.total).toBe(0);
+    expect(keysOf("quokka", { only: "file" })).toEqual(["inside"]);
+    expect(keysOf("quokka", { only: "message" })).toEqual([]);
+    // Until then it would be chosen, and stay that when something is found.
+    expect(keysOf("quokka", { results: undefined })).toEqual([]);
+    const found = list("theme", { inside });
+    expect(rowsOf(found).at(-1)?.key).toBe("inside");
+    expect(firstOf(found)?.key).not.toBe("inside");
+  });
+
   test("words that nobody can look for find nothing", () => {
     expect(list("?!")).toEqual({ groups: [], total: 0 });
   });

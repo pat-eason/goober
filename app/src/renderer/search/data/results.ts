@@ -8,6 +8,7 @@
 
 import type {
   MarkedText,
+  Project,
   SearchHit,
   SearchKind,
   SearchResults,
@@ -96,10 +97,18 @@ export type Row = { key: string } & (
     }
   /** Leads to all of a kind. */
   | { kind: "more"; of: Kind; total: number }
+  /** The same words in what the files of a project say, and not in their names. */
+  | { kind: "inside"; text: string; in: Inside }
   /** For when nothing was found. */
   | { kind: "start"; text: string }
   | { kind: "assistant"; asked: Asked }
 );
+
+/** A project whose files can be looked through, and where that is shown. */
+export interface Inside {
+  project: Project;
+  session: string;
+}
 
 export interface Group {
   id: Kind | "best" | "recent" | "action" | "running" | "meant" | "rest";
@@ -123,10 +132,18 @@ export const rowsOf = ({ groups }: Listing): Row[] =>
  * The one that Return opens before anybody has chosen. Never one that begins
  * something, only because nothing better was found.
  */
-export const firstOf = (listing: Listing): Row | undefined =>
-  rowsOf(listing).find(
-    ({ kind }) => kind !== "start" && kind !== "assistant" && kind !== "more",
+export const firstOf = (listing: Listing): Row | undefined => {
+  const rows = rowsOf(listing);
+  return (
+    rows.find(
+      ({ kind }) =>
+        kind !== "start" &&
+        kind !== "assistant" &&
+        kind !== "more" &&
+        kind !== "inside",
+    ) ?? rows.find(({ kind }) => kind === "inside")
   );
+};
 
 // How well something matches ------------------------------------------------------------
 
@@ -358,6 +375,7 @@ export function arrange({
   results,
   entries,
   known,
+  inside,
   asked,
 }: {
   text: string;
@@ -367,6 +385,7 @@ export function arrange({
   results: SearchResults | undefined;
   entries: readonly Entry[];
   known: Known;
+  inside?: Inside | undefined;
   asked?: Asked | undefined;
 }): Listing {
   const words = typedWords(text);
@@ -400,19 +419,19 @@ export function arrange({
   const groups: Group[] =
     only === undefined ? everyKind(found) : oneKind(found, only);
   // Only once everything was looked through. The settings need no engine.
+  const rest: Row[] = [];
+  if (inside && (results || total > 0) && (only ?? "file") === "file")
+    rest.push({ key: "inside", kind: "inside", text, in: inside });
   if (total === 0 && (results || only === "setting")) {
     const own = only ? entries.filter(({ kind }) => kind === only) : entries;
     const rows = meantEntries(own, words).slice(0, FEW);
     total = rows.length;
     if (total > 0) groups.push({ id: "meant", label: "Did you mean", rows });
-    const row: Row = { key: "start", kind: "start", text: text.trim() };
-    if (only === undefined) groups.push({ id: "rest", rows: [row] });
+    if (only === undefined)
+      rest.push({ key: "start", kind: "start", text: text.trim() });
   }
-  if (asked)
-    groups.push({
-      id: "rest",
-      rows: [{ key: "assistant", kind: "assistant", asked }],
-    });
+  if (asked) rest.push({ key: "assistant", kind: "assistant", asked });
+  if (rest.length > 0) groups.push({ id: "rest", rows: rest });
   return { groups, total };
 }
 
