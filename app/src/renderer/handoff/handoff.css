@@ -471,9 +471,10 @@
   color: var(--color-ink);
 }
 
+/* Three of them don't fit beside each other in the smallest window with large text. */
 .handoff-does {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: end;
