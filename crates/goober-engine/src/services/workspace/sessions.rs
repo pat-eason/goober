@@ -67,8 +67,11 @@ fn said_in_main_line() -> String {
     said("s.title_content_id", "s.id", "NULL")
 }
 
-/// The event that made it comes last but one. The assistant's own conversation
-/// is not one of these.
+/// What all agents are mentioned by, with which people begin to write.
+const HANDLES: &str = "(SELECT json_group_array(handle) FROM agent WHERE handle IS NOT NULL)";
+
+/// The event that made it comes before what was said. The assistant's own
+/// conversation is not one of these.
 fn select(first_words: FirstWords) -> String {
     let said = if first_words.is_told() {
         said_in_main_line()
@@ -79,7 +82,7 @@ fn select(first_words: FirstWords) -> String {
         "SELECT s.id, s.project_id, s.title_content_id, t.body, s.state,
            (SELECT json_group_array(m.agent_id ORDER BY m.position) FROM session_agent AS m
             WHERE m.session_id = s.id),
-           s.lead_agent_id, e.ts, s.created_seq, {said}
+           s.lead_agent_id, e.ts, s.created_seq, {said}, {HANDLES}
          FROM session AS s
            JOIN events AS e ON e.seq = s.created_seq
            LEFT JOIN content AS t ON t.id = s.title_content_id
@@ -87,13 +90,20 @@ fn select(first_words: FirstWords) -> String {
     )
 }
 
+/// How the user began, without the agents that it is for. The two are columns.
+fn begun(row: &Row<'_>, said: usize, handles: usize) -> rusqlite::Result<Option<String>> {
+    let said: Option<String> = row.get(said)?;
+    said.map_or(Ok(None), |said| {
+        Ok(words::first_words(&said, &ids(row, handles)?))
+    })
+}
+
 fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
-    let said: Option<String> = row.get(9)?;
     Ok(Session {
         id: row.get(0)?,
         project_id: row.get(1)?,
         title: text(row, 2, 3)?,
-        first_words: said.as_deref().and_then(words::first),
+        first_words: begun(row, 9, 10)?,
         state: row.get(4)?,
         agents: ids(row, 5)?,
         lead: row.get(6)?,
@@ -137,16 +147,14 @@ impl Workspace {
         }
         self.read(move |r| {
             let sql = format!(
-                "SELECT s.id, {} FROM session AS s
+                "SELECT s.id, {}, {HANDLES} FROM session AS s
                  WHERE s.kind = 'chat' AND s.id IN (SELECT value FROM json_each(?1))",
                 said_in_main_line()
             );
-            let said = r.rows(&sql, [json!(sessions).to_string()], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            let known = r.rows(&sql, [json!(sessions).to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, begun(row, 1, 2)?))
             })?;
-            let known = said
-                .into_iter()
-                .filter_map(|(id, said)| Some((id, words::first(&said?)?)));
+            let known = known.into_iter().filter_map(|(id, said)| Some((id, said?)));
             Ok(known.collect())
         })
         .await

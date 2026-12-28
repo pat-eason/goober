@@ -30,7 +30,14 @@ import {
   useEverything,
 } from "./data.ts";
 import "./running.css";
-import { runWords, sinceWords, startOf, sumWords, withTool } from "./words.ts";
+import {
+  namedBy,
+  runWords,
+  sinceWords,
+  startOf,
+  sumWords,
+  withTool,
+} from "./words.ts";
 
 /** "6 min" is another one by then. */
 const A_WHILE = 30_000;
@@ -215,7 +222,8 @@ function Stopped({
   const title = fullName(facts);
   const hasTitle = title !== tool;
   const since = run && sinceWords(run.changed_at, now);
-  const words = hasTitle ? [since, where, tool] : [where && tool, since];
+  const by = facts.given ? namedBy(tool) : tool;
+  const words = hasTitle ? [since, where, by] : [where && tool, since];
   return (
     <Line
       kind={kind}

@@ -15,7 +15,7 @@ import type {
 } from "@goober/protocol";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Markdown } from "../chat/text/markdown.ts";
-import { Plain, Text } from "../chat/text/text.tsx";
+import { Coded, Plain, Text } from "../chat/text/text.tsx";
 import { Skeleton } from "../chat/thinking.tsx";
 import { plainName, written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
@@ -203,7 +203,7 @@ const Titles = ({ of }: { of: readonly Task[] }) => (
   <span className="under-titles">
     {of.map(({ id, title }) => (
       <bdi key={id}>
-        <Plain>{written(title)}</Plain>
+        <Coded>{written(title)}</Coded>
       </bdi>
     ))}
   </span>

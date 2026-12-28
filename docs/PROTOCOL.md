@@ -352,7 +352,8 @@ something was said last. The events of a session don't say when that changes, an
 those about its messages do.
 
 A session without a title is known by its `first_words`: how the user began the
-main line, on one line and at most 60 characters long. They are read from the
+main line, on one line and at most 60 characters long, and without the agents that
+are mentioned before anything else. They are read from the
 message each time and stored nowhere else, so they are gone when it is deleted
 for good, and what is left of the conversation begins with something else. They
 change with `message.queued` and `message.purged`, which say in which session.

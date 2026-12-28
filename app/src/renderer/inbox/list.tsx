@@ -12,7 +12,7 @@ import { DownIcon } from "../shell/icons.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
-import { ProjectOf, useGist, What } from "./line.tsx";
+import { isSaid, ProjectOf, useGist, What } from "./line.tsx";
 import { Since, State, StateOfAll, useTime } from "./state.tsx";
 import { type Entry, entriesOf } from "./together.ts";
 import type { List } from "./view.ts";
@@ -214,6 +214,7 @@ function Line({
         title={titleOf(item)}
         about={gist}
         isQuestion={"decision" in item.detail}
+        isSaid={isSaid(item)}
       />
       {isOver ? (
         <span className="soft">over</span>

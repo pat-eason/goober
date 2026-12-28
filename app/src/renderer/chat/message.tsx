@@ -1,8 +1,9 @@
 // One message in a conversation, and those that are not in it yet.
 
-import type { Message } from "@goober/protocol";
+import type { DecisionNotice, Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
-import { Notice } from "../decisions/notice.tsx";
+import { Notice, useIsAbove } from "../decisions/notice.tsx";
+import { TOLD_ABOVE } from "../decisions/words.ts";
 import { AppAvatar, Avatar, OwnAvatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
@@ -20,6 +21,7 @@ import {
   outbox,
   useAsks,
   useDayBefore,
+  useIdBefore,
   useIsRecent,
   useMessage,
   useWaits,
@@ -72,12 +74,35 @@ export const MessageItem = memo(function MessageItem(props: MessageProps) {
   return (
     <>
       <Day of={view.message.created_at} after={before} />
-      <Shown {...props} view={view} />
+      {view.message.decision ? (
+        <Told {...props} view={view} of={view.message.decision} />
+      ) : (
+        <Shown {...props} view={view} />
+      )}
     </>
   );
 });
 
-function Shown({ view, ...props }: MessageProps & { view: View }) {
+/** What Goober tells the agents of a decision. */
+function Told({
+  of,
+  ...props
+}: MessageProps & { view: View; of: DecisionNotice }) {
+  const { conversation, id, view } = props;
+  const above = useIdBefore(conversation, id);
+  const isAbove = useIsAbove(of, view.message.session_id, above);
+  return <Shown {...props} isAbove={isAbove} />;
+}
+
+function Shown({
+  view,
+  isAbove = false,
+  ...props
+}: MessageProps & {
+  view: View;
+  /** All that it says is in the message above it. */
+  isAbove?: boolean;
+}) {
   const { message, blocks, text } = view;
   const { id, author, agent_id, body, state, note } = message;
   const { actions, says, below } = props;
@@ -134,6 +159,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
         <span className="note message-time" aria-hidden="true">
           {time.format(message.created_at)}
         </span>
+        {isAbove && <span className="note">{TOLD_ABOVE}</span>}
         {isStreaming &&
           (some ? (
             <span className="note">is writing</span>
@@ -197,7 +223,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             thread={message.thread_id ?? undefined}
           />
         ) : message.decision ? (
-          <Notice of={message.decision} />
+          !isAbove && <Notice of={message.decision} />
         ) : says && author === "agent" && text !== undefined ? (
           says(message, text, whole)
         ) : (

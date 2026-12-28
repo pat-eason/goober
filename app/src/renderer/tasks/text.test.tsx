@@ -44,3 +44,22 @@ test("tasks_inert: an address or a tag in a task is text", () => {
   expect(drawn).not.toContain("<a");
   expect(drawn.match(/&lt;a href=/g)).toHaveLength(2);
 });
+
+test("what is between backticks is code, also a hidden character in it", () => {
+  const drawn = (text: string) =>
+    renderToStaticMarkup(<Title of={says(text)} />).replaceAll(
+      /<\/?bdi[^>]*>/g,
+      "",
+    );
+  const isCode = 'class="code coded"';
+  const both = drawn("Add `attempts` to `deliveries`").split(isCode);
+  expect(both).toHaveLength(3);
+  expect(both[1]).toMatch(/^>attempts<.* to </);
+  expect(both.join("")).not.toContain("`");
+  expect(drawn("`Pay\u202e`")).toContain("U+202E");
+  expect(drawn("`Pay\u202e`")).not.toContain("\u202e");
+  // One alone is what it is, and none reaches into the next line.
+  expect(drawn("a ` b")).toBe("a ` b");
+  expect(drawn("a `b\nc` d")).toBe("a `b\nc` d");
+  expect(drawn("a `<b>` c")).toContain("&lt;b&gt;");
+});
