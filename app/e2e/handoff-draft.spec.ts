@@ -537,6 +537,41 @@ test("draft_window_gone: nobody pays for what nobody would get", async ({
   await begins(ws, it, "Try again");
   await ws.goober.close();
   await expect.poll(() => running(ws, it)).toBeNull();
+  await ws.goober.stopEngine();
+  await ws.launch();
+  await it.show();
+  await it.fromTop.click();
+  await expect(ended(it)).toContainText("The window was closed while");
+  expect(await it.text()).toContain(MESSAGE);
+});
+
+test("draft_is_kept: it is there after a quit, and goes with a message that it can repeat", async ({
+  ws,
+}) => {
+  const it = await onThePage(ws);
+  await begins(ws, it);
+  await ends(ws);
+  await expect(source(it)).toContainText("wrote this from");
+  const copies = async () => {
+    const { items } = await ws.call("unsent.list", {});
+    return items.filter(({ text }) => text.includes(DRAFT.slice(0, 30)));
+  };
+  await expect.poll(async () => (await copies()).length).toBe(1);
+  await ws.restart();
+  await it.show();
+  await it.fromTop.click();
+  await expect(source(it)).toContainText("wrote this from");
+  await it.isReady();
+  expect(await it.text()).toContain(DRAFT);
+
+  // The first message, and not the one that the page had before.
+  const { messages } = await ws.call("message.list", {
+    session_id: it.session,
+  });
+  const id = messages[0]?.id ?? "";
+  await ws.call("message.purge", { id });
+  await expect(it.at).not.toContainText(DRAFT.slice(0, 30));
+  await expect.poll(copies).toEqual([]);
 });
 
 test("draft_elsewhere: one that somebody else has asked for is shown, and can be stopped", async ({

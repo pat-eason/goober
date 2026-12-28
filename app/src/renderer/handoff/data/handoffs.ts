@@ -127,7 +127,12 @@ listen((message) => {
     reads.forgetAll();
     for (const handoff of all.values()) handoff.forget(id);
   }
-  if (kind === "message.purged") briefs.forgetMessage(id, sessionIn(data));
+  if (kind === "message.purged") {
+    briefs.forgetMessage(id, sessionIn(data));
+    // What an agent wrote from all messages doesn't name them. So the engine can't
+    // know that its copy has to go too.
+    void unsent.tell();
+  }
   if (kind === "session.purged") {
     briefs.forget(id);
     all.delete(id);
