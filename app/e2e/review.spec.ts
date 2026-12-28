@@ -398,6 +398,18 @@ test("review_scroll: 40 comments in 50,000 lines, and nothing moves by itself", 
   const panel = panelOf(page, "long.txt", "Text of");
   await expect(lineWith(panel, "line 1")).toBeVisible();
   await expect(panel.getByRole("article")).toHaveCount(40);
+  // Each was measured before the lines were there, when it stood in no place yet.
+  const [placed, unplaced] = await panel
+    .locator(".view-between")
+    .first()
+    .evaluate((it: HTMLElement) => {
+      const placed = it.offsetHeight;
+      it.style.position = "static";
+      const unplaced = it.offsetHeight;
+      it.style.position = "";
+      return [placed, unplaced];
+    });
+  expect(unplaced).toBe(placed);
   const height = () => panel.evaluate((it) => it.scrollHeight);
   const whole = await height();
 

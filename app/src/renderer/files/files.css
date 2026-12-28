@@ -228,7 +228,13 @@
   text-overflow: ellipsis;
 }
 
-/* What stands between two lines. It doesn't go to the side with a long line. */
+/* What stands between two lines. It doesn't go to the side with a long line. The space
+   around what is in it is a part of it, also before the lines are there. Otherwise it
+   would get higher when they come, and all that is below it would move. */
+.view-between {
+  display: flow-root;
+}
+
 .view-rows > .view-between {
   position: absolute;
   inset-inline-start: 0;
