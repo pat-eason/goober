@@ -79,6 +79,7 @@ export class Outbox {
   /** Sending in one line waits for what was sent before. */
   readonly #queues = new Map<string, Promise<void>>();
   readonly #looking = new Map<string, Promise<void>>();
+  #written: ReadonlySet<string> | undefined;
 
   constructor(page: string, shelf: Shelf, post: Post) {
     this.page = page;
@@ -126,6 +127,29 @@ export class Outbox {
   hasWritten(line: Line): boolean {
     const text = this.draft(line);
     return text.trim() !== "" && text !== this.begun(line);
+  }
+
+  /**
+   * The sessions with a text of the user's that nobody has got: in the field, in one
+   * of a thread, or sent and refused. The same set until something changes.
+   */
+  written(): ReadonlySet<string> {
+    if (this.#written) return this.#written;
+    const found = new Set<string>();
+    for (let at = 0; at < this.#shelf.length; at += 1) {
+      const name = this.#shelf.key(at) ?? "";
+      const kind = [DRAFT, OUTBOX].find((each) => name.startsWith(each));
+      if (kind === undefined) continue;
+      const [session = "", thread] = name.slice(kind.length).split("/");
+      const line = thread === undefined ? { session } : { session, thread };
+      const isThere =
+        kind === DRAFT
+          ? this.hasWritten(line)
+          : this.unsent(line).some(({ state }) => state === "failed");
+      if (isThere) found.add(session);
+    }
+    this.#written = found;
+    return found;
   }
 
   /** What the app has put there. Empty once the user has taken it out. */
@@ -329,6 +353,7 @@ export class Outbox {
   }
 
   #tell(): void {
+    this.#written = undefined;
     for (const listener of [...this.#listeners]) listener();
   }
 }

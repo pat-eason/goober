@@ -305,6 +305,10 @@ export const useDraft = (line: Line): string =>
 export const useHasWritten = (line: Line): boolean =>
   useSyncExternalStore(outbox.watch, () => outbox.hasWritten(line));
 
+/** The same for a whole session with its threads. What was refused counts too. */
+export const useIsWritten = (session: string): boolean =>
+  useSyncExternalStore(outbox.watch, () => outbox.written().has(session));
+
 /** What the app has put there for the user to go on from. */
 export const useBegun = (line: Line): string =>
   useSyncExternalStore(outbox.watch, () => outbox.begun(line));

@@ -46,6 +46,12 @@ export const MoreIcon = () => (
 );
 
 /** There is more below it, or there would be. */
+export const PencilIcon = () => (
+  <Icon>
+    <path d="M3 13l.7-3L10.500 3.200l2.300 2.300L6 12.300z" />
+  </Icon>
+);
+
 export const DownIcon = () => (
   <Icon>
     <path d="M4.500 6.500 8 10l3.500-3.500" />
