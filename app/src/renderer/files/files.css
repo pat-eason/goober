@@ -185,7 +185,8 @@
   color: var(--color-ink);
 }
 
-[data-writes] .view-number:hover::after {
+/* It shows from anywhere on the line that the number takes a comment. */
+[data-writes] .view-line:hover > .view-number::after {
   position: absolute;
   inset-inline-end: 0.7ch;
   content: "+";

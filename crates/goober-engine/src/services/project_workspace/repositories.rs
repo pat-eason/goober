@@ -365,7 +365,8 @@ impl ProjectWorkspaces {
             )
         })?;
         if let Some(pull) = pull {
-            let fetched = self.fetch_pull_request(&found, &pull).await?;
+            let fetched = self.fetch_pull_request(&found, &pull, &params.hosts);
+            let fetched = fetched.await?;
             self.note_fetched(&known.id).await?;
             return Ok(fetched);
         }
@@ -388,6 +389,7 @@ impl ProjectWorkspaces {
         &self,
         repository: &Repository,
         pull: &PullLink,
+        seen: &[String],
     ) -> Result<RepositoryFetched, WorkspaceError> {
         let git = self.git();
         let found = remote_of(self.addresses(repository).await?, pull);
@@ -398,7 +400,10 @@ impl ProjectWorkspaces {
             )
         })?;
         let number = pull.number();
-        let is_meant = |address: &str| Some(pull.is_at(address));
+        let is_meant = |address: &str| {
+            let host = host_of(address)?;
+            Some(pull.is_at(address) && (seen.is_empty() || seen.contains(&host)))
+        };
         let fetched = git.fetch_pull_request(repository, &remote, number, &is_meant);
         let branch = fetched.await?;
         Ok(RepositoryFetched {

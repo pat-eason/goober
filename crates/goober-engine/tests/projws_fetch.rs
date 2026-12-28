@@ -559,6 +559,15 @@ fn fetch_the_branch_of_a_pull_request() {
     assert_eq!(state(&made), "ready");
     assert!(projws::path(&made).join("intents.txt").exists());
 
+    // The user has seen another host. It can be a name of their own for the right one.
+    let mut asks = |hosts: Value| {
+        let params = json!({"id": remote.id, "hosts": hosts, "pull_request": LINK});
+        let answer = remote.scene.app.ask("repository.fetch", params);
+        answer["error"]["code"].clone()
+    };
+    assert_eq!(asks(json!(["code.invalid-work"])), "fetch_changed");
+    assert_eq!(asks(json!(["code.invalid"])), Value::Null);
+
     // Nobody has asked for one here, so there is none in the answer.
     git(&remote.clone, &["remote", "remove", "mine"]);
     assert_eq!(remote.fetch()["result"]["branch"], Value::Null);

@@ -632,7 +632,7 @@ deleted. The rules are in [SECURITY.md](SECURITY.md#fetching). Once something ca
 the event `repository.fetched` says when that was.
 
 With `pull_request`, the link of one, only the remote is asked that the link is
-about, and `hosts` doesn't count. `branch` in the answer is then the branch that the
+about, and with `hosts` only when it is at one of these. `branch` in the answer is then the branch that the
 pull request is from, by its full name. One from another repository, or one whose
 branch can't be told from others at the same commit, gets the name
 `refs/remotes/<remote>/pull/<number>`. Nothing is fetched from the link itself.

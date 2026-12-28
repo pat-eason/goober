@@ -166,7 +166,7 @@ pub struct RepositoryRefs {
 pub struct FetchRepository {
     pub id: String,
     /// The hosts that the user has seen. A remote at another one isn't asked. With a
-    /// link they don't count, because it has one in it.
+    /// link there can be none, because it has one in it.
     #[serde(default)]
     pub hosts: Vec<String>,
     /// The link of a pull request whose branch is wanted. Then only its remote is

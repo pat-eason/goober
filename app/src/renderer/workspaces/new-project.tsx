@@ -712,7 +712,7 @@ function FromRepository({
   const branchOf = async (pull: PullLink): Promise<string> => {
     setGetting(pull);
     try {
-      const full = await fetchPullRequest(id, pull.link);
+      const full = await fetchPullRequest(id, pull.link, opening.host);
       const known = await readRefs(id);
       const typed = shortRef(full);
       const its = existingIn(typed, id, known, readAll("projects"));

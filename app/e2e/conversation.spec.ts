@@ -236,7 +236,7 @@ test("thinking: from the moment an agent is asked something moves where its word
           .getAnimations({ subtree: true })
           .filter((each) => each.playState === "running").length,
     );
-  expect(await moving()).toBeGreaterThan(0);
+  await expect.poll(moving).toBeGreaterThan(0);
   // The Mac's own setting is followed at once, and the words are still there.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(moving).toBe(0);

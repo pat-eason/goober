@@ -255,7 +255,11 @@ function Known({
       {(drafts.length > 0 || done.length > 0) && (
         <div className="review-acts">
           {drafts.length > 0 && (
-            <Button onClick={() => void askToSend(where).catch(say)}>
+            // Whoever has written some sends them before anything is committed.
+            <Button
+              weight="main"
+              onClick={() => void askToSend(where).catch(say)}
+            >
               {sendTo(drafts.length, nameFor() ?? SOME_TOOL)}
             </Button>
           )}

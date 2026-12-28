@@ -216,8 +216,11 @@ export async function findPullRequest(
 export async function fetchPullRequest(
   id: string,
   link: string,
+  /** The host that the user has seen for it. */
+  host: string | undefined,
 ): Promise<string> {
-  const asked = { id, hosts: [], pull_request: link };
+  const hosts = host === undefined ? [] : [host];
+  const asked = { id, hosts, pull_request: link };
   const { branch } = await call("repository.fetch", asked);
   if (branch === null) throw new Refusal("The branch didn't come.");
   return branch;
