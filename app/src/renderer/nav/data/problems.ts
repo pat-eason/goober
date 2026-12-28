@@ -111,6 +111,10 @@ const SENTENCES: Record<string, string> = {
     "Something in this thread has changed since you looked. Look again before you go on.",
   price_changed:
     "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
+  nothing_said:
+    "Nobody has said anything here yet, so there is nothing to write from.",
+  draft_running:
+    "An agent is already writing a brief from this conversation. Wait until it is done, or stop it.",
 
   // The plans of sessions.
   task_not_found: "This task isn't there any more.",
