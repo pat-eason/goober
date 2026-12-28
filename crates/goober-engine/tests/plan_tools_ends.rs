@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use chat::Talk;
 use claude_plan::says::{begins, credits, event, piece, result};
-use claude_plan::tools::{answers, asks, call, reads, round, takes};
+use claude_plan::tools::{answers, asks, call, reads, round, still_waits, takes};
 use common::wait_for;
 use nix::sys::signal::Signal;
 use nix::sys::stat::Mode;
@@ -251,9 +251,9 @@ fn it_never_has_enough() {
     assert_eq!((garden.stand.answered(), garden.stand.counted()), (1, 11));
 }
 
-/// A question can be open for longer than a program is kept. Then it is ended, and
-/// somebody else has its place. What was written stays written. After a yes another
-/// program goes on with what there is.
+/// A question can be open for longer than a program is kept. Then it is ended, however
+/// often it says that it still waits, and somebody else has its place. What was written
+/// stays written. After a yes another program goes on with what there is.
 #[test]
 fn a_question_has_an_end() {
     let mut garden = Garden::new();
@@ -266,7 +266,9 @@ fn a_question_has_an_end() {
     let write = call("toolu_0", "create_document", new);
     let mut says = round("", &[write]);
     says.extend(asks("", &[beans()]));
-    says.push(for_ever());
+    let still = still_waits(&beans());
+    let again_and_again = format!("@sh while echo '{still}'; do /bin/sleep 0.02; done");
+    says.push(json!(again_and_again));
     garden.reply(says);
     garden.say("Write it up.");
     assert_eq!(garden.stand.until_held(), "plan_ask_to_continue");
