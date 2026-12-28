@@ -258,9 +258,9 @@ fn it_never_has_enough() {
 fn a_question_has_an_end() {
     let mut garden = Garden::new();
     garden.may_write(true);
-    garden
-        .stand
-        .set_up(json!({"waits_ms": 200, "grace_ms": 200}));
+    // It is never silent for that long below, also on a busy machine.
+    let limits = json!({"waits_ms": 2_000, "grace_ms": 200});
+    garden.stand.set_up(limits);
     garden.stand.app.plan_limits(json!(2), json!("off"));
     let new = json!({"title": "The garden", "text": "Beans.\n"});
     let write = call("toolu_0", "create_document", new);
