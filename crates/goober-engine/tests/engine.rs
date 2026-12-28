@@ -75,8 +75,8 @@ fn auth_right_token() {
                 "coding_tool", "context", "decisions", "docs", "editors", "engine", "events",
                 "fake", "fake_chatgpt", "files", "handoff", "inbox", "limits", "links", "litellm",
                 "message", "models", "pr", "price", "profile", "project", "provider",
-                "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
-                "thread", "usage", "work", "work_layout", "workspace", "worktree",
+                "repository", "review", "search", "secrets", "session", "settings", "tasks",
+                "terminal", "thread", "usage", "work", "work_layout", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }
