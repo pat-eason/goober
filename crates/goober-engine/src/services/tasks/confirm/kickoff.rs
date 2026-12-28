@@ -16,13 +16,21 @@
 //! between the second and the third, nobody knows whether the program began. Then
 //! the tasks stay open, the confirmation is void, and the run says that it is not
 //! known.
+//!
+//! **For a run that is open already** they are the same three steps, with the send that
+//! brings it the text: see `review::handing`. The second one is taken when the send is
+//! stored, so nobody can start anything else with the confirmation while it waits, and
+//! the third one when the program of the run goes on with it. A run can have several of
+//! those, and what it was started with is the one without a send.
 
 use std::collections::BTreeMap;
 
 use goober_agents::prompt;
 use goober_protocol::handoff::HandoffTask;
 use goober_protocol::tasks::TaskState;
-use goober_protocol::tasks_confirm::{AskedTask, KickoffStart, RunDocument, RunKickoff, RunTasks};
+use goober_protocol::tasks_confirm::{
+    AskedTask, KickoffStart, RunDocument, RunKickoff, RunTasks, SentKickoff,
+};
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
@@ -65,7 +73,7 @@ pub struct Given {
 #[derive(Debug, Clone, Copy)]
 pub struct Handoff<'a> {
     pub project: &'a Id,
-    /// The session whose plan is built. The run has to be stored with it.
+    /// The session whose plan is built. A run that is started has to be stored with it.
     pub session: &'a Id,
     /// The id of the coding tool, which has to be the one that the user has
     /// confirmed the tasks for.
@@ -159,13 +167,15 @@ impl Tasks {
         &self.tools
     }
 
-    /// What a run was started with, as it was sent.
+    /// What a run was started with, and what it has got since, as it was sent.
     pub async fn of_run(&self, run: String) -> Result<Versioned<RunTasks>, TaskError> {
         self.read(move |r| {
             let kickoff = sent(r, &run)?;
+            let sent = sent_later(r, &run)?;
             let value = RunTasks {
                 run_id: run,
                 kickoff,
+                sent,
             };
             versioned(r, value)
         })
@@ -287,14 +297,17 @@ impl Kickoffs {
     ///
     /// All that [`Self::text`] has looked at is looked at again here, because
     /// anything can have happened since. And the run has to be stored as one of the
-    /// session that the handoff names, or it would be shown with the wrong plan.
+    /// session that the handoff names, or it would be shown with the wrong plan. With a
+    /// `send` it can be of another one: then that says whose plan it is, and has to be
+    /// there already.
     pub fn enter(
         &self,
         tx: &mut WriteTx<'_>,
         run: &Id,
+        send: Option<&Id>,
         handoff: &Handoff<'_>,
     ) -> Result<String, TaskError> {
-        check_run(tx, run, handoff)?;
+        check_run(tx, run, send, handoff)?;
         let (text, form, set) = self.text_of(tx, handoff)?;
         let confirmation = &match handoff.asks {
             Asks::Confirmed(id) => Some(id.clone()),
@@ -310,6 +323,7 @@ impl Kickoffs {
         let mut event = NewEvent::new(Actor::User, "tasks.kickoff", "coding_run", run)
             .data("project_id", handoff.project)
             .data("session_id", handoff.session)
+            .data("send_id", send)
             .data("confirmation_id", confirmation.as_ref())
             .data("skipped", confirmation.is_none());
         if let Some(id) = confirmation {
@@ -323,7 +337,7 @@ impl Kickoffs {
         };
         let kickoff = RowChange::insert(
             "task_kickoff",
-            [("coding_run_id", run.into())],
+            [("coding_run_id", run.into()), ("send_id", send.into())],
             [
                 ("document_id", document.into()),
                 ("document_version", version.map(i64::from).into()),
@@ -351,11 +365,18 @@ impl Kickoffs {
     /// given. One that has another text by now, or is off the list, stays what it
     /// is. Again, or for a run without a kickoff, it does nothing.
     pub fn started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
-        let Some(kickoff) = waiting(tx, run)?.filter(|it| it.used) else {
+        Self::begun(tx, run, None)
+    }
+
+    /// The same, also for a run that was open already and goes on with this send.
+    ///
+    /// Takes no [`Kickoffs`], because a send can go long after the user has clicked.
+    pub fn begun(tx: &mut WriteTx<'_>, run: &Id, send: Option<&Id>) -> Result<(), TaskError> {
+        let Some(kickoff) = waiting(tx, run, send)?.filter(|it| it.used) else {
             return Ok(());
         };
         let set = [("started_seq", Value::SEQ)];
-        let row = RowChange::update("task_kickoff", [("coding_run_id", run.into())], set);
+        let row = RowChange::update("task_kickoff", key(run, send), set);
         let begun = NewEvent::new(Actor::System, "tasks.asked", "coding_run", run);
         tx.append(begun.data("project_id", &kickoff.project).row(row))?;
         let Some(confirmation) = kickoff.confirmation else {
@@ -378,7 +399,11 @@ impl Kickoffs {
             let task = Id::parse(&task)?;
             let asked = RowChange::insert(
                 "task_asked",
-                [("coding_run_id", run.into()), ("task_id", (&task).into())],
+                [
+                    ("coding_run_id", run.into()),
+                    ("task_id", (&task).into()),
+                    ("send_id", send.into()),
+                ],
                 [
                     ("revision", revision.into()),
                     ("confirmation_id", (&confirmation).into()),
@@ -403,15 +428,15 @@ impl Kickoffs {
 
     /// The program did not start. The tasks are what they were, and have to be
     /// confirmed again. To be called before the run is taken out of the database,
-    /// if it is.
+    /// if it is. For a send it is what follows when the text does not go.
     ///
     /// Takes no [`Kickoffs`], because an engine that starts finds out about the
     /// runs of the last one, and then there is nobody who asks.
-    pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), TaskError> {
-        let Some(kickoff) = waiting(tx, run)? else {
+    pub fn not_started(tx: &mut WriteTx<'_>, run: &Id, send: Option<&Id>) -> Result<(), TaskError> {
+        let Some(kickoff) = waiting(tx, run, send)? else {
             return Ok(());
         };
-        let row = RowChange::delete("task_kickoff", [("coding_run_id", run.into())]);
+        let row = RowChange::delete("task_kickoff", key(run, send));
         let event = NewEvent::new(Actor::System, "tasks.not_asked", "coding_run", run);
         tx.append(event.data("project_id", &kickoff.project).row(row))?;
         match &kickoff.confirmation {
@@ -423,6 +448,13 @@ impl Kickoffs {
 }
 
 impl Kickoffs {
+    /// Whether something in the text of this send was deleted for good. What waits is a
+    /// copy of it.
+    pub fn is_purged(db: &impl Rows, send: &Id) -> Result<bool, TaskError> {
+        let sent = in_sends(db, "s.id = ?1", send.as_str())?;
+        Ok(sent.iter().any(|it| it.kickoff.purged))
+    }
+
     /// Nothing will be started with the confirmation of this handoff, because
     /// something has failed before there was a run. Does nothing to one that is used
     /// or over, or that is of another plan.
@@ -490,13 +522,20 @@ fn check_whose(db: &impl Rows, id: &Id, plan: &Plan) -> Result<(), TaskError> {
     Ok(())
 }
 
-/// Whether the run is stored as what the handoff says that it is. The user cannot
-/// do anything about that, so there is no refusal for it: whoever starts the run
-/// has made a mistake.
-fn check_run(db: &impl Rows, run: &Id, handoff: &Handoff<'_>) -> Result<(), TaskError> {
+/// Whether the run, or the send to it, is stored as what the handoff says that it is.
+/// The user cannot do anything about that, so there is no refusal for it: whoever
+/// starts the run has made a mistake.
+fn check_run(
+    db: &impl Rows,
+    run: &Id,
+    send: Option<&Id>,
+    handoff: &Handoff<'_>,
+) -> Result<(), TaskError> {
     let of = db.one(
-        "SELECT project_id, session_id FROM coding_run WHERE id = ?1",
-        [run.as_str()],
+        "SELECT r.project_id, iif(?2 IS NULL, r.session_id, s.plan_session_id)
+         FROM coding_run AS r LEFT JOIN review_send AS s ON s.id = ?2 AND s.run_id = r.id
+         WHERE r.id = ?1",
+        (run.as_str(), send.map(Id::as_str)),
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
     )?;
     let (project, session) = of.ok_or_else(no_run)?;
@@ -518,6 +557,11 @@ fn no_confirmation() -> TaskError {
     )
 }
 
+/// Which kickoff of a run it is: the one that it was started with, or that of a send.
+fn key(run: &Id, send: Option<&Id>) -> [(&'static str, Value); 2] {
+    [("coding_run_id", run.into()), ("send_id", send.into())]
+}
+
 /// A kickoff that nobody has heard of since.
 struct Waiting {
     project: Id,
@@ -526,14 +570,14 @@ struct Waiting {
     used: bool,
 }
 
-fn waiting(db: &impl Rows, run: &Id) -> Result<Option<Waiting>, StoreError> {
+fn waiting(db: &impl Rows, run: &Id, send: Option<&Id>) -> Result<Option<Waiting>, StoreError> {
     let found = db.one(
         "SELECT r.project_id, k.confirmation_id, coalesce(c.state, 'used') = 'used'
          FROM task_kickoff AS k
            JOIN coding_run AS r ON r.id = k.coding_run_id
            LEFT JOIN task_confirmation AS c ON c.id = k.confirmation_id
-         WHERE k.coding_run_id = ?1 AND k.started_seq IS NULL",
-        [run.as_str()],
+         WHERE k.coding_run_id = ?1 AND k.send_id IS ?2 AND k.started_seq IS NULL",
+        (run.as_str(), send.map(Id::as_str)),
         |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -567,12 +611,15 @@ pub(super) fn is_still_so(db: &impl Rows, previews: &Previews, id: &Id) -> Resul
 }
 
 /// The last engine ended between storing a run and hearing that its program runs.
-/// Whether it did is not known.
+/// Whether it did is not known. Of a send that waited it is: nobody has got that.
 pub(super) fn nobody_knows(tx: &mut WriteTx<'_>) -> Result<(), StoreError> {
     let used = tx.rows(
         "SELECT c.id, c.project_id FROM task_kickoff AS k
            JOIN task_confirmation AS c ON c.id = k.confirmation_id
-         WHERE k.started_seq IS NULL AND c.state = 'used' ORDER BY c.created_seq",
+         WHERE k.started_seq IS NULL AND c.state = 'used'
+           AND NOT EXISTS (SELECT 1 FROM review_send AS s
+             WHERE s.id = k.send_id AND s.state = 'queued')
+         ORDER BY c.created_seq",
         [],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
@@ -593,20 +640,29 @@ struct Entered {
     document: Option<(String, u32)>,
 }
 
+/// What [`entered`] reads of the kickoff `k`, from the fifth column on.
+macro_rules! entered {
+    () => {
+        "k.confirmation_id, k.skipped, k.template, k.mentions_written_out,
+           k.started_seq IS NOT NULL, k.decisions,
+           (SELECT count(*) FROM task_confirmation_left_out AS o
+            WHERE o.confirmation_id = k.confirmation_id),
+           k.document_id, k.document_version"
+    };
+}
+
 /// Everything that a run was started with. The inner one is none for a run that was
 /// not started by a handoff.
 fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let found = db.one(
-        "SELECT r.state, r.brief_content_id, c.body, k.coding_run_id IS NOT NULL,
-           k.confirmation_id, k.skipped, k.template, k.mentions_written_out,
-           k.started_seq IS NOT NULL, k.decisions,
-           (SELECT count(*) FROM task_confirmation_left_out AS o
-            WHERE o.confirmation_id = k.confirmation_id),
-           k.document_id, k.document_version
-         FROM coding_run AS r
-           LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
-           LEFT JOIN content AS c ON c.id = r.brief_content_id
-         WHERE r.id = ?1",
+        concat!(
+            "SELECT r.state, r.brief_content_id, c.body, k.coding_run_id IS NOT NULL, ",
+            entered!(),
+            " FROM coding_run AS r
+               LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id AND k.send_id IS NULL
+               LEFT JOIN content AS c ON c.id = r.brief_content_id
+             WHERE r.id = ?1"
+        ),
         [run],
         |row| {
             let is_handoff: bool = row.get(3)?;
@@ -618,7 +674,46 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let Some(kickoff) = kickoff else {
         return Ok(None);
     };
-    put_together(db, run, &state, brief, kickoff).map(Some)
+    put_together(db, (run, None), &state, brief, kickoff).map(Some)
+}
+
+/// The plans that a run has got since it was started, the last one first.
+fn sent_later(db: &impl Rows, run: &str) -> Result<Vec<SentKickoff>, TaskError> {
+    in_sends(db, "s.run_id = ?1 AND s.state = 'sent'", run)
+}
+
+/// What is in the sends of plans for which this is so. Also in one that waits, and then
+/// it says when that was stored.
+fn in_sends(db: &impl Rows, which: &str, of: &str) -> Result<Vec<SentKickoff>, TaskError> {
+    let sql = format!(
+        "SELECT r.state, s.brief_content_id, c.body, 1, {entered}, s.id, s.plan_session_id,
+           e.ts, r.id
+         FROM review_send AS s
+           JOIN coding_run AS r ON r.id = s.run_id
+           JOIN task_kickoff AS k ON k.send_id = s.id
+           JOIN events AS e ON e.seq = coalesce(s.sent_seq, s.created_seq)
+           LEFT JOIN content AS c ON c.id = s.brief_content_id
+         WHERE s.source = 'handoff' AND {which}
+         ORDER BY coalesce(s.sent_seq, s.created_seq) DESC",
+        entered = entered!(),
+    );
+    let found = db.rows(&sql, [of], |row| {
+        let of = (row.get::<_, String>(0)?, text(row, 1, 2)?, entered(row)?);
+        let send = (row.get::<_, String>(13)?, row.get(14)?, row.get(15)?);
+        Ok((of, send, row.get::<_, String>(16)?))
+    })?;
+    let all = found.into_iter().map(|(of, send, run)| {
+        let (state, brief, kickoff) = of;
+        let (send_id, session_id, sent_at) = send;
+        let kickoff = put_together(db, (&run, Some(&send_id)), &state, brief, kickoff)?;
+        Ok(SentKickoff {
+            send_id,
+            session_id,
+            sent_at,
+            kickoff,
+        })
+    });
+    all.collect()
 }
 
 fn entered(row: &goober_store::Row<'_>) -> rusqlite::Result<Entered> {
@@ -641,11 +736,11 @@ fn entered(row: &goober_store::Row<'_>) -> rusqlite::Result<Entered> {
     })
 }
 
-/// Put the text together again that a run was given. `brief` is the text that is
-/// stored with the run, if there is one.
+/// Put the text together again that a run was given, at its start or with a send.
+/// `brief` is the text that is stored with the one or the other, if there is one.
 fn put_together(
     db: &impl Rows,
-    run: &str,
+    (run, send): (&str, Option<&str>),
     state: &str,
     brief: Option<StoredText>,
     kickoff: Entered,
@@ -675,7 +770,7 @@ fn put_together(
             brief.map(envelope::Brief::Text)
         }
     };
-    let decided = decisions::sent(db, run, kickoff.decisions)?;
+    let decided = decisions::sent(db, run, send, kickoff.decisions)?;
     let mut tasks = Vec::with_capacity(set.items.len());
     for item in &set.items {
         let state = db.one("SELECT state FROM task WHERE id = ?1", [&item.id], |row| {

@@ -56,6 +56,7 @@ use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
 use crate::services::decisions;
 use crate::services::plan_documents::follow::{self, DOCUMENT_COPIES};
+use crate::services::review::briefs;
 use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
@@ -94,13 +95,18 @@ pub(super) const COPIES: &str = "
     WHERE m.id IN (SELECT id FROM reach WHERE what = 'text' AND copy = 1)
     ORDER BY m.created_seq";
 
-/// The instructions of coding runs that started from a conversation with it.
-const BRIEFS: &str = "
-    SELECT DISTINCT 'brief', b.id, b.session_id, b.thread_id FROM reach AS r
-      JOIN coding_run AS b ON b.session_id = r.session_id AND b.thread_id IS r.thread_id
+/// The instructions of coding runs that started from a conversation with it, or that were
+/// given to one later.
+const BRIEFS: &str = concat!(
+    "
+    SELECT DISTINCT 'brief', b.run_id, b.session_id, b.thread_id FROM reach AS r
+      JOIN ",
+    briefs!(),
+    " AS b ON b.session_id = r.session_id AND b.thread_id IS r.thread_id
         AND b.created_seq > r.place
       JOIN content AS c ON c.id = b.brief_content_id
-    WHERE r.what = 'line' ORDER BY b.created_seq";
+    WHERE r.what = 'line' ORDER BY b.created_seq"
+);
 
 /// The thread that message `?1` stands for, if it still says anything.
 const WHOLE_THREAD: &str = "

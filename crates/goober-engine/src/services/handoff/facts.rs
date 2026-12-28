@@ -16,7 +16,7 @@ use goober_store::{Id, StoreError};
 use serde::Serialize;
 
 use crate::bound::is_changed;
-use crate::services::agents::{argument, tool_of};
+use crate::services::agents::{Found, argument, tool_of};
 use crate::services::chat::Place;
 use crate::services::decisions::{for_envelope, since_preview};
 use crate::services::plan_documents::{ForBuild, for_build};
@@ -136,6 +136,16 @@ pub(super) struct ToolFact {
     pub name: String,
     pub version: String,
     pub program: String,
+}
+
+impl ToolFact {
+    pub fn of(tool: &Found) -> Self {
+        Self {
+            name: tool.name.to_owned(),
+            version: tool.version.to_string(),
+            program: tool.program().to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

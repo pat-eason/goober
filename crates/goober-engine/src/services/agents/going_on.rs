@@ -28,6 +28,11 @@ pub(in crate::services) trait Delivery: Send + Sync + 'static {
     /// started.
     fn enter(&self, tx: &mut WriteTx<'_>, run: &Id, argument: &str) -> Result<(), WorkspaceError>;
 
+    /// Its program runs, with the text.
+    fn started(&self, _tx: &mut WriteTx<'_>, _run: &Id) -> Result<(), WorkspaceError> {
+        Ok(())
+    }
+
     /// The program could not be started, so nobody got it. In the transaction that
     /// says so of the run.
     fn not_started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), WorkspaceError>;

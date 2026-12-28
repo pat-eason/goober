@@ -91,10 +91,12 @@ fn decision_sql(rest: &str) -> String {
            l.version, l.put_off_ts, l.until_ts,
            (SELECT json_group_array(json_array(b.coding_run_id, b.session_id, b.started_seq,
                 b.state) ORDER BY b.created_seq DESC, b.coding_run_id)
-            FROM (SELECT g.coding_run_id, r.session_id, g.created_seq, k.started_seq, r.state
+            FROM (SELECT g.coding_run_id, iif(s.id IS NULL, r.session_id, s.plan_session_id)
+                AS session_id, g.created_seq, k.started_seq, r.state
               FROM decision_asked AS g JOIN coding_run AS r ON r.id = g.coding_run_id
-                LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
-              WHERE g.decision_id = d.id
+                LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id AND k.send_id IS g.send_id
+                LEFT JOIN review_send AS s ON s.id = g.send_id
+              WHERE g.decision_id = d.id AND s.state IS NOT 'queued'
               ORDER BY g.created_seq DESC, g.coding_run_id LIMIT {BUILDS}) AS b),
            made.ts, d.updated_seq, d.after_reading
          FROM decision AS d

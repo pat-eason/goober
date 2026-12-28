@@ -44,9 +44,18 @@ method = "handoff.confirm"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Starts your coding tool with exactly the text that you were shown."
+does = "Starts your coding tool with exactly the text that you were shown, or sends it to the one that is open."
 screen = "projects/project"
 field = "handoff"
 reason = "approval_itself"
 withheld = "The text tells an agent on this Mac what to do, so only the user can start it, on the screen that shows all of it."
-note = "It takes only what the preview gave and the size of the terminal. If anything is different by then it starts nothing and says what."
+note = "It takes only what the preview gave and the size of the terminal. If anything is different by then it starts nothing, sends nothing and says what."
+
+[[entry]]
+method = "handoff.sends"
+class = 1
+group = "build"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the plans of a session that were sent to a coding tool that was open, or that wait for one."
+withheld = "An outside tool does not get to know what waits. It is not decided whether the assistant may."

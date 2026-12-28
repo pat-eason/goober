@@ -189,6 +189,8 @@ const SENTENCES: Record<string, string> = {
   handoff_empty: "There is nothing to hand off yet.",
   handoff_too_large:
     "This is more than a coding tool can be started with. Leave some of it out.",
+  handoff_waits:
+    "Something from this plan already waits for a coding tool. Take that back first.",
   brief_source_unknown:
     "Goober's engine doesn't know where this text comes from, so it is older than this window. Quit Goober and open it again.",
   placement_not_available:

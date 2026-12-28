@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 use goober_protocol::decisions::{
     DecisionSince, DecisionState, DecisionThen, HandoffDecided, HandoffDecisions, HandoffOpen,
-    RunDecision, RunDecisions,
+    RunDecision, RunDecisions, SentDecisions,
 };
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
@@ -154,9 +154,14 @@ pub fn for_envelope(given: &HandoffDecisions) -> Vec<envelope::Decision<'_>> {
     decided.chain(open).collect()
 }
 
-/// The rows that say that a run was given these, for the event that starts it. They
-/// also say in which order: another answer changes that for the next build.
-pub fn record(run: &Id, given: &HandoffDecisions) -> Result<Vec<RowChange>, StoreError> {
+/// The rows that say that a run was given these, for the event that starts it or that
+/// sends it this. They also say in which order: another answer changes that for the
+/// next build.
+pub fn record(
+    run: &Id,
+    send: Option<&Id>,
+    given: &HandoffDecisions,
+) -> Result<Vec<RowChange>, StoreError> {
     let decided = given.decided.iter().map(|it| {
         let decided = DecisionState::Decided.as_str();
         (&it.id, it.revision, decided, Some(it.position))
@@ -172,6 +177,7 @@ pub fn record(run: &Id, given: &HandoffDecisions) -> Result<Vec<RowChange>, Stor
             [
                 ("coding_run_id", run.into()),
                 ("decision_id", (&Id::parse(id)?).into()),
+                ("send_id", send.into()),
             ],
             [
                 ("revision", i64::from(revision).into()),
@@ -228,7 +234,12 @@ pub fn as_part(text: &StoredText) -> Part<'_> {
 /// Read back what [`record`] has written down. None when that is not all of these
 /// `count`, or when an earlier Goober did not say in which order they stood and
 /// nobody can tell.
-pub fn sent(db: &impl Rows, run: &str, count: u32) -> Result<Option<Sent>, StoreError> {
+pub fn sent(
+    db: &impl Rows,
+    run: &str,
+    send: Option<&str>,
+    count: u32,
+) -> Result<Option<Sent>, StoreError> {
     let found = db.rows(
         "SELECT g.place IS NOT NULL OR g.state_then <> 'decided', g.decision_id,
            v.question_content_id, q.body, g.state_then = 'decided', o.text_content_id, a.body
@@ -238,9 +249,9 @@ pub fn sent(db: &impl Rows, run: &str, count: u32) -> Result<Option<Sent>, Store
            LEFT JOIN decision_option AS o ON o.decision_id = g.decision_id
              AND o.revision = g.revision AND o.position = g.position
            LEFT JOIN content AS a ON a.id = o.text_content_id
-         WHERE g.coding_run_id = ?1
+         WHERE g.coding_run_id = ?1 AND g.send_id IS ?2
          ORDER BY g.place, g.state_then <> 'decided', d.number",
-        [run],
+        (run, send),
         |row| {
             // As in `all`, or the text would say more often that something is hidden.
             let said = Said {
@@ -261,13 +272,14 @@ pub fn sent(db: &impl Rows, run: &str, count: u32) -> Result<Option<Sent>, Store
     Ok(is_whole.then_some(Sent(all)))
 }
 
-/// The program of this run did not start, so it was given nothing. To be called
-/// before the run is taken out of the database, which cannot be done while
-/// something says what it was given.
-pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), StoreError> {
+/// The program of this run did not start, or this send does not go, so it was given
+/// nothing. To be called before the run is taken out of the database, which cannot be
+/// done while something says what it was given.
+pub fn not_started(tx: &mut WriteTx<'_>, run: &Id, send: Option<&Id>) -> Result<(), StoreError> {
     let given = tx.query(
-        "SELECT decision_id FROM decision_asked WHERE coding_run_id = ?1 ORDER BY decision_id",
-        [run.as_str()],
+        "SELECT decision_id FROM decision_asked WHERE coding_run_id = ?1 AND send_id IS ?2
+         ORDER BY decision_id",
+        (run.as_str(), send.map(Id::as_str)),
         |row| row.get::<_, String>(0),
     )?;
     if given.is_empty() {
@@ -278,6 +290,7 @@ pub fn not_started(tx: &mut WriteTx<'_>, run: &Id) -> Result<(), StoreError> {
         let key = [
             ("coding_run_id", run.into()),
             ("decision_id", (&Id::parse(&decision)?).into()),
+            ("send_id", send.into()),
         ];
         event = event.row(RowChange::delete("decision_asked", key));
     }
@@ -309,8 +322,8 @@ fn since(
     }
 }
 
-/// A run's record of one decision.
-fn of_run(db: &impl Rows, run: &str) -> Result<Vec<RunDecision>, StoreError> {
+/// A run's record of each decision, as it was started or as this send had it.
+fn of_run(db: &impl Rows, run: &str, send: Option<&str>) -> Result<Vec<RunDecision>, StoreError> {
     db.rows(
         "SELECT d.id, d.number, v.question_content_id, q.body, g.state_then, d.state,
            o.text_content_id, a.body, n.text_content_id, b.body,
@@ -327,9 +340,9 @@ fn of_run(db: &impl Rows, run: &str) -> Result<Vec<RunDecision>, StoreError> {
            LEFT JOIN decision_option AS n ON d.state = 'decided' AND n.decision_id = d.id
              AND n.revision = d.current_revision AND n.position = d.decided_position
            LEFT JOIN content AS b ON b.id = n.text_content_id
-         WHERE g.coding_run_id = ?1
+         WHERE g.coding_run_id = ?1 AND g.send_id IS ?2
          ORDER BY d.number",
-        [run],
+        (run, send),
         |row| {
             let then = match row.get::<_, String>(4)?.as_str() {
                 "decided" => DecisionThen::Decided,
@@ -350,6 +363,31 @@ fn of_run(db: &impl Rows, run: &str) -> Result<Vec<RunDecision>, StoreError> {
             })
         },
     )
+}
+
+/// Those of the plans that a run has got since it was started, the last one first.
+fn sent_later(db: &impl Rows, run: &str) -> Result<Vec<SentDecisions>, StoreError> {
+    let sends = db.rows(
+        "SELECT s.id, k.started_seq IS NOT NULL, r.state FROM review_send AS s
+           JOIN coding_run AS r ON r.id = s.run_id
+           JOIN task_kickoff AS k ON k.send_id = s.id
+         WHERE s.run_id = ?1 AND s.source = 'handoff' AND s.state = 'sent' AND k.decisions > 0
+         ORDER BY s.sent_seq DESC",
+        [run],
+        |row| {
+            let start = start_of(row.get(1)?, &row.get::<_, String>(2)?);
+            Ok((row.get::<_, String>(0)?, start))
+        },
+    )?;
+    let all = sends.into_iter().map(|(send_id, start)| {
+        let decisions = of_run(db, run, Some(&send_id))?;
+        Ok(SentDecisions {
+            send_id,
+            start,
+            decisions,
+        })
+    });
+    all.collect()
 }
 
 impl Decisions {
@@ -373,16 +411,22 @@ impl Decisions {
         self.read(move |r| {
             let found = r.one(
                 "SELECT k.started_seq IS NOT NULL, r.state FROM coding_run AS r
-                   LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id WHERE r.id = ?1",
+                   LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id AND k.send_id IS NULL
+                 WHERE r.id = ?1",
                 [&run],
                 |row| Ok(start_of(row.get(0)?, &row.get::<_, String>(1)?)),
             )?;
             let start = found.ok_or_else(|| {
                 DecisionError::refused("coding_run_not_found", "there is no such coding run")
             })?;
-            let decisions = of_run(r, &run)?;
+            let decisions = of_run(r, &run, None)?;
             let start = (!decisions.is_empty()).then_some(start);
-            versioned(r, RunDecisions { start, decisions })
+            let value = RunDecisions {
+                start,
+                decisions,
+                sent: sent_later(r, &run)?,
+            };
+            versioned(r, value)
         })
         .await
     }

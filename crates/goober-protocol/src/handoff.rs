@@ -13,6 +13,9 @@ use crate::claude_plan::UsageCredits;
 use crate::decisions::HandoffDecisions;
 use crate::plan_documents::{PlanDocumentChanges, PlanDocumentMarks};
 use crate::project_workspace::SetupFailure;
+#[cfg(test)]
+use crate::review::ReviewReason;
+use crate::review::{ReviewByHand, ReviewHow, ReviewSend};
 use crate::tasks::OutsideScope;
 use crate::workspace::StoredText;
 
@@ -203,6 +206,11 @@ pub struct HandoffPreview {
     /// The build that works in this folder now. While it does, `handoff.confirm`
     /// starts none with the placement `project`.
     pub running: Option<RunningBuild>,
+    /// A run of this tool that is open in this folder already, and that the text can go
+    /// to instead of starting another one. Of several it is one that can take it now, and
+    /// of those the one that was used last. Null when none is open, and while something
+    /// else is at work in the folder.
+    pub open: Option<OpenTool>,
     /// The tasks in this build, in their order.
     pub tasks: Vec<HandoffTask>,
     /// The open tasks of the plan that the user has left out of it.
@@ -301,6 +309,28 @@ pub struct RunningBuild {
     pub placements: Vec<HandoffPlacement>,
 }
 
+/// A coding tool that is open in the folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct OpenTool {
+    pub run: CodingRun,
+    /// Whether `handoff.confirm` takes it as `send_to`. It does not while the tool asks
+    /// the user something or has stopped with an error, which they have to see first, and
+    /// when `how` is `by_hand`.
+    pub can_send: bool,
+    /// `now`, `waits` or `by_hand`, as for comments.
+    pub how: ReviewHow,
+    /// Why it would wait longer than until the end of a turn.
+    #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
+    pub reason: Option<String>,
+    /// Why `how` is `by_hand`. Null when it is something else.
+    pub by_hand: Option<ReviewByHand>,
+    /// Nothing was said in it yet, so it begins with the text.
+    pub begins: bool,
+    /// More of them are open here, so say which one this is.
+    pub is_one_of_several: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub struct HandoffNote {
@@ -316,9 +346,17 @@ pub struct HandoffNote {
 /// else than the preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "handoff.ts", optional_fields)
+)]
 pub struct StartHandoff {
     pub preview_id: String,
+    /// The id of the run in `open`, to send the text to that one and start none. With any
+    /// other, nothing is sent. Left out, another run is started.
+    #[serde(default)]
+    pub send_to: Option<String>,
     /// The size of the terminal.
     pub cols: u16,
     pub rows: u16,
@@ -340,6 +378,20 @@ pub enum HandoffConfirmed {
     /// The build gets a folder of its own, and starts by itself once that is
     /// ready. Ask `handoff.separate` how it goes.
     Preparing(SeparateBuild),
+    /// The run in `open` gets exactly the text of the preview. It has it, or it waits
+    /// until that run has finished: see the `state` of the send.
+    Sent(Box<SentHandoff>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct SentHandoff {
+    /// Take one that waits back with `review.cancel`, and send it all the same with
+    /// `review.send_now`, like comments that wait.
+    pub send: ReviewSend,
+    pub run: CodingRun,
+    /// As for a build that was started.
+    pub decisions_since: HandoffDecisions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,6 +439,34 @@ pub enum HandoffPart {
     Base,
     /// With `separate`: the files to copy or the setup command.
     Setup,
+    /// The run that was open has ended, asks the user something, or is in another
+    /// conversation.
+    Open,
+}
+
+// What was sent to a tool that was open -----------------------------------------
+
+/// The answer of `handoff.sends`, which takes the id of a session: the plans of it that
+/// went to a run that was open already, wait for one or came back, the last one first.
+/// Not those that the user took back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffSends {
+    pub items: Vec<HandoffSend>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffSend {
+    pub send: ReviewSend,
+    /// It can be one of another session.
+    pub run: CodingRun,
+    /// What waits, to the letter. Null once it has gone, when `tasks.of_run` has it, and
+    /// when it came back.
+    pub text: Option<String>,
+    /// It waits, and the plan is not what it was when the user sent it. What they saw
+    /// goes all the same, so say so.
+    pub plan_changed: bool,
 }
 
 // A folder for one build ------------------------------------------------------

@@ -142,7 +142,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             let job = move |store: &Store| {
                 store.write(move |tx| {
                     enter(tx, &new, &what_for)?;
-                    what_for.with(|it| on.enter(tx, &new, it))
+                    what_for.with(|it| on.enter(tx, &new, None, it))
                 })
             };
             let text = database.run(job).await?.value;
@@ -163,7 +163,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 store.write(move |tx| match worked {
                     true => kickoffs.started(tx, &id),
                     false => {
-                        Kickoffs::not_started(tx, &id)?;
+                        Kickoffs::not_started(tx, &id, None)?;
                         take_back(tx, &id)
                     }
                 })

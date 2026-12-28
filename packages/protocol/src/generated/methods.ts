@@ -95,6 +95,7 @@ export const METHODS = [
   "handoff.draft_price",
   "handoff.draft_stop",
   "handoff.preview",
+  "handoff.sends",
   "inbox.answer",
   "inbox.count",
   "inbox.items",

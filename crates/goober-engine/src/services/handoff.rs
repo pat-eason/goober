@@ -25,6 +25,10 @@
 //! Before all of that, an agent can write a proposal of the text: see [`draft`]. It
 //! is no part of a build until somebody passes it to the preview.
 //!
+//! **A tool that is open already.** The same text can go to a run that is open in the
+//! folder, when the user has seen that one and says so: see [`open`]. Everything above
+//! holds for that too. The way there is the one of the comments on a change.
+//!
 //! - [`facts`] is what a build starts with, and what the bytes are.
 //! - [`build`] checks them in that transaction, and writes down what was started.
 //! - [`written_out`] says which characters are not sent as they were written.
@@ -42,7 +46,7 @@ use goober_protocol::handoff::{
 };
 use goober_protocol::message::ErrorBody;
 use goober_protocol::tasks::PlanScope;
-use goober_protocol::workspace::{StoredText, Versioned};
+use goober_protocol::workspace::{ById, StoredText, Versioned};
 use goober_store::Id;
 use goober_tasks::envelope::{self, Mentions};
 use goober_text::visible;
@@ -61,6 +65,7 @@ use super::decisions;
 use super::files::find_ready;
 use super::plan_documents::for_build;
 use super::project_workspace::ProjectWorkspaces;
+use super::review::Reviews;
 use super::tasks::{Asks, KickoffBrief, Tasks, open_tasks, outside};
 use super::terminal::check_size;
 use super::threads::{self, check_open};
@@ -73,6 +78,7 @@ use written_out::written_out;
 mod build;
 mod draft;
 mod facts;
+mod open;
 mod written_out;
 
 /// The longest text that a build starts with, in bytes: what can be in the envelope,
@@ -94,6 +100,7 @@ struct Inner {
     workspaces: ProjectWorkspaces,
     chat: Chat,
     subscriptions: Subscriptions,
+    reviews: Reviews,
     drafts: Drafts,
 }
 
@@ -108,6 +115,7 @@ impl Handoffs {
         workspaces: ProjectWorkspaces,
         chat: Chat,
         subscriptions: Subscriptions,
+        reviews: Reviews,
     ) -> Self {
         // Before anything can look for the runs of the last engine.
         agents.set_recovery(Arc::new(LastEngine));
@@ -121,6 +129,7 @@ impl Handoffs {
                 workspaces,
                 chat,
                 subscriptions,
+                reviews,
                 drafts: Drafts::default(),
             }),
         }
@@ -215,17 +224,16 @@ impl Handoffs {
         let agents = &self.inner.agents;
         let before = agents.before(project.clone(), asked, path.clone()).await?;
         let branch = self.branch(&folder).await?;
-        let running = agents.at_work(project, path.clone()).await?;
+        let running = agents.at_work(project.clone(), path.clone()).await?;
+        let (reviews, tool) = (&self.inner.reviews, before.tool.name);
+        let open = reviews.open_in(&project, &path, tool, running.as_ref());
+        let open = open.await?;
 
         let kickoffs = self.inner.tasks.kickoffs(&origin);
         let previews = self.inner.previews.clone();
         self.read(move |r| {
             let guard = before.tool.guard();
-            let tool = ToolFact {
-                name: before.tool.name.to_owned(),
-                version: before.tool.version.to_string(),
-                program: before.tool.program().to_owned(),
-            };
+            let tool = ToolFact::of(&before.tool);
             let outside_of_it = Outside {
                 tool: tool.clone(),
                 guard,
@@ -281,6 +289,7 @@ impl Handoffs {
                 placement: wanted.placement,
                 separate: None,
                 running: running.map(waits_for),
+                open: open.as_ref().map(open::shown),
                 tasks: tasks.tasks,
                 tasks_left_out: tasks.left_out,
                 outside_scope: outside(r, wanted.project.as_str(), &scope)?,
@@ -288,7 +297,12 @@ impl Handoffs {
                 decisions_left_out: decisions.left_out,
                 notes: notes(&before.tool, before.reports),
             };
-            let id = previews.show(&origin, Kind::Handoff, bytes, Held { wanted, facts });
+            let held = Held {
+                wanted,
+                facts,
+                open,
+            };
+            let id = previews.show(&origin, Kind::Handoff, bytes, held);
             let preview = HandoffPreview {
                 preview_id: id.to_string(),
                 ..preview
@@ -349,7 +363,7 @@ impl Handoffs {
         };
         let (then, with) = (Arc::clone(&shown), kickoffs.clone());
         let parts = self.read(move |r| {
-            let Held { wanted, facts } = &*then.from;
+            let Held { wanted, facts, .. } = &*then.from;
             let outside = Outside {
                 tool: facts.tool.clone(),
                 // It belongs to the tool. If that is another one now, this is not
@@ -364,9 +378,13 @@ impl Handoffs {
         if !parts.is_empty() {
             return self.nothing(parts).await;
         }
+        if let Some(to) = &params.send_to {
+            let size = (params.cols, params.rows);
+            return self.send(origin, shown, kickoffs, to, path, size).await;
+        }
 
         let found = Arc::new(Mutex::new(Found::default()));
-        let Held { wanted, facts } = &*shown.from;
+        let Held { wanted, facts, .. } = &*shown.from;
         let project = wanted.project.to_string();
         let start = StartRun {
             project: project.clone(),
@@ -409,12 +427,19 @@ impl Handoffs {
                 // It can have ended just now. Then the sentence of the refusal is
                 // all there is to say.
                 let running = self.inner.agents.at_work(project, path).await?;
-                let running = running.ok_or(err)?;
-                let answer = HandoffConfirmed::BuildInProgress(Box::new(waits_for(running)));
-                self.read(move |r| versioned(r, answer)).await
+                self.in_the_way(running.ok_or(err)?).await
             }
             Err(err) => Err(err),
         }
+    }
+
+    /// Nothing was started, because this one is at work in the folder.
+    async fn in_the_way(
+        &self,
+        run: CodingRun,
+    ) -> Result<Versioned<HandoffConfirmed>, WorkspaceError> {
+        let answer = HandoffConfirmed::BuildInProgress(Box::new(waits_for(run)));
+        self.read(move |r| versioned(r, answer)).await
     }
 
     /// Nothing was started, for these.
@@ -625,6 +650,11 @@ pub(super) fn register(registry: &mut Registry, service: &Handoffs) {
             async move { it.preview(origin, params).await.map_err(ErrorBody::from) }
         },
     );
+    let it = service.clone();
+    registry.method("handoff.sends", move |_: AppOrigin, params: ById| {
+        let it = it.clone();
+        async move { it.sends(params.id).await.map_err(ErrorBody::from) }
+    });
     let it = service.clone();
     registry.method(
         "handoff.confirm",

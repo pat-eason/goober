@@ -13,6 +13,7 @@ use goober_store::{Actor, ContentId, Id, StoreError, Value, WriteTx};
 
 use super::TaskError;
 use super::edit::{change, event, moved};
+use crate::services::review::briefs;
 use crate::services::workspace::Rows;
 
 /// Where tasks came from.
@@ -268,19 +269,21 @@ pub(in crate::services) const TASK_COPIES: &str = concat!(
 );
 
 /// The instructions of the coding runs that were asked for one of those, or may
-/// have been, in whatever session they began.
+/// have been, in whatever session they began. Also what waits for a run.
 pub(in crate::services) const TASK_BRIEFS: &str = concat!(
     repeats!(),
     "
     , given AS (
-      SELECT task_id, coding_run_id FROM task_asked
+      SELECT task_id, coding_run_id, send_id FROM task_asked
       UNION
-      SELECT i.task_id, k.coding_run_id FROM task_kickoff AS k
+      SELECT i.task_id, k.coding_run_id, k.send_id FROM task_kickoff AS k
         JOIN task_confirmation_item AS i ON i.confirmation_id = k.confirmation_id
     )
-    SELECT DISTINCT 'brief', b.id, b.session_id FROM repeats
+    SELECT DISTINCT 'brief', b.run_id, b.session_id FROM repeats
       JOIN given AS a ON a.task_id = repeats.id
-      JOIN coding_run AS b ON b.id = a.coding_run_id
+      JOIN ",
+    briefs!(),
+    " AS b ON b.run_id = a.coding_run_id AND b.send_id IS a.send_id
       JOIN content AS c ON c.id = b.brief_content_id
     ORDER BY b.created_seq"
 );

@@ -505,6 +505,20 @@ export type RunDecisions = {
    */
   start: KickoffStart | null;
   decisions: Array<RunDecision>;
+  /**
+   * Those of the plans that it got after its start, the last one first. One without
+   * decisions is not in it.
+   */
+  sent: Array<SentDecisions>;
+};
+
+/**
+ * What stood in a plan that a run got when it was open already.
+ */
+export type SentDecisions = {
+  send_id: string;
+  start: KickoffStart;
+  decisions: Array<RunDecision>;
 };
 
 /**

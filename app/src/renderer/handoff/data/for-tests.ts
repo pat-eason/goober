@@ -31,6 +31,7 @@ export const preview = (change: Partial<HandoffPreview> = {}) =>
     placement: "project",
     separate: null,
     running: null,
+    open: null,
     tasks: [],
     tasks_left_out: [],
     outside_scope: { other_sessions: 0, no_session: 0 },

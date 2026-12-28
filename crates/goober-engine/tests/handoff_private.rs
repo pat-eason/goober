@@ -68,9 +68,11 @@ fn a_handoff_stays_private() {
         for wrong in [
             json!({ "preview_id": brief_text }),
             json!({ "brief": brief_text }),
+            json!({ "send_to": [brief_text] }),
         ] {
             fails(&mut desk, "handoff.confirm", with(start(&shown), wrong));
         }
+        fails(&mut desk, "handoff.sends", json!({ "id": brief_text }));
         let here = json!({"session_id": desk.session});
         for (method, wrong) in [
             ("handoff.draft_price", json!({ "session_id": brief_text })),

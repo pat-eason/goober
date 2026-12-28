@@ -114,6 +114,7 @@ impl Reviews {
                 via: ReviewVia::Chat,
                 run: None,
                 session: Some(&place.session),
+                plan: None,
                 thread: place.thread.as_ref(),
                 comments: &now.comment_ids(),
                 source: shown.from.what.source(),

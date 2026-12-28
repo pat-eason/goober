@@ -40,6 +40,7 @@ const WORK: [(&str, &[&str]); 3] = [
             "message.session_id",
             "plan_document.plan_session_id",
             "review_comment.session_id",
+            "review_send.plan_session_id",
             "review_send.session_id",
             "task.plan_session_id",
             "task.session_id",

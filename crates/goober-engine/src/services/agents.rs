@@ -396,6 +396,19 @@ impl Agents {
         Ok(run)
     }
 
+    /// The runs of this tool that are open in this folder, the one that was used last
+    /// first.
+    pub(super) async fn open_in(
+        &self,
+        project: &str,
+        folder: &str,
+        tool: &str,
+    ) -> Result<Vec<String>, WorkspaceError> {
+        let [project, folder, tool] = [project, folder, tool].map(str::to_owned);
+        self.read(move |r| Ok(rows::open_in(r, &project, &folder, &tool)?))
+            .await
+    }
+
     // Starting ----------------------------------------------------------------
 
     /// Start a coding tool in a project. Takes the origin over, because this
@@ -774,6 +787,14 @@ impl Agents {
                 tracing::error!(%run, %err, "could not say that a coding run was not resumed");
             }
             return Err(err);
+        }
+        if let Some(told) = delivery.filter(|_| has_text) {
+            let key = run.clone();
+            let begun = self.write(move |tx| told.started(tx, &key));
+            if let Err(err) = begun.await {
+                // It runs. Only what follows from that is not written down.
+                tracing::error!(%run, %err, "could not say that a coding run has got a text");
+            }
         }
         self.get(id).await
     }
