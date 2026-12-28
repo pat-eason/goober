@@ -8,6 +8,7 @@ import { TERMINAL_LIMITS } from "@goober/protocol";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ILink, type ITerminalOptions, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { findPaths, type PrintedPath } from "../../files/paths.ts";
 import { call, EngineError, openTerminal } from "../../shell/engine.ts";
 import { isKeptFromPrograms } from "../../workarea/keys.ts";
 import {
@@ -18,7 +19,6 @@ import {
   readLink,
 } from "../input/links.ts";
 import { bracketed, inspectPaste, type Paste } from "../input/paste.ts";
-import { findPaths, type PrintedPath } from "../input/paths.ts";
 import { Typing } from "../input/typing.ts";
 import { CREDIT, Feed } from "./feed.ts";
 import { type Drawer, graphics } from "./graphics.ts";

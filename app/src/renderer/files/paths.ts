@@ -2,7 +2,7 @@
 // only says what can be one. Whether there is such a file is the engine's to say,
 // and until it has, it is text like any other.
 
-import { HIDDEN_CLASS } from "../../shell/hidden.ts";
+import { HIDDEN_CLASS } from "../shell/hidden.ts";
 
 export interface PrintedPath {
   /** As it was printed, from the program's folder or from the top of the drive. */

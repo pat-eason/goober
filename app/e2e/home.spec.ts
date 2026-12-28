@@ -440,7 +440,7 @@ test("banner_clock_boundaries: the picture and the greeting are of the hour in w
   ] as const;
   const night = [
     "valley-night",
-    "Hi, Robin. It is quiet now. What are you thinking about?",
+    "Hi, Robin. What are you thinking about?",
   ] as const;
   // That night still belongs to the day before.
   const before = [

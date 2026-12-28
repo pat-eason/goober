@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { findPaths, type PrintedPath } from "../../files/paths.ts";
 import {
   type Language,
   languageOf,
@@ -20,7 +21,6 @@ import {
 import { Painter } from "../../highlight/painter.ts";
 import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
-import { findPaths, type PrintedPath } from "../../terminal/input/paths.ts";
 import { type Code, copiedCode } from "./copied.ts";
 import { type Inline, type Link, textOf } from "./inline.ts";
 import { Address } from "./link.tsx";
