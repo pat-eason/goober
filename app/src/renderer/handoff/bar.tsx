@@ -381,7 +381,7 @@ function Confirming({
             off={!canConfirm}
             describedBy={id}
             press={doing.confirm}
-            tooEarly={() => announce(BAR.early)}
+            tooEarly={() => announce(TASKS.early)}
           >
             {TASKS.confirm(count || open)}
           </StartButton>

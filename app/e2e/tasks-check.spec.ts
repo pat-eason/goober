@@ -728,13 +728,19 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
     }).toPass({ timeout: 60_000 });
 
   /** Everything that must do nothing, with the button that is there. */
-  const tryAll = async (button: ReturnType<Handoff["confirm"]>) => {
+  const tryAll = async (
+    button: ReturnType<Handoff["confirm"]>,
+    done: string,
+  ) => {
     await expect(button).toHaveAttribute("data-ready");
     const before = await calls();
     // The window is behind another one.
     await focus(false);
     await expect(button).not.toHaveAttribute("data-ready");
     await click(button);
+    await expect(page.locator(".unseen[role=status]")).toHaveText(
+      `That was too soon to count, so nothing was ${done}. Press it again.`,
+    );
     await focus(true);
     // It is in another place than a moment ago.
     await expect(button).toHaveAttribute("data-ready");
@@ -769,7 +775,7 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
 
   await page.clock.install();
   await it.readTasks();
-  await tryAll(it.confirm(1));
+  await tryAll(it.confirm(1), "confirmed");
   // Behind another tab there is none. When it is back, it is new again.
   await desk.press("Meta+t");
   await expect(it.confirm(1)).toHaveCount(0);
@@ -781,7 +787,7 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
   await it.is("ready");
   expect(await calls()).toBe(1);
   await it.readAll();
-  await tryAll(it.start);
+  await tryAll(it.start, "started");
   expect(await it.runs()).toEqual([]);
   await expect(it.start).toHaveAttribute("data-ready");
   await it.start.click();

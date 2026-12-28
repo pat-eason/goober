@@ -214,6 +214,8 @@ export const TASKS = {
   again: "See them",
   /** After a click on Confirm that came too late. What is different follows. */
   notConfirmed: "Nothing was confirmed.",
+  early:
+    "That was too soon to count, so nothing was confirmed. Press it again.",
   readNew: "Read what is new before you confirm.",
   /** Nothing is different. The check was over, or the engine has started anew. */
   sameAgain: (of: number) =>
