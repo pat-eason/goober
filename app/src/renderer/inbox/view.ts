@@ -53,7 +53,9 @@ export const isWanted = (): boolean => wanted !== undefined;
 
 /** The item that the user is at. Undefined while they are at something else. */
 let inFront: string | undefined;
-export const itemInFront = (): string | undefined => inFront;
+/** The one that is about to be. Somebody can ask for the next one before it is. */
+let comesNext: string | undefined;
+export const itemInFront = (): string | undefined => comesNext ?? inFront;
 
 /** The browser keeps it with the step that led to Home, for the way back to it. */
 const asLeft = (): string | undefined =>
@@ -166,13 +168,16 @@ export function useList(isBusy: boolean): List {
     const { id } = wanted;
     wanted = undefined;
     const item = inbox.items.find((item) => item.id === id) ?? inbox.items[0];
-    if (item) show(inbox, item.id);
+    if (!item) return;
+    if (item.id !== inFront) comesNext = item.id;
+    show(inbox, item.id);
   });
   useEffect(() => {
     const look = () => come();
     wanting.add(look);
     return () => {
       wanting.delete(look);
+      comesNext = undefined;
     };
   }, []);
   // Whoever comes before the list is there waits for it.
@@ -188,6 +193,7 @@ export function useList(isBusy: boolean): List {
   const isAt = turn > 0 ? open?.item.id : undefined;
   useEffect(() => {
     inFront = isAt;
+    if (isAt !== undefined) comesNext = undefined;
     if (isAt !== undefined && isHome())
       history.replaceState({ ...history.state, waiting: isAt }, "");
     return () => {

@@ -464,7 +464,8 @@
   padding-inline-start: 1.6em;
 }
 
-.text li > * + * {
+/* The box of a task is beside the first line, and nothing is above that. */
+.text li > :not(.tick) + * {
   margin-block-start: var(--space-1);
 }
 

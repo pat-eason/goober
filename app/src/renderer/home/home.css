@@ -27,6 +27,8 @@
 
 /* As high as the screen. What does not fit goes over its end and scrolls. */
 .home {
+  --home-width: 760px;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -52,8 +54,14 @@
   image-rendering: pixelated;
 }
 
+/* Its lists have a name, what goes on and how much of it on one line. A box for a
+   message that stands alone would only be long. */
+.home:has(.home-work, .home-waiting) {
+  --home-width: 960px;
+}
+
 :is(.home-card, .home-work, .home-kept) {
-  width: min(760px, 100% - 2 * var(--space-4));
+  width: min(var(--home-width), 100% - 2 * var(--space-4));
   margin-inline: auto;
 }
 

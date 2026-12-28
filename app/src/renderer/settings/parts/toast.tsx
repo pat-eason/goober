@@ -9,8 +9,11 @@ import {
 } from "./messages.ts";
 import { Button, ButtonLink, useAction } from "./parts.tsx";
 
-/** Long enough to read, and what it offers can also be done elsewhere. */
+/** Long enough to decide on what it offers, which can also be done elsewhere. */
 const STAYS = 20_000;
+/** Without an offer, long enough to notice it and to read it slowly. */
+const readIn = (text: string): number =>
+  Math.min(STAYS, 5_000 + 60 * text.length);
 /** More than two lines beside the buttons. */
 const LONG = 160;
 
@@ -50,9 +53,10 @@ function Toast({
   const { busy, problem, run } = useAction();
   useEffect(() => {
     if (held || problem !== undefined) return;
-    const timer = setTimeout(dismiss, STAYS);
+    const hasOffer = undo !== undefined || link !== undefined;
+    const timer = setTimeout(dismiss, hasOffer ? STAYS : readIn(text));
     return () => clearTimeout(timer);
-  }, [held, problem]);
+  }, [held, problem, text, undo, link]);
   const leave = () => {
     dismiss();
     keepFocus();

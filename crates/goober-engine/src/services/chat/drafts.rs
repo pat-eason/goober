@@ -54,11 +54,14 @@ impl DraftPurpose {
     /// The kinds of messages that it is made from, and None for all that there are.
     /// A brief leaves the conversation for a tool that works on the user's files. So
     /// it has only what somebody has said, what Goober has told the agents and what
-    /// came back from threads, and nothing that was looked up. A kind that is new
-    /// stays out until somebody has said here that it goes in.
+    /// came back from threads, and nothing that was looked up. Comments of the user on
+    /// a change are what they have said, with the lines that they mean. A kind that is
+    /// new stays out until somebody has said here that it goes in.
     fn made_from(self) -> Option<&'static [&'static str]> {
         match self {
-            Self::Brief => Some(&["chat", "decision", "handoff", "merge", "recap", "system"]),
+            Self::Brief => Some(&[
+                "chat", "decision", "handoff", "merge", "recap", "review", "system",
+            ]),
             Self::Recap | Self::Handoff | Self::Tasks => None,
         }
     }

@@ -282,6 +282,54 @@ test("inbox_next_held: one step for each time the key is pressed", async ({
   await expect(heading(page)).toHaveText("Which size?");
 });
 
+test("inbox_next_twice: the second press counts, however soon it comes", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  await askDecision(ws, session, "Which color?");
+  await askDecision(ws, session, "Which size?");
+  await knows(ws, 2);
+  // The first one is drawn a moment before it is known that the user is there.
+  const led = await page.evaluate(async () => {
+    const away = location.hash;
+    const title = () =>
+      document.querySelector(".waiting-item h3")?.textContent ?? "";
+    const press = () =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "u",
+          metaKey: true,
+          cancelable: true,
+        }),
+      );
+    // A turn of the page, which a timer would wait too long for.
+    const turn = () =>
+      new Promise<void>((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => done();
+        port2.postMessage(undefined);
+      });
+    const until = async (is: () => boolean) => {
+      while (!is()) await turn();
+    };
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const titles: string[] = [];
+    for (let round = 0; round < 40; round++) {
+      location.hash = away;
+      await until(() => title() === "");
+      press();
+      await until(() => title() !== "");
+      for (let turns = round % 20; turns > 0; turns--) await turn();
+      press();
+      await pause(100);
+      titles.push(title());
+    }
+    return titles;
+  });
+  expect(new Set(led)).toEqual(new Set(["Which size?"]));
+});
+
 test("inbox_next_menu: the menu of the Mac has it too", async ({ ws }) => {
   const { page } = ws;
   const { session } = await talkAway(ws);

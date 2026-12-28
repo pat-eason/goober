@@ -192,6 +192,9 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
   const sizes = useSizes(dialog);
   useTerminals();
   const title = run && titleOfRun(run);
+  /** Which conversation it is, and with whom where the heading doesn't say it. */
+  const conversation =
+    run && isNote ? LOOK.goesTo(who, title) : title && LOOK.titled(title);
   return (
     <dialog
       ref={dialog}
@@ -213,8 +216,8 @@ function LastLook({ what: wanted, then, time, ...where }: Asking) {
           }}
         />
       ) : (
-        title !== undefined && (
-          <p className="send-title">{LOOK.titled(title)}</p>
+        conversation !== undefined && (
+          <p className="send-title">{conversation}</p>
         )
       )}
       <p className="soft">{isNote ? LOOK.leadNote : LOOK.lead}</p>

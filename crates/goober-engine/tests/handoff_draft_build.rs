@@ -209,7 +209,7 @@ const KINDS: [(&str, bool); 9] = [
     ("handoff", true),
     ("merge", true),
     ("recap", true),
-    ("review", false),
+    ("review", true),
     ("system", true),
 ];
 
