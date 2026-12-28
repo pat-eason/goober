@@ -510,7 +510,7 @@ fn an_ended_run_that_was_never_used_begins() {
 }
 
 /// The report of a turn's beginning can get lost, and its end says as well that
-/// something was said.
+/// something was said. So does a question that nobody has answered.
 #[test]
 fn a_turn_whose_beginning_nobody_heard() {
     let mut yard = Yard::new();
@@ -521,6 +521,11 @@ fn a_turn_whose_beginning_nobody_heard() {
             "done",
         ),
         ("StopFailure", json!({}), "errored"),
+        (
+            "PermissionRequest",
+            json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            "needs_you",
+        ),
     ] {
         let (run, mut tool) = yard.start(json!({}));
         yard.until(&run, "idle");
