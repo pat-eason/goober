@@ -72,6 +72,8 @@ export interface BarProps {
   choice: ToolChoice;
   /** The user is in the field. `done` says what they have written. */
   writing: { isEmpty: boolean; done: () => void } | undefined;
+  /** Another text is about to come, and this is what there is to say meanwhile. */
+  waits: string | undefined;
   /** All of the text was on the screen, or was confirmed before. */
   isRead: boolean;
   doing: Doing;
@@ -134,6 +136,12 @@ function Inside(props: BarProps) {
   const { running } = state.shown ?? {};
   if (stage.is === "ready" && running)
     return <AlreadyRunning run={running.run} here={props.session.id} />;
+  if (props.waits !== undefined)
+    return (
+      <Says title={BAR.waits}>
+        <p>{props.waits}</p>
+      </Says>
+    );
   return <ToStart {...props} />;
 }
 

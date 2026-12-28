@@ -44,12 +44,16 @@ export async function holdBack(
     [CHANNEL.invoke, methods as string[]] as const,
   );
   type Held = { held: { waiting: unknown[]; letThrough: () => void } };
+  const waiting = () =>
+    app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
   return {
     /** Resolves once the engine has done so many of them. */
     async isHeld(count = 1): Promise<void> {
-      const waiting = () =>
-        app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
       await expect.poll(waiting).toBe(count);
+    },
+    /** The same for what a page asks for again whenever it hears of something. */
+    async isAsked(): Promise<void> {
+      await expect.poll(waiting).toBeGreaterThan(0);
     },
     letThrough: () =>
       app.evaluate(() => (globalThis as unknown as Held).held.letThrough()),

@@ -23,7 +23,7 @@ const all = new Map<string, Handoff>();
 /** Pages with a handoff on them, by session. */
 const seen = new Map<string, number>();
 
-const isSeen = (session: string): boolean =>
+export const isSeen = (session: string): boolean =>
   (seen.get(session) ?? 0) > 0 && document.visibilityState === "visible";
 
 export function handoffOf(session: string): Handoff {
@@ -110,6 +110,10 @@ function checkAgain(): void {
   for (const [session, check] of checks) if (isSeen(session)) check.changed();
 }
 
+/** Where it was said. */
+const sessionIn = (data: unknown): string | undefined =>
+  (data as { session_id?: string } | null)?.session_id;
+
 listen((message) => {
   if (message.push === "subscribed") {
     for (const handoff of all.values()) handoff.connected();
@@ -117,12 +121,12 @@ listen((message) => {
     return;
   }
   if (message.push !== "event") return;
-  const { kind, entity_id: id } = message;
+  const { kind, entity_id: id, data } = message;
   if (GONE.test(kind)) {
     reads.forgetAll();
     for (const handoff of all.values()) handoff.forget(id);
   }
-  if (kind === "message.purged") briefs.forgetMessage(id);
+  if (kind === "message.purged") briefs.forgetMessage(id, sessionIn(data));
   if (kind === "session.purged") {
     briefs.forget(id);
     all.delete(id);

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { type Brief, Briefs, isWritten } from "./briefs.ts";
+import { type Brief, Briefs, doneWriting, isWritten } from "./briefs.ts";
 import { Shelves } from "./for-tests.ts";
 
 const said = (text: string, message = "m"): Brief => ({
@@ -81,4 +81,22 @@ test("only what the user has typed is something to lose", () => {
   expect(isWritten({ brief: said("Build it."), writing: "Build" })).toBe(true);
   expect(isWritten({ writing: "x" })).toBe(true);
   expect(isWritten({ brief: { text: "Mine", isChanged: true } })).toBe(true);
+});
+
+test("done with the field: what is there then", () => {
+  const brief = said("Build it.");
+  expect(doneWriting({ brief })).toEqual({ writing: undefined });
+  expect(doneWriting({ brief, writing: "Build it." })).toEqual({
+    writing: undefined,
+  });
+  // Where it came from stays with it.
+  expect(doneWriting({ brief, writing: "Build it now." })).toMatchObject({
+    brief: { ...brief, text: "Build it now.", isChanged: true },
+    isEmpty: undefined,
+  });
+  expect(doneWriting({ brief, writing: " \n" })).toEqual({
+    brief: undefined,
+    writing: undefined,
+    isEmpty: true,
+  });
 });

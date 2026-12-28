@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../shell/icons.tsx";
-import { announce, dismiss, keepFocus, useMessages } from "./messages.ts";
+import {
+  announce,
+  dismiss,
+  keepFocus,
+  type MessageLink,
+  useMessages,
+} from "./messages.ts";
 import { Button, ButtonLink, useAction } from "./parts.tsx";
 
 /** Long enough to read, and what it offers can also be done elsewhere. */
@@ -38,7 +44,7 @@ function Toast({
 }: {
   text: string;
   undo: (() => Promise<unknown>) | undefined;
-  link: { label: string; href: string } | undefined;
+  link: MessageLink | undefined;
 }) {
   const [held, setHeld] = useState(false);
   const { busy, problem, run } = useAction();
@@ -75,7 +81,13 @@ function Toast({
         </Button>
       )}
       {link && (
-        <ButtonLink href={link.href} onClick={dismiss}>
+        <ButtonLink
+          href={link.href}
+          onClick={() => {
+            link.go?.();
+            dismiss();
+          }}
+        >
           {link.label}
         </ButtonLink>
       )}

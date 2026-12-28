@@ -55,10 +55,16 @@ const threadOf = ({ thread }: Line) =>
 
 // What was not sent yet ----------------------------------------------------------
 
-const page = crypto.randomUUID();
+export const page = crypto.randomUUID();
 const lockOf = (page: string) => `goober.page/${page}`;
 // Held for as long as this page is there, however it ends.
 void navigator.locks.request(lockOf(page), () => new Promise(() => {}));
+
+/** Whether a page that has begun something can still end it. */
+export async function isPageThere(page: string): Promise<boolean> {
+  const { held = [] } = await navigator.locks.query();
+  return held.some(({ name }) => name === lockOf(page));
+}
 
 export const outbox = new Outbox(page, localStorage, {
   send: ({ session, thread }, text, client) =>
@@ -77,10 +83,7 @@ export const outbox = new Outbox(page, localStorage, {
     return [...messages, ...waiting];
   },
   codeOf,
-  async isThere(page) {
-    const { held = [] } = await navigator.locks.query();
-    return held.some(({ name }) => name === lockOf(page));
-  },
+  isThere: isPageThere,
   sent: (line, answer) => put(line, answer),
 });
 window.addEventListener("storage", ({ key }) => outbox.changed(key));
