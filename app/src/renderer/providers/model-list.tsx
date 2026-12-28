@@ -1,14 +1,15 @@
 // Which model an agent answers with: one that is listed, or any other one by its
 // id. offer.ts has what there is, and this draws it.
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Answer } from "../nav/data/answer.ts";
-import { placeOf } from "../nav/places.ts";
+import { here, placeOf } from "../nav/places.ts";
 import { showDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
   About,
   Button,
+  ButtonLink,
   Choice,
   Problem,
   TextField,
@@ -117,6 +118,8 @@ export function ModelList({
           chosen={chosen}
           choose={choose}
           back={back}
+          again={there?.again}
+          isLooking={there?.isLooking}
           problem={
             !chosen.other && chosen.provider === group.provider
               ? refused
@@ -217,11 +220,13 @@ function WayTo({
 
 /** Those of one place, with who pays for them. */
 function Models({
-  group: { provider, name, source, pays, models, first, closed },
+  group: { provider, name, source, pays, models, first, closed, unlisted },
   radio,
   chosen,
   choose,
   back,
+  again,
+  isLooking,
   problem,
 }: {
   group: Group;
@@ -229,12 +234,32 @@ function Models({
   chosen: Chosen;
   choose: (chosen: Chosen) => void;
   back: readonly string[];
+  /** Asks for a list once more that isn't there. */
+  again: (() => void) | undefined;
+  isLooking: boolean | undefined;
   problem: string | undefined;
 }) {
   const [isLong, setLong] = useState(false);
   const rows = isLong ? models : first;
+  const set = useRef<HTMLFieldSetElement>(null);
+  // The button goes away when the list comes, and the keyboard goes to the list.
+  const hasLooked = useRef(false);
+  const look = () => {
+    hasLooked.current = true;
+    again?.();
+  };
+  const isMissing = unlisted !== undefined;
+  useEffect(() => {
+    if (isMissing || !hasLooked.current) return;
+    hasLooked.current = false;
+    if (document.activeElement !== document.body) return;
+    const row = (which: string) =>
+      set.current?.querySelector<HTMLElement>(`input${which}`);
+    (row(":checked") ?? row(""))?.focus();
+  }, [isMissing]);
   return (
     <fieldset
+      ref={set}
       className="plain model-group"
       data-provider={provider}
       data-closed={closed !== undefined || undefined}
@@ -249,6 +274,22 @@ function Models({
         <p className="note">
           {closed} <WayTo provider={provider} back={back} />
         </p>
+      )}
+      {unlisted && (
+        <div className="model-unlisted">
+          <p className="note" role="status">
+            {unlisted.text}
+          </p>
+          {unlisted.needsLimits ? (
+            <ButtonLink href={placeOf.firstLimits(here())}>
+              Choose limits
+            </ButtonLink>
+          ) : (
+            <Button busy={isLooking} onClick={look}>
+              Look again
+            </Button>
+          )}
+        </div>
       )}
       {rows.map((model, at) => (
         <label className="model-row" key={model.id}>

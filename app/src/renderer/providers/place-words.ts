@@ -75,10 +75,14 @@ export const paysWords = (facts: Facts): Record<PlaceId, string> => ({
 });
 
 /**
- * Beside the limits of that plan, before the first reply. Goober can't know any
- * earlier whether the user has turned that on.
+ * What can cost money on a plan. It stands beside the limits, before the first
+ * reply: Goober can't know any earlier whether the user has turned that on. The
+ * one tells while it answers, and the other never does.
  */
-export const USAGE_CREDITS = `If usage credits are on for your ${PLAN_NAMES.claude_plan} account, replies can cost money once the plan is used up. Goober sees that only once it has begun. Then it stops and asks you.`;
+export const USAGE_CREDITS: Readonly<Record<PlanId, string>> = {
+  claude_plan: `If usage credits are on for your ${PLAN_NAMES.claude_plan} account, replies can cost money once the plan is used up. Goober sees that only when the first of these replies has begun. That one runs to its end, and then Goober asks you.`,
+  chatgpt: `If your ${PLAN_NAMES.chatgpt} account has credits, ${COMPANIES.openai} can use them once the plan is used up. Goober can't see that. These two limits are what stops it.`,
+};
 
 /**
  * Of replies that are paid with usage credits. The amount isn't told, so a limit in
@@ -113,6 +117,8 @@ const count = (models: number) =>
 /** What was found. What the button says already is not said here as well. */
 export interface Found {
   text: string;
+  /** What is not as it should be with one that is there. It has its own line. */
+  but?: string;
   /** It asks for nothing, so it is no louder than what is around it. */
   isSoft?: true;
 }
@@ -120,6 +126,15 @@ export interface Found {
 /** "used up until 3:40 PM". No time is said that didn't come with it. */
 export const usedUpWords = (at: number | null, now = Date.now()): string =>
   at !== null && at > now ? `used up ${untilAt(at, now)}` : "used up for now";
+
+/**
+ * In a sentence of its own. ChatGPT refuses one kind of request at a time and not
+ * all of them, and says no time.
+ */
+export const isUsedUpWords = (plan: PlanId, at: number | null): string =>
+  plan === "chatgpt"
+    ? `${PLAN_NAMES.chatgpt} says that there's no usage left for this right now.`
+    : `${upper(yourPlan(plan))} is ${usedUpWords(at)}.`;
 
 /** The same for a plan that may have something left. */
 const usedUp = (used: PlanUsedUp | null): string | undefined =>
@@ -134,10 +149,12 @@ function claudeWords(fact: Facts["claude_plan"]): Found | undefined {
     const kind = KINDS[plan ?? ""];
     const over = usedUp(used_up);
     const signedIn = `${TOOL} is signed in with your ${kind ? `${kind} ` : ""}plan`;
-    if (over === undefined) return { text: `${signedIn}.` };
+    const text = `${signedIn}.`;
+    if (over === undefined) return { text };
     const pays = used_up?.credits === "allowed";
     return {
-      text: `${signedIn}. It is ${over}.${pays ? " Sessions in which you said yes use your usage credits." : ""}`,
+      text,
+      but: `It is ${over}.${pays ? " Sessions in which you said yes use your usage credits." : ""}`,
     };
   }
   switch (fact.why) {
@@ -223,6 +240,32 @@ export function countsWords({ claude_plan }: Facts, plan: PlanId): string {
       ? usedUp(claude_plan.used_up)
       : undefined;
   return over === undefined ? COUNTS : `It is ${over}.`;
+}
+
+/** In place of the models of a plan whose list isn't there. */
+export interface Unlisted {
+  text: string;
+  /** It comes with the limits, and until then it helps nobody to ask again. */
+  needsLimits?: true;
+}
+
+const BY_ID = "You can enter a model by its id below.";
+
+/** `code` is what the engine says about why. */
+export function unlistedWords(code: string | undefined): Unlisted {
+  switch (code) {
+    case "plan_limits_not_set":
+      return {
+        text: "The list of its models comes once your limits for plans are chosen.",
+        needsLimits: true,
+      };
+    case "chatgpt_unreachable":
+      return {
+        text: `Goober couldn't reach ${PLAN_NAMES.chatgpt}, so the list of its models isn't here. ${BY_ID}`,
+      };
+    default:
+      return { text: `The list of its models isn't here yet. ${BY_ID}` };
+  }
 }
 
 /** Why agents with this plan can't answer. The engine looks again by itself. */

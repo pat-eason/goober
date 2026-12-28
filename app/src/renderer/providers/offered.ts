@@ -4,22 +4,37 @@
 
 import { useEffect } from "react";
 import { create } from "zustand";
+import { hasCode } from "../nav/data/problems.ts";
 import type { PlanId } from "../settings/providers.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
 import { useClaudePlanFound } from "./claude-plan.ts";
 
-const useChatGpt = create<{ hasModels?: boolean }>()(() => ({}));
+const useChatGpt = create<{ isKnown?: boolean }>()(() => ({}));
 /** Another engine can be there once the connection is back. */
 let isAsked = false;
 
-/** The engine lists models for each company and plan that it can ask. */
+/** A refusal is there long before that. */
+const AT_ONCE = 1_000;
+
+/**
+ * The engine lists models for each company and plan that it can ask. Before the
+ * sign-in with ChatGPT that list is empty, and only a refusal says that there is
+ * no such plan. An engine that takes its time gets the list from OpenAI, and no
+ * screen waits for that.
+ */
 async function askForModels(): Promise<void> {
   if (isAsked) return;
   isAsked = true;
-  const { models } = await call("models.list", { provider: "chatgpt" }).catch(
-    () => ({ models: [] }),
+  const timer = setTimeout(() => {
+    if (useChatGpt.getState().isKnown === undefined)
+      useChatGpt.setState({ isKnown: true });
+  }, AT_ONCE);
+  const isKnown = await call("models.list", { provider: "chatgpt" }).then(
+    () => true,
+    (error) => !hasCode(error, "provider_unknown"),
   );
-  useChatGpt.setState({ hasModels: models.length > 0 });
+  clearTimeout(timer);
+  useChatGpt.setState({ isKnown });
 }
 
 /**
@@ -34,6 +49,6 @@ export function useOffered(): Readonly<Record<PlanId, boolean | undefined>> {
   }, [isConnected]);
   return {
     claude_plan: useClaudePlanFound() !== "absent",
-    chatgpt: useChatGpt().hasModels,
+    chatgpt: useChatGpt().isKnown,
   };
 }

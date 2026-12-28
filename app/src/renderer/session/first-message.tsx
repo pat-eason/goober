@@ -120,7 +120,7 @@ export function FirstMessage({
           hint={hint}
           participants={all}
           lead={lead}
-          after={<UsingPlans participants={all} isBegun={false} />}
+          after={<UsingPlans participants={all} />}
           send={send}
           busy={false}
           action={{

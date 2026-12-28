@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { Button } from "../settings/parts/parts.tsx";
 import { isPlan } from "../settings/providers.ts";
-import { Icon } from "../shell/icons.tsx";
+import { Icon, StoppedIcon } from "../shell/icons.tsx";
 import { MakerLink } from "./maker-link.tsx";
 import { SWITCHES } from "./place-facts.ts";
 import {
@@ -144,10 +144,20 @@ function PlaceRow({
         <p className="note">{pays}</p>
         {/* It is there before it says something, so that it is heard. */}
         {!isSaid && (
-          <p className="place-found" data-soft={found?.isSoft} role="status">
-            {found && is === "ready" && <Tick />}
-            {found && <span>{found.text}</span>}
-          </p>
+          <div role="status">
+            {found && (
+              <p className="place-found" data-soft={found.isSoft}>
+                {is === "ready" && <Tick />}
+                <span>{found.text}</span>
+              </p>
+            )}
+            {found?.but !== undefined && (
+              <p className="place-found" data-but="">
+                <StoppedIcon />
+                <span>{found.but}</span>
+              </p>
+            )}
+          </div>
         )}
       </div>
       {(first || more) && (

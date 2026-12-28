@@ -8,8 +8,10 @@ import { useLimits } from "../nav/data/workspace.ts";
 import { useFacts } from "../providers/place-facts.ts";
 import { COUNTS_AS, inFull } from "../settings/limit-units.ts";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
+import { COMPANIES } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
+import { PLAN_NAMES } from "../tools/names.ts";
 import type { Conversation } from "./data/conversation.ts";
 import { useAmount, useToday } from "./data/talk.ts";
 import {
@@ -43,11 +45,19 @@ export function Amount({
   );
 }
 
+const PLAN_OR_CREDITS = `${COMPANIES.openai} takes this from your ${PLAN_NAMES.chatgpt} plan or your credits and doesn't say which`;
+
+/** A plan is there for it, and has paid for nothing when nothing came. */
+export const isForPlan = ({ basis }: Cost): boolean =>
+  basis === "plan" || basis === "plan_or_credits";
+
 /** Of one reply. */
 export function ReplyCost({ cost }: { cost: Cost }) {
   const { micro_usd, basis } = cost;
   if (basis === "plan")
     return <span title="Your plan pays for this reply">On your plan</span>;
+  if (basis === "plan_or_credits")
+    return <span title={PLAN_OR_CREDITS}>Plan or credits</span>;
   if (micro_usd === null)
     // It has no price, or a plan may not have paid. Only the engine knows which.
     return (

@@ -7,6 +7,7 @@ import { explainCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { explainLiteLlm } from "../providers/data.ts";
+import { isUsedUpWords } from "../providers/place-words.ts";
 import { Button, ButtonLink } from "../settings/parts/parts.tsx";
 import { LITELLM } from "../settings/providers.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
@@ -27,16 +28,18 @@ const BUSY: Partial<Record<string, string>> = {
 };
 
 /**
- * `name` is who was writing. `some` is whether there is any of it. `proxied` is
- * for one whose model comes from the user's own LiteLLM.
+ * `name` is who was writing, and `provider` where their model comes from. `some` is
+ * whether there is any of it.
  */
 function wordsFor(
   { end, short_reason }: Message,
   name: string,
   some: boolean,
-  proxied: boolean,
+  provider: string | undefined,
 ): Words | undefined {
   const { code, status } = end ?? {};
+  const proxied = provider === LITELLM;
+  const what = some ? "The reply broke off." : `${name} could not answer.`;
   switch (code) {
     case undefined:
       return undefined;
@@ -81,11 +84,13 @@ function wordsFor(
     case "plan_used_up":
       // The question above the field says when there is more, and tries again.
       return {
-        text: `${some ? "The reply broke off" : `${name} could not answer`}, because your plan is used up for now.`,
+        text:
+          provider === "chatgpt"
+            ? `${what} ${isUsedUpWords(provider, null)}`
+            : `${some ? "The reply broke off" : `${name} could not answer`}, because your plan is used up for now.`,
         ways: ["again"],
       };
   }
-  const what = some ? "The reply broke off." : `${name} could not answer.`;
   const number = status === null || status === undefined ? "" : ` (${status})`;
   // With a time, it says when instead of "in a while".
   const when = end?.retry_at !== null && BUSY[code];
@@ -148,7 +153,7 @@ export function EndNote({
 }) {
   const agent = useOne("agents", message.agent_id ?? "");
   const proxied = agent?.provider === LITELLM;
-  const words = wordsFor(message, name, some, proxied);
+  const words = wordsFor(message, name, some, agent?.provider);
   const way = usePlanWay(
     message.end?.code,
     agent && { id: agent.id, name, provider: agent.provider },

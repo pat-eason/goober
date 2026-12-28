@@ -35,4 +35,9 @@ export type OpenInEditor = {
    * A file in it, from its top on. The whole folder without it.
    */
   path?: string;
+  /**
+   * The user has read that this editor can run what is set up in this folder, and
+   * wants it. It holds for this editor and workspace until the engine ends.
+   */
+  may_run?: boolean;
 };

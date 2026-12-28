@@ -166,7 +166,7 @@ p.waiting-line {
 /* One below the other they can be compared, so each is as wide. The project is
    what tells two lines apart that say the same. */
 .waiting-line .waiting-project {
-  flex: 0 0 42%;
+  flex: 0 0 55%;
   color: var(--color-ink);
 }
 

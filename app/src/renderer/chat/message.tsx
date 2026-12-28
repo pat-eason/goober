@@ -12,7 +12,7 @@ import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { Icon, Logo } from "../shell/icons.tsx";
 import { BranchIcon } from "../threads/names.tsx";
-import { ReplyCost } from "./cost.tsx";
+import { isForPlan, ReplyCost } from "./cost.tsx";
 import type { Conversation, Line, View } from "./data/conversation.ts";
 import type { Unsent } from "./data/outbox.ts";
 import {
@@ -134,8 +134,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           ) : (
             <Thinking since={message.created_at} waits={waits} />
           ))}
-        {/* A plan has paid for nothing when nothing came. */}
-        {message.cost && (some || message.cost.basis !== "plan") && (
+        {message.cost && (some || !isForPlan(message.cost)) && (
           <span className="note message-cost">
             <ReplyCost cost={message.cost} />
           </span>

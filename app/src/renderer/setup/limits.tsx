@@ -47,7 +47,13 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
+import {
+  isPlan,
+  LITELLM,
+  PLANS,
+  type PlanId,
+  providerName,
+} from "../settings/providers.ts";
 import { WhereInSteps } from "./go-on.tsx";
 
 /** What is in one of the cards. */
@@ -227,12 +233,15 @@ function Choose({
                     wrong={tried && limit === undefined}
                   />
                 ))}
-              {unit === "requests" && (
-                <p className="note">
-                  {COUNTS_AS}
-                  {way.onClaude && ` ${USAGE_CREDITS}`}
-                </p>
-              )}
+              {unit === "requests" &&
+                [
+                  COUNTS_AS,
+                  ...way.plans.map((plan) => USAGE_CREDITS[plan]),
+                ].map((text) => (
+                  <p className="note" key={text}>
+                    {text}
+                  </p>
+                ))}
             </div>
           ))}
           <p className="soft" role="status">
@@ -264,8 +273,8 @@ interface Way {
   paid: string | undefined;
   /** The providers of those who would answer. */
   asked: readonly string[];
-  /** One of them answers on that plan, or the user has chosen it. */
-  onClaude: boolean;
+  /** On which they answer, or else those that the user has chosen. */
+  plans: readonly PlanId[];
   /** What the user wrote, and the project that it goes to. */
   waiting?: { to: string; text: string } | undefined;
   /** On the button, when a press of it starts a session as well. */
@@ -326,10 +335,9 @@ function useWay(from: readonly string[]): Way {
   const about = (asked: readonly string[]) => ({
     paid,
     asked,
-    onClaude:
-      asked.length > 0
-        ? asked.includes("claude_plan")
-        : facts.claude_plan.chosen,
+    plans: PLANS.filter((plan) =>
+      asked.length > 0 ? asked.includes(plan) : facts[plan].chosen,
+    ),
   });
 
   if (its && !session) {

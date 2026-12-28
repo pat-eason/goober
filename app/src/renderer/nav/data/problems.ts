@@ -505,8 +505,8 @@ const SENTENCES: Record<string, string> = {
   plan_ask_to_continue:
     "This takes more requests than the number you want to be asked about, so nothing was sent.",
   plan_used_up:
-    // Also when something was written before that.
-    "Your plan is used up for now. Try again once it has usage again.",
+    // Also when something was written before that, and for a plan of either kind.
+    "Your plan has no usage left for this right now. Try again later.",
   paid_by_plan: "Your plan pays for this model, so it has no price.",
 
   // The program that answers for a Claude plan, and how it is signed in.

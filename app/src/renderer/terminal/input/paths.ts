@@ -16,6 +16,8 @@ export interface PrintedPath {
 
 /** As long as the engine takes it. */
 const MAX_PATH = 1_024;
+/** What can stand around one, such as its brackets and its line. */
+const ROOM = 64;
 /** A text with more than this is no list of files that somebody points at. */
 const MOST = 64;
 
@@ -32,6 +34,8 @@ export function findPaths(text: string): PrintedPath[] {
   const found: PrintedPath[] = [];
   for (const { 0: word, index } of text.matchAll(WORD)) {
     if (found.length === MOST) break;
+    // A program can print anything, and to look at a long word takes much longer.
+    if (word.length > MAX_PATH + ROOM) continue;
     const before = BEFORE.exec(word)?.[0].length ?? 0;
     const groups = PLACE.exec(word.slice(before))?.groups;
     const { path = "", place = "", a, b, c } = groups ?? {};

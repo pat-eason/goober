@@ -171,7 +171,7 @@ export function Start({
         }}
         // What else is missing is said above the field.
         nobody={project && all.length > 0 ? NOBODY : ""}
-        after={<UsingPlans participants={participants} isBegun={false} />}
+        after={<UsingPlans participants={participants} />}
         before={
           <>
             <Heading className="home-greeting" id={heading}>

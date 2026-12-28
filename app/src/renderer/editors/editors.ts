@@ -55,11 +55,29 @@ export function whyNot(error: unknown, { name }: EditorInfo): string {
   return explain(error);
 }
 
-/** A file of this folder of a project, or all of it without a `path`. */
+interface Wanted {
+  editor: EditorInfo;
+  folder: string;
+  path: string | undefined;
+}
+
+const useWanted = create<{ wanted?: Wanted | undefined }>()(() => ({}));
+
+/** What waits for the user to say that the editor may run what is in there. */
+export const useQuestion = (): Wanted | undefined =>
+  useWanted(({ wanted }) => wanted);
+/** With a yes or without. */
+export const answered = (): void => useWanted.setState({ wanted: undefined });
+
+/**
+ * A file of this folder of a project, or all of it without a `path`. `mayRun` is
+ * the user's answer to what question.tsx says.
+ */
 export async function openInEditor(
   editor: EditorInfo,
   folder: string,
   path?: string,
+  mayRun = false,
 ): Promise<void> {
   const of = path === undefined ? {} : { path };
   try {
@@ -67,8 +85,13 @@ export async function openInEditor(
       editor: editor.id,
       workspace_id: folder,
       ...of,
+      ...(mayRun && { may_run: true }),
     });
   } catch (error) {
+    if (hasCode(error, "editor_may_run")) {
+      useWanted.setState({ wanted: { editor, folder, path } });
+      return;
+    }
     if (hasCode(error, "editor_not_found")) {
       asked = 0;
       look();

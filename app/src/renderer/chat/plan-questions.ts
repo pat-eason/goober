@@ -3,12 +3,12 @@
 // what is sent to it.
 
 import type { PlanTrouble, Question } from "@goober/protocol";
-import { useEffect, useState } from "react";
 import { explainCode } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { useIsOnlyPlace, usePlanIsBack } from "../providers/place-facts.ts";
 import {
   creditsCost,
+  isUsedUpWords,
   upper,
   usedUpWords,
   WAY_WORDS,
@@ -24,6 +24,7 @@ import {
 import { addressOf } from "../shell/routes.ts";
 import { nameOf, PLAN_TOOLS } from "../tools/names.ts";
 import { counted } from "../workspaces/words.ts";
+import { LONGEST_YES, useIsOver } from "./plan-use.ts";
 
 /** Somewhere in the app, or the page of whoever makes the tool. */
 export type WayOut = { href: string; label: string } | { maker: MakerWay };
@@ -167,20 +168,6 @@ export const isAboutPlan = ({ code, plan }: Question): boolean =>
 
 const requests = (count: number) => counted(count, "request", "requests");
 
-/** Whether a time has come. It looks again at that time. */
-function useIsOver(at: number | null): boolean {
-  const [now, setNow] = useState(Date.now);
-  const left = at === null ? 0 : at - now;
-  useEffect(() => {
-    if (left <= 0) return;
-    // A plan can take days, and a timer that is too long ends at once.
-    const wait = Math.min(left, 3_600_000);
-    const timer = setTimeout(() => setNow(Date.now()), wait);
-    return () => clearTimeout(timer);
-  }, [left]);
-  return at !== null && left <= 0;
-}
-
 /** What has changed since then, as far as the app can see it. */
 export interface Since {
   /** The plan can be used again, for one of those that are seen before. */
@@ -243,7 +230,7 @@ export function usePlanWay(
  */
 function yesHolds(resetsAt: number | null, now = Date.now()): string {
   const left = resetsAt === null ? 0 : resetsAt - now;
-  return left > 0 && left <= 24 * 3_600_000
+  return left > 0 && left <= LONGEST_YES
     ? "until then"
     : "for 24 hours at most";
 }
@@ -268,6 +255,10 @@ export function askAboutPlan(
   const limit = plan?.limit ?? null;
   const used = plan?.used ?? 0;
   const resetsAt = plan?.resets_at ?? null;
+  const isUsedUp =
+    held && isPlan(held.provider)
+      ? isUsedUpWords(held.provider, resetsAt)
+      : `${upper(whose)} is ${usedUpWords(resetsAt)}.`;
   switch (code) {
     case "plan_ask_to_continue":
       return {
@@ -290,7 +281,7 @@ export function askAboutPlan(
           yes: again,
         };
       return {
-        title: `${upper(whose)} is ${usedUpWords(resetsAt)}.`,
+        title: isUsedUp,
         text: isOnly
           ? "You can wait, or add another way to get models."
           : `You can wait, or give ${name} another model.`,
@@ -301,7 +292,7 @@ export function askAboutPlan(
     case "plan_usage_credits":
       return {
         title: "Continue with usage credits? They cost money.",
-        text: `${upper(whose)} is ${usedUpWords(resetsAt)}. A yes is for this session only, ${yesHolds(resetsAt)}. ${creditsCost(true)}`,
+        text: `${isUsedUp} A yes is for this session only, ${yesHolds(resetsAt)}. ${creditsCost(true)}`,
         yes: "Use credits",
         ...(other && { other }),
       };
