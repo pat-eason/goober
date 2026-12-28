@@ -41,7 +41,7 @@ use crate::spawn::{self, Child, Environment, SpawnError, Stream};
 const INHERITED: [&str; 3] = ["TMPDIR", "LANG", "LC_ALL"];
 
 /// The same for everybody.
-const FIXED: [(&str, &str); 7] = [
+const FIXED: [(&str, &str); 8] = [
     ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
     // `@` with a path in it would read that file without asking.
     ("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1"),
@@ -52,6 +52,9 @@ const FIXED: [(&str, &str); 7] = [
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
     ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
+    // It would make requests of its own for a summary, which nobody has counted, and
+    // the agent would then answer something else than what Goober has told it.
+    ("DISABLE_AUTO_COMPACT", "1"),
 ];
 
 /// How much of a short answer is read.

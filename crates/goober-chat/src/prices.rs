@@ -42,7 +42,7 @@ impl Rates {
             ProviderId::Anthropic => input.times(2, 1),
             ProviderId::OpenAi => input.times(5, 4),
             // A plan has no prices, so nobody enters one.
-            ProviderId::Fireworks | ProviderId::ClaudePlan => input,
+            ProviderId::Fireworks | ProviderId::ClaudePlan | ProviderId::ChatGpt => input,
             // Any company can be behind it, so the dearest of them all.
             ProviderId::LiteLlm => input.times(2, 1),
         };
@@ -51,6 +51,23 @@ impl Rates {
             cache_read: cache_read.unwrap_or(input),
             cache_write: cache_write.unwrap_or(write),
             output,
+        }
+    }
+
+    /// The same for a model of Anthropic's behind a proxy that was told up to where
+    /// to cache. What [`entered`](Self::entered) filled in is for the case that
+    /// nobody knows the company. Anthropic takes a quarter more than for the input
+    /// for writing to the cache for five minutes, and at most a tenth for reading.
+    /// What the user has entered stays.
+    fn with_marks(self) -> Self {
+        let filled_in = Self::entered(ProviderId::LiteLlm, self.input, self.output, None, None);
+        if self != filled_in {
+            return self;
+        }
+        Self {
+            cache_read: self.input.times(1, 10),
+            cache_write: self.input.times(5, 4),
+            ..self
         }
     }
 
@@ -67,6 +84,14 @@ pub struct Price {
 }
 
 impl Price {
+    /// See [`Rates::with_marks`].
+    pub(crate) fn with_marks(self) -> Self {
+        Self {
+            rates: self.rates.with_marks(),
+            long: self.long.map(|(over, rates)| (over, rates.with_marks())),
+        }
+    }
+
     /// What it costs at most to read a prompt that is in nobody's cache.
     pub fn reading(&self, provider: ProviderId, tokens: u64) -> MicroUsd {
         self.reserve(provider, tokens, 0)
@@ -92,7 +117,8 @@ impl Price {
                 ProviderId::OpenAi
                 | ProviderId::Fireworks
                 | ProviderId::LiteLlm
-                | ProviderId::ClaudePlan => FULL_PERCENT,
+                | ProviderId::ClaudePlan
+                | ProviderId::ChatGpt => FULL_PERCENT,
             };
             cost(&parts, percent)
         };
@@ -337,7 +363,9 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // What a proxy calls its models says nothing about a price.
                 ProviderId::LiteLlm => panic!("{id} can have no price of ours"),
-                ProviderId::ClaudePlan => panic!("{id} is paid for by the month"),
+                ProviderId::ClaudePlan | ProviderId::ChatGpt => {
+                    panic!("{id} is paid for by the month")
+                }
             };
             assert!(row.source.starts_with(official), "{id}: {}", row.source);
             let date = row.as_of.as_bytes();
@@ -384,7 +412,7 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // It can be any model at all.
                 ProviderId::LiteLlm => panic!("nobody knows"),
-                ProviderId::ClaudePlan => panic!("no tools go to it"),
+                ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
             };
             assert!(row.source.starts_with(official), "{}", row.source);
             assert_eq!(row.as_of.len(), 10, "{}", row.as_of);
@@ -436,6 +464,8 @@ mod tests {
             let known = Prices::built_in().model(row.provider, &row.id);
             assert_eq!(known, Model::default(), "{}", row.id);
         }
+        // Which ones OpenAI has for a plan it says itself, to somebody who is signed in.
+        assert_eq!(listed(ProviderId::ChatGpt).count(), 0);
         // Nothing with a price is a plan's, and the other way round.
         let table = table(TABLE).expect("the table can be read");
         let pays = |provider: ProviderId| provider.pays();

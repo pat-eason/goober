@@ -841,6 +841,9 @@ keep theirs, and `https`.
   A list is read up to 1 MiB and 1,000 names. Its words about an error are dropped.
   Reported tokens that the request can't have used are not believed, so one answer
   can't use up the limit of the day.
+- **What it says about a model decides one thing about a request:** whether it has marks
+  up to where Anthropic keeps the text. A mark is a constant. Nothing that the proxy says
+  gets into a request.
 - **A model without a price** costs an unknown amount and never nothing. While a
   limit is on it is not asked.
 
@@ -1078,8 +1081,11 @@ Chat agents can look at the files of their project with three tools: `list_files
 what is in a folder, `read_file` for the text of a file, and `search_files` for the lines
 that have a text in them. They can change nothing.
 
-This is built and not turned on yet. Until the app shows what an agent has read, no
-agent is given a tool, whatever a project says.
+Above each reply the app says how many files its agent has read, and shows which ones
+and which lines of them. In what was written after that in the same burst, by that agent
+or by another one, every link asks before it opens, also to a site that you have allowed,
+and a question of a plan takes a click and no number key. That is because somebody can
+have put something into a file for an agent to repeat.
 
 - **You decide, for each project.** A project says `not_told`, `on` or `off`. One that
   is older than this, or that was not made in the app, says `not_told`, and its agents
@@ -1633,6 +1639,13 @@ that it gave in the last 30 minutes and that was not used. So the app has to ask
 for the notice before every sign-in. Whether the page showed it, the engine
 cannot see.
 
+**Before an agent on the plan reads what was said without it.** Such an agent gets
+the whole conversation with the first message that it answers. So the page says the
+first of these two sentences once more beside the button that adds one to a
+conversation that has begun, moves one there to the plan, or uses the plan in place
+of a missing key. It asks nothing more than that click. Where nobody has said
+anything yet, and with agents that have a key, it isn't there.
+
 **The listener (the exception to I1).**
 
 - It is in `crates/goober-chatgpt-auth/src/listener.rs` and nowhere else.
@@ -1719,6 +1732,60 @@ What stays open:
   a late callback. Its code is useless without the verifier.
 - A program running as the user can do what the user can, as anywhere else.
 
+## Answers from the user's ChatGPT plan
+
+Chat agents can answer with the sign-in above. [CHATGPT.md](CHATGPT.md) has what
+OpenAI's pages say about it, and what is not confirmed.
+
+**Where the token goes.** Only `ChatGptTokens::access` gives it out, for one request at
+a time, and only the plan's route in `services/chat/providers.rs` asks for it. From there
+it goes into the header of a request to `https://api.openai.com/v1`, and nowhere else:
+not into the database, an event, an answer to the app, a log or an error. The address is
+a constant, the client follows no redirect and uses no proxy.
+`scripts/check-provider-calls.sh` fails when another file asks for the token, when there
+is another address, or when a request goes out without the till.
+
+**No other way to pay.** An agent on the plan never uses a key, also not the one for
+OpenAI. Nobody looks for one, and no other provider is asked when the plan is used up,
+switched off or closed. Only what the user does to an agent changes its provider.
+
+**Who paid is said as it is known.** OpenAI doesn't say whether the plan or credits have
+paid for a reply. So Goober says "plan or credits", and never that it was the plan. A
+request begins as unknown in the books, before it is sent. It becomes the plan's in one
+case: OpenAI turned it away with its code for "nothing left", and nothing that came
+before showed that the model had begun. What Goober does not understand counts as a sign
+that it had.
+
+**What holds it.** Goober can't ask before credits are used, because it can't see that
+they are. The two limits in requests hold these agents, over a restart as well, and no
+request goes out before the user has chosen them. The user reads before the sign-in that
+credits can be used.
+
+**When OpenAI is asked.** For a reply, for a draft or a test that the user starts, and for
+the list of models when the user opens it in the app. Each of these can renew the sign-in
+first, when its token is about to end, or after a 401. That is one more request, to
+OpenAI's sign-in server. Nothing else asks: no start of Goober, no new connection and no
+page that is only looked at. An old list of models is renewed in the background, and only
+when the user has opened it. The assistant and tools outside of Goober can't make Goober
+ask for the list, and an outside tool isn't told whether somebody is signed in.
+
+**What comes back is text.** No tools are offered, and an event that would call one
+ends the reply as one that isn't understood. A line, a reply, the list of models and
+each name in it have a longest size, and a model whose id has a hidden character is not
+in the list. What OpenAI writes about an error is in no message and no log: only its
+code, when that is plain.
+
+**When it ends.** Signing out ends a reply that is being written, and so does somebody
+else who signs in. After a 401 the token is renewed once, and the request is sent once
+more. When that is refused too, the sign-in is over and nothing goes on trying. What
+began in one sign-in never goes out with the token of the next, also when it is the same
+person: the reply ends, and the user is asked.
+
+What stays open:
+
+- Nothing of this was seen with a real account yet.
+- The engine takes the app's word that the user has opened the list of models.
+
 ## What leaves the Mac
 
 Goober has no server of its own and reports nothing about you to anybody. It sends:
@@ -1730,7 +1797,10 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
 - **To Anthropic, through the Claude Code that you have installed:** the same without
   files and plan documents, for an agent that
   [answers with your Claude plan](#answers-from-the-users-claude-plan).
-- **To OpenAI:** a sign-in, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
+- **To OpenAI, with your sign-in:** the same without files and plan documents, for an
+  agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
+  the question which models you have there, when you open that list. Before that the
+  sign-in itself, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
 - **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
   you have turned that on.
 
@@ -1768,7 +1838,9 @@ case at the end, and when the engine starts after a crash.
 **No file and no command by its name.** The program could take `@` with a path for a
 file to read, and `/` or `!` at the start of a line for a command. Anybody whose text an
 agent sees could write that. The program is told not to, and these signs are written
-differently in all that it gets.
+differently in all that it gets. It takes one message in each line, so every sign that a
+reader can take for the end of a line is written as an escape. Nobody can write
+something that becomes a message of its own.
 
 **Whose words are whose.** All messages come in one text, each with the tag of whoever
 wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
@@ -1793,6 +1865,13 @@ the plan is used up, and for a day at most. **No limit in dollars holds what cre
 cost**, because the program doesn't say how much that is. The limits in requests count
 every reply, whoever has paid for it. See
 [CLAUDE-PLAN.md](CLAUDE-PLAN.md#when-the-plan-is-used-up).
+
+**One request can go out unasked.** When an answer has reached the longest that it can
+be, the program asks its model to go on by itself, within milliseconds. Goober ends the
+program at that moment, which can be too late for that one request. So it counts one
+more for the limits, whether it went out or not, and that can be one more than a limit
+allows. For long conversations the program would also make requests for a summary. That
+is turned off.
 
 **What it prints is not trusted.** One line is one message, and nothing inside a text is
 read as one. Only an answer of the model is what the agent said, and it is complete only

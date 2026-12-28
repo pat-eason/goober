@@ -4,6 +4,7 @@
 import type { Decision, Session } from "@goober/protocol";
 import { marked, written } from "../identifiers/names.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
+import { AfterReading } from "../reading/ask.tsx";
 import { openMessage } from "../search/go.ts";
 import { useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
@@ -38,13 +39,31 @@ export function OpenDecisions({
 
 /** Leads to the message that asked, where it can be answered. */
 function Question({
-  of: { question, message_id: message, session_id: session, thread_id: thread },
+  of: {
+    question,
+    message_id: message,
+    session_id: session,
+    thread_id: thread,
+    after_reading,
+  },
 }: {
   of: Decision;
 }) {
   const { busy, problem, run } = useAction();
   const words = <bdi>{marked(written(question))}</bdi>;
-  if (session === null) return words;
+  const mark = after_reading && (
+    <span className="soft">
+      {" "}
+      <AfterReading />
+    </span>
+  );
+  if (session === null)
+    return (
+      <>
+        {words}
+        {mark}
+      </>
+    );
   return (
     <>
       <button
@@ -62,6 +81,7 @@ function Question({
       >
         {words}
       </button>
+      {mark}
       {problem !== undefined && ` ${problem}`}
     </>
   );

@@ -135,7 +135,8 @@ pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
     /// `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
     /// `documents_off`, `agent_changed` or the code of a provider's error for an
-    /// interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble).
+    /// interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble).
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -162,8 +163,10 @@ pub struct Cost {
     pub micro_usd: Option<u64>,
     /// `measured`; `estimated`, when the amount is the most it can have been;
     /// `unknown`, when the model has no price, or when it was for a plan and can have
-    /// been paid for in another way; or `plan`, when a monthly plan of the user's has
-    /// paid, so that there is no amount for one reply.
+    /// been paid for in another way; `plan`, when a monthly plan of the user's has paid,
+    /// so that there is no amount for one reply; or `plan_or_credits`, when it was one
+    /// of the two and the provider doesn't say which, as with a ChatGPT plan. Nothing
+    /// is missing then, so it is not among the `unpriced`.
     pub basis: String,
 }
 
@@ -305,8 +308,9 @@ pub struct Question {
     /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
     /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
-    /// code of the Keychain. Of those `plan_usage_credits` asks for permission too.
+    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble), a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble), or a code of the
+    /// Keychain. Of those `plan_usage_credits` asks for permission too.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
     /// more than expected, or `unpriced` when an earlier cost is not known.
@@ -428,7 +432,7 @@ pub struct SetPlanLimits {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ModelName {
-    /// `anthropic`, `openai`, `fireworks`, `litellm` or `claude_plan`.
+    /// `anthropic`, `openai`, `fireworks`, `litellm`, `claude_plan` or `chatgpt`.
     pub provider: String,
     pub model: String,
 }

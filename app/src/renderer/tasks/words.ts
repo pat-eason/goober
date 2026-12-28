@@ -133,7 +133,7 @@ export const MOVE = {
     plan === undefined ? "From no session to" : `From the plan of ${plan} to`,
   noSession: "No session",
   /** The engine takes nothing into the plan of a closed one. */
-  onlyOpen: "Closed sessions aren't here. Open one again to move a task to it.",
+  onlyOpen: "Closed sessions aren't here. Open one again to move this to it.",
   isIn: (number: number, plan: string | undefined) =>
     plan === undefined
       ? `${numberOf(number)} is in no plan now.`

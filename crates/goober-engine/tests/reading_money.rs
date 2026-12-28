@@ -353,7 +353,13 @@ fn pages(desk: &Desk, count: usize) -> (Vec<Canary>, Vec<Value>) {
 /// everything. It is told that it can't look at files, and nothing else of them.
 #[test]
 fn a_plan_has_no_tools() {
-    let mut desk = Desk::new(&["ana@claude_plan"]);
+    for plan in [PLAN, "chatgpt"] {
+        has_no_tools(plan);
+    }
+}
+
+fn has_no_tools(plan: &str) {
+    let mut desk = Desk::new(&[&format!("ana@{plan}")]);
     let (ana, session) = (desk.agents[0].clone(), desk.session.clone());
     let title = Canary::new();
     let app = desk.app();
@@ -375,7 +381,11 @@ fn a_plan_has_no_tools() {
 
 /// What plans will do once they take tools. No engine that people have does it yet.
 fn desk_on_a_plan() -> Desk {
-    let mut desk = Desk::new(&["ana@claude_plan"]);
+    desk_on(PLAN)
+}
+
+fn desk_on(plan: &str) -> Desk {
+    let mut desk = Desk::new(&[&format!("ana@{plan}")]);
     let live = json!({"live": true, "plans": true, "call_ms": 120_000});
     desk.app().run("fake.reading", live);
     desk
@@ -441,6 +451,58 @@ fn a_plan_asks_in_the_middle_of_a_reply() {
     let first = [["reply", "plan"]].into_iter();
     let all: Vec<_> = first.chain([["reply_round", "plan"]; 4]).collect();
     assert_eq!(purposes, all);
+}
+
+/// A reply is told as well as its least known request. On a ChatGPT plan nobody
+/// knows of any request whether credits have paid for it, so nobody does of the reply.
+#[test]
+fn a_reply_of_several_requests_on_each_plan() {
+    for (plan, basis) in [(PLAN, "plan"), ("chatgpt", "plan_or_credits")] {
+        let mut desk = desk_on(plan);
+        let (_, mut replies) = pages(&desk, 2);
+        replies.push(says("Two pages."));
+        desk.app().plan_limits(json!("off"), json!("off"));
+        say(&mut desk, "Read them all.", json!(replies));
+        desk.app().until("burst.finished");
+        assert_eq!(desk.requests().len(), 3);
+        let reply = last(&mut desk);
+        assert_eq!(line(&reply), "agent: Two pages.");
+        assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": basis}));
+        let today = desk.app().call("usage.today", json!({}));
+        assert_eq!(
+            (&today["plan_requests"], &today["unpriced"]),
+            (&json!(3), &json!(0))
+        );
+    }
+}
+
+/// While its reply waits for an answer an agent is moved from a key to a plan, and
+/// what it had read is let go of. So the same reply was paid for in both ways. No plan
+/// is said to have paid for it then, and the dollars are not said to be all of it.
+#[test]
+fn a_key_and_a_plan_for_one_reply() {
+    for plan in [PLAN, "chatgpt"] {
+        let mut desk = Desk::new(&["sage"]);
+        let sage = desk.agents[0].clone();
+        large(&desk);
+        desk.app().limits(json!(LIMIT), json!("off"));
+        desk.app().plan_limits(json!("off"), json!("off"));
+        let live = json!({"live": true, "holds_for_ms": 1});
+        desk.app().call("fake.reading", live);
+        say(&mut desk, "Read it.", looks(4, MORE, &[]));
+        let (asked, yes) = question(&mut desk);
+        desk.app().until("burst.let_go");
+        let moved = json!({"id": sage, "provider": plan});
+        desk.app().value("agent.update", moved);
+        desk.app().script(plan, json!([says("I can't look.")]));
+        desk.app().value("burst.continue", yes);
+        desk.app().until("burst.finished");
+        let reply = last(&mut desk);
+        assert_eq!(line(&reply), "agent: I can't look.");
+        assert_eq!(asked["reply"]["message_id"], reply["id"]);
+        let cost = json!({"micro_usd": null, "basis": "unknown"});
+        assert_eq!(reply["cost"], cost, "{plan}");
+    }
 }
 
 /// The plan has nothing left in the middle of a reply. That reply is over, and

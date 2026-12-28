@@ -2,7 +2,6 @@
 // do, where the plan shows its own usage, and what such an agent can't do yet.
 // Somebody with a key says nothing of this, because their replies have a price.
 
-import type { Message } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import {
@@ -10,6 +9,7 @@ import {
   isUsedUpWords,
   USAGE_PAGES,
 } from "../providers/place-words.ts";
+import { cantRead } from "../reading/words.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { isPlan, PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
 import { Bar } from "./bar.tsx";
@@ -67,11 +67,12 @@ function wordsOf(use: PlanUse, { plan, who }: Used): string {
 }
 
 function NotYet(used: Used) {
-  const words = wordsOf(usePlanUse(used.plan), used);
+  const use = usePlanUse(used.plan);
+  if (use === undefined) return null;
   return (
     <>
       {" "}
-      <span className="using-plan">{words}</span>
+      <span className="using-plan">{wordsOf(use, used)}</span>
     </>
   );
 }
@@ -83,16 +84,14 @@ function InUse({
 }: Used & { on: readonly Participant[]; conversation: Conversation }) {
   const { plan } = used;
   const { burst } = useShown(conversation);
-  const isOn = (agent: string | null | undefined) =>
-    on.some(({ id }) => id === agent);
-  let last: Message | undefined;
-  for (const message of conversation.messages())
-    if (isOn(message.agent_id) && message.state !== "streaming") last = message;
   const question = burst?.question ?? undefined;
-  const use = usePlanUse(plan, conversation.line.session, {
-    question: isOn(question?.agent_id) ? question : undefined,
-    last,
-  });
+  const isTheirs = on.some(({ id }) => id === question?.agent_id);
+  const use = usePlanUse(
+    plan,
+    conversation.line.session,
+    isTheirs ? question : undefined,
+  );
+  if (use === undefined) return null;
   return (
     <>
       {" "}
@@ -126,11 +125,15 @@ const wasRead = (session: string): void => {
 export function useCantRead(
   session: string,
   participants: readonly Participant[],
+  /** Those whose model took nothing to read with. */
+  refusing: ReadonlySet<string>,
 ): readonly Participant[] {
   const isKnown = useSyncExternalStore(watch, () => read.has(session));
   return isKnown
     ? []
-    : participants.filter(({ agent }) => isPlan(agent.provider));
+    : participants.filter(
+        ({ id, agent }) => isPlan(agent.provider) || refusing.has(id),
+      );
 }
 
 export function CantReadNotice({
@@ -141,9 +144,18 @@ export function CantReadNotice({
   who: readonly Participant[];
 }) {
   const close = () => wasRead(session);
+  const onPlans = who.filter(({ agent }) => isPlan(agent.provider));
+  const refusing = who.filter((each) => !onPlans.includes(each));
   return (
     <Bar kind="cant-read" close={close}>
-      <p>{CANT_READ(names.format(who.map(nameOf)))}</p>
+      <p>
+        {[
+          onPlans.length > 0 && CANT_READ(names.format(onPlans.map(nameOf))),
+          ...refusing.map((each) => cantRead(nameOf(each))),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </p>
       <div className="buttons">
         <Button weight="quiet" onClick={close}>
           Got it

@@ -44,9 +44,9 @@ gate_fail_if_output "a release build has the scripted provider" \
 # Constructors that take the address of a test's server. Rust puts the length of
 # a name before it.
 gate_fail_if_output "a release build can be sent to the server of a test" \
-  "$(printf '%s\n' "$names" | grep -E '(4[Hh]ttp|6OpenAi|9Fireworks|9Anthropic|7LiteLlm)4stub' | head -5 || true)"
+  "$(printf '%s\n' "$names" | grep -E '(4[Hh]ttp|6OpenAi|9Fireworks|9Anthropic|7LiteLlm|7ChatGpt)4stub|19chatgpt_on_this_mac' | head -5 || true)"
 gate_fail_if_output "a release build has the methods of the scripted provider" \
-  "$(says 'fake\.(script|more|requests|today)|fake_chatgpt\.stub')"
+  "$(says 'fake\.(script|more|requests|today|chatgpt)|fake_chatgpt\.stub')"
 # The sign-in with ChatGPT goes to OpenAI's addresses only. A stub server's
 # addresses, and the method that switches to them, are for tests.
 gate_fail_if_output "a release build has the addresses of a stub sign-in server" \

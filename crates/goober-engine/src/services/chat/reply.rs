@@ -222,6 +222,11 @@ impl Chat {
                                     .ask_anew(within, agent, Asking::plain(fault.code()))
                                     .await;
                             }
+                            (How::Failed(ProviderError::ChatGpt(fault)), _) if fault.holds() => {
+                                return self
+                                    .ask_anew(within, agent, Asking::plain(fault.code()))
+                                    .await;
+                            }
                             (how, _) => return Ok(Some(self.ended(turn, how).await)),
                         }
                         continue;

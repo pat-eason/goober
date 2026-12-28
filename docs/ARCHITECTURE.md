@@ -215,7 +215,10 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   The Claude plan is reached by the user's own signed-in program.
   `goober-chat/src/provider/claude_plan` writes what the program is given and reads
   what it says, and starts nothing. `services/chat/claude_plan` finds it, starts it and
-  ends it. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md).
+  ends it. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md). The ChatGPT plan is reached over HTTPS
+  with a sign-in that Goober keeps. `goober-chat/src/provider/chatgpt.rs` has the
+  requests, and `services/providers_chatgpt.rs` the sign-in for one of them. See
+  [CHATGPT.md](CHATGPT.md).
 - **Agents have no tools that start a program or change a file.** Text goes in
   and text comes out; nothing parses agent output into commands. Each agent is told
   so in a fixed text (`goober-chat/src/abilities.rs`), so that it promises nothing
@@ -232,8 +235,8 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   what is written down of what was read (`kept.rs`), and `chat/documents.rs` has what
   an agent does with plan documents. A round in which it wrote stays in the request
   whatever happens, and what was read is the first to go. Files are for each project
-  and documents for each agent to turn on. Reading files is not turned on yet:
-  `AGENT_READING_LIVE` in `chat/reading` is false. The rules are in SECURITY.md, for
+  and documents for each agent to turn on. `AGENT_READING_LIVE` in `chat/reading` is
+  true only as long as the app shows what was read. The rules are in SECURITY.md, for
   [files](SECURITY.md#agents-reading-files) and for
   [plan documents](SECURITY.md#agents-and-plan-documents).
   Which models can use tools stands beside the prices, in `prices.toml`. A model

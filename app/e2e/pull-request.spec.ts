@@ -577,10 +577,15 @@ test("stale_never_fresh: what is old says so, and has no color and no other mark
   it.becomes(() => oldOne());
   await expect(markOf()).toHaveAttribute("data-mark", "old");
   await expect.poll(colorOf).toBe(await soft());
-  await expect(prButton(page)).toHaveText(/^Passed at \d+:\d\d [AP]M$/);
-  await expect(prButton(page)).toHaveAccessibleName(/Updated at \d+:\d\d/);
+  await expect(prButton(page)).toHaveText(
+    // Right after midnight it was yesterday.
+    /^Passed (yesterday )?at \d+:\d\d [AP]M$/,
+  );
+  await expect(prButton(page)).toHaveAccessibleName(
+    /Updated (yesterday )?at \d+:\d\d/,
+  );
   await expect(pane(page)).toHaveAccessibleName(
-    /checks passed\. Updated at \d/,
+    /checks passed\. Updated (yesterday )?at \d/,
   );
   await expect(pane(page)).toContainText("took too long");
   // Once is enough, and there it says why.

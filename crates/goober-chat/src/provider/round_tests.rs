@@ -22,7 +22,7 @@ fn provider(id: ProviderId, address: SocketAddr) -> Box<dyn ChatProvider> {
         ProviderId::OpenAi => Box::new(OpenAi::stub(address)),
         ProviderId::Fireworks => Box::new(Fireworks::stub(address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(address)),
-        ProviderId::ClaudePlan => panic!("it is not asked over HTTP"),
+        ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
     }
 }
 
@@ -1028,6 +1028,95 @@ async fn cache_breakpoints_in_rounds() {
             let (all, long) = (now["messages"].as_array(), longer["messages"].as_array());
             assert!(long.expect("some").starts_with(all.expect("some")));
             longer = now;
+        }
+    }
+}
+
+/// A proxy gets the same marks as Anthropic, at the same places, and every text as it
+/// is without them. Only a proxy, and only when it is said to.
+#[test]
+fn proxy_marks_in_the_request() {
+    let mut entries = vec![says(user(), "Which beans?")];
+    for turn in 0..6 {
+        entries.push(says(agent("ana"), &format!("Runner beans, {turn}.")));
+        entries.push(says(user(), "Why?"));
+    }
+    let request = render(&viewer("ana"), &entries)
+        .request("a-model")
+        .offering(ToolSet::files(), Support::Yes);
+    // A thread has four of them already.
+    let mut thread = request.clone();
+    thread.breakpoints = vec![3, 4, 11, 12];
+    // With each mark the text that it stands on, and the request without them.
+    let read = |mut body: Value| {
+        let mut marked = Vec::new();
+        for message in body["messages"].as_array_mut().expect("messages") {
+            let fields = message.as_object_mut().expect("an object");
+            let mut mark = fields.remove("cache_control");
+            if let Some(mark) = &mark {
+                assert_eq!(
+                    (&fields["role"], mark),
+                    (&json!("tool"), &json!({"type": "ephemeral"}))
+                );
+            }
+            if fields["content"].is_array() {
+                let parts = fields["content"].take();
+                let text = parts[0]["text"].clone();
+                let expected = json!([{"type": "text", "text": text,
+                    "cache_control": {"type": "ephemeral"}}]);
+                assert_eq!(parts, expected, "one part, and no time");
+                fields.insert("content".to_owned(), text);
+                mark = Some(Value::Null);
+            }
+            if mark.is_some() {
+                marked.push(fields["content"].as_str().expect("a text").to_owned());
+            }
+        }
+        (body, marked)
+    };
+    for mut request in [request, thread] {
+        for round in 0..tools::ROUNDS_PER_REPLY {
+            let mut asks = request.clone();
+            asks.marked = true;
+            let plain = body(ProviderId::LiteLlm, &request);
+            let (without, marked) = read(body(ProviderId::LiteLlm, &asks));
+            assert_eq!(without, plain, "round {round}");
+            let of_anthropic = body(ProviderId::Anthropic, &request);
+            let of_anthropic = of_anthropic["messages"]
+                .as_array()
+                .expect("messages")
+                .iter();
+            let of_anthropic = of_anthropic.flat_map(|it| it["content"].as_array().expect("parts"));
+            let there: Vec<_> = of_anthropic
+                .filter(|part| part.get("cache_control").is_some())
+                .map(|part| {
+                    part.get("text")
+                        .unwrap_or(&part["content"])
+                        .as_str()
+                        .expect("a text")
+                })
+                .collect();
+            assert_eq!(marked, there, "round {round}");
+            assert!((1..=4).contains(&marked.len()));
+
+            // Nobody reads what the last one would leave behind.
+            let last = asks.clone().last();
+            assert_eq!(
+                body(ProviderId::LiteLlm, &last),
+                body(ProviderId::LiteLlm, &request.clone().last())
+            );
+            // The companies find it by themselves, and Anthropic has its own way.
+            for id in [
+                ProviderId::OpenAi,
+                ProviderId::Fireworks,
+                ProviderId::Anthropic,
+            ] {
+                assert_eq!(body(id, &asks), body(id, &request), "{id:?}");
+            }
+            let calls = vec![("read_file", r#"{"path":"a"}"#); 1 + round % 4];
+            let asked = Asked::scripted("", &calls).expect("calls");
+            let answers = (0..calls.len()).map(|at| Brought::new(format!("Beans {round} {at}.")));
+            request = request.after(asked.answered(answers.collect()));
         }
     }
 }

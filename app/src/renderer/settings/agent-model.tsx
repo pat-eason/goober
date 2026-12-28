@@ -3,15 +3,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
-import { type AgentEntry, updateAgent } from "../nav/data/workspace.ts";
+import { type AgentEntry, updateAgent, useAll } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { GoesToPlan, hasBegun } from "../providers/goes-to-plan.tsx";
 import { ModelList } from "../providers/model-list.tsx";
 import { modelName } from "../providers/model-names.ts";
 import { type Chosen, useOffer, wrongModel } from "../providers/offer.ts";
 import { announce, focusAfterOpening } from "./parts/messages.ts";
 import { About, Button, Problem, useAction } from "./parts/parts.tsx";
-import { LITELLM, type Provider } from "./providers.ts";
+import {
+  BEHIND,
+  COMPANIES,
+  isPlan,
+  LITELLM,
+  type Provider,
+} from "./providers.ts";
 
 export function AgentModel({
   agent,
@@ -25,7 +32,8 @@ export function AgentModel({
   from: readonly string[];
 }) {
   const { id, provider, model } = agent;
-  const offer = useOffer();
+  // The page of an agent only names its model. Nobody is asked for that.
+  const offer = useOffer(changing);
   const place = usePlace();
   const known = offer.state === "answered" ? offer.value.known : undefined;
   const name = modelName(known, provider, model);
@@ -69,13 +77,18 @@ function Change({
   from: readonly string[];
 }) {
   const known = offer.state === "answered" ? offer.value.known : undefined;
+  const sessions = useAll("sessions");
   const [picked, setPicked] = useState<Chosen>();
   const [tried, setTried] = useState(false);
   const save = useAction("Not saved.");
   const form = useRef<HTMLFormElement>(null);
-  // Those of a proxy have no other name, and are only picked from its list.
+  // Those of a proxy have no other name, and are only picked from its list. Those of
+  // ChatGPT may be about to get theirs.
+  const isComing = offer.state === "answered" && offer.value.isComing === true;
   const isListed =
-    provider === LITELLM || modelName(known, provider, model) !== model;
+    provider === LITELLM ||
+    (provider === "chatgpt" && isComing) ||
+    modelName(known, provider, model) !== model;
   const chosen = picked ?? {
     provider: provider as Provider,
     model,
@@ -88,10 +101,16 @@ function Change({
         form.current?.querySelector<HTMLElement>("input[type=radio]:checked"),
       );
   }, [ready]);
-  const wrong = wrongModel(chosen);
+  const wrong = wrongModel(chosen, offer);
   const next = modelName(known, chosen.provider, chosen.model.trim());
   const who = plainName(name);
   const close = () => goTo(placeOf.agent(id, from));
+  const company = isPlan(chosen.provider) ? BEHIND[chosen.provider] : undefined;
+  const reads =
+    chosen.provider !== provider &&
+    [...sessions.values()].some(
+      (session) => session.agents.includes(id) && hasBegun(session),
+    );
   return (
     <form
       ref={form}
@@ -139,6 +158,17 @@ function Change({
         note={`${who} answers with it from the next message on.`}
         back={[AGENTS, id, "model"]}
       />
+      {company !== undefined && reads && (
+        <GoesToPlan
+          provider={chosen.provider}
+          // With a key of the same company it was there before.
+          before={
+            company === provider
+              ? undefined
+              : `${who} takes part in sessions that have begun. Everything said there so far goes to ${COMPANIES[company]} once ${who} is asked.`
+          }
+        />
+      )}
       {save.problem !== undefined && !chosen.other && (
         <Problem>{save.problem}</Problem>
       )}

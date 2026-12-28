@@ -64,6 +64,10 @@ fn decisions_events_ids_only() {
             json!({"project_id": project, "scope": "all", "state": word}),
         ),
         ("decisions.get", json!({"id": word})),
+        (
+            "decisions.reply_price",
+            json!({"decision_id": word, "agent_id": word}),
+        ),
         ("decisions.blocks", json!({"session_id": word})),
         ("decisions.for_handoff", json!({"id": word})),
         ("decisions.of_run", json!({"id": word})),

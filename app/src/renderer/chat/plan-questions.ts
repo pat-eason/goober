@@ -2,7 +2,7 @@
 // has to come first, and what a yes does. A plan has no amounts. What is counted is
 // what is sent to it.
 
-import type { PlanTrouble, Question } from "@goober/protocol";
+import type { ChatGptTrouble, PlanTrouble, Question } from "@goober/protocol";
 import { explainCode } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { useIsOnlyPlace, usePlanIsBack } from "../providers/place-facts.ts";
@@ -22,9 +22,12 @@ import {
   yourPlan,
 } from "../settings/providers.ts";
 import { addressOf } from "../shell/routes.ts";
-import { nameOf, PLAN_TOOLS } from "../tools/names.ts";
+import { nameOf, PLAN_NAMES, PLAN_TOOLS } from "../tools/names.ts";
 import { counted } from "../workspaces/words.ts";
-import { LONGEST_YES, useIsOver } from "./plan-use.ts";
+import { useIsOver } from "./plan-use.ts";
+
+/** The longest that a yes to usage credits is good for. */
+const LONGEST_YES = 24 * 3_600_000;
 
 /** Somewhere in the app, or the page of whoever makes the tool. */
 export type WayOut = { href: string; label: string } | { maker: MakerWay };
@@ -38,6 +41,10 @@ export interface Asked {
   link?: WayOut;
   /** Another way out, for somebody who doesn't want to say yes. */
   other?: WayOut;
+  /** What the agent waits for, where nothing is missing that comes by itself. */
+  waits?: string;
+  /** For the answer with what the agent has read so far, with what it costs. */
+  now?: string;
 }
 
 /** The agent that is held back. */
@@ -48,17 +55,21 @@ export interface Held {
 }
 
 const TOOL = nameOf(PLAN_TOOLS.claude_plan);
+const CHATGPT = PLAN_NAMES.chatgpt;
+const OPENAI = COMPANIES.openai;
 
 /** What has to come first: at the plan's own row, at the maker's, or here. */
 type First = { row: string } | { maker: MakerWay } | "model" | undefined;
 /**
  * The text has room for one line beside the buttons. All of it is said where the
- * plan is, and at the end of a reply.
+ * plan is, and at the end of a reply. `alone` is the text for somebody who has no
+ * other place with models.
  */
 type Trouble = readonly [
   title: (name: string) => string,
   text: string,
   first: First,
+  alone?: string,
 ];
 
 const UPDATE: First = { maker: "update" };
@@ -116,12 +127,20 @@ const BEFORE = {
   ],
   chatgpt_signed_out: [
     (name) => `${name} can't answer until you sign in.`,
-    "Goober isn't signed in with ChatGPT now.",
+    `Goober isn't signed in with ${CHATGPT} now.`,
+    { row: WAY_WORDS.continue },
+  ],
+  chatgpt_sign_in_again: [
+    (name) => `${name} can't answer until you sign in again.`,
+    `Your sign-in with ${CHATGPT} is over.`,
     { row: WAY_WORDS.continue },
   ],
 } as const satisfies Record<string, Trouble>;
 
-/** These show only once the tool has begun. What it says before is no proof. */
+/**
+ * Nothing that the app can see says when these are over: a tool shows them only once
+ * it has begun, and OpenAI once it was asked.
+ */
 const AFTER = {
   plan_pays_by_key: [
     (name) => `A key would have paid for ${name}, and not your plan.`,
@@ -148,19 +167,64 @@ const AFTER = {
     "It doesn't take what Goober says. Update it and try again.",
     UPDATE,
   ],
+  chatgpt_unreachable: [
+    () => `Goober couldn't reach ${OPENAI}.`,
+    "You are still signed in. Check your internet connection.",
+    undefined,
+  ],
+  chatgpt_keychain: [
+    () => "The Mac Keychain didn't let Goober use your sign-in.",
+    "Unlock it, or allow Goober when macOS asks.",
+    undefined,
+  ],
+  chatgpt_setting_unread: [
+    () => "Goober couldn't read its own settings.",
+    "You are still signed in. Restart Goober if that stays.",
+    undefined,
+  ],
+  chatgpt_usage_unknown: [
+    () => `${OPENAI} can't check your ${CHATGPT} plan right now.`,
+    "Nothing is wrong with your sign-in. Try again in a moment.",
+    undefined,
+  ],
+  chatgpt_not_eligible: [
+    () => `${OPENAI} doesn't let this ${CHATGPT} account answer in other apps.`,
+    "Sign in with another account, or choose another model.",
+    "model",
+    "Sign in with another account, or add other models.",
+  ],
+  chatgpt_not_allowed: [
+    () => `${OPENAI} doesn't let Goober use your ${CHATGPT} plan for this.`,
+    "Sign out and in again once, or choose another model.",
+    "model",
+    "Sign out and in again once, or add other models.",
+  ],
+  chatgpt_unsupported: [
+    (name) => `${OPENAI} didn't take what ${name} sent.`,
+    "A newer Goober may help. Until then choose another model.",
+    "model",
+    "A newer Goober may help. Until then add other models.",
+  ],
+  chatgpt_unavailable: [
+    (name) => `${OPENAI} turned ${name} away. Goober doesn't know why.`,
+    "Try again later, or choose another model.",
+    "model",
+    "Try again later, or add other models.",
+  ],
 } as const satisfies Record<string, Trouble>;
 
-/** Another model is a way out of these. */
-const ELSEWHERE = [
-  "plan_used_up",
-  "plan_usage_credits",
-  "plan_tool_not_allowed",
-];
+/** Those that hold somebody back. A reply can end with one of two more. */
+type Holding =
+  | Exclude<PlanTrouble, "plan_usage_credits">
+  | Exclude<ChatGptTrouble, "chatgpt_failed" | "chatgpt_incomplete">;
 
-const TROUBLES: Readonly<
-  Record<Exclude<PlanTrouble, "plan_usage_credits">, Trouble>
-> &
+const TROUBLES: Readonly<Record<Holding, Trouble>> &
   Readonly<Record<string, Trouble | undefined>> = { ...BEFORE, ...AFTER };
+
+/** Another model is a way out of these. */
+const isElsewhere = (code: string): boolean =>
+  ["plan_used_up", "plan_usage_credits"].includes(code) ||
+  TROUBLES[code]?.[2] === "model";
 
 /** Of a question about a plan, whatever it is that is asked. */
 export const isAboutPlan = ({ code, plan }: Question): boolean =>
@@ -186,7 +250,7 @@ export function useSince(
   const held =
     provider !== undefined && isPlan(provider) ? provider : undefined;
   const isBack = usePlanIsBack(code in BEFORE ? held : undefined);
-  const isOnly = useIsOnlyPlace(ELSEWHERE.includes(code) ? held : undefined);
+  const isOnly = useIsOnlyPlace(isElsewhere(code) ? held : undefined);
   const isRenewed = useIsOver(
     code === "plan_used_up" ? (plan?.resets_at ?? null) : null,
   );
@@ -243,11 +307,13 @@ export function askAboutPlan(
 ): Asked {
   const name = held?.name ?? "An agent";
   const again = "Try again";
+  const waits = `${name} waits until you try again.`;
   if (held && !isPlan(held.provider))
     return {
       title: `${name} answers with another model now.`,
       text: `It comes from ${providerName(held.provider)} and not from that plan. Try again, and the answer comes.`,
       yes: again,
+      waits,
     };
   const whose =
     held && isPlan(held.provider) ? yourPlan(held.provider) : "your plan";
@@ -279,6 +345,7 @@ export function askAboutPlan(
           title: `${upper(whose)} has usage again.`,
           text: `Try again, and ${name} answers.`,
           yes: again,
+          waits,
         };
       return {
         title: isUsedUp,
@@ -295,6 +362,7 @@ export function askAboutPlan(
         text: `${isUsedUp} A yes is for this session only, ${yesHolds(resetsAt)}. ${creditsCost(true)}`,
         yes: "Use credits",
         ...(other && { other }),
+        waits: `${name} waits for your answer about usage credits.`,
       };
   }
   if (isBack)
@@ -302,17 +370,32 @@ export function askAboutPlan(
       title: `${name} can answer now.`,
       text: `${upper(whose)} is there again. Try again, and the answer comes.`,
       yes: again,
+      waits,
     };
-  const [title, text, first] = TROUBLES[code] ?? [
+  const [title, text, first, alone = text] = TROUBLES[code] ?? [
     () => `${name} can't be asked right now.`,
     explainCode(code),
     undefined,
   ];
   const link = held && wayOut(first, held, isOnly);
+  const until = untilWhat(first, isOnly);
   return {
     title: title(name),
-    text,
+    text: isOnly ? alone : text,
     yes: again,
     ...(link && { link }),
+    ...(until && { waits: `${name} waits until ${until}.` }),
   };
+}
+
+/** Undefined for a tool that has to come first. The engine says that by itself. */
+function untilWhat(first: First, isOnly: boolean): string | undefined {
+  if (first === undefined) return "you try again";
+  if (first === "model")
+    return isOnly ? "you try again" : "you try again or choose another model";
+  if ("maker" in first) return undefined;
+  // A sign-in alone doesn't send anything, and the title only speaks of that.
+  return first === OPEN
+    ? "you use that plan again"
+    : "you sign in and try again";
 }

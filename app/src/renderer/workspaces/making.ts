@@ -81,6 +81,8 @@ export interface Draft {
   /** The name of one that is there, if one of those was to be opened. */
   readonly existing: string | undefined;
   readonly opens: Then | undefined;
+  /** Whether its agents may read its files. */
+  readonly reads: boolean;
   /** What was written into its message box meanwhile, and not sent. */
   readonly message: string;
 }

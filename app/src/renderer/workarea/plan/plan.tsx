@@ -211,8 +211,8 @@ function Closed({ session, project }: PlanProps) {
   return (
     <div className="plan-closed">
       <p>
-        This session is closed. You can read its plan and move tasks to another
-        session.
+        This session is closed. You can read its plan and move what is in it to
+        another session.
       </p>
       <Button
         busy={busy}

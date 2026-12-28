@@ -110,7 +110,7 @@ impl At {
     }
 }
 
-/// Whether agents on a plan of the user's are given tools. They are not: no way to a
+/// Whether agents on a plan of the user's, whichever it is, are given tools. They are not: no way to a
 /// plan takes any from Goober yet. So such an agent is told that it can't look at
 /// files, also where the user has said yes to that, and gets no list of documents,
 /// because it could do nothing with one.

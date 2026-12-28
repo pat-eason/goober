@@ -64,6 +64,7 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
   const { page } = ws;
   const { channel_id } = await ws.call("project.get", { id: checkout });
   const { id: billing } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "billing",
     workspace: { kind: "folder", path: await ws.folder("billing") },
@@ -143,6 +144,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await leads("no_project", "There is no project yet.", "New project");
   expect(await hash(page)).toContain(channel_id);
   const { id: checkout } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "checkout",
     workspace: { kind: "folder", path: await ws.folder("shop") },
@@ -438,7 +440,7 @@ test("banner_clock_boundaries: the picture and the greeting are of the hour in w
   ] as const;
   const night = [
     "valley-night",
-    "Hi, Robin. It is quiet now. What are you thinking about?",
+    "Hi, Robin. What are you thinking about?",
   ] as const;
   // That night still belongs to the day before.
   const before = [
@@ -633,6 +635,7 @@ test("banner_stops: when the Mac asks for less motion, and when it is out of vie
   const [channel] = (await ws.call("channel.list", {})).items;
   for (let made = 0; made < 8; made++)
     await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel?.id as string,
       name: `Project ${made}`,
       workspace: { kind: "folder", path: await ws.folder(`folder-${made}`) },

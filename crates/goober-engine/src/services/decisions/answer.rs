@@ -203,7 +203,7 @@ pub(super) fn moved(
         .row(row))
 }
 
-fn nobody_there() -> DecisionError {
+pub(super) fn nobody_there() -> DecisionError {
     DecisionError::refused(
         "nobody_to_answer",
         "this agent cannot reply where the question was asked",

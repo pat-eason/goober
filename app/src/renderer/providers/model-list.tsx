@@ -279,12 +279,19 @@ function Models({
         <div className="model-unlisted">
           <p className="note" role="status">
             {unlisted.text}
+            {unlisted.next === "row" && (
+              <>
+                {" "}
+                <WayTo provider={provider} back={back} />
+              </>
+            )}
           </p>
-          {unlisted.needsLimits ? (
+          {unlisted.next === "limits" && (
             <ButtonLink href={placeOf.firstLimits(here())}>
               Choose limits
             </ButtonLink>
-          ) : (
+          )}
+          {unlisted.next === "again" && (
             <Button busy={isLooking} onClick={look}>
               Look again
             </Button>

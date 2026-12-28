@@ -82,6 +82,11 @@ fn models_list_asks_nobody_and_works_before_anything_was_chosen() {
         models(&mut app, provider);
         // The stand-ins write down whatever reaches them.
         assert_eq!(app.requests(provider), Vec::<Value>::new(), "{provider}");
+        // There is nobody to ask, also when somebody wants to.
+        let of = |ask: bool| json!({"provider": provider, "ask": ask});
+        let lists = [true, false].map(|ask| app.call("models.list", of(ask)));
+        assert_eq!(lists[0], lists[1], "{provider}");
+        assert_eq!(app.requests(provider), Vec::<Value>::new(), "{provider}");
     }
     let limits = app.call("limits.get", json!({}));
     assert_eq!(limits, json!({"burst_ask": null, "daily_stop": null}));

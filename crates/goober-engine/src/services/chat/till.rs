@@ -42,6 +42,10 @@
 //! Where the engine dies in between it stays `unknown`. The limits count it either
 //! way: they go by the provider of a row, see [`Counted`].
 //!
+//! With a ChatGPT plan it hardly ever is known, because OpenAI takes a request from
+//! the plan or from credits and does not say which. The row stays `unknown` then,
+//! and whoever reads it says that it was one of the two, see [`paid_by`].
+//!
 //! A plan can need more than a key: that somebody is signed in, or that not too
 //! many use it at once. That comes before the first of the four steps, see
 //! [`PlanRoute`]. A request that waits there or is held back is in no book.
@@ -76,12 +80,13 @@ use goober_chat::call::{
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
-    StopReason,
+    StopReason, Usage,
 };
 use goober_chat::rounds::Asked;
 use goober_chat::spend::{Approval, Ask, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
+use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
 use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
@@ -94,6 +99,7 @@ use super::providers::{Providers, Proxy};
 use super::reading::access::{Changed, Leave};
 use super::{lock, look_up, settings};
 use crate::Secrets;
+use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::services::providers_litellm::{Auth, chosen};
 use crate::services::workspace::Rows;
@@ -122,6 +128,17 @@ pub(super) trait PlanRoute: Send + Sync {
     /// Look whether the plan can be used just now, and give what the request needs.
     /// It is this one's turn, and it keeps its seat until it is all over.
     fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
+
+    /// The models that this user has there, as far as that is known here. Only with
+    /// `may_ask` is the company asked, which takes nothing from the plan. `today` is the
+    /// day that a new list is from.
+    fn models(
+        &self,
+        _today: i64,
+        _may_ask: bool,
+    ) -> BoxFuture<'_, Result<Vec<ListedModel>, ModelsMissing>> {
+        Box::pin(async { Err(ModelsMissing::ChatgptFailed) })
+    }
 }
 
 pub(super) enum InLine {
@@ -132,12 +149,19 @@ pub(super) enum InLine {
 
 /// Lets one request go on where only some may at once.
 pub(super) struct Seat {
-    _permit: OwnedSemaphorePermit,
+    _permit: Option<OwnedSemaphorePermit>,
 }
 
 impl Seat {
     pub(super) fn of(permit: OwnedSemaphorePermit) -> Self {
-        Self { _permit: permit }
+        Self {
+            _permit: Some(permit),
+        }
+    }
+
+    /// Where any number may.
+    pub(super) fn free() -> Self {
+        Self { _permit: None }
     }
 }
 
@@ -153,7 +177,7 @@ pub(super) struct Pass {
 pub(super) struct PlanHeld {
     /// Of the question to the user.
     pub code: &'static str,
-    /// For somebody who can't be asked. Without a name of a program or a company.
+    /// For somebody who can't be asked. Without the name of a program.
     pub message: &'static str,
     /// Milliseconds since 1970.
     pub resets_at: Option<i64>,
@@ -424,12 +448,28 @@ impl Drop for OneUnderWay {
     }
 }
 
+/// What the user is told about who paid, for a row of the books. A request to a
+/// ChatGPT plan is in there as `unknown` unless the plan is known to have paid. That
+/// is no gap in the books: it was the plan or the user's credits, and OpenAI does not
+/// say which. So it is told like that, also when the reply was stopped or cut off.
+pub(super) fn paid_by(provider: Option<ProviderId>, basis: String) -> String {
+    if basis == CostBasis::Unknown.as_str() && provider.is_some_and(ProviderId::plan_or_credits) {
+        PLAN_OR_CREDITS.to_owned()
+    } else {
+        basis
+    }
+}
+
+/// Only for whoever reads the books. It is never stored.
+pub(super) const PLAN_OR_CREDITS: &str = "plan_or_credits";
+
 /// What rows without an amount are counted as. The same request can be both.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Counted {
     /// For a plan, whoever has paid for it.
     pub plan_requests: u64,
-    /// What it has cost nobody knows.
+    /// What it has cost nobody knows. Those that the plan or credits have paid for are
+    /// not among them: see [`paid_by`].
     pub unpriced: u64,
 }
 
@@ -447,7 +487,9 @@ impl Counted {
         let provider = row.get::<_, Option<String>>(at + 1)?;
         let provider = provider.and_then(|name| ProviderId::from_name(&name));
         let is_for_plan = provider.is_some_and(|it| it.pays() == Pays::Plan);
-        let is_unknown = row.get(at + 2)? && !under_way.has(&row.get::<_, String>(at)?);
+        let is_unknown = row.get(at + 2)?
+            && !provider.is_some_and(ProviderId::plan_or_credits)
+            && !under_way.has(&row.get::<_, String>(at)?);
         self.plan_requests += u64::from(is_for_plan);
         self.unpriced += u64::from(is_unknown);
         Ok(())
@@ -574,9 +616,10 @@ impl Till {
             return Err(Held::Refused(Refusal::not_set(id.pays())));
         }
         let route = route?;
+        let proxy = route.proxy.as_ref().and_then(|it| self.proxy.at(it));
         let (provider, own_key) = match (pass, &route.proxy) {
             (Some(Pass { provider, key }), _) => (Some(provider), Some(key)),
-            (None, Some(address)) => (self.proxy.at(address).map(|it| it as _), None),
+            (None, Some(_)) => (proxy.clone().map(|it| it as _), None),
             (None, None) => (self.providers.get(id), None),
         };
         let provider: Arc<dyn ChatProvider> = provider.ok_or(Held::NoProvider)?;
@@ -623,11 +666,22 @@ impl Till {
             _ = stop.asked() => return Err(Held::Stopped),
             key = key => key?,
         };
+        let call = match &proxy {
+            Some(proxy) => tokio::select! {
+                biased;
+                _ = stop.asked() => return Err(Held::Stopped),
+                yes = proxy.is_marked(request.model(), &key) => match yes {
+                    true => call.marking(),
+                    false => call,
+                },
+            },
+            None => call,
+        };
 
         let row = Id::new();
         let started = errand.started(call.context());
         let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
-        let books = opened(&row, id, token, purpose, &belongs, call.reserve());
+        let books = opened(&row, id, token.clone(), purpose, &belongs, call.reserve());
         // The key can have taken a while, so this is looked at once more. After
         // this it leaves.
         let its = same.clone();
@@ -685,7 +739,11 @@ impl Till {
         // Before the text is written, so that a slow disk does not keep the
         // connection open.
         let mut settlement = reply.finish();
+        if let Some(proxy) = proxy.filter(|_| settlement.refused_marks) {
+            proxy.leave_unmarked(request.model()).await;
+        }
         let (known, approval) = (settlement.known.clone(), settlement.approval.take());
+        let further = further(&settlement, id, &token, purpose, &belongs);
         let ended = errand.ended(how);
         // Before anybody can be told of its end, and ask what it has cost.
         drop(under_way);
@@ -694,7 +752,11 @@ impl Till {
             if let Some((same, takes)) = same.zip(settlement.takes_tools) {
                 same.learn(tx, takes)?;
             }
-            tx.append(settled(&row, &settlement)).map(drop)
+            tx.append(settled(&row, &settlement))?;
+            for event in further {
+                tx.append(event)?;
+            }
+            Ok(())
         })
         .await?;
         Ok(Done {
@@ -771,6 +833,24 @@ impl Till {
         let proxy = self.proxy.at(&address).ok_or(Held::NoProvider)?;
         let key = self.key(key).await?;
         Ok((address, proxy.models(&key).await))
+    }
+
+    /// Which models the user has on a plan. The company is asked only for a request of
+    /// the app's, which is `by`: nothing else here can make one. Like with the proxy that
+    /// costs nothing, is in no book, and is not sent before the limits are chosen.
+    pub(super) async fn plan_models(
+        &self,
+        id: ProviderId,
+        by: Option<AppOrigin>,
+    ) -> Result<Result<Vec<ListedModel>, ModelsMissing>, StoreError> {
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        if limits.unset(id.pays()) {
+            return Ok(Err(ModelsMissing::PlanLimitsNotSet));
+        }
+        match self.providers.plan(id) {
+            Some(plan) => Ok(plan.models(self.date(), by.is_some()).await),
+            None => Ok(Err(ModelsMissing::ChatgptFailed)),
+        }
     }
 
     /// The Keychain may ask the user something, so this can take any time.
@@ -1038,6 +1118,45 @@ fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
                 ("cost_basis", settlement.basis.as_str().into()),
             ],
         ))
+}
+
+/// Those that whoever answers for a plan can have made by itself. Nothing is known of
+/// them but who would pay. No message names them, because each has one request that
+/// its text came with, and they are no replies.
+fn further(
+    of: &Settlement,
+    provider: ProviderId,
+    model: &Value,
+    purpose: &'static str,
+    belongs: &Belongs,
+) -> Vec<NewEvent> {
+    let purpose = match purpose {
+        "reply" => "reply_round",
+        other => other,
+    };
+    let belongs = Belongs {
+        message: None,
+        ..belongs.clone()
+    };
+    let all = (0..of.further).flat_map(|_| {
+        let row = Id::new();
+        let settlement = Settlement {
+            billed: true,
+            usage: Usage::default(),
+            cost: None,
+            basis: of.basis,
+            further: 0,
+            known: None,
+            takes_tools: None,
+            refused_marks: false,
+            approval: None,
+        };
+        [
+            opened(&row, provider, model.clone(), purpose, &belongs, None),
+            settled(&row, &settlement),
+        ]
+    });
+    all.collect()
 }
 
 fn amount(amount: Option<MicroUsd>) -> Value {

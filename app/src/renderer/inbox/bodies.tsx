@@ -17,6 +17,7 @@ import { isAboutPlan } from "../chat/plan-questions.ts";
 import { Avatar } from "../identifiers/marks.tsx";
 import { written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
+import { AfterReading } from "../reading/ask.tsx";
 import { showDollars } from "../settings/money.ts";
 import { unhidden } from "../shell/hidden.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
@@ -197,7 +198,7 @@ function Tasks({
   return (
     <>
       <ul className="waiting-tasks">
-        {first.map(({ title, change, agent }, at) => (
+        {first.map(({ title, change, agent, after_reading }, at) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two can say the same, and they have no id here.
           <li key={at}>
             <span className="note">{CHANGES[change]}</span>
@@ -211,6 +212,12 @@ function Tasks({
                 <span className="note">
                   {" "}
                   from <bdi>{unhidden(agent)}</bdi>
+                </span>
+              )}
+              {after_reading && (
+                <span className="note">
+                  {agent === null && " "}
+                  <AfterReading goesOn={agent !== null} />
                 </span>
               )}
             </span>

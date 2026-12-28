@@ -4,7 +4,7 @@
 // begins a session is always in view. Below it is the work in every project, and
 // then what asks for nothing now.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useLook } from "../appearance/look.tsx";
 import { useDraft } from "../chat/data/talk.ts";
 import { written } from "../identifiers/names.tsx";
@@ -42,7 +42,7 @@ export function StartScreen({
   const [opened] = useState(() => new Date());
   const { "look.home_scene": scene, "look.home_animate": animate } = useLook();
   const picture = pictureFor(opened, scene);
-  const isBusy = useIsBusy();
+  const isQuiet = useIsQuiet();
   const { call_me, name: full } = useProfile();
   const who = written(call_me) || written(full);
   const [before, after] = greetingFor(opened);
@@ -62,7 +62,7 @@ export function StartScreen({
       <Trail parts={[{ name }]} />
       <div className="home">
         {/* Not to be seen beside a list of what waits, or of what runs. */}
-        {isBusy === false && picture && (
+        {isQuiet && picture && (
           <HomePicture picture={picture} animate={animate} />
         )}
         {usePhase() !== "ready" ? (
@@ -71,6 +71,8 @@ export function StartScreen({
             <h1 className="home-greeting">{greeting}</h1>
             <Ready>{null}</Ready>
           </section>
+        ) : isQuiet === undefined ? (
+          <Coming greeting={greeting} />
         ) : name === "Home" ? (
           <Begin who={who} greeting={greeting} />
         ) : (
@@ -84,6 +86,34 @@ export function StartScreen({
   );
 }
 
+/** An answer takes a few milliseconds. This is for one that never comes. */
+const LONGEST_MS = 2_000;
+
+/**
+ * Whether there is room for the picture. It is above everything else, so nothing is
+ * drawn before that is known, and it doesn't come later.
+ */
+function useIsQuiet(): boolean | undefined {
+  const isBusy = useIsBusy();
+  const isReady = usePhase() === "ready";
+  const [isLate, setLate] = useState(false);
+  const isKnown = isBusy !== undefined;
+  useEffect(() => {
+    if (!isReady || isKnown) return undefined;
+    const timer = setTimeout(() => setLate(true), LONGEST_MS);
+    return () => clearTimeout(timer);
+  }, [isReady, isKnown]);
+  if (isLate) return false;
+  return isKnown ? !isBusy : undefined;
+}
+
+/** In place of all of it, for the moment until it is known what there is. */
+const Coming = ({ greeting }: { greeting: ReactNode }) => (
+  <section className="home-card home-coming" aria-busy="true">
+    <h1 className="home-greeting">{greeting}</h1>
+  </section>
+);
+
 /**
  * Until an agent has answered for the first time, Home shows what is left before
  * that. The message box comes once nothing is.
@@ -95,11 +125,7 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
     ({ state }) => state === "open",
   );
   if (setup.state === "asking" || !list.isKnown)
-    return (
-      <section className="home-card" aria-busy="true">
-        <h1 className="home-greeting">{greeting}</h1>
-      </section>
-    );
+    return <Coming greeting={greeting} />;
   const { isShown, turn } = list;
   // The keyboard is in what waits, and nothing below takes it from there.
   const isAside = turn > 0;

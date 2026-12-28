@@ -88,7 +88,11 @@ export function ProjectFacts({ project }: { project: Project }) {
         </Fact>
       )}
       {state !== undefined && (
-        <Fact name="Going on" go={() => goThe(state.way, id)}>
+        <Fact
+          name="Going on"
+          about={state.more && marked(state.more)}
+          go={() => goThe(state.way, id)}
+        >
           <GoesOnMark mark={state.mark} />
           <span>{state.words}</span>
         </Fact>

@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { Out, useWordsFor } from "../chat/bars.tsx";
+import { isPlain, useNumbers } from "../decisions/answers.tsx";
 import {
   isNamesake,
   marked,
@@ -34,7 +35,7 @@ import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
-import { AskedBy, DecisionBody, isPlain, useNumbers } from "./decision.tsx";
+import { AskedBy, DecisionBody } from "./decision.tsx";
 import { backAt, type Choice } from "./later.ts";
 import { LATER_KEY, LaterButton } from "./later-button.tsx";
 import { ProjectOf } from "./line.tsx";
@@ -123,7 +124,15 @@ export function OpenItem({
   };
   const answering: Answering = { busy, give, tooEarly };
   const shown = isOver ? { ...item, answers: [] } : item;
-  const numbers = useNumbers(block, shown, answering);
+  const numbers = useNumbers(block, {
+    what: `${id} ${version}`,
+    offered: shown.answers.filter(({ answer }) => typeof answer === "object")
+      .length,
+    decision: "decision" in detail ? detail.decision : undefined,
+    busy,
+    choose: (choose) => give({ choose }),
+    tooEarly,
+  });
   const onKeyDown = (event: KeyboardEvent) => {
     // In the menu on top of it the keys are the menu's.
     if (event.target instanceof Element && event.target.closest("[popover]"))
@@ -244,7 +253,7 @@ function Heading({
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
-      {!isOver && <p className="soft">{item.waits}</p>}
+      {!isOver && <p className="soft">{held?.waits ?? item.waits}</p>}
     </header>
   );
 }
@@ -336,8 +345,20 @@ function Actions({
     </Button>
   );
   // Each answer of a decision has its button beside it.
-  if (isDecision && way === undefined)
-    return <div className="buttons">{children}</div>;
+  if (isDecision)
+    return (
+      <>
+        <div className="buttons">
+          {way && (
+            <Button weight="quiet" busy={busy} onClick={() => void run(way.go)}>
+              {way.label}
+            </Button>
+          )}
+          {children}
+        </div>
+        {problem !== undefined && <Problem>{problem}</Problem>}
+      </>
+    );
   return (
     <>
       <Answers item={item} answering={answering}>

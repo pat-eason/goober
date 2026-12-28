@@ -32,7 +32,8 @@ pub enum Limit<T = MicroUsd> {
 }
 
 impl<T: Copy> Limit<T> {
-    fn amount(self) -> Option<T> {
+    /// None when there is none, whether the user has said so or not.
+    pub fn amount(self) -> Option<T> {
         match self {
             Self::Amount(amount) => Some(amount),
             Self::Unset | Self::Off => None,
@@ -456,6 +457,17 @@ impl Reservation {
     /// From now on it can cost something.
     pub(crate) fn sent(&mut self) {
         self.sent = true;
+    }
+
+    /// So many more requests can have been made for this one, and nobody was asked.
+    /// They count even when that is more than a limit allows.
+    pub(crate) fn with_further(&mut self, requests: u64) {
+        if let Held::Request = self.held {
+            for ledger in &self.ledgers {
+                let mut amounts = ledger.lock();
+                amounts.requests = amounts.requests.saturating_add(requests);
+            }
+        }
     }
 
     /// The most it can cost. None when nobody knows, or a plan pays.

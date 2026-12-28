@@ -29,7 +29,8 @@ doesn't say that it may.
    on its standard input, as one message. Its first message has to say that no key pays
    (`apiKeySource` is `none`) and that it has no tools, servers or plugins.
 6. **The end.** The reply is complete when the program says so and ends with 0. After
-   that it is gone, with everything that it has started.
+   that it is gone, with everything that it has started. An answer that could be no
+   longer is the end too, see [below](#an-answer-that-could-be-no-longer).
 
 The same goes for recaps, handoffs, suggested tasks and the test in the settings.
 
@@ -67,13 +68,32 @@ the four folders of macOS, and these, all set to `1`:
 | `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | Not to read what the user has written for it |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | To send nothing that it doesn't need |
 | `DISABLE_AUTOUPDATER` | Not to replace itself while it answers |
+| `DISABLE_AUTO_COMPACT` | Not to shorten a long conversation. It would make requests for a summary that nobody has counted |
 
 The first one isn't trusted alone. Every `@` in the texts is written as `＠`, and a line
 that begins with `/` or `!` gets a backslash.
 
+The conversation is one line of JSON. The signs that some readers take for the end of a
+line, U+2028 and its like, are written as `\u2028` in it. Version 2.1.358 doesn't take
+them for one, and that isn't trusted either.
+
 So a key, an address or a folder for settings from the user's shell has no effect here,
 and `claude auth status` is asked with the same environment in the same folder. That
 folder is empty, and nobody can write to it.
+
+## An answer that could be no longer
+
+A model can write only so much in one answer, and more than most replies ever need. When
+it gets there (`max_tokens`), the program tells it to go on and makes a second request a
+few milliseconds later, though it was started with `--max-turns 1`. No setting was found
+that keeps it from that.
+
+So Goober ends the program right there. The text is kept, and the message says that it
+has reached the longest reply allowed, as with a key. **One more request can have gone
+out by then.** Nobody can tell, so it counts for the limits as if it had. It is in the
+books like a further request of the reply, and nothing of its answer is ever read. The
+same goes for an answer that ends because the model can read no more
+(`model_context_window_exceeded`), which was not tried.
 
 ## When the plan is used up
 
@@ -94,7 +114,9 @@ That yes is for one session with its threads, and for this one time that the pla
 used up. It ends when the plan has usage again, as the question said, or 24 hours after
 the click, whichever is first. It also ends when everything in that session is deleted.
 It is in no setting, and a new start of the engine forgets it. Then up to two replies can
-use credits before Goober knows of them again.
+use credits before Goober knows of them again. Below the field a session says what its
+next reply is paid with. The app asks the engine for that and remembers no yes itself, so
+a page that was opened again says the same.
 
 Every session with such a question needs a yes of its own. A recap, a handoff or
 suggested tasks run when their session has one, and are refused without. The inbox shows
@@ -206,3 +228,13 @@ By hand, with a word that is nowhere else:
       it, and does the program take that argument with all others?
 - [ ] A reply while the connection is bad. The program can try again by itself, and then
       Goober counts one request where the plan counts more.
+
+These were seen with version 2.1.358, and a stand-in for the model's company on the same
+Mac. Try them again with a new version:
+
+- [x] U+2028, U+2029 and U+0085 in the conversation, around something that would be a
+      message of its own. The program reads one message.
+- [x] An answer with `max_tokens`. The program makes a second request 2 to 8 ms later.
+- [x] One message of 3.5 MB. It is sent as it is and nothing else is asked for, with
+      `DISABLE_AUTO_COMPACT` and without. Without it the program begins to shorten a
+      conversation once that has more than one answer in it.

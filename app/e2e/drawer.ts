@@ -126,6 +126,7 @@ export async function onBranch(
   await before(main);
   const { repository } = await ws.call("repository.add", { main_path: main });
   const { id: project } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name: "Gift cards",
     workspace: {

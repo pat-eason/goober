@@ -960,6 +960,7 @@ test("sidebar_switches_sessions: each has its own arrangement, and what runs the
   // In one where nothing has begun yet there is the beginning of a session.
   const { channel_id } = await ws.call("project.get", { id: project });
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "receipts app",
     workspace: { kind: "folder", path: await ws.folder("receipts") },

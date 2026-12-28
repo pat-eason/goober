@@ -1,7 +1,8 @@
-// Where a task can go: to the plan of any open session of its project, or out of
-// all of them.
+// Where a task or a decision can go: to the plan of any open session of its
+// project, or out of all of them.
 
-import type { Project, Session, Task } from "@goober/protocol";
+import type { Project, Session } from "@goober/protocol";
+import type { ReactNode } from "react";
 import { beginning, SessionName } from "../identifiers/names.tsx";
 import { newestFirst } from "../nav/data/arrange.ts";
 import { useAll } from "../nav/data/workspace.ts";
@@ -9,8 +10,7 @@ import { ownName } from "../workarea/kinds/names.ts";
 import { type Anchor, Menu, type MenuItem } from "../workarea/menu.tsx";
 import type { Plan } from "./data/lists.ts";
 import { planName } from "./data/move.ts";
-import { wordsOf } from "./data/writing.ts";
-import { MOVE, numberOf } from "./words.ts";
+import { MOVE } from "./words.ts";
 
 interface Places {
   /** The other sessions that can take one, the newest first. */
@@ -32,14 +32,18 @@ export const canMove = (project: Project, plan: Plan, { open }: Places) =>
   project.state === "open" && (plan !== null || open.length > 0);
 
 export function MoveMenu({
-  task,
+  label,
+  title,
   plan,
   places: { open, hasClosed },
   at,
   move,
   close,
 }: {
-  task: Task;
+  /** For a screen reader: what is moved here. */
+  label: string;
+  /** The same for everybody else, above the places. */
+  title: ReactNode;
   /** Where it is. */
   plan: Plan;
   places: Places;
@@ -47,7 +51,6 @@ export function MoveMenu({
   move: (to: Plan) => void;
   close: () => void;
 }) {
-  const { number } = task;
   const items = open.map(
     (session): MenuItem => ({
       id: session.id,
@@ -66,13 +69,8 @@ export function MoveMenu({
   return (
     <Menu
       at={at}
-      label={MOVE.what(number)}
-      title={
-        <>
-          <span>{numberOf(number)}</span>
-          <bdi>{wordsOf(task).title}</bdi>
-        </>
-      }
+      label={label}
+      title={title}
       groups={[{ title: MOVE.from(planName(plan)), items }]}
       {...(hasClosed ? { note: MOVE.onlyOpen } : {})}
       close={close}

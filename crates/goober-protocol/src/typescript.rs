@@ -112,6 +112,13 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let decisions = [
+        ("question", goober_tasks::limits::QUESTION),
+        ("answer", goober_tasks::limits::ANSWER),
+        ("answers", goober_tasks::limits::ANSWERS),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let layouts = [
         ("depth", LayoutLimits::DEPTH),
         ("tabs", LayoutLimits::TABS),
@@ -195,6 +202,8 @@ fn export_bindings_constants() {
          export const CHANGE_LIMITS = {{ {changes} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\
          export const TASK_LIMITS = {{ {tasks} }} as const;\n\n\
+         /** The same for decisions. `answers` is how many a question can have at most. */\n\
+         export const DECISION_LIMITS = {{ {decisions} }} as const;\n\n\
          /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */\n\
          export const LAYOUT_LIMITS = {{ {layouts} }} as const;\n\n\
          /** What the decision inbox gives at once. `laterDays` is how far ahead something can be put off. */\n\

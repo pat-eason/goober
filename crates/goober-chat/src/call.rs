@@ -151,12 +151,17 @@ pub struct Settlement {
     pub cost: Option<MicroUsd>,
     /// [`CostBasis::Plan`] only when it is known that the plan has paid.
     pub basis: CostBasis,
+    /// Requests that whoever answers for a plan can have made by itself, beyond this
+    /// one. The ledgers have them, and who has paid for one paid for the others.
+    pub further: u64,
     /// Pass it with the agent's next request, for a closer estimate.
     pub known: Option<KnownPrefix>,
     /// Whether the model can use tools, if this has shown it: it asked for
     /// something, or it answered only once there were none. See
     /// [`Support::of`](crate::tools::Support::of).
     pub takes_tools: Option<bool>,
+    /// It was refused with marks and answered without. See [`Call::marking`].
+    pub refused_marks: bool,
     /// What is left of a yes to the rest of the reply. It belongs to the next
     /// request of the same reply.
     pub approval: Option<Approval>,
@@ -327,6 +332,16 @@ impl<'a> Call<'a> {
         })
     }
 
+    /// Tells a proxy up to where to cache, for a model that is known to be
+    /// Anthropic's: see [`LiteLlm::is_marked`](crate::provider::LiteLlm::is_marked).
+    /// What was set aside stays, because it is for a prompt that nobody has cached.
+    /// If the proxy refuses it, the request goes out once more without.
+    #[must_use]
+    pub fn marking(mut self) -> Self {
+        self.request.marked = true;
+        self
+    }
+
     /// The most it can cost. None when the model has no price or a plan pays.
     pub fn reserve(&self) -> Option<MicroUsd> {
         self.reservation.amount()
@@ -344,9 +359,11 @@ impl<'a> Call<'a> {
             stage: Stage::NotSent,
             usage: Usage::default(),
             came: false,
+            refused_marks: false,
             refused_tools: false,
             takes_tools: None,
             on_plan: false,
+            further: 0,
         }
     }
 }
@@ -362,11 +379,15 @@ pub struct Reply<'a> {
     usage: Usage,
     /// Something of the reply was there.
     came: bool,
+    /// It was sent once more without marks.
+    refused_marks: bool,
     /// It was sent once more without tools.
     refused_tools: bool,
     takes_tools: Option<bool>,
     /// It has ended, and it is known that a plan has paid for it.
     on_plan: bool,
+    /// It has ended, and so many more requests can have been made for it.
+    further: u64,
 }
 
 enum Stage<'a> {
@@ -390,7 +411,7 @@ impl Reply<'_> {
                 }
                 Stage::Waiting(sending) => match sending.await {
                     Ok(stream) => self.stage = Stage::Streaming(stream),
-                    Err(error) if self.can_do_without_tools(error) => self.leave_out_tools(),
+                    Err(error) if self.can_do_with_less(error) => self.leave_out(error),
                     Err(error) => {
                         self.stage = Stage::Ended(error.billed());
                         return Some(Chunk::Error(error));
@@ -400,6 +421,7 @@ impl Reply<'_> {
                     let mut chunk = stream.next().await;
                     if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
                         self.on_plan = stream.on_plan();
+                        self.further = stream.further();
                     }
                     match &mut chunk {
                         Some(Chunk::Usage(usage)) => {
@@ -413,8 +435,8 @@ impl Reply<'_> {
                             self.came = true;
                         }
                         // A proxy can have said that all is well before it knew.
-                        Some(Chunk::Error(error)) if self.can_do_without_tools(*error) => {
-                            self.leave_out_tools();
+                        Some(Chunk::Error(error)) if self.can_do_with_less(*error) => {
+                            self.leave_out(*error);
                             continue;
                         }
                         Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
@@ -445,16 +467,23 @@ impl Reply<'_> {
 
     /// Only as long as nothing came. What came was paid for, and the user may
     /// have read it.
-    fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        !self.came && self.call.request.can_do_without_tools(error)
+    fn can_do_with_less(&self, error: ProviderError) -> bool {
+        let request = &self.call.request;
+        !self.came && (request.can_do_without_marks(error) || request.can_do_without_tools(error))
     }
 
-    /// The same once more without tools and without a word that there are any, on
-    /// what was set aside for the first try. That was refused, so it cost
-    /// nothing.
-    fn leave_out_tools(&mut self) {
-        self.call.request.take_back_tools();
-        self.refused_tools = true;
+    /// The same once more on what was set aside for the first try, which was
+    /// refused, so it cost nothing. First without marks, which nobody misses. If
+    /// that doesn't help, without tools and without a word that there are any.
+    fn leave_out(&mut self, error: ProviderError) {
+        let request = &mut self.call.request;
+        if request.can_do_without_marks(error) {
+            request.marked = false;
+            self.refused_marks = true;
+        } else {
+            request.take_back_tools();
+            self.refused_tools = true;
+        }
         self.stage = Stage::NotSent;
     }
 
@@ -466,14 +495,17 @@ impl Reply<'_> {
         let Call {
             request,
             price,
-            reservation,
+            mut reservation,
             ..
         } = self.call;
-        let (billed, on_plan) = match self.stage {
-            Stage::NotSent => (Billed::No, false),
-            Stage::Waiting(_) => (Billed::Maybe, false),
-            Stage::Streaming(mut stream) => (Billed::Maybe, stream.on_plan()),
-            Stage::Ended(billed) => (billed, self.on_plan),
+        let (billed, on_plan, further) = match self.stage {
+            Stage::NotSent => (Billed::No, false, 0),
+            Stage::Waiting(_) => (Billed::Maybe, false, 0),
+            Stage::Streaming(mut stream) => {
+                let on_plan = stream.on_plan();
+                (Billed::Maybe, on_plan, stream.further())
+            }
+            Stage::Ended(billed) => (billed, self.on_plan, self.further),
         };
         if billed == Billed::No {
             return Settlement {
@@ -481,8 +513,10 @@ impl Reply<'_> {
                 usage: Usage::default(),
                 cost: Some(MicroUsd::ZERO),
                 basis: CostBasis::Measured,
+                further: 0,
                 known: None,
                 takes_tools: None,
+                refused_marks: false,
                 approval: reservation.give_back(),
             };
         }
@@ -496,6 +530,7 @@ impl Reply<'_> {
             );
             Usage::default()
         };
+        let price = price.map(|it| if request.marked { it.with_marks() } else { it });
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
             None if id.pays() == Pays::Plan && on_plan => (None, CostBasis::Plan),
@@ -514,13 +549,17 @@ impl Reply<'_> {
         };
         // The end of the last request is in its count and in no other request.
         let known = usage.prompt_tokens().filter(|_| !request.is_last());
+        reservation.with_further(further);
         Settlement {
             billed: true,
             usage,
             cost,
             basis,
+            further,
             known: known.map(|tokens| KnownPrefix::new(&request, tokens)),
             takes_tools: self.takes_tools,
+            // If tools had to go as well, it was those.
+            refused_marks: self.refused_marks && !self.refused_tools && self.came,
             approval: reservation.settle(cost),
         }
     }

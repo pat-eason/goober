@@ -17,6 +17,8 @@ const { answeredIn, wayTo } = await import("./places.ts");
 
 interface Case {
   detail: string;
+  /** What it says there. */
+  is?: object;
   open: InboxItem["open"]["place"];
   about?: object;
   /** Where Command and U leads. Undefined is Home, with the item open. */
@@ -65,7 +67,14 @@ const CASES: Record<InboxKind, Case> = {
     open: "limits",
     there: "#/settings/limits/limits.daily_stop",
   },
-  decision_open: { detail: "decision", open: "decision", about: CHAT },
+  // It was written into a plan, and no message asks it.
+  decision_open: {
+    detail: "decision",
+    is: { id: "a-decision", message_id: null, plan_session_id: "a-session" },
+    open: "decision",
+    about: CHAT,
+    there: "#/projects/session/a-session/plan",
+  },
   tasks_suggested: {
     detail: "tasks",
     open: "plan",
@@ -79,11 +88,11 @@ const CASES: Record<InboxKind, Case> = {
   request: { detail: "request", open: "request" },
 };
 
-const made = ({ detail, open, about }: Case) =>
+const made = ({ detail, is = {}, open, about }: Case) =>
   ({
     project_id: "a-project",
     about: { session_id: null, thread_id: null, run_id: null, ...about },
-    detail: { [detail]: {} },
+    detail: { [detail]: is },
     open: { place: open, label: "Go there" },
   }) as unknown as InboxItem;
 

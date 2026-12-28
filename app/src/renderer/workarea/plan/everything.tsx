@@ -36,8 +36,12 @@ export function Everything({
   );
   const groups = useSyncExternalStore(all.watch, all.now);
   const sessions = useAll("sessions");
-  const has = (plan: string) =>
-    groups?.some((counts) => (counts.get(plan) ?? 0) > 0) ?? false;
+  /** Whether a plan has anything, or anything of the part at `at`. */
+  const has = (plan: string, at?: number) =>
+    groups?.some(
+      (counts, part) =>
+        (at === undefined || at === part) && (counts.get(plan) ?? 0) > 0,
+    ) ?? false;
   // The one that the user comes from is where they look first, and what is in a
   // closed one is what they look for last.
   const others = newestFirst(sessions.values())
@@ -61,6 +65,7 @@ export function Everything({
         <Group
           key={session.id}
           parts={parts}
+          has={(at) => has(session.id, at)}
           project={project}
           session={session}
           isHere={session.id === here.id}
@@ -69,6 +74,7 @@ export function Everything({
       {has(NO_SESSION) && (
         <Group
           parts={parts}
+          has={(at) => has(NO_SESSION, at)}
           project={project}
           session={undefined}
           isHere={false}
@@ -76,7 +82,7 @@ export function Everything({
       )}
       {groups !== undefined && shown.length === 0 && !has(NO_SESSION) && (
         <p className="plan-none">
-          There is nothing to do in any session of this project.
+          There is nothing in the plan of any session of this project.
         </p>
       )}
       {parts.map(({ id, Rest }) => Rest && <Rest key={id} project={project} />)}
@@ -86,11 +92,14 @@ export function Everything({
 
 function Group({
   parts,
+  has,
   project,
   session,
   isHere,
 }: {
   parts: readonly PlanPart[];
+  /** Whether there is anything of the part at this place. */
+  has: (at: number) => boolean;
   project: Project;
   session: Session | undefined;
   isHere: boolean;
@@ -122,12 +131,15 @@ function Group({
           it there.
         </p>
       )}
-      {parts.map(({ id, label, Group }) => (
-        <Fragment key={id}>
-          {parts.length > 1 && <h4>{label}</h4>}
-          <Group project={project} session={session} isOpen={isOpen} />
-        </Fragment>
-      ))}
+      {parts.map(
+        ({ id, label, Group }, at) =>
+          has(at) && (
+            <Fragment key={id}>
+              {parts.length > 1 && <h4>{label}</h4>}
+              <Group project={project} session={session} isOpen={isOpen} />
+            </Fragment>
+          ),
+      )}
     </section>
   );
 }
