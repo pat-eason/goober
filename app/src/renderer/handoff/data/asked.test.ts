@@ -3,10 +3,26 @@ import { expect, test, vi } from "vitest";
 import type { Delivery } from "../../../preload/api.ts";
 import { build } from "./for-tests.ts";
 
+const { listeners } = vi.hoisted(() => ({
+  listeners: new Set<(message: Delivery) => void>(),
+}));
 vi.stubGlobal("window", { goober: { onStatus() {}, onDelivery() {} } });
-vi.mock("../../nav/data/workspace.ts", () => ({ listen: () => () => {} }));
+vi.mock("../../nav/data/workspace.ts", () => ({
+  listen: (listener: (message: Delivery) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+}));
+vi.mock("../../shell/engine.ts", () => ({
+  call: async (name: string) => ({
+    value:
+      name === "tasks.of_run"
+        ? { kickoff: { start: "started", tasks: [], text: "Not for gifts." } }
+        : { decisions: [] },
+  }),
+}));
 vi.mock("../../workarea/data/runs.ts", () => ({ useRuns: () => new Map() }));
-const { buildsOf, canChange, MOST_RUNS } = await import("./asked.ts");
+const { buildsOf, canChange, MOST_RUNS, wasAsked } = await import("./asked.ts");
 type KnownRun = NonNullable<Parameters<typeof canChange>[1]>;
 
 const event = (kind: string, entity_id: string) =>
@@ -38,6 +54,21 @@ test("asked_again: until it has begun, or is known at all, its own events count"
   expect(canChange("r", undefined, event("tasks.kickoff", "other"))).toBe(
     false,
   );
+});
+
+test("asked_again: no copy stays of what was deleted while nobody looked at it", async () => {
+  const { watch, now } = wasAsked("r");
+  const leave = watch(() => {});
+  await vi.waitFor(() => expect(now()).toBe(true));
+  leave();
+  const tell = (kind: string) => {
+    for (const listener of [...listeners]) listener(event(kind, "m"));
+  };
+  // Whoever comes back sees it at once.
+  tell("message.posted");
+  expect(now()).toBe(true);
+  tell("message.purged");
+  expect(now()).toBeUndefined();
 });
 
 test("the builds of a session come with the newest first, and not all there ever were", () => {
