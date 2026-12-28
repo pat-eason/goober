@@ -108,6 +108,9 @@ test("each number has its own words", () => {
     "Check it, or go on without it and it stays on the list.",
   );
   expect(words.TASKS.confirm(3)).toBe("Confirm 3 tasks");
+  expect(words.TASKS.someOut(1)).toBe(
+    "You have left out 1 of them. It stays on the list.",
+  );
   expect(words.NEWS.added(1)).toBe("A task was added since you looked.");
   expect(words.NEWS.added(2)).toBe("2 tasks were added since you looked.");
   expect(words.DECISIONS.title(1)).toBe("1 decision is still open.");

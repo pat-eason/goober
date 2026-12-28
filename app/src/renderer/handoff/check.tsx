@@ -3,11 +3,11 @@
 // all of them at once without a look: each counts once its last line was in view.
 
 import type { ReviewedTask, Task, TaskReview } from "@goober/protocol";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Button } from "../settings/parts/parts.tsx";
 import { Rest, Source, Title, Warnings } from "../tasks/text.tsx";
 import { numberOf } from "../tasks/words.ts";
-import { type CheckState, hasEarlier, keyOf } from "./data/check.ts";
+import { type CheckState, keyOf, markOf } from "./data/check.ts";
 import { whenSeen } from "./seen.ts";
 import { comesAfter, outside, TASKS } from "./words.ts";
 
@@ -21,11 +21,15 @@ interface CheckProps {
 export function TaskCheck({ state, noteSeen, leaveOut }: CheckProps) {
   const heading = useId();
   const { review, busy, seen } = state;
+  const { box, goOnFrom } = useKeyboard(review);
   if (review === undefined) return <p className="task-soft">{TASKS.looking}</p>;
   const { tasks, left_out: out } = review;
-  const isAgain = hasEarlier(review);
+  const move = (task: string, isOut: boolean) => {
+    goOnFrom(task, isOut);
+    leaveOut(task, isOut);
+  };
   return (
-    <>
+    <div className="handoff-check" ref={box}>
       {tasks.length > 0 && (
         <section className="handoff-what" aria-labelledby={heading}>
           <header className="plan-part-head">
@@ -37,11 +41,11 @@ export function TaskCheck({ state, noteSeen, leaveOut }: CheckProps) {
               <OneTask
                 key={each.task.id}
                 of={each}
-                isAgain={isAgain}
+                mark={markOf(each, state)}
                 isUnread={!seen.has(keyOf(each))}
                 busy={busy}
                 noteSeen={noteSeen}
-                leaveOut={() => leaveOut(each.task.id, true)}
+                leaveOut={() => move(each.task.id, true)}
               />
             ))}
           </ol>
@@ -51,47 +55,75 @@ export function TaskCheck({ state, noteSeen, leaveOut }: CheckProps) {
         <LeftOut
           tasks={out}
           busy={busy}
-          putBack={(task) => leaveOut(task, false)}
+          putBack={(task) => move(task, false)}
         />
       )}
       <NotInIt review={review} />
-    </>
+    </div>
   );
+}
+
+/**
+ * A task that is left out or put back goes to the other list, and the button that
+ * had the keyboard goes with it. So the keyboard goes on to the next one in the
+ * list where the user is: to the task and not to its button, because whoever
+ * presses Return again has not read that one yet.
+ */
+function useKeyboard(review: TaskReview | undefined) {
+  const box = useRef<HTMLDivElement>(null);
+  const gone = useRef<{ id: string; isOut: boolean; next: Element[] }>(null);
+  useLayoutEffect(() => {
+    if (!gone.current || !review) return;
+    const { id, isOut, next } = gone.current;
+    if (review.left_out.some((each) => each.id === id) !== isOut) return;
+    gone.current = null;
+    if (document.activeElement !== document.body) return;
+    const it =
+      next.find((each) => each.isConnected) ??
+      box.current?.querySelector(`[data-check="${id}"]`);
+    if (!(it instanceof HTMLElement)) return;
+    it.focus({ preventScroll: true });
+    it.scrollIntoView({ block: "nearest" });
+  }, [review]);
+  const goOnFrom = (id: string, isOut: boolean) => {
+    const it = box.current?.querySelector(`[data-check="${id}"]`);
+    const next = [it?.nextElementSibling, it?.previousElementSibling];
+    gone.current = { id, isOut, next: next.filter((each) => each != null) };
+  };
+  return { box, goOnFrom };
 }
 
 function OneTask({
   of,
-  isAgain,
+  mark,
   isUnread,
   busy,
   noteSeen,
   leaveOut,
 }: {
   of: ReviewedTask;
-  /** There was a check before this one, so it can be new to the user. */
-  isAgain: boolean;
+  mark: ReturnType<typeof markOf>;
   isUnread: boolean;
   busy: boolean;
   noteSeen: (key: string) => void;
   leaveOut: () => void;
 }) {
-  const { task, since_last: since, seen: isRead, after_not_in_build } = of;
+  const { task, after_not_in_build } = of;
   const end = useRef<HTMLDivElement>(null);
   const key = keyOf(of);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `noteSeen` is new each time.
   useEffect(() => {
     if (end.current) return whenSeen([end.current], () => noteSeen(key));
   }, [key]);
-  const isNews = isAgain && since !== "same" && !isRead;
   return (
-    <li className="handoff-task">
+    <li className="handoff-task" data-check={task.id} tabIndex={-1}>
       <div className="handoff-task-head">
         <h4>
           <span className="task-number">{numberOf(task.number)}</span>{" "}
           <Title of={task.title} />
-          {isNews && (
+          {mark && (
             <span className="handoff-mark">
-              {since === "new" ? TASKS.isNew : TASKS.isChanged}
+              {mark === "new" ? TASKS.isNew : TASKS.isChanged}
             </span>
           )}
         </h4>
@@ -135,7 +167,13 @@ function LeftOut({
       <p className="handoff-from">{TASKS.staysOpen}</p>
       <ul className="handoff-tasks">
         {tasks.map(({ id, number, title }) => (
-          <li key={id} className="handoff-task" data-out="">
+          <li
+            key={id}
+            className="handoff-task"
+            data-out=""
+            data-check={id}
+            tabIndex={-1}
+          >
             <div className="handoff-task-head">
               <h4>
                 <span className="task-number">{numberOf(number)}</span>{" "}

@@ -74,12 +74,25 @@ export const keyOf = ({ task: { id, revision } }: ReviewedTask): string =>
   `${id} ${revision}`;
 
 /**
- * Whether the user has checked tasks of this plan before. Without that each of
- * them is as new as the others, and there is no use in saying so.
+ * What is new in this task: since what the page says is different, or else since
+ * the last build. Without a build before this one each of them is as new as the
+ * others, and there is no use in saying so.
  */
-export const hasEarlier = ({ tasks, left_out }: TaskReview): boolean =>
-  left_out.length > 0 ||
-  tasks.some(({ since_last, seen }) => since_last !== "new" || seen);
+export function markOf(
+  { task: { id, revision }, since_last: since }: ReviewedTask,
+  { review, news }: CheckState,
+): "new" | "changed" | undefined {
+  if (news !== undefined) {
+    const { tasks, left_out } = news.before;
+    const before = [...tasks.map(({ task }) => task), ...left_out].find(
+      (each) => each.id === id,
+    );
+    if (before === undefined) return "new";
+    if (before.revision !== revision) return "changed";
+  }
+  const hasEarlier = review?.tasks.some((each) => each.since_last !== "new");
+  return hasEarlier && since !== "same" ? since : undefined;
+}
 
 /** Whether all that would be confirmed was on the screen. */
 export const isAllSeen = ({ review, seen }: CheckState): boolean =>

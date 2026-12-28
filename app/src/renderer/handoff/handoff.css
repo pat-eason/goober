@@ -259,6 +259,11 @@
 
 /* The tasks ------------------------------------------------------------------------ */
 
+/* Only for the keyboard to find its way. */
+.handoff-check {
+  display: contents;
+}
+
 .handoff-tasks {
   display: flex;
   flex-direction: column;

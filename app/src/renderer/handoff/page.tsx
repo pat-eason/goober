@@ -2,7 +2,7 @@
 // it works, and one button. It is a state of the plan tab, and the page stays when
 // the tool has started, so that everybody can read what it was asked for.
 
-import type { HandoffPreview, Session } from "@goober/protocol";
+import type { Session } from "@goober/protocol";
 import { type ComponentProps, useEffect, useMemo, useRef } from "react";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { planIn, useTasks } from "../tasks/data/lists.ts";
@@ -154,7 +154,16 @@ export function HandoffPage({ session, project, back }: PanelProps) {
   const isBackground = hasOpen === true && tasks.kind !== "without_open";
   const isAll = shown !== undefined && (stage.is === "ready" || isFixed);
   const isComing = stage.is === "asking" || stage.is === "idle";
+  const isRefused = stage.is === "refused";
+  /** The tasks are what it is about, and there is no text yet that has both. */
+  const isBeside = isChecking || (isRefused && isBackground);
   const { news } = state;
+  const { review } = check;
+  const [taken, left] = isAll
+    ? [shown.tasks.length, shown.tasks_left_out.length]
+    : isRefused && tasks.kind === "confirmed" && review
+      ? [review.tasks.length, review.left_out.length]
+      : [0, 0];
 
   return (
     <div className="handoff" data-stage={stage.is} ref={page}>
@@ -219,14 +228,10 @@ export function HandoffPage({ session, project, back }: PanelProps) {
           ) : (
             <Reading
               title={
-                isStarted
-                  ? AFTER.text
-                  : isChecking
-                    ? TASKS.background
-                    : PAGE.text
+                isStarted ? AFTER.text : isBeside ? TASKS.background : PAGE.text
               }
               // The heading of the page says as much, where this is all of it.
-              isNamed={!isStarted && (isChecking || isBackground)}
+              isNamed={!isStarted && (isBeside || isBackground)}
               from={
                 brief && !isFixed && <CameFrom session={id} brief={brief} />
               }
@@ -252,7 +257,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
                   read={read}
                   noteRead={(parts) => reads.note(id, parts)}
                 />
-              ) : isChecking && text === undefined ? (
+              ) : isBeside && text === undefined ? (
                 <p className="task-soft">{TASKS.noBackground(hasDocument)}</p>
               ) : (
                 <TextSoFar text={text ?? ""} isComing={isComing} />
@@ -271,9 +276,9 @@ export function HandoffPage({ session, project, back }: PanelProps) {
           project={project}
           tool={tool}
           tasks={
-            isAll && hasTasks(shown) ? (
+            taken + left > 0 ? (
               <>
-                {tasksIn(shown.tasks.length, shown.tasks_left_out.length)}{" "}
+                {tasksIn(taken, left)}{" "}
                 {!isFixed && (
                   <button
                     type="button"
@@ -306,9 +311,6 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     </div>
   );
 }
-
-const hasTasks = ({ tasks, tasks_left_out }: HandoffPreview): boolean =>
-  tasks.length + tasks_left_out.length > 0;
 
 /** What there is to see below. Nothing while that is about to be different. */
 function leadOf(

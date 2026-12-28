@@ -6,7 +6,7 @@ import type {
   TaskReview,
 } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Check, hasEarlier, isAllSeen, keyOf } from "./check.ts";
+import { Check, type CheckState, isAllSeen, keyOf, markOf } from "./check.ts";
 import { refused } from "./for-tests.ts";
 
 const reviewed = (id: string, revision = 1) =>
@@ -213,16 +213,37 @@ test("what was confirmed and doesn't count any more is compared with what there 
   expect(check.state().news).toBeUndefined();
 });
 
-test("a task is called new only when there was a check before", () => {
-  const since = (since_last: string, seen = false) =>
-    ({ ...reviewed("a"), since_last, seen }) as ReviewedTask;
+test("a task is called new only when there was something before", () => {
+  const since = (id: string, since_last: string, revision = 1) =>
+    ({ ...reviewed(id, revision), since_last }) as ReviewedTask;
+  const marks = (tasks: ReviewedTask[], news?: CheckState["news"]) =>
+    tasks.map((each) =>
+      markOf(each, { ...check.state(), review: review("r", ...tasks), news }),
+    );
   // In the first one all of them are, and it says nothing.
-  expect(hasEarlier(review("r", since("new"), since("new")))).toBe(false);
-  expect(hasEarlier(review("r", since("new"), since("same")))).toBe(true);
-  expect(hasEarlier(review("r", since("new"), since("new", true)))).toBe(true);
-  // Whoever left something out has been here.
-  const left = { ...review("r", since("new")), left_out: [reviewed("b")] };
-  expect(hasEarlier(left as unknown as TaskReview)).toBe(true);
+  expect(marks([since("a", "new"), since("b", "new")])).toEqual([
+    undefined,
+    undefined,
+  ]);
+  expect(
+    marks([since("a", "new"), since("b", "same"), since("c", "changed")]),
+  ).toEqual(["new", undefined, "changed"]);
+  // What is different since the user looked, and what they had left out by then.
+  const before = {
+    ...review("q", reviewed("a"), reviewed("b")),
+    left_out: [{ id: "d", revision: 1 }],
+  } as unknown as TaskReview;
+  expect(
+    marks(
+      [
+        since("a", "new"),
+        since("b", "new", 2),
+        since("c", "new"),
+        since("d", "new"),
+      ],
+      { is: "meanwhile", before },
+    ),
+  ).toEqual([undefined, "changed", "new", undefined]);
 });
 
 test("it is looked at again before it is over, and not once the page is gone", async () => {

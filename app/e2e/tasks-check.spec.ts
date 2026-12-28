@@ -251,6 +251,8 @@ test("check_left_out: what is left out stays on the list, and who comes after it
   await it.button("Not this time: #2").click();
   await expect(tasksOn(it)).toHaveCount(1);
   await expect(row).toContainText("It comes after #2, which is left out.");
+  // There was no build before this, so none of them is newer than the others.
+  await expect(row.locator(".handoff-mark")).toHaveCount(0);
   await it.readTasks();
   await expect(it.confirm(1)).toHaveAttribute("data-ready");
   // All of them: then there is nothing to confirm.
@@ -281,6 +283,7 @@ test("check_left_out: what is left out stays on the list, and who comes after it
   await expect(taskOn(it, "Tell the shop")).toContainText(
     "It comes after #5, which was asked for before, and nobody has marked it done.",
   );
+  await expect(taskOn(it, "Tell the shop")).toContainText("New");
 });
 
 test("check_two_clients: what somebody else changes is not confirmed unread", async ({
@@ -515,6 +518,41 @@ test("check_other_tool: another tool needs a yes of its own, and the page says w
   expect((await it.given(run)).text).toContain("Send the refund");
 });
 
+test("check_no_tool: that there is none is said before anybody reads all of it", async ({
+  ws,
+}) => {
+  await toSize(ws, 1440, 900);
+  const it = await Handoff.open(ws, { tools: [] });
+  await addTask(ws, it.project, it.session, "Send the refund");
+  await it.show("plan");
+  await it.fromPlan.click();
+  await it.is("open_tasks");
+  await expect(it.news).toContainText(
+    "There is no coding tool on this Mac that Goober can start.",
+  );
+  await expect(
+    it.bar.getByRole("link", { name: "Get a coding tool" }),
+  ).toBeVisible();
+  await expect(it.confirm(1)).toHaveCount(0);
+
+  // One that is too old is known only from the text that it would get. The tasks
+  // are still what it is about, and confirmed is confirmed.
+  await it.installed.install("claude", { version: "0.1.0 (Claude Code)" });
+  await it.button("Look again").click();
+  await expect(it.confirm(1)).toHaveAttribute("data-ready");
+  await it.confirm(1).click();
+  await it.is("refused");
+  await expect(it.news).toContainText(
+    "This version of Claude Code is too old for Goober.",
+  );
+  await expect(it.fact("Tasks")).toContainText("1 task");
+  await expect(it.at).toContainText("None. It gets only the tasks");
+  await it.installed.install("claude", { version: "2.1.348 (Claude Code)" });
+  await it.button("Look again").click();
+  await it.isReady();
+  expect(await it.text()).toContain("Send the refund");
+});
+
 test("check_decisions: open ones are named and lead to where they were asked, and keep nothing from starting", async ({
   ws,
 }) => {
@@ -620,6 +658,13 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
   const click = (button: ReturnType<Handoff["confirm"]>) =>
     button.evaluate((it: HTMLElement) => it.click());
 
+  /** It is where it was for long enough, once the page has noticed that it moved. */
+  const staysThere = (button: ReturnType<Handoff["confirm"]>) =>
+    expect(async () => {
+      await page.clock.runFor(1_000);
+      await expect(button).toHaveAttribute("data-ready", { timeout: 500 });
+    }).toPass({ timeout: 60_000 });
+
   /** Everything that must do nothing, with the button that is there. */
   const tryAll = async (button: ReturnType<Handoff["confirm"]>) => {
     await expect(button).toHaveAttribute("data-ready");
@@ -642,8 +687,7 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
     const box = await line.boundingBox();
     if (box === null) throw new Error("there is no line");
     await button.focus();
-    await page.clock.runFor(1_000);
-    await expect(button).toHaveAttribute("data-ready");
+    await staysThere(button);
     await page.mouse.move(box.x + box.width / 2, box.y + 200);
     await page.mouse.down();
     await page.mouse.move(box.x - 60, box.y + 200, { steps: 4 });
@@ -651,9 +695,8 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
     await page.keyboard.press("Enter");
     await click(button);
     await page.mouse.up();
-    // The second half of a double click, and a key that is held.
-    await page.clock.runFor(1_000);
-    await expect(button).toHaveAttribute("data-ready");
+    // The second half of a double click.
+    await staysThere(button);
     await button.hover();
     await page.mouse.down({ clickCount: 2 });
     await page.mouse.up({ clickCount: 2 });
@@ -697,9 +740,17 @@ test("check_space: Space reads on, and does what it always does on a button", as
   await it.button("Not this time: #1").focus();
   await page.keyboard.press("Space");
   await expect(tasksOn(it)).toHaveCount(2);
+  // The button is gone. The keyboard is at the next task, and the next key at that
+  // one's button. Another Return in between leaves nothing else out.
+  await expect(taskOn(it, "Send the refund")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(tasksOn(it)).toHaveCount(2);
+  await page.keyboard.press("Tab");
+  await expect(it.button("Not this time: #2")).toBeFocused();
   await it.button("Include it: #1").focus();
   await page.keyboard.press("Space");
   await expect(tasksOn(it)).toHaveCount(3);
+  await expect(taskOn(it, "Add a refund button")).toBeFocused();
 
   // Anywhere else in the page it goes on, to the end of all of them.
   await it.heading.focus();

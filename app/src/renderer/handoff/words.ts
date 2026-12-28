@@ -205,6 +205,9 @@ export const TASKS = {
   looking: "Looking for the tasks.",
   confirm: (of: number) => `Confirm ${tasksOf(of)}`,
   without: (of: number) => `Go on without ${it(of)}`,
+  /** There are others that stay in it. */
+  someOut: (of: number) =>
+    `You have left out ${of} of them. ${of === 1 ? "It stays" : "They stay"} on the list.`,
   allOut: "You have left out all of them, so there is nothing to confirm.",
   tooLarge:
     "These are more words than a coding tool can be started with. Leave some of the tasks out.",

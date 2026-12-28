@@ -133,7 +133,13 @@ function Inside(props: BarProps) {
       </>
     );
   if (stage.is === "refused") return <Refused {...props} code={stage.code} />;
-  if (stage.is === "open_tasks") return <Confirming {...props} />;
+  if (stage.is === "open_tasks")
+    // Nobody should read and confirm all of them first, to be told then.
+    return props.choice.isNone ? (
+      <Refused {...props} code="coding_tool_not_found" />
+    ) : (
+      <Confirming {...props} />
+    );
   const { running } = state.shown ?? {};
   if (stage.is === "ready" && running)
     return <AlreadyRunning run={running.run} here={props.session.id} />;
@@ -325,6 +331,7 @@ function Confirming({
     (later?.is === "too_late" && TASKS.notConfirmed) ||
     (news?.tried === true && NEWS.nothing);
   const count = review?.tasks.length ?? 0;
+  const out = review?.left_out.length ?? 0;
   const isSeen = isAllSeen(check);
   const different = later && review ? tasksBetween(later.before, review) : [];
   const isOther = different.length > 0;
@@ -344,7 +351,7 @@ function Confirming({
     if (later && later.is !== "meanwhile") return TASKS.sameAgain(count);
     if (before !== undefined && before !== choice.tool)
       return confirmedBefore(before, choice.tool, open);
-    return TASKS.words(open);
+    return out > 0 ? TASKS.someOut(out) : TASKS.words(open);
   };
   const leadsOn = review !== undefined && count > 0 && !why && !isSeen;
   return (
