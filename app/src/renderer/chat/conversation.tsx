@@ -492,7 +492,8 @@ function Going(line: Talkers) {
   return <Answering key={burst.id} line={line} burst={burst} />;
 }
 
-function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
+/** Who writes now and who comes next, with the way to stop them. */
+export function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
   const { conversation, participants } = line;
   const { last, next } = answering(line, burst);
   const hasBegun = useHasWords(conversation, last?.id ?? "");

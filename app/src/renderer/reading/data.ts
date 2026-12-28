@@ -78,16 +78,37 @@ export function useRefusing(project: string | undefined): ReadonlySet<string> {
   );
 }
 
-/** Whether its model takes what is needed for that. */
-export function useFileAccess(id: string): AgentFiles | undefined {
+/**
+ * Whether the models of these agents take what is needed for that, in the same
+ * order. It is the same for everything else that an agent can look up or write.
+ */
+export function useAccess(
+  ids: readonly string[],
+): readonly AgentFiles[] | undefined {
+  const all = ids.join(" ");
   const { watch, now } = useMemo(
     () =>
       new Asked(
-        async () => (await call("agent.file_access", { id })).value,
+        () =>
+          Promise.all(
+            all
+              .split(" ")
+              .filter((id) => id !== "")
+              .map(
+                async (id) => (await call("agent.file_access", { id })).value,
+              ),
+          ),
         canChange,
         TOGETHER_MS,
       ),
-    [id],
+    [all],
   );
   return useSyncExternalStore(watch, now);
 }
+
+/** A model can have refused by mistake. The next reply finds out. */
+export const tryFilesAgain = (id: string): Promise<unknown> =>
+  call("agent.try_files_again", { id });
+
+export const useFileAccess = (id: string): AgentFiles | undefined =>
+  useAccess([id])?.[0];

@@ -47,6 +47,7 @@ import type {
   CountTasks,
   CreateAgent,
   CreateChannel,
+  CreatePlanDocument,
   CreateProject,
   CreateSession,
   Decision,
@@ -65,6 +66,7 @@ import type {
   ForkThread,
   GetDiff,
   GetOverview,
+  GetPlanDocument,
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
@@ -87,6 +89,7 @@ import type {
   ListModels,
   ListPastDecisions,
   ListPastTasks,
+  ListPlanDocuments,
   ListProjects,
   ListRecent,
   ListReview,
@@ -112,6 +115,7 @@ import type {
   ModelName,
   ModelPrice,
   MoveDecision,
+  MovePlanDocument,
   MoveProject,
   MoveTask,
   OfProject,
@@ -120,6 +124,12 @@ import type {
   Page,
   PaletteCheck,
   PlaceMarks,
+  PlanDocument,
+  PlanDocumentChanges,
+  PlanDocumentHistory,
+  PlanDocumentProposalId,
+  PlanDocumentText,
+  PlanDocumentVersion,
   PlanLimits,
   PreviewHandoff,
   PreviewOf,
@@ -147,6 +157,7 @@ import type {
   RecentSession,
   RecoverWorkspace,
   RemoveWorkspace,
+  RenamePlanDocument,
   RenameProject,
   RenameSession,
   RenameTerminal,
@@ -159,12 +170,14 @@ import type {
   ResetSettings,
   ResizeTerminal,
   RestoredThread,
+  RestorePlanDocument,
   ResumeCodingRun,
   RetrySetup,
   ReviewComment,
   ReviewList,
   ReviewTasks,
   RunTasks,
+  SavePlanDocument,
   SearchPreview,
   SearchQuery,
   SearchRebuild,
@@ -172,9 +185,11 @@ import type {
   SecretDeleted,
   SecretExists,
   SecretName,
+  SeenPlanDocument,
   SendMessage,
   Session,
   SessionAgentAdded,
+  SetAgentPlanDocuments,
   SetAgentReading,
   SetChannelAgents,
   SetChatGptPlan,
@@ -385,6 +400,27 @@ export interface Calls {
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "decisions.move": Call<MoveDecision, Versioned<Decision>>;
   "decisions.restore": Call<ById, Versioned<Decision>>;
+  "docs.list": Call<ListPlanDocuments, Page<PlanDocument>>;
+  "docs.get": Call<GetPlanDocument, Versioned<PlanDocumentText>>;
+  "docs.history": Call<PlanDocumentHistory, Page<PlanDocumentVersion>>;
+  "docs.changes": Call<ById, Versioned<PlanDocumentChanges>>;
+  "docs.create": Call<CreatePlanDocument, Versioned<PlanDocument>>;
+  // Each is a version that is kept, so never with each key.
+  "docs.save": Call<SavePlanDocument, Versioned<PlanDocument>>;
+  "docs.rename": Call<RenamePlanDocument, Versioned<PlanDocument>>;
+  "docs.restore": Call<RestorePlanDocument, Versioned<PlanDocument>>;
+  "docs.take": Call<PlanDocumentProposalId, Versioned<PlanDocument>>;
+  "docs.leave": Call<PlanDocumentProposalId, Versioned<PlanDocument>>;
+  "docs.seen": Call<SeenPlanDocument, Versioned<PlanDocument>>;
+  "docs.archive": Call<ById, Versioned<PlanDocument>>;
+  "docs.unarchive": Call<ById, Versioned<PlanDocument>>;
+  "docs.move": Call<MovePlanDocument, Versioned<PlanDocument>>;
+  "docs.purge": Call<ById, Versioned<TextPurge>>;
+  // Only for a click below the sentence that says what it means.
+  "agent.set_plan_documents": Call<
+    SetAgentPlanDocuments,
+    Versioned<AgentDetails>
+  >;
   // Only for what the user said when they saw who gets what is read.
   "project.set_agent_reading": Call<SetAgentReading, Versioned<Project>>;
   "project.agent_reading": Call<ById, Versioned<ProjectReading>>;
