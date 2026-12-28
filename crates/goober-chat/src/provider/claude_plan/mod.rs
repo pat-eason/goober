@@ -207,10 +207,21 @@ impl PlanStream {
             Heard::TooMuch => Err(ProviderError::BadResponse),
         };
         self.pass_on_news();
-        if matches!(taken, Ok(false)) && self.reading.has_result() {
+        if taken? {
+            return Ok(true);
+        }
+        if self.reading.has_result() {
             self.talk.close();
         }
-        taken
+        // Then the program is ended, because nobody waits for more of it.
+        Ok(self.reading.is_cut())
+    }
+
+    /// How many requests the program can have made beyond the one that it was started
+    /// for. After an answer that was cut it makes the next one within milliseconds, so
+    /// it is not always ended in time. Nobody can tell, so it counts.
+    pub(super) fn further(&self) -> u64 {
+        u64::from(self.reading.is_cut())
     }
 
     fn pass_on_news(&mut self) {

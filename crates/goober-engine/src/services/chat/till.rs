@@ -69,7 +69,7 @@ use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms,
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
-    StopReason,
+    StopReason, Usage,
 };
 use goober_chat::spend::{Approval, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
@@ -274,7 +274,8 @@ pub(super) struct Belongs {
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
     pub request: ProviderRequest,
-    /// `reply`, `recap`, `handoff`, `tasks` or `test`.
+    /// `reply`, `recap`, `handoff`, `tasks` or `test`. In the books there is also
+    /// `reply_round`, for every request of a reply after its first.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
@@ -560,7 +561,7 @@ impl Till {
         let row = Id::new();
         let started = errand.started(call.context());
         let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
-        let books = opened(&row, id, token, purpose, &belongs, call.reserve());
+        let books = opened(&row, id, token.clone(), purpose, &belongs, call.reserve());
         self.write(move |tx| {
             started(tx)?;
             tx.append(books).map(drop)
@@ -604,12 +605,17 @@ impl Till {
         // connection open.
         let settlement = reply.finish();
         let known = settlement.known.clone();
+        let further = further(&settlement, id, &token, purpose, &belongs);
         let ended = errand.ended(how);
         // Before anybody can be told of its end, and ask what it has cost.
         drop(under_way);
         self.write(move |tx| {
             ended(tx)?;
-            tx.append(settled(&row, &settlement)).map(drop)
+            tx.append(settled(&row, &settlement))?;
+            for event in further {
+                tx.append(event)?;
+            }
+            Ok(())
         })
         .await?;
         Ok(Done { how, known })
@@ -948,6 +954,44 @@ fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
                 ("cost_basis", settlement.basis.as_str().into()),
             ],
         ))
+}
+
+/// Those that whoever answers for a plan can have made by itself. Nothing is known of
+/// them but who would pay. No message names them, because each has one request that
+/// its text came with, and they are no replies.
+fn further(
+    of: &Settlement,
+    provider: ProviderId,
+    model: &Value,
+    purpose: &'static str,
+    belongs: &Belongs,
+) -> Vec<NewEvent> {
+    let purpose = match purpose {
+        "reply" => "reply_round",
+        other => other,
+    };
+    let belongs = Belongs {
+        message: None,
+        ..belongs.clone()
+    };
+    let all = (0..of.further).flat_map(|_| {
+        let row = Id::new();
+        let settlement = Settlement {
+            billed: true,
+            usage: Usage::default(),
+            cost: None,
+            basis: of.basis,
+            further: 0,
+            known: None,
+            takes_tools: None,
+            approval: None,
+        };
+        [
+            opened(&row, provider, model.clone(), purpose, &belongs, None),
+            settled(&row, &settlement),
+        ]
+    });
+    all.collect()
 }
 
 fn amount(amount: Option<MicroUsd>) -> Value {

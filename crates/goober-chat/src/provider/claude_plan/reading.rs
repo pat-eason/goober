@@ -17,6 +17,10 @@
 //! 4. `result` is the last one. The reply is complete when that is a good one and
 //!    the program then ends well.
 //!
+//! An answer that was cut because it is as long as one can be is the end by itself.
+//! The program would ask its model to go on, whatever it was told about how many
+//! answers it may ask for.
+//!
 //! Everything else that is not about a tool is skipped, so that a later version of
 //! the program can say more than this one.
 
@@ -60,6 +64,8 @@ pub(super) struct Reading {
     /// It has said who pays, or that nothing is left.
     knows_limits: bool,
     has_result: bool,
+    /// The answer has ended because it could be no longer.
+    is_cut: bool,
     chunks: VecDeque<Chunk>,
     news: Vec<News>,
 }
@@ -132,6 +138,7 @@ impl Reading {
             on_credits: false,
             knows_limits: false,
             has_result: false,
+            is_cut: false,
             chunks: VecDeque::new(),
             news: Vec::new(),
         }
@@ -156,6 +163,11 @@ impl Reading {
     /// Whether it has said the last thing that matters.
     pub(super) fn has_result(&self) -> bool {
         self.has_result
+    }
+
+    /// Whether the reply is over though the program goes on.
+    pub(super) fn is_cut(&self) -> bool {
+        self.is_cut
     }
 
     pub(super) fn chunk(&mut self) -> Option<Chunk> {
@@ -360,11 +372,17 @@ impl Reading {
                 Chunk::Asks(_) | Chunk::Done(StopReason::ToolUse) => {
                     return Err(ProviderError::BadResponse);
                 }
-                // Not the end of the reply: that is what the program says it is.
                 Chunk::Done(reason) => {
                     let text = self.opening.end();
                     self.add(text);
                     self.answer = Answer::Done(reason);
+                    // Any other is not the end of the reply: that is what the program
+                    // says it is.
+                    if matches!(reason, StopReason::MaxTokens | StopReason::ContextWindow) {
+                        self.is_cut = true;
+                        self.is_answered();
+                        self.chunks.push_back(chunk);
+                    }
                 }
                 Chunk::Error(error) => return Err(self.on_a_plan(error)),
             }
@@ -420,13 +438,17 @@ impl Reading {
             return Err(ProviderError::BadResponse);
         };
         self.has_result = true;
-        // Also when the plan has refused it only after the model had begun: here is the
-        // answer all the same.
+        self.is_answered();
+        Ok(())
+    }
+
+    /// All of it is there. Also when the plan has refused it only after the model had
+    /// begun.
+    fn is_answered(&mut self) {
         self.works();
         if !self.knows_limits {
             self.news.push(News::Answered);
         }
-        Ok(())
     }
 
     /// What went wrong, by the kind and the number that the program gives. Its

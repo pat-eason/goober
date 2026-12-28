@@ -567,6 +567,15 @@ impl ChatStream {
             Source::Fake(_) => true,
         }
     }
+
+    /// Requests that whoever answers can have made by itself, beyond this one. Asked
+    /// after [`on_plan`](Self::on_plan), which takes in what is left.
+    pub(crate) fn further(&self) -> u64 {
+        match &self.0 {
+            Source::Program(stream) => stream.further(),
+            _ => 0,
+        }
+    }
 }
 
 impl fmt::Debug for ChatStream {

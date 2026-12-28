@@ -9,7 +9,7 @@ mod workspace;
 
 use chat::{PLAN, Talk};
 use claude_plan::Stand;
-use claude_plan::says::{READ, begins, credits, good, good_with, init, limit, piece};
+use claude_plan::says::{READ, begins, credits, cut, good, good_with, init, limit, piece};
 use common::wait_for;
 use serde_json::{Value, json};
 use workspace::App;
@@ -141,6 +141,55 @@ fn each_kind_counts_after_a_restart() {
     assert_eq!(stand.answered(), answered);
     // A limit in dollars does not hold them, and nothing says that they cost none.
     assert_eq!(counted(&mut stand, session, agent), (4, 3));
+}
+
+/// After an answer that could be no longer the program asks its model once more by
+/// itself. Goober ends it, and nobody knows whether that was in time. So it counts, in
+/// the books too, but it is no reply and no message.
+#[test]
+fn a_cut_answer_counts_for_two() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let (session, agent) = (&room.session, &room.agents[0]);
+    stand.app.plan_limits(json!("off"), json!(2));
+    let mut says = cut("Half", "Canary");
+    says.push(json!("@wait for ever"));
+    stand.reply(says);
+    stand.talk(session, "Hello.");
+    stand.wait_for_the_end_of_all();
+
+    let messages = stand.app.page(session)["messages"].clone();
+    let messages = messages.as_array().expect("a list");
+    let shown = |it: &Value| (it["state"].clone(), it["end"]["code"].clone());
+    let bodies: Vec<_> = messages.iter().map(|it| &it["body"]).collect();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(bodies[1]["text"], "Half", "{messages:?}");
+    assert_eq!(
+        shown(&messages[1]),
+        (json!("complete"), json!("max_tokens"))
+    );
+    let plan = json!({"micro_usd": null, "basis": "plan"});
+    assert_eq!(cost(&mut stand, session), plan);
+    assert_eq!(bases(&mut stand), ["plan", "plan"]);
+    assert_eq!(counted(&mut stand, session, agent), (2, 0));
+    let rows = "SELECT purpose, message_id IS NULL FROM usage_event ORDER BY seq";
+    assert_eq!(
+        stand.app.query(rows),
+        [["reply", "0"], ["reply_round", "1"]]
+    );
+    let about = json!({"kind": "agent", "id": agent});
+    let today = stand.app.call("search.preview", about)["value"]["today"].clone();
+    assert_eq!(today["replies"], 1);
+
+    // It has taken the last one that the limit allows, now and after a new start.
+    assert_eq!(stand.held(session, "More?"), "plan_daily_stop");
+    stand.stop(session);
+    let mut stand = stand.after_a_crash();
+    assert_eq!(counted(&mut stand, session, agent), (2, 0));
+    let so_far = stand.app.number("SELECT max(seq) FROM events");
+    stand.app.subscribe(so_far);
+    assert_eq!(stand.held(session, "More?"), "plan_daily_stop");
+    assert_eq!(stand.answered(), 1);
 }
 
 /// The plan has refused it, and the answer is there all the same.

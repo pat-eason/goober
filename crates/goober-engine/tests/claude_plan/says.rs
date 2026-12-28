@@ -47,8 +47,14 @@ pub fn wants_a_tool() -> Value {
 
 /// The rest of an answer, up to the result.
 pub fn ends(text: &str) -> Vec<Value> {
+    let mut all = stops(text, "end_turn");
+    all.push(result());
+    all
+}
+
+fn stops(text: &str, reason: &str) -> Vec<Value> {
     let content = json!([{"type": "text", "text": text}]);
-    let stop = json!({"stop_reason": "end_turn"});
+    let stop = json!({"stop_reason": reason});
     vec![
         json!({
             "type": "assistant", "parent_tool_use_id": null,
@@ -56,8 +62,21 @@ pub fn ends(text: &str) -> Vec<Value> {
         }),
         event(json!({"type": "message_delta", "delta": stop, "usage": {"output_tokens": 4}})),
         event(json!({"type": "message_stop"})),
-        result(),
     ]
+}
+
+/// An answer that could be no longer. The program asks its model to go on, and says
+/// this as well.
+pub fn cut(text: &str, more: &str) -> Vec<Value> {
+    let mut all = vec![init(), json!(READ), begins(), piece(text)];
+    all.extend(stops(text, "max_tokens"));
+    let resume = json!([{"type": "text", "text": "Output token limit hit. Resume directly."}]);
+    all.push(json!({
+        "type": "user", "parent_tool_use_id": null,
+        "message": {"role": "user", "content": resume},
+    }));
+    all.extend([begins(), piece(more)]);
+    all
 }
 
 /// Its dollar figure is worth nothing, and nobody may be shown it.

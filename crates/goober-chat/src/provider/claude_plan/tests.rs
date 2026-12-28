@@ -21,6 +21,7 @@ struct Log {
     orders: Vec<Order>,
     said: Vec<String>,
     closed: usize,
+    ended: usize,
     learned: Vec<News>,
     /// Another reply has shown that credits pay.
     credits: bool,
@@ -48,6 +49,16 @@ impl Launcher for Script {
             log: Arc::clone(&self.log),
         };
         Box::pin(async { Ok(Box::new(running) as Box<dyn Talk>) })
+    }
+}
+
+/// This is how a program is ended.
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Not a second panic when a test has failed.
+        if let Ok(mut log) = self.log.lock() {
+            log.ended += 1;
+        }
     }
 }
 
@@ -174,6 +185,8 @@ struct Told {
     text: String,
     end: Result<StopReason, ProviderError>,
     settlement: Settlement,
+    /// Requests that count for the limits.
+    counted: u64,
     log: Log,
 }
 
@@ -242,6 +255,10 @@ async fn read(
             Chunk::Error(error) => end = Some(Err(error)),
         }
     }
+    if end.is_some() {
+        let log = log.lock().expect("free");
+        assert_eq!(log.ended, log.orders.len(), "it goes on after the end");
+    }
     let settlement = reply.finish();
     drop(provider);
     let log = Arc::into_inner(log).expect("nobody has it any more");
@@ -249,6 +266,7 @@ async fn read(
         text,
         end: Err(ProviderError::Interrupted),
         settlement,
+        counted: day.requests(),
         log: log.into_inner().expect("free"),
     };
     (told, end)
@@ -292,6 +310,65 @@ async fn a_reply_is_its_pieces() {
     assert!(said.contains("Hello \u{ff20}ana") && !said.contains('\n'));
     assert_eq!(told.log.closed, 1);
     assert_eq!(told.log.learned, [News::Answered]);
+    assert_eq!((told.settlement.further, told.counted), (0, 1));
+}
+
+/// The program asks its model to go on, although it may ask only once. So it is
+/// ended, and what it asks then counts as well.
+#[tokio::test]
+async fn a_cut_answer_is_the_end() {
+    let go_on = json!({
+        "type": "user", "parent_tool_use_id": null,
+        "message": {"role": "user", "content": [{"type": "text", "text": "Resume."}]},
+    });
+    for (stop, reason) in [
+        ("max_tokens", StopReason::MaxTokens),
+        ("model_context_window_exceeded", StopReason::ContextWindow),
+    ] {
+        let mut all = lines([init(), begins(), piece("Hello "), whole("Hello ")]);
+        all.extend(lines(stops(stop)));
+        let cut = all.len();
+        all.extend(lines([go_on.clone(), begins(), piece("Canary")]));
+        let told = after(all.clone()).await;
+        assert_eq!(told.end, Ok(reason));
+        assert_eq!(told.text, "Hello ");
+        assert_eq!(told.log.learned, [News::Answered]);
+        let settlement = &told.settlement;
+        assert_eq!(settlement.basis, CostBasis::Plan);
+        assert_eq!(settlement.usage.output_tokens, Some(4));
+        assert_eq!((settlement.further, told.counted), (1, 2));
+
+        // What it says about the plan by then is not lost.
+        let credits = limits(json!({"status": "allowed", "isUsingOverage": true}));
+        all.insert(cut + 1, line(&credits));
+        let told = after(all.clone()).await;
+        assert_eq!((told.end, told.text.as_str()), (Ok(reason), "Hello "));
+        assert_eq!(told.settlement.basis, CostBasis::Unknown);
+
+        // Stopped by the user after the first piece, when that was there already.
+        let (told, end) = read(Log::default(), hello(), Vec::new(), all, 2).await;
+        assert_eq!((end, told.text.as_str()), (None, "Hello "));
+        assert_eq!((told.settlement.further, told.counted), (1, 2));
+    }
+}
+
+/// Also for whoever would go on reading after the end.
+#[tokio::test]
+async fn nothing_comes_after_the_end() {
+    let mut cut = lines([init(), begins(), piece("Hello ")]);
+    cut.extend(lines(stops("max_tokens")));
+    cut.extend(lines([begins(), piece("Canary")]));
+    for says in [cut, good()] {
+        let provider = ClaudePlan::new(Script {
+            before: Mutex::default(),
+            after: Mutex::new(says.into()),
+            log: Arc::default(),
+        });
+        let key = Secret::new(String::new());
+        let mut stream = provider.stream(&hello(), &key).await.expect("starts");
+        while !matches!(stream.next().await.expect("an end"), Chunk::Done(_)) {}
+        assert_eq!(stream.next().await, None);
+    }
 }
 
 /// The conversation waits for the first message if that comes by itself.
