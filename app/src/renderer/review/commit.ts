@@ -63,6 +63,19 @@ export function branchOf(
 
 type About = Pick<WorkItem, "changes" | "pull_request"> | undefined;
 
+/**
+ * Nobody has looked yet which branch is checked out there. Only the folder of a
+ * project is looked at, and one whose channel was archived is in no answer.
+ */
+export const isLooking = (
+  { kind }: Pick<ProjectFolder, "kind">,
+  /** Undefined until there is an answer. */
+  about: Pick<WorkItem, "changes"> | "none" | undefined,
+): boolean =>
+  kind === "project" &&
+  (about === undefined ||
+    (about !== "none" && about.changes.state === "not_read"));
+
 /** Something has changed since the branch began, committed or not. */
 export const hasWork = (item: About): boolean =>
   item?.changes.state === "read" && item.changes.files > 0;
