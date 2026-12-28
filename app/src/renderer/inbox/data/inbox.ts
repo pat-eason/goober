@@ -134,6 +134,31 @@ export const putOff = (
 export const takeBack = ({ id, version }: InboxItem): Promise<Done> =>
   change(call("inbox.unlater", { id, version }));
 
+/** The coding tools that are over and that nobody has looked at. */
+export const isOfRun = ({ detail }: InboxItem): boolean => "run" in detail;
+
+/**
+ * Off the list for good, for coding tools that are over: the user says that they
+ * don't have to look at them. One that has done more since they read it stays, and
+ * `count` is how many were as they had read them.
+ */
+export async function dismiss(
+  items: readonly InboxItem[],
+): Promise<{ count: number; inbox: Inbox }> {
+  const { items: there } = await lookAgain();
+  const same = items.filter(
+    (item) =>
+      isOfRun(item) &&
+      there.some(
+        ({ id, version }) => id === item.id && version === item.version,
+      ),
+  );
+  for (const { about } of same)
+    if (about.run_id !== null)
+      await call("coding_run.seen", { id: about.run_id });
+  return { count: same.length, inbox: await lookAgain() };
+}
+
 /**
  * All of these go with the version that the user had in front of them. If it is
  * another one by now they get to see that, and nothing is ever sent again from
