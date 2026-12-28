@@ -171,6 +171,7 @@ impl Chat {
         // Whoever answers and waits meanwhile. It is ended with this, however the reply
         // ends.
         let mut parked = Parked::default();
+        let mut sign_in = None;
         // Read again each time: while the user thought about a question they may
         // have changed the agent. Nobody waits by then, see `ask`.
         'anew: loop {
@@ -211,6 +212,7 @@ impl Chat {
                     shown: None,
                     leave: ahead.leave.as_ref(),
                     parked: &mut parked,
+                    sign_in: &mut sign_in,
                 };
                 let had_begun = turn.has_begun;
                 let held = match self.inner.till.call(order, turn, within.stop.clone()).await {
@@ -277,6 +279,11 @@ impl Chat {
                     }
                     // Nothing was read for the one that it is not any more.
                     Held::Changed(_) if !turn.has_begun => continue 'anew,
+                    // What was read was for another sign-in. Begun again, the agent can
+                    // read it for this one. But it would also write again what it wrote.
+                    Held::Changed(Changed::SignIn) if !ahead.request.has_written() => {
+                        continue 'anew;
+                    }
                     Held::Changed(changed) => {
                         return self.no_more(turn, changed.code(), None).await.map(Some);
                     }

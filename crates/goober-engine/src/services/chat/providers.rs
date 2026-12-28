@@ -42,6 +42,8 @@ impl PlanRoute for ClaudeRoute {
             Ok(Pass {
                 provider: Arc::new(ClaudePlan::new(launch)),
                 key: Secret::new(String::new()),
+                // Its own program is signed in, and Goober knows no number of that.
+                sign_in: None,
             })
         })
     }
@@ -110,11 +112,12 @@ impl PlanRoute for ChatGptRoute {
         Box::pin(async {
             let openai = self.openai().ok_or(Held::NoProvider)?;
             let access = self.tokens.access().await?;
-            let key = token(&access);
+            let (number, key) = (access.sign_in(), token(&access));
             let sign_in = RequestSignIn::new(self.tokens.clone(), access);
             Ok(Pass {
                 provider: Arc::new(openai.signed_in(sign_in)),
                 key,
+                sign_in: Some(number),
             })
         })
     }

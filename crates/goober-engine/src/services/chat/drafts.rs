@@ -248,6 +248,7 @@ impl Chat {
             shown: Some(shown),
             leave: None,
             parked: &mut Parked::default(),
+            sign_in: &mut None,
         };
         let (text, how) = self.collect(order).await?;
         Ok(Drafted {
@@ -316,6 +317,7 @@ impl Chat {
             shown: None,
             leave: None,
             parked: &mut Parked::default(),
+            sign_in: &mut None,
         };
         let (_, how) = self.collect(order).await?;
         Ok(ProviderTest {

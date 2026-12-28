@@ -351,6 +351,10 @@ pub(in crate::services::chat) enum Changed {
     Documents,
     /// The agent has another provider, model or address by now, or is gone.
     Agent,
+    /// The user has signed in to the plan once more by now, maybe with another
+    /// account. Not a matter of the database, see
+    /// [`Order::sign_in`](super::super::till::Order::sign_in).
+    SignIn,
 }
 
 impl Changed {
@@ -360,6 +364,7 @@ impl Changed {
             Self::Reading => "reading_off",
             Self::Documents => "documents_off",
             Self::Agent => "agent_changed",
+            Self::SignIn => "sign_in_changed",
         }
     }
 }

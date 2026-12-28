@@ -175,6 +175,9 @@ pub(super) struct Pass {
     pub provider: Arc<dyn ChatProvider>,
     /// Empty where there is none.
     pub key: Secret,
+    /// The number of the sign-in that it goes out with, where Goober has one for the
+    /// plan. Every sign-in has another, also one of the same person.
+    pub sign_in: Option<u64>,
 }
 
 /// Who answers for a reply, between two of its requests. One that keeps the
@@ -422,6 +425,10 @@ pub(super) struct Order<'a> {
     /// is in it afterwards. It stays as it is when the request is held back: with a
     /// yes the same one goes on.
     pub parked: &'a mut Parked,
+    /// Of this reply as well: the sign-in that its request before went out with, see
+    /// [`Pass::sign_in`]. What the agent has read and thought by then is for that one
+    /// and for no other.
+    pub sign_in: &'a mut Option<u64>,
 }
 
 pub(super) struct Done {
@@ -665,6 +672,7 @@ impl Till {
             shown,
             leave,
             parked,
+            sign_in,
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
@@ -682,7 +690,11 @@ impl Till {
                         }
                         // It was given what it needs when it began.
                         let key = Secret::new(String::new());
-                        Pass { provider, key }
+                        Pass {
+                            provider,
+                            key,
+                            sign_in: None,
+                        }
                     }
                     None => {
                         // Before there is a line, in which it would be first.
@@ -693,6 +705,14 @@ impl Till {
             }
             None => None,
         };
+        // The user may have signed out and somebody else in, while a question was open
+        // or the agent was looking at something. This goes out with the sign-in that
+        // was just looked at, or not at all.
+        let now = pass.as_ref().and_then(|pass| pass.sign_in);
+        if request.has_rounds() && now != *sign_in {
+            return Err(Held::Changed(Changed::SignIn));
+        }
+        *sign_in = now;
         let same = leave.map(|leave| leave.same.clone());
         // In one go with where it is sent to: what an agent has read for one
         // place is never sent to another.
@@ -715,7 +735,7 @@ impl Till {
         let route = route?;
         let proxy = route.proxy.as_ref().and_then(|it| self.proxy.at(it));
         let (provider, own_key) = match (pass, &route.proxy) {
-            (Some(Pass { provider, key }), _) => (Some(provider), Some(key)),
+            (Some(Pass { provider, key, .. }), _) => (Some(provider), Some(key)),
             (None, Some(_)) => (proxy.clone().map(|it| it as _), None),
             (None, None) => (self.providers.get(id), None),
         };
