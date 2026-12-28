@@ -51,7 +51,7 @@ import {
   MOST_WORDS,
   typedWords,
 } from "./data/words.ts";
-import { BEGINNINGS, ownOf, useOwn } from "./entries.ts";
+import { BEGINNINGS, EVERYTHING_THAT_RUNS, ownOf, useOwn } from "./entries.ts";
 import { type FilesNear, useFilesNear } from "./files.ts";
 import {
   addressOfThing,
@@ -66,7 +66,7 @@ import { List, optionId } from "./list.tsx";
 import { closeSearch, openDialog, useSearchState } from "./open.ts";
 import { Preview, useRead } from "./preview.tsx";
 import { useLastUsed } from "./recent.ts";
-import { runningEntries, useNamed } from "./running.tsx";
+import { runningEntries, useNamed, useTools } from "./running.tsx";
 import { workEntries } from "./work.ts";
 import "./search.css";
 
@@ -144,6 +144,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
   const looks = useLooks();
   useEffect(lookOnce, []);
   const running = useNamed(useRunning());
+  const tools = useTools(running);
   const entries = useMemo(
     () => [
       ...own,
@@ -183,6 +184,8 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             only: found.only,
             recent: used.order,
             here: here.session,
+            running: tools,
+            everythingThatRuns: EVERYTHING_THAT_RUNS,
             beginnings: BEGINNINGS,
             entries,
             known,
@@ -195,7 +198,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
             known,
             asked: assistant,
           }),
-    [found, used.order, here.session, entries, known, assistant],
+    [found, used.order, here.session, tools, entries, known, assistant],
   );
   /** Whether the list is about what the field says. */
   const isCurrent = found.text === text && found.only === only;

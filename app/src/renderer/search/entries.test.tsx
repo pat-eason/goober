@@ -2,6 +2,7 @@ import {
   type Project,
   SETTINGS,
   type SearchHit,
+  type Session,
   type SettingInfo,
 } from "@goober/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +10,7 @@ import { describe, expect, test, vi } from "vitest";
 import { TOOL_NAMES } from "../tools/names.ts";
 import type { RepositoryEntry } from "../workspaces/data.ts";
 import type { Known } from "./data/known.ts";
-import type { Entry } from "./data/results.ts";
+import type { Entry, Listing } from "./data/results.ts";
 import type { Own } from "./entries.ts";
 import type { Around } from "./list.tsx";
 
@@ -31,8 +32,10 @@ vi.stubGlobal("window", {
 
 const { SECTIONS, SETTINGS_REGISTRY } = await import("../settings/registry.ts");
 const { arrange, firstOf, rowsOf } = await import("./data/results.ts");
-const { entryRow } = await import("./data/browse.ts");
-const { BEGINNINGS, OWN, ownOf } = await import("./entries.ts");
+const { browse, entryRow } = await import("./data/browse.ts");
+const { BEGINNINGS, EVERYTHING_THAT_RUNS, OWN, ownOf } = await import(
+  "./entries.ts"
+);
 const { doesOf, isPlace } = await import("./go.ts");
 const { List } = await import("./list.tsx");
 const { workEntries } = await import("./work.ts");
@@ -44,6 +47,13 @@ const KNOWN: Known = {
   channels: new Map(),
   agents: new Map(),
 };
+
+const SESSION = {
+  id: "s1",
+  project_id: "p1",
+  state: "open",
+  title: { text: "Waits", needs_marking: false },
+} as unknown as Session;
 
 /** What the app finds by itself, as when the engine is gone. */
 const find = (text: string, assistant?: { name: string; provider: string }) =>
@@ -364,6 +374,34 @@ describe("search_running", () => {
       ["Best match", "running coding_run:4"],
       ["Running", "running coding_run:1"],
     ]);
+  });
+
+  test("before anything is typed: after the last sessions, and not all of many", () => {
+    const shown = (running: readonly Entry[]) =>
+      browse({
+        only: undefined,
+        recent: ["s1"],
+        here: undefined,
+        running,
+        everythingThatRuns: EVERYTHING_THAT_RUNS,
+        beginnings: BEGINNINGS,
+        entries: [...OWN, ...running],
+        known: { ...KNOWN, sessions: new Map([["s1", SESSION]]) },
+      });
+    const labels = ({ groups }: Listing) => groups.map(({ label }) => label);
+    const some = shown(running);
+    expect(labels(some)).toEqual(["Recent sessions", "Running", "Actions"]);
+    // Return goes back to where one was, as it does while nothing runs.
+    expect(firstOf(some)?.key).toBe("session s1");
+    expect(some.groups[1]?.rows.map(({ key }) => key)).toEqual(
+      running.map(({ id }) => `running ${id}`),
+    );
+    expect(labels(shown([]))).toEqual(["Recent sessions", "Actions"]);
+
+    const many = "abcdefg".split("").map((id) => entry(id, id, id, id));
+    const rows = shown(many).groups[1]?.rows ?? [];
+    expect(rows).toHaveLength(6);
+    expect(rows.at(-1)?.key).toBe("action terminals");
   });
 
   test("one that has stopped meanwhile leads nowhere", () => {

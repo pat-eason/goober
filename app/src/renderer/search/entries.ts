@@ -191,6 +191,14 @@ export const BEGINNINGS: readonly Own[] = [
   ),
 ];
 
+export const EVERYTHING_THAT_RUNS: Own = action(
+  "terminals",
+  "Terminals",
+  ["shell", "command line", "console", "running", "everything that runs"],
+  "Everything that runs in your projects, and the terminals in your home folder.",
+  () => go("terminals"),
+);
+
 const places: readonly Own[] = [
   action(
     "home",
@@ -214,13 +222,7 @@ const places: readonly Own[] = [
     "Every channel with its projects.",
     () => goTo(placeOf.everything),
   ),
-  action(
-    "terminals",
-    "Terminals",
-    ["shell", "command line", "console", "running", "everything that runs"],
-    "Everything that runs in your projects, and the terminals in your home folder.",
-    () => go("terminals"),
-  ),
+  EVERYTHING_THAT_RUNS,
   action(
     "agents",
     "Agents",

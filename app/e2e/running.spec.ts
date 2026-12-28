@@ -223,3 +223,54 @@ test("running_by_last_title: what is over is told apart by what its tool said la
   await expect(page.getByRole("tab", { name: TOOL })).toBeVisible();
   await expect(tab).toHaveCount(0);
 });
+
+test("the search has the tools that run before anything is typed, and one that asks first", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const [refunds = "", search = ""] = await projects(ws);
+  const dialog = page.locator("dialog.search");
+  const group = dialog.getByRole("group", { name: "Running" });
+  const tools = group.getByRole("option");
+  await page.keyboard.press("Meta+K");
+  await expect(dialog.getByRole("group", { name: "Actions" })).toBeVisible();
+  await expect(group).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const asking = await startRun(ws, refunds);
+  const working = await startRun(ws, search);
+  await terminal(ws, search);
+  await asking.asks(CANARY);
+  await working.works();
+  await page.keyboard.press("Meta+K");
+  // A shell is no more than a tab. It is found by its name.
+  // These have only the name of their tool, which would say nothing.
+  const said = (project: string, now: string) =>
+    new RegExp(`^\\W*${project}\\W*${TOOL}\\W*${now}$`);
+  await expect(tools).toHaveText([
+    said("Refunds", "Asking you something"),
+    said("Search", "At work"),
+  ]);
+  await expect(dialog).not.toContainText("canary");
+  expect(await violations(page)).toEqual([]);
+
+  // What they do changes in front of the user, and where they are does not.
+  await asking.answered();
+  await working.asks();
+  await expect(tools).toHaveText([
+    said("Refunds", "At work"),
+    said("Search", "Asking you something"),
+  ]);
+
+  // Once it has said what it works on, that is its name.
+  await asking.print("\u001b]0;Pay it back\u0007");
+  await expect(tools.first()).toHaveText(
+    new RegExp(`^\\W*Pay it back\\W*${TOOL} in \\W*Refunds`),
+  );
+
+  await tools.last().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("tab", { name: `${TOOL}, Coding agent, waiting for you` }),
+  ).toHaveAttribute("aria-selected", "true");
+});
