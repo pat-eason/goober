@@ -168,9 +168,9 @@ of a thread that has not come back yet, and the text that a session is handed of
 - It is what the user has *not* said. So it is in no event, not in the search, in no log,
   and not in anything that an agent or a tool is given. Only the app can ask for it.
 - It goes when it was sent or when the field is emptied. The text of a handoff goes when
-  a build was started with it, and a recap or note when its thread ends. The log of
-  the database can have what was in a field for a while after that, until something is
-  deleted for good or Goober is quit.
+  a build was started with it, or when a tool that was open has got it, and a recap or
+  note when its thread ends. The log of the database can have what was in a field for a
+  while after that, until something is deleted for good or Goober is quit.
 - When something is deleted for good, everything goes that has its id in the name or in
   the text. That is a trigger in the database, so it is the same step as the deletion,
   and the text is written over like any other that is deleted. So the text of a handoff
@@ -438,6 +438,31 @@ build that starts from a plan:
 - **What cannot be checked:** Goober looks up a coding tool by its name each time. If
   another program with that name and the same version takes its place in between, that is
   not noticed.
+
+When a tool is open in the folder already, the text can go to that one instead. All of the
+above holds for that too, and this:
+
+- **To the one that you saw, or to nobody.** The page names one tool that is open: of the
+  kind that you chose, in this project, and in exactly this folder. The start takes the
+  number of that run and refuses every other. If it has ended by then, asks you something,
+  has stopped with an error or is in another conversation, nothing is sent and Goober says
+  so. If another one is at work in the folder, nothing is sent either.
+- **It gets there like a comment.** Its program is ended and started again with the text as
+  an argument, in the conversation that there was. Nothing is typed into a terminal. What
+  you had typed there and not sent is lost with it, and the page says so. The rest is in
+  [Comments, and sending them to a coding tool](#comments-and-sending-them-to-a-coding-tool):
+  once, one click for one send, and never to another conversation.
+- **While it is at work the text waits,** and you can take it back. No task counts as asked
+  for and no decision as given before the program runs with it. It waits in memory, as the
+  text that you saw, and is compared once more with what is stored when it goes. Your yes
+  to the tasks was used for it, so nothing else can be started with that meanwhile. No text
+  goes after the engine was started again.
+- **What you saw goes, also when the plan is another one by then.** You have agreed to that
+  text, and any newer one nobody has read. The page says that the plan has changed since,
+  so you can take it back. What was deleted for good does not go: the text comes back.
+- **What was sent is not kept twice.** Once the program runs, the copy that waited is
+  written over. What the run got is put together again from the tasks, the decisions and
+  the document when you want to read it, so what you delete from those is gone there too.
 
 And this for the tasks in it:
 
