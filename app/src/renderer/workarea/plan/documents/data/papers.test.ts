@@ -218,7 +218,7 @@ test("when the page goes away before the user has said it, both are versions", a
   // While it was open somewhere behind something else, they went on.
   engine.add({ text: "Theirs, and more.\n" }, MARGO);
   papers.heard("d", engine.now);
-  papers.saveAll();
+  papers.goAway();
   await vi.advanceTimersByTimeAsync(0);
   expect(texts()).toEqual([
     "One.\n",
@@ -328,6 +328,36 @@ test("a page that is loaded again has what was not saved", async () => {
   expect(papers.all().find(({ isNew }) => isNew)?.text).toBe("New.");
   expect(await papers.leave(key)).toBe(true);
   expect(engine.now.text).toBe("Mine.\n");
+});
+
+test("a new one is made once, whenever the page goes away", async () => {
+  const { key } = papers.beginNew("s");
+  papers.type(key, { text: "New." });
+  papers.goAway();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(texts()).toEqual([]);
+  begin();
+  papers.saveAll();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(texts()).toEqual(["New."]);
+  // The user goes on with that one.
+  expect(papers.get(key)).toMatchObject({ id: "d", text: "New." });
+});
+
+test("who was writing as the page went away goes on, with what was saved by then", async () => {
+  engine.add({ title: "Retries", text: "One." });
+  const { key } = papers.begin("d", "s", engine.now);
+  papers.type(key, { text: "One, and mine." });
+  // The page is gone before the engine has answered.
+  engine.add({ text: "One, and mine." });
+  begin();
+  papers.heard("d", engine.now);
+  expect(papers.get(key)).toMatchObject({
+    text: "One, and mine.",
+    base: engine.now,
+    theirs: undefined,
+  });
+  expect(shelf.length).toBe(0);
 });
 
 test("what was deleted for good is nowhere", () => {

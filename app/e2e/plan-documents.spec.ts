@@ -388,6 +388,10 @@ test("edit_conflict_loses_nothing: who quits before they have said it finds both
   await ws.goober.launch({ engine: TEST_ENGINE });
   await ws.goober.connected();
   await openPlan(ws, session);
+  // They go on where they were, and nobody asks them again.
+  await expect(fieldOn(ws.page)).toHaveValue("One, and mine.\n");
+  await expect(conflictOn(ws.page)).toHaveCount(0);
+  await press(ws.page, "Done");
   await expect(textOn(ws.page)).toHaveText("One, and mine.");
   expect(await textsOf(ws, id)).toEqual([
     "One.\n",
@@ -395,6 +399,24 @@ test("edit_conflict_loses_nothing: who quits before they have said it finds both
     "One.\nFrom Margo.\nAnd more.\n",
     "One, and mine.\n",
   ]);
+});
+
+test("new_document_once: who quits while they write the first one has it once", async ({
+  ws,
+}) => {
+  const { project, session } = await withMargo(ws);
+  await openPlan(ws, session);
+  await press(ws.page, "Write it yourself");
+  await fieldOn(ws.page).fill("Retry with a pause.\n");
+  await ws.goober.close();
+  await ws.goober.launch({ engine: TEST_ENGINE });
+  await ws.goober.connected();
+  await openPlan(ws, session);
+  // They go on where they were.
+  await expect(fieldOn(ws.page)).toHaveValue("Retry with a pause.\n");
+  await press(ws.page, "Done");
+  await expect(textOn(ws.page)).toHaveText("Retry with a pause.");
+  expect(await documentsOf(ws, project)).toHaveLength(1);
 });
 
 test("a change of somebody else is simply there while the user has written nothing", async ({

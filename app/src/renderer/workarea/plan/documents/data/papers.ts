@@ -268,14 +268,22 @@ export class Papers {
       if (problem !== undefined && LOST.has(problem)) void this.save(key);
   }
 
+  /** Save everything that the page before this one didn't get to save. */
+  saveAll(): void {
+    for (const { key } of [...this.#all.values()]) void this.save(key);
+  }
+
   /**
    * The page goes away. Nobody can be asked any more which of two texts counts, and
    * only one of them is a version already. So the user's becomes the one after it.
+   *
+   * Nobody will hear either what a new document is called by the engine, and the next
+   * page would make it once more. So that is left to the next one, which has its text.
    */
-  saveAll(): void {
-    for (const paper of [...this.#all.values()])
-      if (paper.theirs !== undefined) void this.keepMine(paper.key);
-      else if (isUnsaved(paper)) void this.save(paper.key);
+  goAway(): void {
+    for (const { key, id, theirs } of [...this.#all.values()])
+      if (theirs !== undefined) void this.keepMine(key);
+      else if (id !== undefined) void this.save(key);
   }
 
   #inTurn<T>(key: string, job: () => Promise<T>): Promise<T> {
