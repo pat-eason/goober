@@ -274,7 +274,8 @@ impl Program {
             Heard::TooSlow => Err(ProviderError::TimedOut),
             Heard::TooMuch => Err(ProviderError::BadResponse),
         };
-        self.is_over = !is_line || taken.is_err();
+        // After an answer that was cut nobody waits for more, so the program is ended.
+        self.is_over = !is_line || taken.is_err() || self.reading.is_cut();
         self.pass_on_news();
         if !self.is_over {
             self.pass_on_lines();
@@ -283,6 +284,13 @@ impl Program {
             }
         }
         taken
+    }
+
+    /// How many requests the program can have made beyond the one that it was given
+    /// something for. After an answer that was cut it makes the next one within
+    /// milliseconds, so it is not always ended in time. Nobody can tell, so it counts.
+    fn further(&self) -> u64 {
+        u64::from(self.reading.is_cut())
     }
 
     fn pass_on_news(&mut self) {
@@ -380,6 +388,11 @@ impl PlanStream {
         program.catch_up();
         self.on_plan = program.is_on_plan();
         put(&self.waiting, Some(program));
+    }
+
+    /// See [`ChatStream::further`]. A program that waits has made none.
+    pub(super) fn further(&self) -> u64 {
+        self.program.as_ref().map_or(0, Program::further)
     }
 
     /// Whether the plan has paid for this, now that nobody wants more of it.

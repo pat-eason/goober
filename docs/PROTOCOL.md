@@ -1557,7 +1557,9 @@ first. One that is asked later, by another agent, is held back with a question.
 
 A request is counted before it leaves. It is taken back only when the provider has
 clearly refused it, so after a crash the count is never too low. On the
-`claude_plan` that means that the program has read nothing of it.
+`claude_plan` that means that the program has read nothing of it. A reply there that
+ends with `max_tokens` counts for two, because the program can have asked once more
+before it was ended.
 
 `usage.today`, `usage.session` and what an agent did today have the number in
 `plan_requests`. Every request to a plan is in it and counts for its limits, whoever

@@ -17,6 +17,10 @@
 //! 4. `result` is the last one. The reply is complete when that is a good one and
 //!    the program then ends well.
 //!
+//! An answer that was cut because it is as long as one can be is the end by itself.
+//! The program would ask its model to go on, whatever it was told about how many
+//! answers it may ask for.
+//!
 //! An agent that has tools gets an answer for each round. One that asks for something
 //! is the end of a request, as it is for every other provider, and the program waits
 //! until [`Reading::goes_on`]. `control_request` is how it fetches what the calls have
@@ -77,6 +81,8 @@ pub(super) struct Reading {
     /// It has said who pays, or that nothing is left.
     knows_limits: bool,
     has_result: bool,
+    /// The answer has ended because it could be no longer.
+    is_cut: bool,
     chunks: VecDeque<Chunk>,
     news: Vec<News>,
 }
@@ -183,6 +189,7 @@ impl Reading {
             on_credits: false,
             knows_limits: false,
             has_result: false,
+            is_cut: false,
             chunks: VecDeque::new(),
             news: Vec::new(),
         }
@@ -241,6 +248,11 @@ impl Reading {
     /// Whether it has said the last thing that matters.
     pub(super) fn has_result(&self) -> bool {
         self.has_result
+    }
+
+    /// Whether the reply is over though the program goes on.
+    pub(super) fn is_cut(&self) -> bool {
+        self.is_cut
     }
 
     pub(super) fn chunk(&mut self) -> Option<Chunk> {
@@ -483,12 +495,18 @@ impl Reading {
                     self.chunks.push_back(chunk);
                 }
                 Chunk::Done(StopReason::ToolUse) => return Err(ProviderError::BadResponse),
-                // Not the end of the reply: that is what the program says it is.
+                // Beside these two it is not the end of the reply: that is what the
+                // program says it is.
                 Chunk::Done(reason) => {
                     let text = self.opening.end();
                     self.add(text);
                     self.answer = Answer::Done(reason);
-                    if self.is_uninvited {
+                    if matches!(reason, StopReason::MaxTokens | StopReason::ContextWindow) {
+                        // Also with a call in it, which can be cut as well.
+                        self.is_cut = true;
+                        self.is_answered();
+                        self.chunks.push_back(chunk);
+                    } else if self.is_uninvited {
                         // The program waits for something that it does not get. What
                         // the model has written beside that is its answer.
                         self.chunks.push_back(chunk);
@@ -633,13 +651,17 @@ impl Reading {
             return Err(ProviderError::BadResponse);
         };
         self.has_result = true;
-        // Also when the plan has refused it only after the model had begun: here is the
-        // answer all the same.
+        self.is_answered();
+        Ok(())
+    }
+
+    /// All of it is there. Also when the plan has refused it only after the model had
+    /// begun.
+    fn is_answered(&mut self) {
         self.works();
         if !self.knows_limits {
             self.news.push(News::Answered);
         }
-        Ok(())
     }
 
     /// What went wrong, by the kind and the number that the program gives. Its

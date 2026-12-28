@@ -20,7 +20,7 @@
 
 use serde_json::{Value, json};
 
-use super::writing::AT;
+use super::writing::{AT, line};
 use crate::provider::{PlanFault, ProviderError, ProviderRequest};
 use crate::rounds::{Answer, Round};
 use crate::tools::{Arguments, MOST_CALLS, Tool, ToolSet, last};
@@ -65,7 +65,7 @@ fn full_name(tool: Tool) -> String {
 /// The first line that the program gets. It answers that before anything else.
 pub(super) fn opening() -> String {
     let request = json!({"subtype": "initialize", "hooks": null});
-    json!({"type": "control_request", "request_id": OPENING, "request": request}).to_string()
+    line(&json!({"type": "control_request", "request_id": OPENING, "request": request}))
 }
 
 /// What a model or the program wrote as arguments, in one way. An at sign can be
@@ -349,13 +349,12 @@ fn answer(request: &str, message: Option<&Value>, result: &Value) -> String {
     if let Some(id) = message {
         answer["id"] = id.clone();
     }
-    json!({
+    line(&json!({
         "type": "control_response",
         "response": {
             "subtype": "success",
             "request_id": request,
             "response": {"mcp_response": answer},
         },
-    })
-    .to_string()
+    }))
 }

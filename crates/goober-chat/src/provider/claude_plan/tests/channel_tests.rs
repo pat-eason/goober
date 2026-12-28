@@ -34,9 +34,8 @@ struct Acting {
 impl Launcher for Actor {
     fn start(&self, order: Order) -> BoxFuture<'_, Result<Box<dyn Talk>, ProviderError>> {
         let mut log = self.log.lock().expect("free");
-        assert!(log.orders.is_empty() || log.is_gone, "two at once");
+        assert!(log.is_gone(), "two at once");
         log.orders.push(order);
-        log.is_gone = false;
         let does = self.all.lock().expect("free").pop_front();
         let acting = Acting {
             does: does.expect("no more were to start").into(),
@@ -120,7 +119,7 @@ impl Drop for Acting {
     fn drop(&mut self) {
         // Also after a test has failed while it looked at this.
         let log = self.log.lock();
-        log.unwrap_or_else(PoisonError::into_inner).is_gone = true;
+        log.unwrap_or_else(PoisonError::into_inner).ended += 1;
     }
 }
 
@@ -226,7 +225,7 @@ impl Reply {
     }
 
     fn is_gone(&self) -> bool {
-        self.log.lock().expect("free").is_gone
+        self.log.lock().expect("free").is_gone()
     }
 }
 
@@ -1026,7 +1025,7 @@ async fn a_program_that_waits_for_nobody() {
     let request = reply.request.clone();
     reply.brings(asked.clone(), &["x"], false);
     drop(reply);
-    assert!(log.lock().expect("free").is_gone);
+    assert!(log.lock().expect("free").is_gone());
 
     // Begun anew, for example because the user came back after a long time.
     let mut reply = Reply::of_several(looking(), [looks(), looks()].into());

@@ -151,6 +151,9 @@ pub struct Settlement {
     pub cost: Option<MicroUsd>,
     /// [`CostBasis::Plan`] only when it is known that the plan has paid.
     pub basis: CostBasis,
+    /// Requests that whoever answers for a plan can have made by itself, beyond this
+    /// one. The ledgers have them, and who has paid for one paid for the others.
+    pub further: u64,
     /// Pass it with the agent's next request, for a closer estimate.
     pub known: Option<KnownPrefix>,
     /// Whether the model can use tools, if this has shown it: it asked for
@@ -347,6 +350,7 @@ impl<'a> Call<'a> {
             refused_tools: false,
             takes_tools: None,
             on_plan: false,
+            further: 0,
         }
     }
 }
@@ -367,6 +371,8 @@ pub struct Reply<'a> {
     takes_tools: Option<bool>,
     /// It has ended, and it is known that a plan has paid for it.
     on_plan: bool,
+    /// It has ended, and so many more requests can have been made for it.
+    further: u64,
 }
 
 enum Stage<'a> {
@@ -400,6 +406,7 @@ impl Reply<'_> {
                     let mut chunk = stream.next().await;
                     if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
                         self.on_plan = stream.on_plan();
+                        self.further = stream.further();
                     }
                     match &mut chunk {
                         Some(Chunk::Usage(usage)) => {
@@ -470,14 +477,17 @@ impl Reply<'_> {
         let Call {
             request,
             price,
-            reservation,
+            mut reservation,
             ..
         } = self.call;
-        let (billed, on_plan) = match self.stage {
-            Stage::NotSent => (Billed::No, false),
-            Stage::Waiting(_) => (Billed::Maybe, false),
-            Stage::Streaming(mut stream) => (Billed::Maybe, stream.on_plan()),
-            Stage::Ended(billed) => (billed, self.on_plan),
+        let (billed, on_plan, further) = match self.stage {
+            Stage::NotSent => (Billed::No, false, 0),
+            Stage::Waiting(_) => (Billed::Maybe, false, 0),
+            Stage::Streaming(mut stream) => {
+                let on_plan = stream.on_plan();
+                (Billed::Maybe, on_plan, stream.further())
+            }
+            Stage::Ended(billed) => (billed, self.on_plan, self.further),
         };
         if billed == Billed::No {
             return Settlement {
@@ -485,6 +495,7 @@ impl Reply<'_> {
                 usage: Usage::default(),
                 cost: Some(MicroUsd::ZERO),
                 basis: CostBasis::Measured,
+                further: 0,
                 known: None,
                 takes_tools: None,
                 approval: reservation.give_back(),
@@ -518,11 +529,13 @@ impl Reply<'_> {
         };
         // The end of the last request is in its count and in no other request.
         let known = usage.prompt_tokens().filter(|_| !request.is_last());
+        reservation.with_further(further);
         Settlement {
             billed: true,
             usage,
             cost,
             basis,
+            further,
             known: known.map(|tokens| KnownPrefix::new(&request, tokens)),
             takes_tools: self.takes_tools,
             approval: reservation.settle(cost),
