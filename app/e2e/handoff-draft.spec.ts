@@ -426,6 +426,40 @@ test("draft_tasks: first the tasks, and the text as their background", async ({
   expect(text).not.toContain("- Add the button");
 });
 
+test("draft_thread: from a message in a thread it is that thread, and it says so", async ({
+  ws,
+}) => {
+  const it = await talked(ws);
+  const { messages } = await ws.call("message.list", {
+    session_id: it.session,
+  });
+  const { id: thread_id } = await ws.call("thread.fork", {
+    session_id: it.session,
+    at_message_id: messages.at(-1)?.id ?? "",
+    title: "Only cards",
+  });
+  await ws.script([{ text: ["Cards need a second look."] }]);
+  await ws.call("session.send_message", {
+    session_id: it.session,
+    thread_id,
+    text: "@margo and cards?",
+  });
+  await ws.quiet(it.session, thread_id);
+  await ws.open("projects", "session", it.session, "thread", thread_id);
+  const message = it.message("Cards need a second look.");
+  await message.hover();
+  await message
+    .getByRole("button", { name: "Hand off from this message" })
+    .click();
+  await ws.script([{ text: [DRAFT] }]);
+  await it.button("Write it from the whole thread").click();
+  await expect(source(it)).toContainText(
+    /wrote this from \d+ messages in .*Only cards/,
+  );
+  await it.isReady();
+  expect(await it.text()).toContain(DRAFT);
+});
+
 test("draft_price_changed: with another model nothing is sent before a second click", async ({
   ws,
 }) => {
