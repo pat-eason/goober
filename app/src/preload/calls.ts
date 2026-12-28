@@ -63,6 +63,7 @@ import type {
   FilesRead,
   FindProgram,
   ForkThread,
+  FoundLines,
   GetDiff,
   GetOverview,
   GetSettings,
@@ -165,6 +166,7 @@ import type {
   ReviewList,
   ReviewTasks,
   RunTasks,
+  SearchFiles,
   SearchPreview,
   SearchQuery,
   SearchRebuild,
@@ -414,6 +416,7 @@ export interface Calls {
   "provider.test": Call<ModelName, ProviderTest>;
   "files.list": Call<ListFiles, FileList>;
   "files.read": Call<ReadFile, FileContent>;
+  "files.search": Call<SearchFiles, FoundLines>;
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
   // Only for a click. It starts another app on the user's Mac.

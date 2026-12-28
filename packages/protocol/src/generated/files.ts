@@ -126,6 +126,41 @@ export type FilesChanged = {
   missed: boolean;
 };
 
+export type FoundLine = {
+  /**
+   * From the top of the workspace on.
+   */
+  path: string;
+  line: number;
+  /**
+   * The line, or the part of it around the text. Keys in it are left out.
+   */
+  text: string;
+  cut_before: boolean;
+  cut_after: boolean;
+};
+
+/**
+ * The answer of `files.search`.
+ */
+export type FoundLines = {
+  /**
+   * The lines with the text, at most `FILE_LIMITS.found`. Those of a file are
+   * together, and so are the files of a folder.
+   */
+  lines: Array<FoundLine>;
+  /**
+   * How many files were looked through.
+   */
+  files: number;
+  /**
+   * How many entries were not, because of their names: what usually holds
+   * secrets, and other repositories. What git ignores is not counted.
+   */
+  left_out: number;
+  end: SearchEnd;
+};
+
 /**
  * Parameters of `files.list`.
  */
@@ -165,6 +200,26 @@ export type ReadFile = {
    * The file, from the top of the workspace on, such as `src/main.rs`.
    */
   path: string;
+};
+
+/**
+ * Where a search ended.
+ */
+export type SearchEnd = "all" | "more_lines" | "not_all_files";
+
+/**
+ * Parameters of `files.search`.
+ */
+export type SearchFiles = {
+  /**
+   * The workspace, or a worktree that a build has for itself.
+   */
+  workspace_id: string;
+  /**
+   * At most 200 characters, in one line. Capitals do not matter, and nothing in
+   * it stands for something else.
+   */
+  text: string;
 };
 
 /**

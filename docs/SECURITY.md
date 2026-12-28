@@ -985,6 +985,10 @@ while you look at it. So showing its files follows these rules:
   you can open them. They are marked, going by their names, so that the app asks
   first, and again after each start. Until you say yes it shows nothing of what is
   in one. A secret in a file with an ordinary name has no mark.
+- **Looking for a text in all files** leaves out the same as [for an
+  agent](#agents-reading-files): what git ignores, what usually holds secrets, and what looks
+  like a key in any other file. Without a word from git there is no answer. What you look
+  for is written down nowhere.
 - **Characters that hide.** A text can hold characters that nobody sees, or that
   make it read in another order than a program does. There is one list of them,
   in `crates/goober-text`, and the app writes them out as `<U+202E>`.

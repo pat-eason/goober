@@ -116,6 +116,7 @@ export const FILE_LIMITS = {
   longLine: 5000,
   entries: 5000,
   watches: 2,
+  found: 300,
 } as const;
 
 /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */

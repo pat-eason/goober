@@ -69,6 +69,14 @@ fn files_no_content_leak() {
     write(&config, &format!("{plain}[{}\n", text.0));
     ask(&mut scene, "files.diff", main);
     write(&config, &plain);
+    let search = json!({"workspace_id": ws, "text": text.0});
+    let search = ask(&mut scene, "files.search", search);
+    // One is too large, and what usually holds secrets is left out.
+    let found = search["lines"].as_array().expect("lines").iter();
+    let found: Vec<_> = found
+        .map(|it| it["path"].as_str().expect("a path"))
+        .collect();
+    assert_eq!(found, ["src/main.txt", &source]);
     for folder in ["", "src", &folder] {
         let list = json!({"workspace_id": ws, "folder": folder});
         ask(&mut scene, "files.list", list);
@@ -96,6 +104,14 @@ fn files_no_content_leak() {
             (
                 "files.diff",
                 json!({"workspace_id": wrong, "path": wrong, "compare": wrong}),
+            ),
+            (
+                "files.search",
+                json!({"workspace_id": wrong, "text": text.0}),
+            ),
+            (
+                "files.search",
+                json!({"workspace_id": ws, "text": format!("{wrong}\n{wrong}")}),
             ),
             ("files.list", json!({"workspace_id": ws, "folder": wrong})),
             ("files.list", json!({"workspace_id": wrong, "folder": ""})),

@@ -30,12 +30,13 @@ export type Action =
   | "pane_below"
   | "tab_row"
   | "list"
-  | "drawer";
+  | "drawer"
+  | "find_in_files";
 
 /** Those that the area itself does. What is beside it hears of its own keys. */
 export type AreaAction = Exclude<
   Action,
-  "drawer" | "next_session" | "previous_session"
+  "drawer" | "find_in_files" | "next_session" | "previous_session"
 >;
 
 export interface Key {
@@ -114,6 +115,7 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   list: { key: "p", code: "KeyP" },
   // Where other editors have what is at that side of the window.
   drawer: { key: "b", code: "KeyB", option: true },
+  find_in_files: { key: "f", code: "KeyF", shift: true },
 };
 
 const NUMBERED = [

@@ -85,6 +85,7 @@ export const METHODS = [
   "files.list",
   "files.mark_viewed",
   "files.read",
+  "files.search",
   "files.unmark_viewed",
   "files.unwatch",
   "files.viewed_list",

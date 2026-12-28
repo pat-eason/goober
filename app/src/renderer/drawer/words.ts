@@ -1,6 +1,11 @@
 // What the drawer says more than once, or about more than one part of it.
 
-import type { ChangedFile, ChangeKind, CompareWith } from "@goober/protocol";
+import type {
+  ChangedFile,
+  ChangeKind,
+  CompareWith,
+  FoundLines,
+} from "@goober/protocol";
 import { counted } from "../workspaces/words.ts";
 
 export const DRAWER = {
@@ -33,6 +38,45 @@ export const RENAMED_FROM = "Renamed from";
 
 /** Going by the name. Nobody has looked inside. */
 export const SECRETS = "May contain secrets";
+
+/** Finding a text in all files. */
+export const FIND = {
+  name: "Find in files",
+  clear: "Clear",
+  list: "Lines that were found",
+  looking: "Looking through the files\u{2026}",
+  old: "Files have changed since.",
+  again: "Search again",
+  nothing: (text: string) => `Nothing found for \u{201c}${text}\u{201d}`,
+  why: "Goober leaves out what git ignores, files that may contain secrets, and files that are very large or aren't text.",
+  line: (at: number) => `Line ${at}`,
+  lines: (count: number) => counted(count, "line", "lines"),
+} as const;
+
+/** How much there is, and whether that is all of it. */
+export function foundIn({ lines, files, end }: FoundLines): string {
+  const inFiles = counted(
+    new Set(lines.map(({ path }) => path)).size,
+    "file",
+    "files",
+  );
+  if (end === "more_lines")
+    return `The first ${FIND.lines(lines.length)}, in ${inFiles}. More text finds fewer.`;
+  // The list says it when there is none.
+  const all =
+    lines.length === 0 ? "" : `${FIND.lines(lines.length)} in ${inFiles}`;
+  if (end === "all") return all;
+  const some = `Only ${counted(files, "file was", "files were")} looked through, because there are so many.`;
+  return all === "" ? some : `${all}. ${some}`;
+}
+
+/** Those are left out by their names, so nobody has looked inside. */
+export const notSearched = (count: number): string | undefined =>
+  count === 0
+    ? undefined
+    : count === 1
+      ? "1 file or folder wasn't searched. It may contain secrets, or is a repository of its own."
+      : `${count.toLocaleString("en")} files or folders weren't searched. They may contain secrets, or are repositories of their own.`;
 
 /** Nothing for the usual one. The numbers of lines say it. */
 const KINDS: Readonly<Record<ChangeKind, string | undefined>> = {

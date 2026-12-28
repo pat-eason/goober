@@ -1,0 +1,11 @@
+# Looking for a text in the files of a project. See schema.md.
+
+[[entry]]
+method = "files.search"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Finds the lines with a text in the files of a project. It leaves out what git ignores and what usually holds secrets."
+withheld = "Lines of your files can hold keys that nothing recognizes, so an outside tool gets none."
+note = "It gives what search_files gives to an agent, so the switch for reading a project's files has to be on for it as well."

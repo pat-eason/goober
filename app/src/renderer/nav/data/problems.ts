@@ -386,6 +386,13 @@ const SENTENCES: Record<string, string> = {
   file_in_git: "Git keeps this for itself, so Goober doesn't show it.",
   file_path_invalid: "This doesn't lead to anything in the project's folder.",
   files_timeout: "Reading this folder took too long.",
+  search_empty: "There is nothing to look for yet.",
+  search_too_long: "This is too long to look for. 200 characters are the most.",
+  search_several_lines: "Goober looks for a text within one line only.",
+  search_for_key:
+    "This looks like a password or a key, and Goober doesn't search for those.",
+  ignored_unknown:
+    "Git couldn't say which files it ignores, so nothing was looked through.",
   watch_limit: "Goober follows the changes in other folders right now.",
   watch_failed: "Goober isn't told yet what changes in this folder.",
   not_subscribed: "Goober isn't told yet what changes in this folder.",

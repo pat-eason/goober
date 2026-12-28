@@ -810,6 +810,7 @@ The rules are in [SECURITY.md](SECURITY.md#reading-files), the types in
 |---|---|---|
 | `files.list` | `ListFiles` | `FileList` |
 | `files.read` | `ReadFile` | `FileContent` |
+| `files.search` | `SearchFiles` | `FoundLines` |
 | `files.watch`, `files.unwatch` | `WatchFiles` | `Empty` |
 
 `workspace_id` is that of a workspace or of a worktree that a build has for
@@ -838,6 +839,12 @@ left out, and the list must not look as if nothing had changed.
 **A file** that cannot be shown as text is no error. `state` says why, and `text`
 is null. Lines end with `\n` and with nothing else, so their numbers are those of
 git. `lone_cr` has the lines in which other programs would see more than one.
+
+**A search** goes through all files of the workspace and gives the lines that have the
+text, each with its file and its number. It leaves out what git ignores, what is in other
+repositories, what usually holds secrets, and keys in the middle of a line. `left_out` counts
+those that are left out by their names. `end` says whether that was everything: there are at
+most `FILE_LIMITS.found` lines, and it looks for 5 seconds. Two can go on at a time.
 
 **Watching** is for the workspace that is on screen. While a connection watches
 one, it gets live messages of the kind `files.changed` with a `FilesChanged`:
@@ -894,6 +901,9 @@ editor isn't on this Mac, and `editor_did_not_open` when macOS refused or took l
 | `file_not_found`, `file_not_readable` | |
 | `file_not_downloaded` | A folder on the way is only online. A file that is, has the state `not_downloaded` |
 | `files_timeout` | The drive did not answer within 10 seconds |
+| `search_empty`, `search_too_long`, `search_several_lines` | The text to look for has nothing in it, more than 200 characters, or a line break |
+| `search_for_key` | It looks like a password or a key |
+| `ignored_unknown` | Git did not say what it ignores, so nothing is looked through |
 | `watch_limit` | Two other workspaces are watched |
 | `watch_failed` | macOS did not say what changes |
 | `not_subscribed` | Changes are told only to connections that follow the events |
