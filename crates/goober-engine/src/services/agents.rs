@@ -68,7 +68,7 @@ mod tool;
 mod unseen;
 
 pub use errand::{Entered, Errand, Looking};
-pub(super) use going_on::{Delivery, ResumeRun, Takes, Until, Why, elsewhere};
+pub(super) use going_on::{Delivery, ResumeRun, Stands, Takes, Until, Why, elsewhere};
 use rows::NewRun;
 pub(super) use rows::{GOES_ON, TURNS, began, not_ready};
 use run::{Live, Message};

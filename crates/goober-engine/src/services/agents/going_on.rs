@@ -189,7 +189,10 @@ fn takes(run: &CodingRun, turns: &Turns, tells_background: bool) -> Takes {
     if !tells_background {
         return Takes::Never(Why::CannotPark);
     }
-    if run.session_changed {
+    // A tool says which conversation it is in before its first turn. So one that has
+    // worked and isn't in a certain one has lost it, and could be given another one
+    // while a text waits, which nobody has seen.
+    if run.session_changed || (turns.has_worked && !is_known) {
         return Takes::Never(Why::Conversation);
     }
     let live = run.live.as_ref();
@@ -310,16 +313,20 @@ mod tests {
         }
         assert_eq!(of(&run("ended"), false), Takes::Resumes);
         for (can_resume, session_changed) in [(false, false), (true, true), (false, true)] {
-            for state in ["done", "idle", "ended", "parked"] {
+            for state in ["done", "idle", "working", "needs_you", "ended", "parked"] {
                 let mut run = run(state);
                 (run.can_resume, run.session_changed) = (can_resume, session_changed);
                 let never = Takes::Never(Why::Conversation);
                 assert_eq!(of(&run, true), never, "{state}");
             }
         }
-        // A tool that has just been started has not said so yet.
-        let mut new = run("starting");
-        new.can_resume = false;
-        assert_eq!(of(&new, true), Takes::Later(Until::Turn));
+        // A tool that has just been started has not said so yet, also when it asks
+        // something first, such as whether the user trusts the folder.
+        for (state, until) in [("starting", Until::Turn), ("needs_you", Until::Question)] {
+            let mut new = run(state);
+            new.can_resume = false;
+            let takes = takes(&new, &Turns::default(), true);
+            assert_eq!(takes, Takes::Later(until), "{state}");
+        }
     }
 }

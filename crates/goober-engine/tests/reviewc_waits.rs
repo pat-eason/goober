@@ -478,6 +478,37 @@ fn one_that_is_opened_again_is_not_ended() {
     assert_eq!(bench.started(), 5);
 }
 
+/// The same when it was stopped in another way before that: the last thing that
+/// happened is what the user has to know.
+#[test]
+fn one_that_was_broken_off_and_opened_again_is_not_ended() {
+    for fails in [false, true] {
+        let mut bench = Bench::new("claude");
+        let (one, mut tool, _, send) = waiting(&mut bench);
+        if fails {
+            let nothing = json!({"hook": bench.desk.yard.home().join("nothing")});
+            bench.desk.app().call("test.agents", nothing);
+            tool.done();
+            bench.until_reason(&send, "not_taken");
+            bench.desk.yard.until(&one, "parked");
+            bench.desk.yard.waits(json!({}));
+        } else {
+            tool.fire("Interrupt", json!({}));
+            bench.until_reason(&send, "interrupted");
+            bench.desk.quit(&one, &mut tool);
+            bench.until_reason(&send, "run_ended");
+        }
+        let _open = bench.desk.yard.resume(&one, json!({}));
+        bench.desk.yard.until(&one, "idle");
+        bench.until_reason(&send, "reopened");
+        assert_eq!(bench.started(), 2);
+        let gone = bench.go(&send);
+        assert_eq!(gone["send"]["state"], "sent");
+        let next = Tool::of(&bench.desk.yard, &gone["run"]);
+        assert!(got(&next).ends_with("One."));
+    }
+}
+
 /// Several for one run: each waits for the end of the turn that the one before it
 /// begins, and they go in the order in which the user has sent them.
 #[test]
@@ -621,6 +652,68 @@ fn another_conversation_at_the_last_moment() {
     assert_eq!(bench.state(&comment), "draft");
     assert_eq!(bench.desk.yard.get(&one)["state"], "idle");
     assert_eq!(bench.started(), 1);
+}
+
+/// A command in its terminal says that it is another conversation, so nobody is
+/// certain any more which one it is. No text waits for whichever is named next.
+#[test]
+fn a_lost_conversation_gets_nothing() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.at_work();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    let shown_before = bench.preview(&[&comment], &run(&one));
+    assert_eq!(shown_before["how"], "waits");
+    let report = json!({"source": "compact", "session_id": ELSEWHERE});
+    tool.fire_as(
+        json!({"fire": "SessionStart", "input": report, "wait": true, "from_a_child": true}),
+    );
+    wait_for("nobody knows its conversation", || {
+        (bench.desk.yard.get(&one)["can_resume"] == false).then_some(())
+    });
+    assert_eq!(bench.desk.yard.get(&one)["state"], "working");
+    let shown = bench.preview(&[&comment], &run(&one));
+    assert_eq!(
+        (&shown["how"], &shown["by_hand"]),
+        (&json!("by_hand"), &json!("conversation_unknown"))
+    );
+    assert_eq!(bench.send_refused(&shown), "send_by_hand");
+    assert_eq!(bench.desk.count("review_send"), 0);
+    assert_eq!(bench.send_refused(&shown_before), "conversation_changed");
+    assert_eq!(bench.state(&comment), "draft");
+
+    // The tool says itself which one it is in, and that is the one that is shown.
+    tool.fire("SessionStart", json!({"source": "compact"}));
+    wait_for("it is certain again", || {
+        (bench.desk.yard.get(&one)["can_resume"] == true).then_some(())
+    });
+    let send = bench.waits(&[&comment], &run(&one));
+    tool.done();
+    let next = bench.until_sent(&send, &one);
+    assert_eq!(next.session(), tool.session());
+    assert!(got(&next).ends_with("One."));
+}
+
+/// A tool that starts has not said yet which conversation it is in. That one is not
+/// lost, so what is sent to it waits and gets there.
+#[test]
+fn one_that_starts_gets_it_after_its_first_turn() {
+    let mut bench = Bench::new("claude");
+    std::fs::write(bench.desk.yard.home().join("quiet"), "").expect("writes");
+    let first = bench.say("a.ts", 1, "x", "One.");
+    let shown = bench.preview(&[&first], &new_run());
+    let (one, mut tool) = bench.goes(&shown);
+    let second = bench.say("a.ts", 2, "x", "Two.");
+    let shown = bench.preview(&[&second], &run(&one));
+    assert_eq!(
+        (&shown["how"], &shown["conversation"]),
+        (&json!("waits"), &Value::Null)
+    );
+    let send = id(&bench.send(&shown)["send"]);
+    tool.fire("SessionStart", json!({"source": "startup"}));
+    a_turn(&mut bench, &one, &mut tool);
+    let next = bench.until_sent(&send, &one);
+    assert_eq!(next.session(), tool.session());
+    assert!(got(&next).ends_with("Two."));
 }
 
 /// Its program could not be started when its turn came. The click was used, so it

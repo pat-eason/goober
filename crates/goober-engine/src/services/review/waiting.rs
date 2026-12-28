@@ -27,7 +27,7 @@ use goober_store::{Id, StoreError, WriteTx};
 use tokio::sync::Notify;
 
 use crate::connection::AppOrigin;
-use crate::services::agents::{Delivery, ResumeRun, Takes, elsewhere};
+use crate::services::agents::{Delivery, ResumeRun, Stands, Takes, elsewhere};
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::shown::{Does, Seen, changed, why_later};
@@ -134,18 +134,21 @@ fn next(takes: Takes, needs_a_word: Option<ReviewReason>, stopped: Option<Review
     if matches!(takes, Takes::Never(_)) {
         return Next::Never;
     }
-    match needs_a_word.or(stopped) {
-        // The user can open it again, and end it again.
-        Some(ReviewReason::RunEnded | ReviewReason::Reopened) => Next::Stops(match takes {
-            Takes::Resumes => ReviewReason::RunEnded,
+    let ended = |why| matches!(why, Some(ReviewReason::RunEnded | ReviewReason::Reopened));
+    if ended(needs_a_word) || ended(stopped) {
+        // It counts more than what was before that: the user can open it again, and
+        // has to know that this would be ended.
+        return Next::Stops(match (takes, needs_a_word) {
+            (Takes::Resumes, Some(ReviewReason::NotTaken)) => ReviewReason::NotTaken,
+            (Takes::Resumes, _) => ReviewReason::RunEnded,
             _ => ReviewReason::Reopened,
-        }),
-        Some(reason) => Next::Stops(reason),
-        None => match takes {
-            Takes::Later(until) => Next::Waits(why_later(until)),
-            // Broken off, or ended, before the user has said this.
-            takes => Next::Goes(takes),
-        },
+        });
+    }
+    match (needs_a_word.or(stopped), takes) {
+        (Some(reason), _) => Next::Stops(reason),
+        (None, Takes::Later(until)) => Next::Waits(why_later(until)),
+        // Broken off, or ended, before the user has said this.
+        (None, takes) => Next::Goes(takes),
     }
 }
 
@@ -331,18 +334,18 @@ impl Reviews {
 
     /// How it stands with the run, and what that means for this send. An error when
     /// it is in another conversation.
-    async fn what_next(&self, send: &Id, about: &About) -> Result<(Next, Takes), WorkspaceError> {
+    async fn what_next(&self, send: &Id, about: &About) -> Result<(Next, Stands), WorkspaceError> {
         let stands = self.inner.agents.stands(&about.run).await?;
         if stands.is_elsewhere(about.conversation.as_deref()) {
             return Err(elsewhere());
         }
-        self.waiting().learn(send, stands.conversation);
+        self.waiting().learn(send, stands.conversation.clone());
         // It is read after that, so it knows of everything that is in it.
         let (run, since) = (about.run.clone(), about.since);
         let read = self.read(move |r| Ok(sends::stopped(r, &run, since)?));
         let stopped = read.await?;
         let next = next(stands.takes, about.needs_a_word, stopped);
-        Ok((next, stands.takes))
+        Ok((next, stands))
     }
 
     /// Send it now, or let it wait and say why. The user has just clicked and has
@@ -362,9 +365,9 @@ impl Reviews {
             if self.waiting().comes_after(send) {
                 return if was_over { Err(changed()) } else { Ok(None) };
             }
-            let (next, takes) = self.what_next(send, &about).await?;
+            let (next, stands) = self.what_next(send, &about).await?;
             // Somebody has opened it, and nobody has agreed to end that.
-            if was_over && takes != Takes::Resumes {
+            if was_over && stands.takes != Takes::Resumes {
                 return Err(changed());
             }
             match next {
@@ -396,22 +399,23 @@ impl Reviews {
             if about.goes {
                 return Err(on_its_way());
             }
-            let stands = self.inner.agents.stands(&about.run).await?;
-            if stands.is_elsewhere(about.conversation.as_deref()) {
-                self.come_back(send).await?;
-                return Err(elsewhere());
-            }
-            if matches!(stands.takes, Takes::Never(_)) {
+            let (now, stands) = match self.what_next(send, &about).await {
+                Err(err) if is_elsewhere(&err) => {
+                    self.come_back(send).await?;
+                    return Err(err);
+                }
+                found => found?,
+            };
+            if now == Next::Never {
                 return Err(refused(
                     "send_by_hand",
                     "Goober cannot send this to its run; copy the text and paste it there",
                 ));
             }
-            // They have read that it is not running, and somebody has opened it.
-            let was_over = about.needs_a_word == Some(ReviewReason::RunEnded);
-            if was_over && stands.takes != Takes::Resumes {
-                self.stays(send, Next::Stops(ReviewReason::Reopened))
-                    .await?;
+            // Somebody has opened it again, and they have not read that yet.
+            let has_read = about.needs_a_word == Some(ReviewReason::Reopened);
+            if now == Next::Stops(ReviewReason::Reopened) && !has_read {
+                self.stays(send, now).await?;
                 return Ok(None);
             }
             self.waiting().click(send, size, click, stands.seq);
@@ -635,13 +639,20 @@ mod tests {
             ] {
                 assert_eq!(next(takes, word, stopped), Next::Stops(Reopened));
             }
-            let failed = next(takes, Some(NotTaken), Some(RunEnded));
-            assert_eq!(failed, Next::Stops(NotTaken));
+            // What the user has opened since then is not ended without saying so.
+            for before in [Interrupted, NotTaken] {
+                let opened = next(takes, Some(before), Some(RunEnded));
+                assert_eq!(opened, Next::Stops(Reopened));
+            }
         }
         for ended in [RunEnded, Reopened] {
             let now = next(Takes::Resumes, Some(ended), None);
             assert_eq!(now, Next::Stops(RunEnded));
         }
+        let ended = |word| next(Takes::Resumes, Some(word), Some(RunEnded));
+        assert_eq!(ended(Interrupted), Next::Stops(RunEnded));
+        // It was ended for the text that did not get there.
+        assert_eq!(ended(NotTaken), Next::Stops(NotTaken));
         let never = Takes::Never(Why::Conversation);
         assert_eq!(next(never, Some(Interrupted), None), Next::Never);
     }

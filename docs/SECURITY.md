@@ -526,14 +526,16 @@ How it gets to the tool:
 - **A click ends when the run stops.** When a turn is broken off, or the program of the run
   has ended, the click for each text that waited is over, whatever the run does after that
   and whoever opens it again. The text stays and says why, and goes only with another
-  click. No text goes after the engine was started again. When you were shown that the
-  program isn't running and somebody has opened it by the time of your click, nothing is
-  ended and nothing is sent.
+  click. No text goes after the engine was started again. When the program has ended and
+  somebody has opened it again, Goober says that first. A click that you make before you
+  could read it ends nothing and sends nothing, whatever the text waited for until then.
 - **To the conversation that you saw.** A run can go to another conversation, such as when
   you empty it in the terminal. What was meant for the one before is not sent to that one.
   You have it again, and Goober says why. The page on which you send says in which
   conversation the tool is, by the name of its tab, and whoever it names when it opens
-  stays the one who gets it: only you choose somebody else.
+  stays the one who gets it: only you choose somebody else. When a tool has begun its work
+  and Goober isn't certain which conversation it is in, nothing can be sent to it, and
+  nothing waits for it: you can only copy the text.
 - **What a false report can do.** Every program in the terminal of a run can say that the
   run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
   program and starts it again with that text, sooner than you meant. It can't change the

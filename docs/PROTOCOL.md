@@ -1152,7 +1152,10 @@ opened the run since then, it is `preview_stale` as well.
 **In which conversation.** `conversation` in the preview is another text when the run is in
 another conversation, and says nothing else. The text goes to that one only. When the run
 has left it, the code is `conversation_changed` and nothing was sent. When the
-`conversation` of one preview differs from the last one, say so.
+`conversation` of one preview differs from the last one, say so. When the tool has begun to
+work and nobody is certain which one it is in, `how` is `by_hand` with
+`conversation_unknown`. For a tool that has only just started, `conversation` is null, and
+the text goes to the first one that it names.
 
 When the answer has a `run`, that run has the text. When `run` is null, the send waits.
 Its `state` is `queued`, and its comments are `queued` too and can't be changed. It goes by
@@ -1171,9 +1174,11 @@ the order in which the user has sent them. `reason` says what keeps it from that
 | `not_taken` | It should have gone, and that failed |
 
 After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
-so again, with `review.send_now`. That stays so whatever the run does by then. When the
-reason was `run_ended` and the run is there again, the answer to that is `reopened`, and
-nothing was sent: they have not agreed to end it. `review.cancel` takes a send back until
+so again, with `review.send_now`. That stays so whatever the run does by then. The end of
+the program counts more than what was before it, so after `interrupted` the reason can
+still become `run_ended`, and then `reopened`. When the run is there again and the reason
+was not `reopened` yet, the answer to `review.send_now` is `reopened`, and nothing was
+sent: they have not agreed to end it. `review.cancel` takes a send back until
 it goes, and its comments are drafts again. While it is going, both answer
 `send_on_its_way`.
 

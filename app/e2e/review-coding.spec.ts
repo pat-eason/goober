@@ -455,6 +455,41 @@ test("review_conversation_changed: it goes to the one that the user has seen, or
   await expect(waits).toHaveCount(0);
 });
 
+test("review_conversation_lost: while nobody knows which one it is in, the page says so and offers a copy", async ({
+  ws,
+}) => {
+  const { desk, folder, run } = await made(ws);
+  const { page } = desk;
+  await writeTwo(page);
+  await above(page, "2 comments").click();
+  const look = lookIn(page);
+  const later = look.getByRole("button", { name: "Send when it has finished" });
+  await expect(later).toHaveAttribute("data-ready", "true");
+
+  // It names none that could be one. It goes on with its turn all the same.
+  await run.fire("SessionStart", { source: "compact", session_id: null });
+  await expect(look.locator(".send-says")).toHaveText(
+    "Goober can't send this, because it isn't certain which conversation Claude Code is in. Paste the text into its terminal yourself.",
+  );
+  expect(await run.state()).toBe("working");
+  await expect(later).toHaveCount(0);
+  await expect(
+    look.getByRole("button", { name: "Copy the exact text" }),
+  ).toBeVisible();
+  await expect(
+    look.getByRole("button", { name: "Open terminal" }),
+  ).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+
+  // Now it names the one that it is in.
+  await run.fire("SessionStart", { source: "compact" });
+  await send(look, "Send when it has finished");
+  await expect.poll(() => statesIn(ws, folder)).toEqual(["queued", "queued"]);
+  await finishes(run);
+  const next = await nextOf(ws, run);
+  expect(await gotBy(ws, next)).toContain(FIRST);
+});
+
 test("review_sent_card: it looks like any other one, its terminal is one click away, and the tool keeps what it got", async ({
   ws,
 }) => {
