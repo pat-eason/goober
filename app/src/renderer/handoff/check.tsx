@@ -5,7 +5,7 @@
 import type { ReviewedTask, Task, TaskReview } from "@goober/protocol";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Button } from "../settings/parts/parts.tsx";
-import { Rest, Source, Title, Warnings } from "../tasks/text.tsx";
+import { Before, Rest, Source, Title, Warnings } from "../tasks/text.tsx";
 import { numberOf } from "../tasks/words.ts";
 import { type CheckState, keyOf, markOf } from "./data/check.ts";
 import { whenSeen } from "./seen.ts";
@@ -149,6 +149,10 @@ function OneTask({
         </p>
       ))}
       <div ref={end} data-unread={isUnread || undefined} />
+      {/* The tool doesn't get this, so nobody has to have read it. */}
+      {mark === "changed" && (
+        <Before task={task} name={`check/before/${task.id}`} />
+      )}
     </li>
   );
 }

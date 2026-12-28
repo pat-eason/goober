@@ -37,11 +37,11 @@ import { EditForm } from "./form.tsx";
 import { canMove, MoveMenu, usePlaces } from "./move-menu.tsx";
 import {
   AskedBefore,
+  Before,
   Rest,
   Source,
   Title,
   usePlace,
-  Versions,
   Warnings,
 } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
@@ -293,7 +293,8 @@ export function TaskRow({
               <AskedBefore of={task} />
               <Before
                 task={task}
-                write={isOpen ? (words) => begin(at(), words) : undefined}
+                name={`before/${task.id}`}
+                edit={isOpen ? (words) => begin(at(), words) : undefined}
               />
               {isOpen && (
                 <div className="buttons">
@@ -474,30 +475,3 @@ const CameFrom = ({
   session: string;
   thread: string | null;
 }): string => TASK.from(usePlace(session, thread));
-
-function Before({
-  task,
-  write,
-}: {
-  task: Task;
-  write: ((words: Words) => void) | undefined;
-}) {
-  const name = `before/${task.id}`;
-  const isOpened = useOpened(name);
-  if (task.revision === 1) return null;
-  return (
-    <>
-      <p className="task-soft">
-        <button
-          type="button"
-          className="plan-link"
-          aria-expanded={isOpened}
-          onClick={() => setOpened(name, !isOpened)}
-        >
-          {TASK.before}
-        </button>
-      </p>
-      {isOpened && <Versions task={task} edit={write} />}
-    </>
-  );
-}

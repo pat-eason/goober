@@ -711,7 +711,28 @@ test("check_marks: what was written after reading files says so, before and afte
   await it.is("open_tasks");
   await expect(it.news).toContainText("Something is different now.");
   await expect(it.news).toContainText(/The task #2 .+ has changed\./);
-  await expect(taskOn(it, "Sow beans")).toContainText(MARK);
+  const anew = taskOn(it, "Sow beans");
+  await expect(anew).toContainText(MARK);
+  await expect(anew.locator(".handoff-mark")).toHaveText("Changed");
+
+  // Both can be seen, the one that the tool would get and the one before it. Only
+  // the first is to be read, and nothing can be written here.
+  const before = anew.getByRole("button", { name: "What it said before" });
+  await expect(anew).not.toContainText("Sow peas");
+  await expect(
+    taskOn(it, "Mine").getByRole("button", { name: "What it said before" }),
+  ).toHaveCount(0);
+  await it.readTasks();
+  await expect(it.confirm(2)).toHaveAttribute("data-ready");
+  await before.click();
+  await expect(before).toHaveAttribute("aria-expanded", "true");
+  await expect(anew.locator(".task-versions > li")).toHaveCount(1);
+  await expect(anew.locator(".task-versions")).toContainText("Sow peas");
+  await expect(anew).toContainText("Two rows");
+  await expect(anew.getByRole("button", { name: /Write|Edit/ })).toHaveCount(0);
+  await expect(unread(it)).toHaveCount(0);
+  await expect(it.confirm(2)).toHaveAttribute("data-ready");
+  expect(await violations(page)).toEqual([]);
 });
 
 test("check_no_accident: only a click that was meant for Confirm confirms, and one for Start starts", async ({

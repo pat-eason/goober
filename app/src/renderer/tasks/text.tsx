@@ -20,6 +20,7 @@ import { useThreads } from "../threads/data/threads.ts";
 import { nameOfThread } from "../threads/names.tsx";
 import { useRegistered } from "../workarea/plan/parts.ts";
 import type { Words } from "./data/drafts.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
 import { wordsOf } from "./data/writing.ts";
 import { momentOf } from "./when.ts";
 import { TASK } from "./words.ts";
@@ -157,6 +158,36 @@ export function ToMessage({ of }: { of: TaskSource }): ReactNode {
 // What it said before ---------------------------------------------------------------
 
 const MOST_VERSIONS = 50;
+
+/** Opens and closes what it said before, if it ever said something else. */
+export function Before({
+  task,
+  name,
+  edit,
+}: {
+  task: Task;
+  /** Of what is opened with it. Each place where a task is has its own. */
+  name: string;
+  edit?: ((words: Words) => void) | undefined;
+}) {
+  const isOpened = useOpened(name);
+  if (task.revision === 1) return null;
+  return (
+    <>
+      <p className="task-soft">
+        <button
+          type="button"
+          className="plan-link"
+          aria-expanded={isOpened}
+          onClick={() => setOpened(name, !isOpened)}
+        >
+          {TASK.before}
+        </button>
+      </p>
+      {isOpened && <Versions task={task} edit={edit} />}
+    </>
+  );
+}
 
 /**
  * The latest first, without the one that counts now. With `edit` the user can
