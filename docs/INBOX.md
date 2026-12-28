@@ -70,6 +70,8 @@ Everything else opens the place where you can see all of it:
 
 - Goober never answers a coding agent for you. It waits in its terminal, and so does its
   question.
+- Usage credits cost money, and nobody can say how much. So you say yes to them in the
+  chat, where you see the session that your yes is for.
 - Tasks, a handoff, a merge and moving something to the Trash each have a screen of
   their own.
 - There is no button that answers several items at once.

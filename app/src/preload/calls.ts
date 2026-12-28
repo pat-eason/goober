@@ -14,6 +14,7 @@ import type {
   AllowedSite,
   AnswerDecision,
   AnswerInboxItem,
+  AskUsedUp,
   Burst,
   ById,
   ChangeDecision,
@@ -30,6 +31,7 @@ import type {
   CheckWorkspaces,
   ClaudePlanEnabled,
   ClaudePlanState,
+  ClaudePlanUsedUp,
   ClosedTerminal,
   CloseTerminal,
   CodingRun,
@@ -369,6 +371,7 @@ export interface Calls {
   "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
   "chatgpt.set_enabled": Call<SetChatGptPlan, ChatGptPlanEnabled>;
   "claude_plan.state": Call<Empty, ClaudePlanState>;
+  "claude_plan.used_up": Call<AskUsedUp, ClaudePlanUsedUp>;
   "claude_plan.set_enabled": Call<SetClaudePlan, ClaudePlanEnabled>;
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;

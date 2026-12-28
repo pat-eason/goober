@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use goober_protocol::claude_plan::{PlanUsedUp, UsageCredits};
+use goober_protocol::claude_plan::{ClaudePlanUsedUp, PlanUsedUp, UsageCredits};
 use goober_store::Id;
 
 /// How long a yes is good at most, in milliseconds. A plan can be used up for weeks,
@@ -74,6 +74,31 @@ impl Usage {
                 true => UsageCredits::Asks,
             },
         })
+    }
+
+    /// The same for one session, with until when a yes there is good. Nobody has said
+    /// yes in one that has yet to begin.
+    pub(super) fn used_up_in(&mut self, now: i64, session: Option<&Id>) -> ClaudePlanUsedUp {
+        let asks = self.asks(now, session).is_some();
+        let Some(it) = self.look(now) else {
+            return ClaudePlanUsedUp {
+                used_up: None,
+                yes_until: None,
+            };
+        };
+        let is_allowed = it.credits && !asks;
+        let yes = session.and_then(|session| it.yes.get(session));
+        ClaudePlanUsedUp {
+            used_up: Some(PlanUsedUp {
+                resets_at: it.resets_at,
+                credits: match it.credits {
+                    false => UsageCredits::No,
+                    true if is_allowed => UsageCredits::Allowed,
+                    true => UsageCredits::Asks,
+                },
+            }),
+            yes_until: yes.copied().filter(|_| is_allowed),
+        }
     }
 
     /// What the user has to be asked before anything is sent for this session. What
@@ -225,6 +250,49 @@ mod tests {
         assert_eq!(usage.asks(NOW, Some(&there)), None);
         // Nothing is known about any yes when the plan is not used up.
         Usage::default().forget(&here);
+    }
+
+    /// What a session is told is what happens there: it has a yes when nobody would be
+    /// asked, and for exactly as long.
+    #[test]
+    fn what_one_session_is_told() {
+        let (here, there) = (Id::new(), Id::new());
+        let mut usage = Usage::default();
+        let nothing = ClaudePlanUsedUp {
+            used_up: None,
+            yes_until: None,
+        };
+        let told = |resets_at, credits, yes_until| ClaudePlanUsedUp {
+            used_up: Some(PlanUsedUp { resets_at, credits }),
+            yes_until,
+        };
+        assert_eq!(usage.used_up_in(NOW, Some(&here)), nothing);
+        usage.is_used_up(NOW, Some(5_000), false);
+        let no = told(Some(5_000), UsageCredits::No, None);
+        assert_eq!(usage.used_up_in(NOW, Some(&here)), no);
+
+        usage.is_used_up(NOW, Some(5_000), true);
+        let ask = usage.asks(NOW, Some(&here)).expect("asks");
+        usage.allow(NOW, ask, here.clone());
+        // Another limit is reached, and that one is over later than the yes.
+        usage.is_used_up(NOW, Some(9_000), true);
+        let yes = told(Some(9_000), UsageCredits::Allowed, Some(5_000));
+        let asks = told(Some(9_000), UsageCredits::Asks, None);
+        assert_eq!(usage.used_up_in(4_999, Some(&here)), yes);
+        assert_eq!(usage.used_up_in(4_999, Some(&there)), asks);
+        assert_eq!(usage.used_up_in(4_999, None), asks, "it has yet to begin");
+        assert_eq!(usage.used_up_in(5_000, Some(&here)), asks);
+        assert_eq!(usage.used_up_in(9_000, Some(&here)), nothing);
+
+        usage.is_used_up(9_000, None, true);
+        let ask = usage.asks(9_000, Some(&here)).expect("asks");
+        usage.allow(9_000, ask, here.clone());
+        let until = Some(9_000 + LONGEST_YES);
+        let yes = told(None, UsageCredits::Allowed, until);
+        assert_eq!(usage.used_up_in(9_000, Some(&here)), yes);
+        usage.forget(&here);
+        let asks = told(None, UsageCredits::Asks, None);
+        assert_eq!(usage.used_up_in(9_000, Some(&here)), asks);
     }
 
     /// A plan can have more than one limit. When another one is reached meanwhile it

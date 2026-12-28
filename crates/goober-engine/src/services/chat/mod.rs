@@ -45,7 +45,7 @@ use goober_protocol::chat::{
     ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPlanLimits,
     SetPrice,
 };
-use goober_protocol::claude_plan::SetClaudePlan;
+use goober_protocol::claude_plan::{AskUsedUp, SetClaudePlan};
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
@@ -263,6 +263,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("limits.get_plan", |it, _: Empty| async move { it.plan_limits().await });
     on.add("limits.set_plan", |it, p: SetPlanLimits| async move { it.set_plan_limits(USER, p).await });
     on.add("claude_plan.state", |it, _: Empty| async move { it.claude_plan().await });
+    on.add("claude_plan.used_up", |it, p: AskUsedUp| async move { it.claude_plan_used_up(&p) });
     on.add("claude_plan.set_enabled", |it, p: SetClaudePlan| async move { it.set_claude_plan(USER, p).await });
     on.add("price.get", |it, p: ModelName| async move { it.price(p).await });
     on.add("price.set", |it, p: SetPrice| async move { it.set_price(USER, p).await });

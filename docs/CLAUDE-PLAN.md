@@ -94,7 +94,9 @@ That yes is for one session with its threads, and for this one time that the pla
 used up. It ends when the plan has usage again, as the question said, or 24 hours after
 the click, whichever is first. It also ends when everything in that session is deleted.
 It is in no setting, and a new start of the engine forgets it. Then up to two replies can
-use credits before Goober knows of them again.
+use credits before Goober knows of them again. Below the field a session says what its
+next reply is paid with. The app asks the engine for that and remembers no yes itself, so
+a page that was opened again says the same.
 
 Every session with such a question needs a yes of its own. A recap, a handoff or
 suggested tasks run when their session has one, and are refused without. The inbox shows

@@ -125,6 +125,32 @@ pub enum UsageCredits {
     Allowed,
 }
 
+/// Parameters of `claude_plan.used_up`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "claude_plan.ts", optional_fields)
+)]
+pub struct AskUsedUp {
+    /// Its threads are part of it. Without one it is about a session that has yet to
+    /// begin, in which nobody has said yes.
+    pub session_id: Option<String>,
+}
+
+/// The answer of `claude_plan.used_up`. It comes from memory, so asking starts no
+/// program, and it says nothing about how the user is signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "claude_plan.ts"))]
+pub struct ClaudePlanUsedUp {
+    /// As in the state, but `credits` is about this session only: `allowed` when the
+    /// user has said yes here, and `asks` when they have not.
+    pub used_up: Option<PlanUsedUp>,
+    /// Until when that yes is good, in milliseconds since 1970, UTC. Null without one.
+    pub yes_until: Option<i64>,
+}
+
 /// Parameters of `claude_plan.set_enabled`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

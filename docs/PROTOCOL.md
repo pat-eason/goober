@@ -1256,6 +1256,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `limits.get_plan` | | `PlanLimits` |
 | `limits.set_plan` | `SetPlanLimits` | `PlanLimits` |
 | `claude_plan.state` | | `ClaudePlanState`, see [the Claude plan](#the-claude-plan) |
+| `claude_plan.used_up` | `AskUsedUp` | `ClaudePlanUsedUp`, see [usage credits](#usage-credits) |
 | `claude_plan.set_enabled` | `SetClaudePlan` | `ClaudePlanEnabled` |
 | `chatgpt.set_enabled` | `SetChatGptPlan` | `ChatGptPlanEnabled`, see `docs/CHATGPT.md` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
@@ -1711,6 +1712,15 @@ although the plan has refused it is paid with credits too.
 credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
 session has one. The engine knows about credits only what a reply has said, so after
 its start one reply can use them before anybody is asked.
+
+To say what the next reply in a session is paid with, ask `claude_plan.used_up` with its
+`session_id`. `used_up` is null as long as nothing says that the plan is used up. Then
+`credits` is about this session only, and `yes_until` is when a yes in it ends. Without a
+`session_id` it is about one that has yet to begin. The answer comes from memory: no
+program is started, and it says nothing about the sign-in. Nothing is pushed when it
+changes, so ask when the session is opened, after each reply that has ended wherever that
+was, after a yes, at the time that the last answer named, and once more after a new
+connection. Don't keep a yes in the client: the engine may have forgotten it.
 
 ### Models by name
 
@@ -3444,7 +3454,7 @@ question has changed. It says nothing about any of these, so do not read it.
 | `kind` | It waits as long as | `detail` | `open.place` |
 |---|---|---|---|
 | `run_asks` | A coding run asks something | `question` | `run` |
-| `burst_asks` | Agents want to spend more than the user is asked for, or to send more requests to a [plan](#plans) | `spending` | `chat` |
+| `burst_asks` | Agents want to spend more than the user is asked for, or to send more requests to a [plan](#plans). Or they would use [usage credits](#usage-credits), and then the item has no answers | `spending` | `chat` |
 | `burst_day_limit` | Agents are held at the limit of the day, in dollars or in requests | `spending` | `limits` |
 | `plan_used_up` | Agents are held because the user's plan has nothing left | `spending` | `chat` |
 | `burst_held` | Agents are held for any other [reason](#questions) | `spending` | `chat` |

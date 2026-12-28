@@ -247,6 +247,9 @@ fn spending(
         ..InboxAbout::default()
     };
     more.answers = match kind {
+        // They cost money, and nobody knows how much. So that is asked where the user
+        // sees the session that a yes is for, and it is refused from here.
+        InboxKind::BurstAsks if question.code == "plan_usage_credits" => Vec::new(),
         InboxKind::BurstAsks if question.plan.is_some() => words::to_send_more(),
         InboxKind::BurstAsks => words::to_spend(),
         InboxKind::BurstDayLimit => words::to_try_again(),

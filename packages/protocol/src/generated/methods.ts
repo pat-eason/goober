@@ -33,6 +33,7 @@ export const METHODS = [
   "chatgpt.sign_out",
   "claude_plan.set_enabled",
   "claude_plan.state",
+  "claude_plan.used_up",
   "coding_run.get",
   "coding_run.list",
   "coding_run.park",
