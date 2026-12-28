@@ -1,10 +1,14 @@
-import type { CodingRun, ProjectFolder } from "@goober/protocol";
+import type { CodingRun, ProjectFolder, Session } from "@goober/protocol";
 import { expect, test, vi } from "vitest";
+import type { AgentEntry } from "../../nav/data/workspace.ts";
 import type { Recipient, Recipients } from "./recipient.ts";
 
 vi.stubGlobal("window", { goober: { onStatus() {} } });
 
-const { holdOn, idOf, recipientsIn } = await import("./recipient.ts");
+const { plainName } = await import("../../identifiers/names.tsx");
+const { agentsIn, holdOn, idOf, recipientsIn, targetOf, whoIs } = await import(
+  "./recipient.ts"
+);
 
 const folder = { path: { text: "/a" } } as ProjectFolder;
 
@@ -82,4 +86,44 @@ test("a new one is of the tool that was named first", () => {
   expect(holdOn(known.meant, [anew(undefined)], true).to).toEqual(
     anew("claude"),
   );
+});
+
+test("those in the session can get it as well, as long as they can answer there", () => {
+  const agent = (id: string, archived = false) =>
+    ({ id, name: { text: `N${id}` }, archived }) as AgentEntry;
+  const all = new Map(
+    [agent("a"), agent("b", true), agent("c"), agent("d")].map((it) => [
+      it.id,
+      it,
+    ]),
+  );
+  const session = (more: Partial<Session> = {}) =>
+    ({
+      id: "s",
+      project_id: "p",
+      state: "open",
+      agents: ["c", "b", "gone", "a"],
+      ...more,
+    }) as Session;
+  const those = agentsIn(session(), all, "p");
+  expect(those.map(idOf)).toEqual(["c", "a"]);
+  expect(those.map((it) => whoIs(it))).toEqual(
+    ["Nc", "Na"].map((text) => plainName({ text })),
+  );
+  expect(those[0] && targetOf(those[0], "s")).toEqual({
+    kind: "chat",
+    session_id: "s",
+    agent_ids: ["c"],
+  });
+  expect(agentsIn(undefined, all, "p")).toEqual([]);
+  expect(agentsIn(session({ state: "closed" }), all, "p")).toEqual([]);
+  expect(agentsIn(session(), all, "other")).toEqual([]);
+
+  // The user has chosen one. When that one is gone, no tool takes its place.
+  const [meant] = those;
+  if (meant === undefined) throw new Error("nobody is there");
+  const held = holdOn(meant, [anew("claude"), ...those], true);
+  expect(held.to).toEqual(meant);
+  const gone = holdOn(meant, [anew("claude")], true);
+  expect(gone).toEqual({ to: undefined, meant });
 });

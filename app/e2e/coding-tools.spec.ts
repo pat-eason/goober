@@ -158,6 +158,8 @@ test("tool_goes_on: after the engine ended, in the same tab and the same convers
   const run = await newest(ws, 1);
   await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
   const [, , , conversation] = (await callOf(ws, run)).argv;
+  await run.works();
+  await run.fire("Stop", AT_REST);
 
   await ws.restart();
   await desk.show();
@@ -185,6 +187,34 @@ test("tool_goes_on: after the engine ended, in the same tab and the same convers
   const { items } = await ws.call("terminal.list", {});
   const running = items.filter(({ state }) => state === "running");
   expect(running.map(({ id }) => id)).toEqual([again.terminal]);
+});
+
+test("tool_goes_on: one that nobody has asked anything begins, in the same tab", async ({
+  ws,
+}) => {
+  await new Installed(ws).install("claude");
+  const desk = await Desk.open(ws);
+  await plus(desk).click();
+  await entry(desk, TOOL).click();
+  const run = await newest(ws, 1);
+  const [, , , conversation] = (await callOf(ws, run)).argv;
+
+  await ws.restart();
+  await desk.show();
+  await desk.page.getByRole("button", { name: GO_ON }).click();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
+  await expect
+    .poll(async () => (await runs(ws))[0]?.terminal_id ?? null)
+    .not.toBeNull();
+  const [now] = await runs(ws);
+  expect(now?.id).toBe(run.id);
+  // Its tool has kept no conversation without a word in it, and would find none.
+  const again = await new Run(ws, now as CodingRun).ready();
+  const { argv } = await callOf(ws, again);
+  expect(argv.slice(2)).toEqual(["--session-id", expect.any(String)]);
+  expect(argv[3]).not.toBe(conversation);
+  await again.works();
+  await desk.shows(`${SESSION} [${TOOL}, Coding agent, at work]`);
 });
 
 test("tool_closes: at rest without a question, at work after one, and both can go on", async ({

@@ -22,10 +22,13 @@ pub(super) struct NewSend<'a> {
     pub(super) via: ReviewVia,
     /// The run that is to get it. None for a new one.
     pub(super) run: Option<&'a Id>,
-    /// The session that a new one is started from.
+    /// The session that a new one is started from, or whose agents get it.
     pub(super) session: Option<&'a Id>,
-    /// What the tool gets, to the letter.
-    pub(super) text: String,
+    /// The thread that begins with it. None for a coding tool.
+    pub(super) thread: Option<&'a Id>,
+    /// What the tool gets, to the letter. For agents it is the text of the message
+    /// itself and not a copy.
+    pub(super) text: ContentId,
     pub(super) source: ReviewSource,
     /// What the user has written, for a note that can wait. So they have it again
     /// when it does not go.
@@ -36,7 +39,11 @@ pub(super) struct NewSend<'a> {
 /// Store it as one that waits. Each send does, if only for a moment.
 pub(super) fn add(tx: &mut WriteTx<'_>, new: NewSend<'_>) -> Result<Id, WorkspaceError> {
     let id = Id::new();
-    let text = tx.text(ContentKind::RENDERED_SEND, new.text);
+    let text = &new.text;
+    let (target, message) = match new.thread {
+        Some(_) => ("chat", Some(text)),
+        None => ("coding", None),
+    };
     let note = new.note.map(|it| tx.text(ContentKind::BRIEF, it));
     let [one, other] = new.folder.columns();
     let source = match new.source {
@@ -55,12 +62,14 @@ pub(super) fn add(tx: &mut WriteTx<'_>, new: NewSend<'_>) -> Result<Id, Workspac
             one,
             other,
             ("source", source.into()),
-            ("target_kind", "coding".into()),
+            ("target_kind", target.into()),
             ("sent_via", via.into()),
             ("session_id", new.session.into()),
+            ("thread_id", new.thread.into()),
             ("run_id", new.run.into()),
             ("state", "queued".into()),
-            ("rendered_content_id", (&text).into()),
+            ("rendered_content_id", text.into()),
+            ("message_content_id", message.into()),
             ("brief_content_id", note.as_ref().into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),
@@ -200,8 +209,9 @@ pub(super) fn over() -> WorkspaceError {
     )
 }
 
-/// The user takes it to the tool themselves.
-pub(super) fn copied(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+/// It is where it goes to, and no program was started for that: the user takes it to
+/// the tool themselves, or agents have it as a message.
+pub(super) fn handed_over(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
     let set = vec![("state", "sent".into()), ("sent_seq", Value::SEQ)];
     let gone = comments(tx, id, "queued")?;
     update(tx, Actor::User, id, "review_send.sent", set)?;
@@ -412,13 +422,14 @@ fn unheard(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
 }
 
 /// Comments that a run has got, and since when it has begun and ended a turn. The
-/// turn in which something was only pasted does not count.
+/// turn in which something was only pasted does not count. And those that agents have
+/// got, once one of them has said something in their thread to the end.
 fn answered(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
     ids(
         db,
         &format!(
             "SELECT c.id FROM review_comment AS c
-             WHERE c.state = 'sent' AND EXISTS (
+             WHERE c.state = 'sent' AND (EXISTS (
                SELECT 1 FROM review_send_comment AS i
                  JOIN review_send AS s ON s.id = i.send_id
                  JOIN coding_run AS r ON r.id = s.run_id
@@ -426,6 +437,11 @@ fn answered(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
                WHERE i.comment_id = c.id AND s.state = 'sent' AND e.seq > (
                  SELECT min(e.seq) FROM events AS e
                  WHERE {TURNS} AND e.kind = 'coding_run.working' AND e.seq > s.sent_seq))
+             OR EXISTS (
+               SELECT 1 FROM review_send_comment AS i
+                 JOIN review_send AS s ON s.id = i.send_id AND s.state = 'sent'
+                 JOIN message AS m ON m.session_id = s.session_id AND m.thread_id = s.thread_id
+               WHERE i.comment_id = c.id AND m.author = 'agent' AND m.state = 'complete'))
              ORDER BY c.created_seq"
         ),
     )
@@ -562,7 +578,8 @@ mod tests {
                     via: ReviewVia::Argv,
                     run: Some(&run),
                     session: None,
-                    text: SHOWN.to_owned(),
+                    thread: None,
+                    text: tx.text(ContentKind::RENDERED_SEND, SHOWN),
                     source: ReviewSource::Comments,
                     note: None,
                     comments: &[],

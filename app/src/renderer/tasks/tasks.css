@@ -140,18 +140,10 @@
   padding-block: 0;
 }
 
-/* One after the other, with a dot in between. */
-.task-notes {
-  display: flex;
-  flex-wrap: wrap;
+.task-notes.dotted {
+  margin-inline-start: calc(var(--task-inset) - var(--dot));
   padding-block-end: 7px;
-  padding-inline-start: var(--task-inset);
   font-size: var(--text-small);
-}
-
-.task-notes > span:not(:last-child)::after {
-  content: "\00b7";
-  padding-inline: var(--space-2);
 }
 
 /* An opened one --------------------------------------------------------------------- */

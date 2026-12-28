@@ -1,5 +1,5 @@
-// What is said about comments on lines of files. `who` is what the coding tool is
-// called: see tools/names.ts.
+// What is said about comments on lines of files. `who` is what the coding tool or the
+// agent is called: for a tool see tools/names.ts.
 
 import {
   REVIEW_LIMITS,
@@ -104,7 +104,9 @@ export function stateOf(
       if (send?.reason === "run_ended") return `${who} may not have read it`;
       return send?.via === "copied" ? `Copied for ${who}` : `Sent to ${who}`;
     case "answered":
-      return `${who} has finished. Check it.`;
+      return send?.via === "chat"
+        ? `${who} has answered`
+        : `${who} has finished. Check it.`;
     case "done":
       return "Done";
   }
@@ -126,11 +128,13 @@ export function noteOnLines({
 export const linesSaid = ({ start_line, end_line }: Lines): string =>
   start_line === end_line ? "The line said:" : "The lines said:";
 
-/** `keeps` is what the tool is called that has got it. */
-export const deleted = (keeps: string | undefined): string =>
-  keeps === undefined
-    ? "Comment deleted."
+/** `keeps` is what the tool is called that has got it, or who has it in a thread. */
+export function deleted(keeps: string | undefined, inThread: boolean): string {
+  if (keeps === undefined) return "Comment deleted.";
+  return inThread
+    ? `Comment deleted here. It is still in the thread with ${keeps}.`
     : `Comment deleted here. ${keeps} keeps what it was sent.`;
+}
 export const SPLIT =
   "This comment was changed in another window. What you wrote here is now a comment of its own.";
 export const stillThere = (blocked_by: string | null): string =>

@@ -2,8 +2,8 @@
 
 use goober_protocol::changes::CompareWith;
 use goober_protocol::review::{
-    ReviewComment, ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewSend, ReviewSendState,
-    ReviewSide, ReviewSource, ReviewState, ReviewVia,
+    ReviewComment, ReviewInThread, ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewSend,
+    ReviewSendState, ReviewSide, ReviewSource, ReviewState, ReviewVia,
 };
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
@@ -42,6 +42,8 @@ pub(super) struct Folder {
     /// Where it is, as the drive spells it. None while it is being made, and once a
     /// purge has deleted that.
     pub(super) path: Option<String>,
+    /// None for a folder that has none, and once a purge has deleted its name.
+    pub(super) branch: Option<String>,
     /// One that a build has for itself, and not the workspace of the project.
     is_build: bool,
 }
@@ -61,9 +63,11 @@ impl Folder {
 /// matter here.
 pub(super) fn folder(db: &impl Rows, id: &str) -> Result<Folder, WorkspaceError> {
     let found = db.one(
-        "SELECT id, project_id, 0, path FROM workspace WHERE id = ?1 AND state <> 'forgotten'
+        "SELECT id, project_id, 0, path, branch FROM workspace
+           WHERE id = ?1 AND state <> 'forgotten'
          UNION ALL
-         SELECT id, project_id, 1, path FROM build_worktree WHERE id = ?1 AND state <> 'forgotten'",
+         SELECT id, project_id, 1, path, branch FROM build_worktree
+           WHERE id = ?1 AND state <> 'forgotten'",
         [id],
         |row| {
             Ok((
@@ -71,15 +75,17 @@ pub(super) fn folder(db: &impl Rows, id: &str) -> Result<Folder, WorkspaceError>
                 row.get::<_, String>(1)?,
                 row.get(2)?,
                 row.get(3)?,
+                row.get(4)?,
             ))
         },
     )?;
-    let (id, project, is_build, path) =
+    let (id, project, is_build, path, branch) =
         found.ok_or_else(|| refused("workspace_not_found", "there is no such workspace"))?;
     Ok(Folder {
         id: Id::parse(&id)?,
         project: Id::parse(&project)?,
         path,
+        branch,
         is_build,
     })
 }
@@ -199,7 +205,12 @@ pub(super) const SENDS: &str = "
     SELECT s.id, coalesce(s.workspace_id, s.build_worktree_id), s.source, s.state, s.sent_via,
       s.run_id, s.reason, made.ts, sent.ts,
       CASE WHEN s.source = 'note' AND (s.state = 'queued' OR s.reason IS NOT NULL)
-        THEN note.body END
+        THEN note.body END,
+      s.session_id, s.thread_id,
+      (SELECT json_group_array(asked.agent_id ORDER BY asked.position)
+       FROM message AS m JOIN message_recipient AS asked ON asked.message_id = m.id
+       WHERE m.session_id = s.session_id AND m.thread_id = s.thread_id
+         AND m.body_content_id = s.rendered_content_id)
     FROM review_send AS s
       JOIN events AS made ON made.seq = s.created_seq
       LEFT JOIN events AS sent ON sent.seq = s.sent_seq
@@ -229,6 +240,14 @@ pub(super) fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
         created_at: row.get(7)?,
         sent_at: row.get(8)?,
         note: row.get(9)?,
+        thread: match (row.get(10)?, row.get(11)?) {
+            (Some(session_id), Some(thread_id)) => Some(ReviewInThread {
+                session_id,
+                thread_id,
+                agent_ids: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
+            }),
+            _ => None,
+        },
     })
 }
 
@@ -428,6 +447,9 @@ pub(super) fn purge_replaced(tx: &mut WriteTx<'_>, id: Option<&Id>) -> Result<()
 /// Delete a comment with everything that it ever said, and every text in which it
 /// was sent. In such a text other comments can be too, and those stay: only what
 /// was sent cannot be looked up any more.
+///
+/// What was sent to agents stays: it is a message in a conversation, which goes on
+/// from it. The user can delete it there, and it is gone here then too.
 pub(super) fn delete(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), StoreError> {
     let texts = contents(
         tx,
@@ -436,7 +458,7 @@ pub(super) fn delete(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), StoreError> {
          UNION
          SELECT t.id FROM review_send_comment AS i JOIN review_send AS s ON s.id = i.send_id
            JOIN content AS t ON t.id IN (s.rendered_content_id, s.brief_content_id)
-         WHERE i.comment_id = ?1",
+         WHERE i.comment_id = ?1 AND s.sent_via <> 'chat'",
         Some(id),
     )?;
     let folder = folder_of(tx, id)?;

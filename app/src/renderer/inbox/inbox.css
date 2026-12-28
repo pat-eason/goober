@@ -128,6 +128,7 @@ p.waiting-line {
 /* The button is for all of them, so it isn't in the line that shows them. */
 .waiting-together {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
 }
@@ -140,7 +141,14 @@ p.waiting-line {
 
 .waiting-together > .button {
   flex: none;
-  margin-inline-end: var(--space-3);
+}
+
+.waiting-together:has(> .button) {
+  padding-inline-end: var(--space-3);
+}
+
+.waiting-together > .problem {
+  flex: 1 0 100%;
 }
 
 /* Below the line that they were, and still of one kind with each other. */
@@ -322,8 +330,13 @@ p.waiting-line {
 }
 
 /* It is no answer, so it is at the other end of the row. */
-.waiting-item [data-later] {
+/* What says nothing to anybody is at the other end of the row. */
+.waiting-item :is([data-later], [data-dismiss]) {
   margin-inline-start: auto;
+}
+
+.waiting-item [data-dismiss] + [data-later] {
+  margin-inline-start: 0;
 }
 
 .waiting-key {

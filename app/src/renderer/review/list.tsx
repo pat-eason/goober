@@ -1,7 +1,12 @@
 // All comments on a folder, below the files that have changed in it: how many can
 // be sent, which ones wait, and which ones the tool has had. One button sends them.
 
-import type { Project, ReviewList, ReviewSend } from "@goober/protocol";
+import type {
+  Project,
+  ReviewInThread,
+  ReviewList,
+  ReviewSend,
+} from "@goober/protocol";
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -27,7 +32,7 @@ import { type Item, isDraft, itemsOf, textOf } from "./data/items.ts";
 import { markDone, useReviewList, useWritings } from "./data/reviews.ts";
 import { askToSend } from "./send/asking.ts";
 import { useToolNames } from "./send/recipient.ts";
-import { showTerminal } from "./send/send.ts";
+import { showTerminal, showThread } from "./send/send.ts";
 import { openIn, Waits } from "./send/waits.tsx";
 import { LOOK, sendTo } from "./send/words.ts";
 import {
@@ -77,20 +82,24 @@ function sorted(items: readonly Item[]) {
 interface Group {
   name: string;
   items: readonly Item[];
-  /** The one that has them, when its terminal can be shown. */
+  /** The run that got the last of them, when its terminal can be shown. */
   run?: string | undefined;
+  /** The thread in which agents have the last of them. */
+  thread?: ReviewInThread | undefined;
 }
 
-/** The run that got the last of these. */
-function useWithTool(
+function useWhere(
   { sends }: ReviewList,
   items: readonly Item[],
-): string | undefined {
+): Pick<Group, "run" | "thread"> {
   const runs = useRuns();
   const ids = new Set(items.map(({ comment }) => comment?.send_id));
-  const has = ({ id, run_id }: ReviewSend) =>
-    ids.has(id) && run_id !== null && runs.has(run_id);
-  return sends.find(has)?.run_id ?? undefined;
+  const those = sends.filter(({ id }) => ids.has(id));
+  const has = ({ run_id }: ReviewSend) => run_id !== null && runs.has(run_id);
+  return {
+    run: those.find(has)?.run_id ?? undefined,
+    thread: those.find(({ thread }) => thread !== null)?.thread ?? undefined,
+  };
 }
 
 /** Give the keys to the group with this row in it. */
@@ -138,11 +147,11 @@ function Known({
   const { drafts, waiting, sent, done } = sorted(items);
   const [showsDone, setShowsDone] = useState(false);
   const [current, setCurrent] = useState<string>();
-  const withTool = useWithTool(list, sent);
+  const where = useWhere(list, sent);
   const groups: Group[] = [
     { name: GROUPS.drafts, items: drafts },
     { name: GROUPS.waiting, items: waiting },
-    { name: GROUPS.sent, items: sent, run: withTool },
+    { name: GROUPS.sent, items: sent, ...where },
     { name: GROUPS.done, items: showsDone ? done : [] },
   ].filter(({ items }) => items.length > 0);
   const shown = groups.flatMap(({ items }) => items);
@@ -154,7 +163,7 @@ function Known({
   const keptFocus = useKeptFocus(idOf(shown[at]));
   const waits = openIn(list);
   if (items.length === 0 && waits.length === 0) return null;
-  const where = { project, folder, session };
+  const from = { project, folder, session };
   /** With the keys, which are for the group that it is in. */
   const goTo = (item: Item | undefined) => {
     setCurrent(item?.key);
@@ -212,7 +221,7 @@ function Known({
   };
   // Each group is a list of its own, so that a button can stand beside its name. For
   // the keys they are one.
-  const group = ({ name, items, run }: Group) => {
+  const group = ({ name, items, run, thread }: Group) => {
     const isCurrent = items.some((item) => item === shown[at]);
     return (
       <div key={name}>
@@ -223,6 +232,11 @@ function Known({
           {run && (
             <Button weight="quiet" onClick={() => showTerminal(run)}>
               {LOOK.open}
+            </Button>
+          )}
+          {thread && (
+            <Button weight="quiet" onClick={() => showThread(thread)}>
+              {LOOK.openThread}
             </Button>
           )}
         </div>
@@ -250,7 +264,12 @@ function Known({
         </div>
       )}
       {waits.map((send) => (
-        <Waits key={send.id} who={nameFor(send)} {...{ send, list, where }} />
+        <Waits
+          key={send.id}
+          who={nameFor(send)}
+          {...{ send, list }}
+          where={from}
+        />
       ))}
       {(drafts.length > 0 || done.length > 0) && (
         <div className="review-acts">
@@ -258,7 +277,7 @@ function Known({
             // Whoever has written some sends them before anything is committed.
             <Button
               weight="main"
-              onClick={() => void askToSend(where).catch(say)}
+              onClick={() => void askToSend(from).catch(say)}
             >
               {sendTo(drafts.length, nameFor() ?? SOME_TOOL)}
             </Button>

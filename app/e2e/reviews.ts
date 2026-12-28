@@ -89,7 +89,7 @@ export const fieldIn = (page: Page): Locator =>
   page.getByRole("textbox", { name: /^Comment on / });
 /** The one that says this, below its lines. */
 export const cardWith = (page: Page, text: string): Locator =>
-  page.getByRole("article").filter({ hasText: text });
+  page.getByRole("article", { name: /^Comment on / }).filter({ hasText: text });
 
 /** All of them, beside the text. */
 export const listIn = (page: Page): Locator =>

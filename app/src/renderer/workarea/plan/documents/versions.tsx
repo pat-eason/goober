@@ -157,7 +157,7 @@ function One({
         title={
           <>
             {VERSIONS.one(from, version)}{" "}
-            <span className="doc-facts">
+            <span className="doc-facts dotted">
               <span>
                 by <Writer of={written_by} first={false} />
                 {taken && `, ${VERSIONS.taken}`},{" "}

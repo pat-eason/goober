@@ -188,6 +188,7 @@ import type {
   ReviewCopied,
   ReviewList,
   ReviewPreview,
+  ReviewPurge,
   ReviewSend,
   ReviewSent,
   ReviewTasks,
@@ -496,7 +497,7 @@ export interface Calls {
   "review.add": Call<AddReviewComment, Versioned<ReviewComment>>;
   "review.update": Call<UpdateReviewComment, Versioned<ReviewComment>>;
   "review.mark_done": Call<MarkReviewDone, Versioned<ReviewComment>>;
-  "review.delete": Call<ById, Versioned<TextPurge>>;
+  "review.delete": Call<ById, Versioned<ReviewPurge>>;
   // All of what would go to a coding tool. It sends nothing.
   "review.preview": Call<PreviewReview, Versioned<ReviewPreview>>;
   // Only for a button that the user pressed below that preview.

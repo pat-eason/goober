@@ -10,8 +10,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use goober_agents::prompt::{self, FIRST_LINE, Guard};
 use goober_agents::registry;
 use goober_protocol::review::{
-    ReviewByHand, ReviewComments, ReviewHow, ReviewNote, ReviewReason, ReviewSource, ReviewState,
-    ReviewWhat,
+    ReviewAgents, ReviewByHand, ReviewComments, ReviewHow, ReviewNote, ReviewReason, ReviewSource,
+    ReviewState, ReviewThread, ReviewWhat,
 };
 use goober_store::{Id, StoreError};
 use serde::Serialize;
@@ -20,9 +20,9 @@ use crate::bound::{Kind, Shown, same};
 use crate::services::agents::{Takes, Until, Why};
 use crate::services::workspace::{Rows, WorkspaceError};
 
-use super::refused;
 use super::rows::{self, Folder};
-use super::text::Text;
+use super::text::{At, Text};
+use super::{asking, refused};
 
 /// The longest text that is made at all, in bytes. It is more than any tool gets, so
 /// that somebody whose text is too long can see what to leave out.
@@ -66,6 +66,7 @@ pub(super) enum To {
     Run(String),
     /// A new one, from this session.
     New(Option<String>),
+    Agents(ReviewAgents),
 }
 
 /// What a preview is made of.
@@ -73,8 +74,8 @@ pub(super) struct Held {
     pub(super) folder: String,
     pub(super) what: What,
     pub(super) to: To,
-    /// As it is stored, such as `claude`.
-    pub(super) tool: String,
+    /// As it is stored, such as `claude`. None when agents get it.
+    pub(super) tool: Option<String>,
     pub(super) does: Does,
     pub(super) seen: Seen,
 }
@@ -86,6 +87,8 @@ pub(super) struct Seen {
     pub(super) seq: u64,
     /// The conversation that it was in, and that is meant with it.
     pub(super) conversation: Option<String>,
+    /// Nothing was said in it yet.
+    pub(super) is_empty: bool,
 }
 
 impl Seen {
@@ -110,6 +113,7 @@ pub(super) struct Does {
 
 impl Does {
     pub(super) const STARTS: Self = Self::now(ReviewHow::Starts, None);
+    pub(super) const ASKS: Self = Self::now(ReviewHow::Asks, None);
 
     const fn now(how: ReviewHow, reason: Option<ReviewReason>) -> Self {
         Self {
@@ -152,7 +156,9 @@ struct Facts<'a> {
     folder: &'a str,
     path: Option<&'a str>,
     to: &'a To,
-    tool: &'a str,
+    tool: Option<&'a str>,
+    /// With the provider and the model of everybody who answers there.
+    thread: Option<&'a ReviewThread>,
     /// Each with the number of its last change.
     comments: Vec<(&'a str, u64)>,
     text: &'a str,
@@ -162,18 +168,33 @@ struct Facts<'a> {
 pub(super) struct Now {
     pub(super) folder: Folder,
     pub(super) comments: Vec<(Id, u64)>,
+    /// The one that begins, when agents get it.
+    pub(super) thread: Option<ReviewThread>,
     /// What was written, before anything is written out for the tool.
     pub(super) raw: String,
-    /// What the tool gets, to the letter.
+    /// What the tool or the agents get, to the letter.
     pub(super) text: String,
     pub(super) pieces: Text,
     bytes: Vec<u8>,
 }
 
 impl Held {
-    /// What its tool takes for a command, and what therefore gets written out.
+    /// What stands before all of it. A message of the user's says itself who has
+    /// sent it, and a tool has to be told.
+    pub(super) fn first(&self) -> String {
+        match self.tool {
+            Some(_) => format!("{FIRST_LINE}\n\n"),
+            None => String::new(),
+        }
+    }
+
+    /// What its tool takes for a command, and what therefore gets written out. An
+    /// agent takes nothing for one.
     pub(super) fn guard(&self) -> Result<Guard, WorkspaceError> {
-        let adapter = registry::named(&self.tool);
+        let Some(tool) = &self.tool else {
+            return Ok(Guard::NONE);
+        };
+        let adapter = registry::named(tool);
         let adapter = adapter.ok_or_else(|| {
             refused(
                 "coding_tool_unknown",
@@ -194,13 +215,21 @@ impl Held {
                 all.retain(|it| it.state == ReviewState::Draft && ids.contains(&it.id));
                 let ids = all.iter().map(|it| Ok((Id::parse(&it.id)?, it.revision)));
                 let ids = ids.collect::<Result<_, StoreError>>()?;
-                (Text::of_comments(&all), ids)
+                let at = match self.to {
+                    To::Agents(_) => At::Branch(folder.branch.as_deref()),
+                    To::Run(_) | To::New(_) => At::ThisFolder,
+                };
+                (Text::of_comments(&all, at), ids)
             }
+        };
+        let thread = match &self.to {
+            To::Agents(to) => Some(asking::thread(db, &folder, to)?),
+            To::Run(_) | To::New(_) => None,
         };
         let too_long = || {
             refused(
                 "review_too_long",
-                "this is far more than a coding tool can get at once; leave something out",
+                "this is far more than anybody can get at once; leave something out",
             )
         };
         let raw = pieces.whole();
@@ -208,7 +237,7 @@ impl Held {
             return Err(too_long());
         }
         let written_out = prompt::written_out(&raw, self.guard()?);
-        let text = format!("{FIRST_LINE}\n\n{written_out}");
+        let text = self.first() + &written_out;
         if text.len() > MOST {
             return Err(too_long());
         }
@@ -216,7 +245,8 @@ impl Held {
             folder: &self.folder,
             path: folder.path.as_deref(),
             to: &self.to,
-            tool: &self.tool,
+            tool: self.tool.as_deref(),
+            thread: thread.as_ref(),
             comments: comments.iter().map(|(id, at)| (id.as_str(), *at)).collect(),
             text: &text,
         };
@@ -225,6 +255,7 @@ impl Held {
         Ok(Now {
             folder,
             comments,
+            thread,
             raw,
             text,
             pieces,

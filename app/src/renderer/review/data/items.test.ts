@@ -175,6 +175,7 @@ test("what was sent, cancelled or given back says so at once", () => {
     run_id: null,
     reason: null,
     note: null,
+    thread: null,
     created_at: 0,
     sent_at: null,
   });

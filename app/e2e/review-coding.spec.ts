@@ -418,9 +418,11 @@ test("review_send_look: when the button has moved, it counts once it looks ready
     new MutationObserver(seen).observe(it, { attributeFilter });
   });
 
-  // There is nothing to choose any more, so the page is smaller.
+  // There is one less to choose from, so the page is smaller.
+  await expect(look.getByRole("radio")).toHaveCount(3);
   await other.ends();
-  await expect(look.getByRole("radio")).toHaveCount(0);
+  await expect(look.getByRole("radio")).toHaveCount(2);
+  await expect(look.getByRole("radio", { name: /^Claude Code/ })).toBeChecked();
   expect((await button.boundingBox())?.y).not.toBe(before?.y);
   await expect(button).toHaveAttribute("data-was-off", "true");
   await send(look);
@@ -817,6 +819,8 @@ test("review_note_back: a text of the user's that didn't go is still there, and 
   const field = look.getByRole("textbox", { name: "Your text" });
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("Commit it.");
+  // This conversation and a new one. No agent of the session could commit it.
+  await expect(look.getByRole("radio")).toHaveCount(2);
   await desk.press("Meta+ArrowDown");
   await page.keyboard.type(" Then push.\u200b");
   // Nobody sees the last character, so it is shown as what it is.
@@ -854,7 +858,9 @@ test("review_restart: what waited is here again, and goes only with another clic
   await expect(look).toContainText(
     "Claude Code isn't running. Goober starts it again in the same conversation, with this.",
   );
-  await expect(look.getByRole("radio")).toHaveCount(2);
+  // That one, a new one, and the agent of the session.
+  await expect(look.getByRole("radio")).toHaveCount(3);
+  await expect(look.getByRole("radio").first()).toBeChecked();
   await send(look);
   expect(await gotBy(ws, await nextOf(ws, run))).toContain(FIRST);
 });
