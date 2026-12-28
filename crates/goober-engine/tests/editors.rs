@@ -46,7 +46,7 @@ fn code(answer: &Value) -> &str {
 }
 
 #[test]
-fn a_file_opens_in_the_editor_with_its_folder() {
+fn a_file_opens_alone_and_a_folder_only_with_a_yes() {
     let mut scene = Scene::new();
     let (_, repository) = scene.repository("pond");
     let project = scene.project(&repository, "Pond", json!({}));
@@ -82,14 +82,35 @@ fn a_file_opens_in_the_editor_with_its_folder() {
     let file = text(top.join("src/-a b.ts"));
     let folder = text(top.clone());
     scene.app.call("editors.open", open.clone());
-    let with_folder = ["-a", &app("Zed.app"), &folder, &file];
-    assert_eq!(told(&apps), with_folder);
-    let whole = json!({"editor": "zed", "workspace_id": ws});
-    scene.app.call("editors.open", whole);
+    assert_eq!(told(&apps), ["-a", &app("Zed.app"), &file]);
+
+    // What an editor can run of these is said first, and nothing opens until then.
+    write(&top.join("Shop.Code-Workspace"), "{}");
+    let project = text(top.join("Shop.Code-Workspace"));
+    let of = |path: Option<&str>| json!({"editor": "zed", "workspace_id": ws, "path": path});
+    let ask = [None, Some("src"), Some("Shop.Code-Workspace")];
+    for path in ask {
+        let no = scene.app.ask("editors.open", of(path));
+        assert_eq!(code(&no), "editor_may_run", "{path:?}");
+        assert_eq!(told(&apps), [""; 0], "{path:?}");
+    }
+    let mut yes = of(None);
+    yes["may_run"] = json!(true);
+    scene.app.call("editors.open", yes);
     assert_eq!(told(&apps), ["-a", &app("Zed.app"), &folder]);
-    let one = json!({"editor": "xcode", "workspace_id": ws, "path": "src/-a b.ts"});
-    scene.app.call("editors.open", one);
-    assert_eq!(told(&apps), ["-a", &app("Xcode.app"), &file]);
+    // The yes holds for this one, and for no other.
+    for (path, all) in ask
+        .into_iter()
+        .zip([&folder, &text(top.join("src")), &project])
+    {
+        scene.app.call("editors.open", of(path));
+        assert_eq!(told(&apps), ["-a", &app("Zed.app"), all]);
+    }
+    let other = scene.project(&repository, "Lake", json!({}));
+    let other = json!({"editor": "zed", "workspace_id": id(&other["workspace"])});
+    let no = scene.app.ask("editors.open", other);
+    assert_eq!(code(&no), "editor_may_run");
+    assert_eq!(told(&apps), [""; 0]);
 
     stand_in(&apps, 1);
     let no = scene.app.ask("editors.open", open);

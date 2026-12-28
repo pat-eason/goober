@@ -572,6 +572,16 @@ test("a coding tool is started only after a click, and one click starts one", as
   ]);
 });
 
+test("an editor is started only after a click", async () => {
+  const OPEN = { editor: "zed", workspace_id: "w" };
+  const open = () => send(CHANNEL.invoke, ["editors.open", OPEN]);
+  expect(await open()).toMatchObject({ error: { code: "no_click" } });
+  click(page);
+  expect(await open()).toEqual({ result: "done" });
+  expect(await open()).toMatchObject({ error: { code: "no_click" } });
+  expect(asked).toEqual([["editors.open", OPEN]]);
+});
+
 test("only an address that is for the browser gets there", () => {
   for (const address of [
     "http://example.com/",

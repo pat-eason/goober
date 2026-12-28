@@ -45,6 +45,12 @@ use watch::Watches;
 /// Why something was not read.
 pub type FilesError = WorkspaceError;
 
+/// Where something is on the drive, for a program that the user wants to have it.
+pub(super) enum Place {
+    File(PathBuf),
+    Folder(PathBuf),
+}
+
 /// How long a drive may take. One on a network can take for ever.
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -144,19 +150,17 @@ impl Files {
         &self,
         workspace: &str,
         path: Option<String>,
-    ) -> Result<(PathBuf, Option<PathBuf>), FilesError> {
+    ) -> Result<Place, FilesError> {
         let found = self.find(workspace).await?;
         self.on_drive(move || {
             let folder = PathBuf::from(&found.path);
             let root = found.open()?;
             let Some(path) = path else {
-                return Ok((folder, None));
+                return Ok(Place::Folder(folder));
             };
             match root.find(&path)? {
-                There::File(_) | There::Folder { .. } => {
-                    let file = folder.join(path);
-                    Ok((folder, Some(file)))
-                }
+                There::File(_) => Ok(Place::File(folder.join(path))),
+                There::Folder { .. } => Ok(Place::Folder(folder.join(path))),
                 There::Link(_) => Err(Refused::Link),
                 There::Nothing => Err(Refused::NotFound),
             }

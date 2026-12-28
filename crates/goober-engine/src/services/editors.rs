@@ -5,12 +5,13 @@
 //! say what is started. The file goes to it as one argument, through macOS's own
 //! `open`, which starts nothing but that app: a script is shown and never run.
 //!
-//! With the file comes its folder. The editor then has the project open, and not
-//! one file without anything around it. Whether it trusts that project is
-//! between it and the user.
+//! A file goes there alone. A folder can hold what an editor runs as soon as it has
+//! it open, such as its tasks, and a coding tool or whoever wrote the repository can
+//! have put it there. So the user is told before the first time.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use goober_protocol::editors::{EditorInfo, EditorList, OpenInEditor};
@@ -18,7 +19,7 @@ use goober_protocol::message::{Empty, ErrorBody};
 use nix::sys::signal::Signal;
 use tokio::time::timeout;
 
-use super::files::{Files, FilesError};
+use super::files::{Files, FilesError, Place};
 use super::workspace::WorkspaceError;
 use crate::connection::AppOrigin;
 use crate::registry::Registry;
@@ -33,24 +34,10 @@ struct Editor {
     name: &'static str,
     /// What the app is called where apps are installed. The first that is there.
     apps: &'static [&'static str],
-    takes: Takes,
-}
-
-#[derive(PartialEq, Eq)]
-enum Takes {
-    /// Opens the folder as a project, with the file in it.
-    FolderAndFile,
-    /// Would open a window for each.
-    One,
 }
 
 const fn editor(id: &'static str, name: &'static str, apps: &'static [&'static str]) -> Editor {
-    Editor {
-        id,
-        name,
-        apps,
-        takes: Takes::FolderAndFile,
-    }
+    Editor { id, name, apps }
 }
 
 /// In the order in which one is taken when the user has chosen none.
@@ -71,9 +58,9 @@ const KNOWN: &[Editor] = &[
     editor("rubymine", "RubyMine", &["RubyMine.app"]),
     editor("phpstorm", "PhpStorm", &["PhpStorm.app"]),
     editor("nova", "Nova", &["Nova.app"]),
-    Editor { takes: Takes::One, ..editor("bbedit", "BBEdit", &["BBEdit.app"]) },
+    editor("bbedit", "BBEdit", &["BBEdit.app"]),
     editor("textmate", "TextMate", &["TextMate.app"]),
-    Editor { takes: Takes::One, ..editor("xcode", "Xcode", &["Xcode.app"]) },
+    editor("xcode", "Xcode", &["Xcode.app"]),
 ];
 
 /// What the setting `tools.editor` can be: these, or the first one that is there.
@@ -99,11 +86,47 @@ pub(crate) const CHOICES: &[&str] = &[
     "xcode",
 ];
 
+/// Files that an editor opens as a whole project, in small letters. Whatever the
+/// project can run, they can.
+const PROJECT_FILES: &[&str] = &[
+    "package.swift",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "build.sbt",
+];
+/// The same for what a name ends in. Some are folders that look like a file, and
+/// what is in them opens them.
+const PROJECT_KINDS: &[&str] = &[
+    "code-workspace",
+    "sublime-project",
+    "sublime-workspace",
+    "xcodeproj",
+    "xcworkspace",
+    "playground",
+    "swiftpm",
+    "ipr",
+];
+
+/// `path` is of the workspace, and not of the drive.
+fn is_project(path: &Path) -> bool {
+    path.iter().any(|step| {
+        let step = step.to_string_lossy().to_lowercase();
+        let kind = step.rsplit_once('.').map_or("", |(_, kind)| kind);
+        PROJECT_KINDS.contains(&kind) || PROJECT_FILES.contains(&step.as_str())
+    })
+}
+
 /// Copies are the same service.
 #[derive(Clone)]
 pub struct Editors {
     files: Files,
     mac: Arc<Mac>,
+    /// The workspaces of which the user has heard what an editor can do with them,
+    /// and wants it. Until the engine ends.
+    agreed: Arc<Mutex<HashSet<String>>>,
 }
 
 /// Where this Mac has its apps, and what opens them.
@@ -135,25 +158,14 @@ impl Mac {
         }
     }
 
-    /// Where this editor is.
-    fn find(&self, editor: &Editor) -> Option<PathBuf> {
-        let is_app = |app: &PathBuf| app.join("Contents/Info.plist").is_file();
-        let places = self.apps.iter();
+    /// Where this editor is, and in the how manyth of the folders with apps.
+    fn find(&self, editor: &Editor) -> Option<(usize, PathBuf)> {
+        let is_app = |(_, app): &(usize, PathBuf)| app.join("Contents/Info.plist").is_file();
+        let places = self.apps.iter().enumerate();
         places
-            .flat_map(|folder| editor.apps.iter().map(|app| folder.join(app)))
+            .flat_map(|(at, folder)| editor.apps.iter().map(move |app| (at, folder.join(app))))
             .find(is_app)
     }
-}
-
-/// All that is said to `open`. Every path is absolute, so none can be taken for
-/// an option.
-fn arguments(app: PathBuf, takes: &Takes, folder: PathBuf, file: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut args = vec![PathBuf::from("-a"), app];
-    if file.is_none() || *takes == Takes::FolderAndFile {
-        args.push(folder);
-    }
-    args.extend(file);
-    args
 }
 
 impl Editors {
@@ -161,18 +173,23 @@ impl Editors {
         Self {
             files,
             mac: Arc::new(Mac::new(data_dir)),
+            agreed: Arc::default(),
         }
     }
 
     pub async fn list(&self) -> EditorList {
         let mac = self.mac.clone();
         let find = move || {
-            let known = KNOWN.iter().filter(|it| mac.find(it).is_some());
-            let info = |it: &Editor| EditorInfo {
+            let found = |it| Some((mac.find(it)?.0, it));
+            let mut known: Vec<_> = KNOWN.iter().filter_map(found).collect();
+            // Any program of the user's can put an app into their own folder. The first
+            // of these is taken without asking, so that one doesn't come before others.
+            known.sort_by_key(|(at, _)| *at);
+            let info = |(_, it): (usize, &Editor)| EditorInfo {
                 id: it.id.to_owned(),
                 name: it.name.to_owned(),
             };
-            known.map(info).collect()
+            known.into_iter().map(info).collect()
         };
         let items = tokio::task::spawn_blocking(find).await;
         EditorList {
@@ -182,15 +199,29 @@ impl Editors {
 
     pub async fn open(&self, params: OpenInEditor) -> Result<(), FilesError> {
         let editor = KNOWN.iter().find(|it| it.id == params.editor);
-        let app = editor.and_then(|it| Some((self.mac.find(it)?, &it.takes)));
-        let Some((app, takes)) = app else {
+        let Some((_, app)) = editor.and_then(|it| self.mac.find(it)) else {
             return Err(refused(
                 "editor_not_found",
                 "this editor is not on this Mac",
             ));
         };
-        let (folder, file) = self.files.place(&params.workspace_id, params.path).await?;
-        let started = self.start(arguments(app, takes, folder, file)).await;
+        let names_project = params
+            .path
+            .as_ref()
+            .is_some_and(|it| is_project(Path::new(it)));
+        let place = self.files.place(&params.workspace_id, params.path).await?;
+        let (path, can_run) = match place {
+            Place::File(file) => (file, names_project),
+            Place::Folder(folder) => (folder, true),
+        };
+        if can_run && !self.has_agreed(params.workspace_id, params.may_run) {
+            return Err(refused(
+                "editor_may_run",
+                "the editor can run what is set up in this folder, and the user has not agreed to that",
+            ));
+        }
+        // It is absolute, so it can't be taken for an option.
+        let started = self.start(vec!["-a".into(), app, path]).await;
         match started {
             Ok(true) => Ok(()),
             Ok(false) => Err(did_not_open()),
@@ -199,6 +230,16 @@ impl Editors {
                 Err(did_not_open())
             }
         }
+    }
+
+    /// `now` is that the user agrees with this.
+    fn has_agreed(&self, workspace: String, now: bool) -> bool {
+        let mut agreed = self.agreed.lock().unwrap_or_else(PoisonError::into_inner);
+        if now {
+            agreed.insert(workspace);
+            return true;
+        }
+        agreed.contains(&workspace)
     }
 
     /// Whether macOS has taken it on.
@@ -257,16 +298,25 @@ mod tests {
     }
 
     #[test]
-    fn the_file_comes_with_its_folder() {
-        let args = |takes, file: Option<&str>| {
-            let file = file.map(PathBuf::from);
-            let args = arguments("/A/Zed.app".into(), &takes, "/w".into(), file);
-            let args = args.iter().map(|it| it.display().to_string());
-            args.collect::<Vec<_>>().join(" ")
-        };
-        let both = Takes::FolderAndFile;
-        assert_eq!(args(both, Some("/w/-n.ts")), "-a /A/Zed.app /w /w/-n.ts");
-        assert_eq!(args(Takes::One, Some("/w/a.ts")), "-a /A/Zed.app /w/a.ts");
-        assert_eq!(args(Takes::One, None), "-a /A/Zed.app /w");
+    fn what_opens_as_a_project() {
+        for path in [
+            "shop.code-workspace",
+            "ios/Shop.xcodeproj/project.pbxproj",
+            "ios/SHOP.XCWORKSPACE",
+            "Package.swift",
+            "server/pom.xml",
+        ] {
+            assert!(is_project(Path::new(path)), "{path}");
+        }
+        for path in [
+            "src/a.ts",
+            "ipr",
+            "Package.swift.md",
+            "xcodeproj/a",
+            ".env",
+            "",
+        ] {
+            assert!(!is_project(Path::new(path)), "{path}");
+        }
     }
 }

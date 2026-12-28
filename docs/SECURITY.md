@@ -1041,11 +1041,15 @@ What stays open:
 
 You can open a file, or the folder of a project, in an editor that you have:
 
-- **Only with a click of yours.** The app alone can ask the engine for it, and it
-  does nothing on its own. No agent and no text can start an editor.
+- **Only with a click or a key of yours.** The app alone can ask the engine for it,
+  and its main process lets that through only right after you clicked or pressed a
+  key, once each time. No text can start an editor, and an agent can at most ask you
+  to.
 - **Which app it is comes from a list in the code.** Goober looks for these where
   apps are installed. Nothing in a repository, in a file or in a setting can name
-  another program.
+  another program. It doesn't check who made an app that has the right name there.
+  Apps for everybody on this Mac come before those in your own folder when you have
+  chosen none.
 - **A file is shown and never run.** Goober starts macOS's own `/usr/bin/open`,
   with a list of arguments and no shell, and always says which app to open the file
   with. So a script opens as text, whatever macOS would do with it otherwise.
@@ -1053,9 +1057,13 @@ You can open a file, or the folder of a project, in an editor that you have:
   [read](#reading-files), and a link is refused. Between that look and the moment in
   which the editor opens it, a program in the workspace could put a link there.
   Then your editor shows what is behind it, to you.
-- **What the editor does is up to it.** It gets the folder as well, as if you had
-  opened the project yourself. Many editors ask whether you trust a folder before
-  they run anything of it. Goober says nothing about that to them.
+- **A file goes there alone, and a folder only after a warning.** A folder can hold
+  what an editor runs as soon as it has it open, such as its tasks, and a coding tool
+  or whoever wrote the repository can have put it there. Some editors ask whether you
+  trust a folder, and some don't. So Goober tells you before the first time and opens
+  nothing until you say yes. The engine keeps that for one workspace until it ends.
+  The same goes for files that an editor opens as a whole project, such as a
+  `.code-workspace`. Goober knows the usual ones by their names, and not all.
 - Goober logs neither the file nor its folder.
 
 ## Pull request status
