@@ -503,18 +503,52 @@ seed_fail "a mode of its own" $G crates/x/src/a.rs 'let f = "--permission-mode";
 seed_fail "even the one that refuses" $G crates/x/src/a.rs '"--permission-mode",
 "dontAsk",'
 REPLY=crates/goober-engine/src/services/chat/claude_plan/start.rs
-seed_pass "a reply on a plan refuses" $G $REPLY '"--permission-mode",
+MODE='"--permission-mode",
 "dontAsk",'
-seed_fail "a reply on a plan refuses nothing" $G $REPLY '"--permission-mode",
-"acceptEdits",'
-seed_fail "a reply on a plan with two modes" $G $REPLY '"--permission-mode",
-"dontAsk",
-"--permission-mode",
-"plan",'
-seed_fail "a reply on a plan without questions" $G $REPLY '"--permission-mode",
-"dontAsk",
-"--dangerously-skip-permissions",'
-seed_fail "a reply on a plan that has no mode" $G $REPLY 'const REPLY: [&str; 1] = ["-p"];'
+NONE='"--strict-mcp-config",
+"--tools",
+"",'
+GIVEN='const TOOLS: [&str; 4] = ["--mcp-config", SERVERS, "--allowedTools", ALLOWED];'
+seed_pass "a reply on a plan refuses" $G $REPLY "$NONE
+$MODE
+$GIVEN"
+seed_fail "a reply on a plan refuses nothing" $G $REPLY "$NONE
+\"--permission-mode\",
+\"acceptEdits\",
+$GIVEN"
+seed_fail "a reply on a plan with two modes" $G $REPLY "$NONE
+$MODE
+\"--permission-mode\",
+\"plan\",
+$GIVEN"
+seed_fail "a reply on a plan without questions" $G $REPLY "$NONE
+$MODE
+\"--dangerously-skip-permissions\",
+$GIVEN"
+seed_fail "a reply on a plan that has no mode" $G $REPLY "$NONE
+$GIVEN"
+seed_fail "a reply on a plan with tools of the program" $G $REPLY "\"--strict-mcp-config\",
+\"--tools\",
+\"default\",
+$MODE
+$GIVEN"
+seed_fail "a reply on a plan that says nothing of tools" $G $REPLY "\"--strict-mcp-config\",
+$MODE
+$GIVEN"
+seed_fail "a reply on a plan with other servers" $G $REPLY "\"--tools\",
+\"\",
+$MODE
+$GIVEN"
+seed_fail "a reply on a plan with one tool more" $G $REPLY "$NONE
+$MODE
+const TOOLS: [&str; 4] = [\"--mcp-config\", SERVERS, \"--allowedTools\", \"Bash\"];"
+seed_fail "a reply on a plan with a second list" $G $REPLY "$NONE
+$MODE
+$GIVEN
+\"--allowedTools=Bash\","
+seed_fail "somebody else with a server" $G crates/x/src/a.rs 'let f = "--mcp-config";'
+seed_fail "somebody else with tools" $G crates/x/src/a.rs 'argv.push("--allowed-tools".into());'
+seed_pass "tests may name a server" $G crates/x/tests/a.rs 'let f = "--mcp-config";'
 seed_fail "uses a transcript" $G crates/x/src/a.rs 'let p = it.transcript_path;'
 seed_pass "a comment may explain" $G crates/x/src/a.rs '// Never `--permission-mode`.'
 hook_repo() { # hook_repo HOOK_DEPENDENCIES: goober-hook among other crates
