@@ -1,0 +1,37 @@
+/* The colours of code. Where it is drawn has the colour for the rest of it. */
+
+.code-keyword {
+  color: var(--color-code-keyword);
+}
+
+.code-string {
+  color: var(--color-code-string);
+}
+
+.code-type {
+  color: var(--color-code-type);
+}
+
+.code-tag {
+  color: var(--color-code-tag);
+}
+
+.code-call {
+  color: var(--color-code-call);
+}
+
+.code-number {
+  color: var(--color-code-number);
+}
+
+.code-comment {
+  color: var(--color-code-comment);
+}
+
+.code-added {
+  color: var(--color-added);
+}
+
+.code-removed {
+  color: var(--color-removed);
+}

@@ -224,6 +224,35 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "tools.editor": {
+    group: "tools",
+    type: "name",
+    names: [
+      "first",
+      "vscode",
+      "cursor",
+      "zed",
+      "windsurf",
+      "vscode_insiders",
+      "vscodium",
+      "sublime",
+      "intellij",
+      "webstorm",
+      "pycharm",
+      "goland",
+      "rustrover",
+      "rubymine",
+      "phpstorm",
+      "nova",
+      "bbedit",
+      "textmate",
+      "xcode",
+    ],
+    default: "first",
+    tool_access: "none",
+    user_only: false,
+    undoable: true,
+  },
   "assistant.name": {
     group: "assistant",
     type: "text",
@@ -367,6 +396,15 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "workspaces.last_choices": {
+    group: "workspaces",
+    type: "last_choices",
+    opens: ["claude", "codex", "terminal", "talk"],
+    most: 200,
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
   "links.allowed_sites": {
     group: "links",
     type: "hosts",
@@ -505,6 +543,26 @@ export interface SettingValues {
   "tools.warn_above": number;
   "tools.claude.path": string | null;
   "tools.codex.path": string | null;
+  "tools.editor":
+    | "first"
+    | "vscode"
+    | "cursor"
+    | "zed"
+    | "windsurf"
+    | "vscode_insiders"
+    | "vscodium"
+    | "sublime"
+    | "intellij"
+    | "webstorm"
+    | "pycharm"
+    | "goland"
+    | "rustrover"
+    | "rubymine"
+    | "phpstorm"
+    | "nova"
+    | "bbedit"
+    | "textmate"
+    | "xcode";
   "assistant.name": string;
   "assistant.character":
     | "peanut"
@@ -532,6 +590,14 @@ export interface SettingValues {
   "mcp.enabled": boolean;
   workspaces_root: string | null;
   "workspaces.setup_minutes": number;
+  "workspaces.last_choices": Record<
+    string,
+    {
+      opens?: "claude" | "codex" | "terminal" | "talk";
+      prefix?: string;
+      base?: string;
+    }
+  >;
   "links.allowed_sites": string[];
   "litellm.address": string | null;
   "litellm.auth": "undecided" | "kept" | "not_needed";

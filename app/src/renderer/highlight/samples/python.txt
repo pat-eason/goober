@@ -1,0 +1,15 @@
+⟦keyword import⟧ re
+⟦keyword from⟧ typing ⟦keyword import⟧ ⟦type Optional⟧
+
+⟦call @cached⟧(ttl=⟦number 60⟧)
+⟦keyword async⟧ ⟦keyword def⟧ ⟦call refund⟧(amount: ⟦type float⟧, *, note: ⟦type Optional⟧[⟦type str⟧] = ⟦number None⟧) -> ⟦type bool⟧:
+    ⟦string """Pays it back.⟧
+
+⟦string     It's safe.⟧
+⟦string     """⟧
+    match = re.⟦call match⟧(⟦string rb"\d+"⟧, ⟦string f"{amount!r}"⟧)  ⟦comment # not a keyword⟧
+    ⟦keyword if⟧ amount ⟦keyword is⟧ ⟦keyword not⟧ ⟦number None⟧ ⟦keyword and⟧ ⟦keyword not⟧ match:
+        ⟦keyword raise⟧ ⟦type ValueError⟧(⟦string 'don\'t'⟧)
+    ⟦keyword match⟧ amount:
+        ⟦keyword case⟧ ⟦number 0⟧: ⟦keyword return⟧ ⟦number True⟧
+    type = ⟦number 3⟧

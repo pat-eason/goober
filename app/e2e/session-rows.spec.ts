@@ -309,7 +309,7 @@ test("home_rows_state: Home and the sidebar tell of the same, and nothing of wha
   });
   await say(
     "waits, 2 things wait for your answer",
-    "waitsTwo things are waiting for you",
+    "waitsClaude Code waits for your answer",
   );
   // It is one mark in each, and the other session has none. Home has one more
   // beside the number of all that waits, which isn't about a project.

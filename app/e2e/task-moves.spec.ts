@@ -93,9 +93,7 @@ test("project_list_grouped: by session, with what is in none and in closed ones"
   await group(plan, "Tax rounding")
     .getByRole("link", { name: "Open its plan" })
     .click();
-  await expect(plan.at.getByRole("heading").first()).toHaveText(
-    "Tax rounding plan",
-  );
+  await expect(plan.page.locator(".top-bar")).toContainText("Tax rounding");
   await plan.shows("Agree on how to round");
 });
 

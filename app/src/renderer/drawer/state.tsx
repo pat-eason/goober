@@ -7,15 +7,16 @@ import { useEffect } from "react";
 import { findWorkspace } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
-import { lineFor } from "../workspaces/folder-line.tsx";
+import { useLineFor } from "../workspaces/folder-line.tsx";
 
 export function FolderState({
   project,
-  folder: { id, state },
+  folder,
 }: {
   project: Project;
   folder: ProjectFolder;
 }) {
+  const { id, state } = folder;
   // Whoever has put it back comes from Finder. That it is there is an event.
   const isMissing = state === "missing";
   useEffect(() => {
@@ -25,9 +26,10 @@ export function FolderState({
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
   }, [id, isMissing]);
+  const line = useLineFor(project, folder);
   return (
     <div className="drawer-nothing" data-workspace={state}>
-      <p role="status">{lineFor(state, project.state)}</p>
+      <p role="status">{line}</p>
       <ButtonLink href={placeOf.projectPage(project.id)}>
         See what you can do
       </ButtonLink>

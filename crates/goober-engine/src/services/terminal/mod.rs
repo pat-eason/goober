@@ -13,7 +13,7 @@
 //! - **What a terminal shows**, what is typed and what was started are not in
 //!   the log, not in an event and not in the database. Only the folder is in
 //!   the database, and the name that the user gives it, as text that can be
-//!   purged.
+//!   purged. The title that a coding tool gives it is only in memory.
 //! - **One app at a time.** While the connection that last used a terminal is
 //!   open, no other connection can look at it or type into it.
 
@@ -34,6 +34,7 @@ use goober_protocol::workspace::{ById, Page, Versioned};
 use goober_pty::{End, ExitStatus, GridMode, Pty, PtyError, Screen, TermSize, Terminal};
 use goober_store::{Id, Store};
 use nix::sys::resource::{Resource, getrlimit};
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use tokio::runtime::Handle;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -62,6 +63,7 @@ mod place;
 mod quiet;
 mod rows;
 mod streams;
+mod titles;
 
 pub use place::Place;
 pub use rows::Owner;
@@ -96,8 +98,7 @@ pub struct Terminals {
 
 struct Inner {
     database: Database,
-    /// Only for `terminal.screen_ready`, which names a terminal and nothing
-    /// else.
+    /// Only for what names a terminal and says nothing else about it.
     subscriptions: Subscriptions,
     hook_socket: PathBuf,
     streams: Streams,
@@ -129,6 +130,8 @@ struct Live {
     let_go: watch::Sender<bool>,
     /// Its end is in the database, or could not be written down.
     recorded: watch::Sender<bool>,
+    /// See [`titles`].
+    title: Mutex<Option<String>>,
     started: Instant,
     _place: OwnedSemaphorePermit,
 }
@@ -257,6 +260,7 @@ impl Terminals {
             ..
         } = start;
         let (entered, path) = (id.clone(), folder.path);
+        let own_folder = path.clone();
         let is_of_run = matches!(owner, Owner::CodingRun(_));
         store.write(move |tx| {
             let project = start_place.check(tx, &path)?;
@@ -293,6 +297,7 @@ impl Terminals {
             answers: watch::Sender::new(0),
             let_go: watch::Sender::new(false),
             recorded: watch::Sender::new(false),
+            title: Mutex::default(),
             started: Instant::now(),
             _place: place,
         });
@@ -307,7 +312,10 @@ impl Terminals {
         };
         let id = live.id.to_string();
         if !stopping {
-            self.screen_ready(&id);
+            self.screen_ready(&live.id);
+        }
+        if is_of_run {
+            runtime.spawn(self.clone().follow_title(Arc::clone(&live), own_folder));
         }
         runtime.spawn(self.clone().record_end(live));
         self.find(store, &id)
@@ -351,18 +359,19 @@ impl Terminals {
     /// once, after `terminal.started`. A client that attached before it heard
     /// this has lost nothing. Built from the id alone, so it cannot carry what
     /// the terminal shows.
-    fn screen_ready(&self, id: &str) {
-        let ready = wire::TerminalScreenReady { id: id.to_owned() };
-        let sent = serde_json::to_value(ready).map_err(|err| err.to_string());
+    fn screen_ready(&self, id: &Id) {
+        let ready = wire::TerminalScreenReady { id: id.to_string() };
+        self.tell(id, "terminal.screen_ready", ready);
+    }
+
+    fn tell(&self, id: &Id, kind: &str, payload: impl Serialize) {
+        let sent = serde_json::to_value(payload).map_err(|err| err.to_string());
         let sent = sent.and_then(|payload| {
-            let live = self
-                .inner
-                .subscriptions
-                .live("terminal.screen_ready", payload);
+            let live = self.inner.subscriptions.live(kind, payload);
             live.map_err(|err| err.to_string())
         });
         if let Err(err) = sent {
-            tracing::warn!(terminal = %id, %err, "could not say that a screen is ready");
+            tracing::warn!(terminal = %id, kind, %err, "could not tell of a terminal");
         }
     }
 
@@ -486,6 +495,7 @@ impl Terminals {
                 rows: size.rows,
                 finishing: live.look().finishing,
                 activity: None,
+                title: lock(&live.title).clone(),
             });
         }
     }

@@ -572,7 +572,9 @@ test("cost: each reply shows what the books say, and says when nobody knows", as
   await ws.quiet(other.id);
   expect(ledger().at(-1)?.cost).toBeNull();
   await expect(messages(page).last()).toContainText("Cost unknown");
-  await expect(page.locator(".session-cost")).toHaveText("$0.00 and more");
+  await expect(page.locator(".session-cost .code")).toHaveText(
+    "$0.00 and more",
+  );
   await expect(page.locator(".today")).not.toContainText("of");
 });
 

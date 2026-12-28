@@ -230,7 +230,15 @@ impl Replay {
 pub(crate) struct Grid {
     pub emulator: Emulator<ReplyQueue>,
     replies: ReplyQueue,
+    /// The title that the program has asked for, when it is not known outside yet.
+    title: Option<Title>,
 }
+
+/// None when the program has taken it back.
+pub(crate) type Title = Option<String>;
+
+/// Bytes of a title that are kept. A program can send a longer one.
+const TITLE_BYTES: usize = 2_048;
 
 impl Grid {
     pub fn new(size: TermSize, history: usize) -> Self {
@@ -238,6 +246,7 @@ impl Grid {
         Self {
             emulator: Emulator::with_listener(size, history, replies.clone()),
             replies,
+            title: None,
         }
     }
 
@@ -254,9 +263,15 @@ impl Grid {
                     let rgb = set.unwrap_or_else(|| palette::default_color(index));
                     answer.extend_from_slice(format(rgb).as_bytes());
                 }
+                Reply::Title(title) => self.title = Some(title),
             }
         }
         answer
+    }
+
+    /// The title, if the program has set it since the last time.
+    pub fn new_title(&mut self) -> Option<Title> {
+        self.title.take()
     }
 
     pub fn resize(&mut self, size: TermSize) {
@@ -275,7 +290,8 @@ impl Grid {
     }
 }
 
-/// Answers the emulator wants sent to the program.
+/// Answers the emulator wants sent to the program, and the title of the terminal,
+/// which is sent to nobody.
 ///
 /// Everything else it reports is dropped here, clipboard requests included,
 /// whatever the emulator's own clipboard setting says.
@@ -285,6 +301,7 @@ pub(crate) struct ReplyQueue(Arc<Mutex<Vec<Reply>>>);
 enum Reply {
     Text(String),
     Color(usize, Arc<dyn Fn(Rgb) -> String + Send + Sync>),
+    Title(Title),
 }
 
 impl ReplyQueue {
@@ -298,6 +315,12 @@ impl EventListener for ReplyQueue {
         let reply = match event {
             Event::PtyWrite(text) => Reply::Text(text),
             Event::ColorRequest(index, format) => Reply::Color(index, format),
+            Event::Title(mut title) => {
+                title.truncate(title.floor_char_boundary(TITLE_BYTES));
+                title.shrink_to_fit();
+                Reply::Title(Some(title))
+            }
+            Event::ResetTitle => Reply::Title(None),
             _ => return,
         };
         self.0

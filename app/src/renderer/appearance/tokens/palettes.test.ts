@@ -119,8 +119,7 @@ describe.each(Object.entries(ALL))("%s", (_name, { colors }) => {
 
   test("palette_contrast: code can be read, also where it has changed", () => {
     const code = COLORS.filter((token) => token.startsWith("code-"));
-    expectAll(at(code, ["well"]), TEXT);
-    expectAll(at(["code-plain"], ["added-line", "removed-line"]), TEXT);
+    expectAll(at(code, ["well", "added-line", "removed-line"]), TEXT);
   });
 });
 

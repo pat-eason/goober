@@ -9,6 +9,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { call, EngineError, openTerminal } from "../../shell/engine.ts";
+import { isKeptFromPrograms } from "../../workarea/keys.ts";
 import { type Link, linksAt, linksOnScreen, readLink } from "../input/links.ts";
 import { bracketed, inspectPaste, type Paste } from "../input/paste.ts";
 import { Typing } from "../input/typing.ts";
@@ -83,8 +84,8 @@ export type ViewState =
 
 /**
  * Not the title that a program gives itself, and not its bell. Whatever is
- * printed can have them in it, also a file that somebody else wrote, so nobody
- * hears of them.
+ * printed can have them in it, also a file that somebody else wrote. The title of
+ * a coding tool comes from the engine, which has cleaned it.
  */
 export interface ViewEvents {
   state(state: ViewState): void;
@@ -430,10 +431,12 @@ export class TerminalView implements Drawer {
 
   /**
    * Whether a key goes to the program. On a Mac, Command is for the app and
-   * the system, with whatever other key. Everything else is for the program.
+   * the system, with whatever other key. Everything else is for the program,
+   * but for the keys that lead to the next session: a program can hardly tell
+   * them from Tab alone.
    */
   #forProgram(event: KeyboardEvent): boolean {
-    if (!event.metaKey) return true;
+    if (!event.metaKey) return !isKeptFromPrograms(event);
     const isSelectAll =
       event.key === "a" && !event.shiftKey && !event.altKey && !event.ctrlKey;
     if (event.type === "keydown" && isSelectAll) {

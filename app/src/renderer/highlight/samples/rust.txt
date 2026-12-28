@@ -1,0 +1,16 @@
+⟦comment //! What it is.⟧
+⟦keyword use⟧ std::{collections::⟦type HashMap⟧, fmt};
+#[⟦call derive⟧(⟦type Debug⟧, ⟦type Clone⟧)]
+⟦keyword pub⟧ ⟦keyword struct⟧ ⟦type Limit⟧<⟦type 'a⟧> { name: &⟦type 'a⟧ ⟦type str⟧, most: ⟦type u64⟧ }
+⟦keyword impl⟧<⟦type 'a⟧> ⟦type Limit⟧<⟦type 'a⟧> {
+    ⟦comment /* one /* in another */ still */⟧
+    ⟦keyword pub⟧ ⟦keyword async⟧ ⟦keyword fn⟧ ⟦call read⟧(&⟦keyword self⟧) -> ⟦type Result⟧<⟦type Option⟧<⟦type u8⟧>, ⟦type Box⟧<⟦keyword dyn⟧ ⟦type Error⟧>> {
+        ⟦keyword let⟧ c = ⟦string 'x'⟧; ⟦keyword let⟧ n = ⟦string '\n'⟧; ⟦keyword let⟧ u = ⟦string '\u{1F600}'⟧;
+        ⟦keyword let⟧ s = ⟦string r#"a "raw" one"#⟧; ⟦keyword let⟧ b = ⟦string b"bytes"⟧;
+        ⟦keyword if⟧ ⟦keyword self⟧.most != ⟦number 1_000⟧ && !⟦keyword self⟧.ok { ⟦keyword return⟧ ⟦type Err⟧(⟦call anyhow!⟧(⟦string "no {c}"⟧)); }
+        ⟦call println!⟧(⟦string "{s:?} {}"⟧, ⟦number 1.5f32⟧);
+        ⟦keyword let⟧ long = ⟦string "over⟧
+⟦string two lines"⟧;
+        ⟦type Ok⟧(⟦type None⟧)
+    }
+}

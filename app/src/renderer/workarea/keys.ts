@@ -1,10 +1,17 @@
-// The keys of the work area, in one list. Command is never for a program that
-// runs in a terminal (see emulator/view.ts), so all of them have it, and they
-// work wherever the keyboard is.
+// The keys of the work area and those that lead from one session to the next, in
+// one list. Command is never for a program that runs in a terminal (see
+// emulator/view.ts), so nearly all of them have it, and they work wherever the
+// keyboard is.
 //
-// Those of the menu bar are in main/menu.ts. A test looks that no key is in both.
+// The other keys of the menu bar are in main/menu.ts. A test looks that no key
+// is for two things.
+
+import type { TabChoice } from "../../preload/api.ts";
 
 export type Action =
+  | TabChoice
+  | "next_session"
+  | "previous_session"
   | "new_terminal"
   | "new_run"
   | "split_right"
@@ -25,8 +32,11 @@ export type Action =
   | "list"
   | "drawer";
 
-/** Those that the area itself does. What is beside it hears of its own key. */
-export type AreaAction = Exclude<Action, "drawer">;
+/** Those that the area itself does. What is beside it hears of its own keys. */
+export type AreaAction = Exclude<
+  Action,
+  "drawer" | "next_session" | "previous_session"
+>;
 
 export interface Key {
   /** As `KeyboardEvent.key` has it without other keys. */
@@ -35,13 +45,41 @@ export interface Key {
   code: string;
   shift?: true;
   option?: true;
+  /** In place of Command. Then a program in a terminal doesn't get this key. */
+  control?: true;
+  /** The menu bar has it as well, for whoever looks for it there. */
+  inMenu?: true;
   /** It goes on while the key is held down. */
   repeats?: true;
   /** In a text field it moves the cursor, and does that there. */
   isForText?: true;
 }
 
+const digit = (at: number): Key => ({
+  key: `${at}`,
+  code: `Digit${at}`,
+  inMenu: true,
+});
+
 export const KEYS: Readonly<Record<Action, Key>> = {
+  // As in a browser: from one to the next, and to one by its number.
+  next_session: { key: "Tab", code: "Tab", control: true, inMenu: true },
+  previous_session: {
+    key: "Tab",
+    code: "Tab",
+    control: true,
+    shift: true,
+    inMenu: true,
+  },
+  tab_1: digit(1),
+  tab_2: digit(2),
+  tab_3: digit(3),
+  tab_4: digit(4),
+  tab_5: digit(5),
+  tab_6: digit(6),
+  tab_7: digit(7),
+  tab_8: digit(8),
+  last_tab: digit(9),
   new_terminal: { key: "t", code: "KeyT" },
   new_run: { key: "t", code: "KeyT", option: true },
   split_right: { key: "d", code: "KeyD" },
@@ -78,15 +116,33 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   drawer: { key: "b", code: "KeyB", option: true },
 };
 
+const NUMBERED = [
+  "tab_1",
+  "tab_2",
+  "tab_3",
+  "tab_4",
+  "tab_5",
+  "tab_6",
+  "tab_7",
+  "tab_8",
+] as const satisfies readonly TabChoice[];
+
+/** The key that leads to the tab at this place, if there is one. */
+export const keyOfTab = (at: number, count: number): TabChoice | undefined =>
+  NUMBERED[at] ?? (at === count - 1 ? "last_tab" : undefined);
+
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
 >;
 
-/** What a key press is for, if it is for the work area. */
+/** What a key press is for, if it is one of these. */
 export function actionOf(event: Pressed): Action | undefined {
-  if (!event.metaKey || event.ctrlKey) return undefined;
-  for (const [action, { key, code, shift, option }] of Object.entries(KEYS)) {
+  // One of the two, and never both.
+  if (event.metaKey === event.ctrlKey) return undefined;
+  for (const [action, it] of Object.entries(KEYS)) {
+    const { key, code, shift, option, control } = it;
+    if (event.ctrlKey !== (control ?? false)) continue;
     if (event.shiftKey !== (shift ?? false)) continue;
     if (event.altKey !== (option ?? false)) continue;
     // A letter is where the user's keyboard has it, unless Option hides it.
@@ -99,7 +155,14 @@ export function actionOf(event: Pressed): Action | undefined {
   return undefined;
 }
 
+/** Whether it is for the app although Control is for whatever runs in a terminal. */
+export function isKeptFromPrograms(event: Pressed): boolean {
+  const action = actionOf(event);
+  return action !== undefined && KEYS[action].control === true;
+}
+
 const SIGNS: Readonly<Record<string, string>> = {
+  Tab: "\u{21e5}",
   Enter: "\u{21a9}",
   ArrowLeft: "\u{2190}",
   ArrowRight: "\u{2192}",
@@ -109,22 +172,24 @@ const SIGNS: Readonly<Record<string, string>> = {
 
 /** As macOS writes it, such as "⇧⌘D". */
 export function signsOf(action: Action): string {
-  const { key, shift, option } = KEYS[action];
+  const { key, shift, option, control } = KEYS[action];
   return [
+    control ? "\u{2303}" : "",
     option ? "\u{2325}" : "",
     shift ? "\u{21e7}" : "",
-    "\u{2318}",
+    control ? "" : "\u{2318}",
     SIGNS[key] ?? key.toUpperCase(),
   ].join("");
 }
 
 /** For `aria-keyshortcuts`, such as "Shift+Meta+D". */
 export function shortcutOf(action: Action): string {
-  const { key, shift, option } = KEYS[action];
+  const { key, shift, option, control } = KEYS[action];
   return [
+    ...(control ? ["Control"] : []),
     ...(option ? ["Alt"] : []),
     ...(shift ? ["Shift"] : []),
-    "Meta",
+    ...(control ? [] : ["Meta"]),
     key.length === 1 ? key.toUpperCase() : key,
   ].join("+");
 }

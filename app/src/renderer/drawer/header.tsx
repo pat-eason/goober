@@ -2,6 +2,7 @@
 // have it together. The folder is in the tooltip, and on the page of the project.
 
 import type { Project, ProjectFolder } from "@goober/protocol";
+import { EditorButton } from "../editors/button.tsx";
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
@@ -15,7 +16,7 @@ const PATH_TAIL = 22;
 
 export function Header({
   project,
-  folder: { branch, path },
+  folder: { id, branch, path },
   session,
 }: {
   project: Project;
@@ -55,6 +56,7 @@ export function Header({
           }}
         />
       )}
+      <EditorButton folder={id} />
       {branch === null && <span className="drawer-shared">{FOLDER_ONLY}</span>}
       {shared !== undefined && (
         <span

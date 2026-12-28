@@ -22,7 +22,7 @@ import { PlusIcon } from "../settings/parts/parts.tsx";
 import { Icon, MoreIcon } from "../shell/icons.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import type { Grab } from "./drag/drag.tsx";
-import { type Action, shortcutOf, signsOf } from "./keys.ts";
+import { type Action, KEYS, shortcutOf, signsOf } from "./keys.ts";
 import { KindIcon } from "./kinds/icon.tsx";
 import type { TabFacts } from "./kinds/kinds.ts";
 import type { Moved } from "./layout/plan-drop.ts";
@@ -57,6 +57,10 @@ export interface RowProps {
   /** The tooltip that is there, and the id of the tab that it is about. */
   tip: { id: string; tab: string } | undefined;
   tips: Omit<Tips, "open" | "stay">;
+  /** The key that leads to it, over all panes. */
+  keyOf: (tab: LayoutTab) => Action | undefined;
+  /** The user holds Command to see them. */
+  showsNumbers: boolean;
   show: (tab: LayoutTab, keyboard: boolean) => void;
   close: (tab: LayoutTab) => void;
   /** The one that is open for this pane. */
@@ -365,12 +369,21 @@ function Tab({
 }) {
   const isHeld = row.held && "tab" in row.held && row.held.tab === tab.id;
   const closes = canClose(facts) && shown.width >= ICON + CLOSE;
-  // What its name leaves out, or what its mark means.
-  const hasMore = shown.name !== "whole" || mark !== undefined;
+  // What its name leaves out, or what its mark means, or who has said it.
+  const hasMore =
+    shown.name !== "whole" || mark !== undefined || facts.given !== undefined;
+  const key = row.keyOf(tab);
   const inside = (
     <>
       <span className="tab-icon">
-        <KindIcon kind={tab.kind} />
+        {/* In its place, so that no tab moves. */}
+        {key && row.showsNumbers ? (
+          <span className="tab-number" aria-hidden="true">
+            {KEYS[key].key}
+          </span>
+        ) : (
+          <KindIcon kind={tab.kind} />
+        )}
         <StateMark mark={mark} works={facts.works} />
       </span>
       {shown.name !== "none" && !isNamed && (
@@ -432,6 +445,7 @@ function Tab({
           aria-selected={isFront}
           aria-controls={row.idOf(tab, "panel")}
           aria-label={spoken}
+          aria-keyshortcuts={key && shortcutOf(key)}
           aria-describedby={row.tip?.tab === tab.id ? row.tip.id : undefined}
           tabIndex={isFront ? 0 : -1}
           onPointerDown={(event) => row.grab({ tab: tab.id }, event)}

@@ -5,14 +5,17 @@
 //!
 //! - It never changes a checkout it did not make: not its files, its index, its
 //!   branch or its settings.
-//! - It deletes nothing that somebody may have written. The two exceptions are
-//!   named in `scripts/check-git-commands.sh`: an empty directory and a
-//!   half-written copy, both made by the same call a moment before.
+//! - It deletes nothing that somebody may have written. The exceptions are named
+//!   in `scripts/check-git-commands.sh`: an empty directory and a half-written
+//!   copy, both made by the same call a moment before, and an empty directory
+//!   that an engine had just made for a worktree when it was stopped.
 //! - A repository is untrusted. [`git`] says what is done about that.
 //! - It starts no process itself. Whoever uses it brings a [`Runner`], and so
 //!   decides how programs are started and stopped.
 //! - Names, paths and what git prints are somebody's content. An error is a
-//!   code and a sentence from this source, and never has any of them in it.
+//!   code and a sentence from this source, and never has any of them in it. What
+//!   git printed about a worktree it could not make is beside the error, in
+//!   [`Failure::said`].
 
 mod ancestor;
 pub mod changes;
@@ -55,6 +58,6 @@ pub use place::{Place, open_stored, real_path};
 pub use record::{Record, find_record};
 pub use recover::put_back;
 pub use report::{Head, Report};
-pub use repository::{Base, Refs, Repository};
+pub use repository::{Base, Existing, ORIGINS_OWN, Refs, Repository};
 pub use runner::{End, Finished, Job, NotStarted, Pending, Runner};
-pub use worktree::{Failure, Left, Made, NewWorktree};
+pub use worktree::{Failure, Left, Made, NewWorktree, Start};

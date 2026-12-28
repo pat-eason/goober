@@ -104,7 +104,7 @@ test("new_terminal_placement: to the right, below, and as a tab", async ({
   );
 });
 
-test("new_terminal_placement: no key of the work area is in the menu bar", async ({
+test("new_terminal_placement: no key is for two things, in the menu bar and the work area", async ({
   ws,
 }) => {
   const inMenus = await ws.goober.app.evaluate(({ Menu, MenuItem }) => {
@@ -130,11 +130,15 @@ test("new_terminal_placement: no key of the work area is in the menu bar", async
       .split("+")
       .sort()
       .join("+");
-  const all = [
-    ...inMenus,
-    ...(Object.keys(KEYS) as Action[]).map(shortcutOf),
-  ].map(sorted);
-  expect(all.filter((key, at) => all.indexOf(key) !== at)).toEqual([]);
+  const actions = Object.keys(KEYS) as Action[];
+  const all = [...inMenus, ...actions.map(shortcutOf)].map(sorted);
+  // Those that lead to a session or a tab are in both, for the same thing.
+  expect(all.filter((key, at) => all.indexOf(key) !== at).sort()).toEqual(
+    actions
+      .filter((action) => KEYS[action].inMenu)
+      .map((action) => sorted(shortcutOf(action)))
+      .sort(),
+  );
 });
 
 test("tab_rename: by a double click, the menu and a key, and back to Goober's name", async ({
@@ -217,7 +221,7 @@ test("tab_rename: that of a coding run keeps its icon and mark, and all of it is
   );
 });
 
-test("program_titles_off: no title of a program is on a tab, or is kept", async ({
+test("program_titles_off: only that of a coding tool is on a tab, and none is kept", async ({
   ws,
 }) => {
   const desk = await Desk.open(ws);
@@ -230,6 +234,7 @@ test("program_titles_off: no title of a program is on a tab, or is kept", async 
   });
   await desk.terminalBy("Meta+t");
   const CANARY = "canary-title-7f3a";
+  const TITLE = "canary-tool-2b9e";
   // The three titles that there are, with both of their ends, and a bell.
   const escapes = `\u{1b}]0;${CANARY}\u{7}\u{1b}]1;${CANARY}\u{7}\u{1b}]2;${CANARY}\u{1b}\\\u{7}`;
   await desk.script("notes.txt", `${escapes}all of it\n`);
@@ -238,17 +243,17 @@ test("program_titles_off: no title of a program is on a tab, or is kept", async 
   await desk.shows(`${SESSION} [Terminal 1]`);
   await expect(desk.page).not.toHaveTitle(new RegExp(CANARY));
 
-  // Also from a coding tool, whose name is the one of the tool.
+  // That of a coding tool says what it works on. See terminal-title.spec.ts.
   const run = await startRun(ws, desk.project);
-  await run.print(`${escapes}written`);
+  await run.print(`${escapes.replaceAll(CANARY, TITLE)}written`);
   await desk.takeAll();
-  await desk.reads(/written/, desk.terminal(TOOL));
-  await desk.shows(`${SESSION} Terminal 1 [${TOOL}, Coding agent]`);
+  await desk.reads(/written/);
+  await desk.shows(`${SESSION} Terminal 1 [${TITLE}, ${TOOL}]`);
 
   // A user can call a terminal like a tool, and it is a terminal all the same.
   await desk.tab("Terminal 1").dblclick();
   await desk.type(TOOL);
-  await desk.shows(`${SESSION} [${TOOL}, Terminal] ${TOOL}, Coding agent`);
+  await desk.shows(`${SESSION} [${TOOL}, Terminal] ${TITLE}, ${TOOL}`);
   const icons = await desk.tabs.evaluateAll((tabs) =>
     tabs.map((tab) => tab.querySelector<HTMLElement>(".kind-icon")?.dataset),
   );
@@ -268,9 +273,10 @@ test("program_titles_off: no title of a program is on a tab, or is kept", async 
   }).filter((it) => it.isFile() && !it.parentPath.includes("/home"));
   const databases = files.filter(({ name }) => /\.db|sqlite/.test(name));
   expect(databases.length).toBeGreaterThan(0);
-  const holding = files.filter(({ parentPath, name }) =>
-    readFileSync(join(parentPath, name)).includes(CANARY),
-  );
+  const holding = files.filter(({ parentPath, name }) => {
+    const held = readFileSync(join(parentPath, name));
+    return held.includes(CANARY) || held.includes(TITLE);
+  });
   expect(holding.map(({ name }) => name)).toEqual([]);
 });
 

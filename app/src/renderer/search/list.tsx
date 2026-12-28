@@ -12,6 +12,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { ago, onDay } from "../home/when.ts";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import {
+  isNamesake,
   plainName,
   plainSession,
   SessionName,
@@ -256,7 +257,10 @@ function Thing({
           }
           about={
             <>
-              Session{project && ` in ${plainName(project.name)}`}
+              Session
+              {project &&
+                !isNamesake(known.sessions.get(hit.id), project) &&
+                ` in ${plainName(project.name)}`}
               {goesOn && `, ${goesOn}`}
               {/* Only those that were used last are known to be that. Two can
                   begin with the same words, and the day tells them apart. */}

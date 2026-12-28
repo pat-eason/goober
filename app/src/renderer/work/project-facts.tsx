@@ -5,7 +5,7 @@
 import type { Project } from "@goober/protocol";
 import type { ReactNode } from "react";
 import { marked } from "../identifiers/names.tsx";
-import { runWords } from "../running/words.ts";
+import { runWords, withTool } from "../running/words.ts";
 import { CopyButton } from "../settings/parts/copy.tsx";
 import { Section } from "../settings/parts/parts.tsx";
 import { useRuns } from "../workarea/data/runs.ts";
@@ -154,7 +154,9 @@ export function RunningNow({ project: { id } }: { project: Project }) {
                 </span>
                 <bdi className="name">{marked(fullName(facts))}</bdi>
                 {run && (
-                  <span className="soft">{runWords(run, undefined, now)}</span>
+                  <span className="soft">
+                    {withTool(runWords(run, undefined, now), facts.given?.by)}
+                  </span>
                 )}
               </button>
             </li>

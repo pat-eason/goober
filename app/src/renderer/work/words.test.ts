@@ -51,6 +51,10 @@ test("what nobody has read is no zero", () => {
   expect(word(read({}))).toBeUndefined();
   // Numbers from before the folder went away say nothing about now.
   expect(word(read({}), "missing")).toBe("Folder missing");
+  // One that was never there isn't missing.
+  expect(changeWords({ state: "not_read" }, at("missing"), true).word).toBe(
+    "Folder not made",
+  );
   expect(word(read({}), "trashed")).toBe("Moved to the Trash");
 });
 

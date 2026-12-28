@@ -419,7 +419,10 @@ An event about a change says what was there before: `previous_channel_id`,
 `project.set_agents` replaces the agents that are in one project beside those of
 its channel, and `agents` of a `Project` has them in the order given. A session
 that is created without `agents` gets the channel's and then the project's own,
-each once and at most 16 in all. The lead agent is the channel's.
+each once and at most 16 in all. The lead agent is the channel's. With none of them
+there it is refused with `agents_required`. With `agents: []` nobody takes part, which
+is enough to work there with a coding tool. A message in it gets `nobody_to_answer`
+until somebody has joined with `session.add_agent`.
 
 They belong to the project. They go with it into another channel, and closing,
 reopening and purging it leave them as they are. An agent that is archived keeps
@@ -597,6 +600,20 @@ The worktree goes to `<root>/<repository>/<project>` on the new branch
 `goober/rescued/` are made when a workspace with commits on no branch goes. Folders get the letters,
 digits, `-` and `_` of a name, in lower case.
 
+With `existing_branch` there is no new branch. It is the name of a branch or of a
+branch of a remote, short or in full, and `base_ref` and `branch` have to be left
+out. A branch goes before a branch of a remote. For the second kind, git makes a
+branch with the same name that follows it. Nothing is fetched. `workspace.changes`
+since the base then begins where the branch left the one that work here usually
+starts from. Goober never deletes a branch that was there before.
+
+In `RepositoryRefs`, `checked_out` says which branches have a worktree and in
+which folder. Those can't be opened, because git lets one worktree have a branch.
+`remotes` has the names of the remotes, which can have a slash in them, to tell
+what a branch of one would be called here. The one that the current branch follows
+comes first, and then `origin`. When two have a branch of the same name, a client
+should offer the one of the first.
+
 ### From `creating` to `ready`
 
 `project.create` answers when git is done. The state is then `ready`, or
@@ -616,7 +633,16 @@ how it goes on; each has the workspace as its entity:
 When `project.create` fails, nothing is left of the project, its folder or its
 branch. The one exception is `workspace.create_failed`: git could not finish, and
 what it made cannot be removed safely. Then there is an answer without an error,
-and the project stays so that the user can find the folder.
+and the project stays so that the user can find the folder. It is the same when
+something was said or done in the project by then: that stays, and the workspace is
+`missing`. A session in which nobody has said or started anything goes with the
+project, and a `session.taken_back` tells so. An engine that ends in the middle
+leaves the same state for the next one, whatever there is in the project.
+
+Such a workspace is `unmade` in its `SetupLog`. `failure` says why, and `text` has
+what git printed, with `~` for the home folder. `workspace.recover` makes it with
+the same start and branch, or with another `branch`. What git left behind with
+something in it has to go to the Trash first.
 
 After `setup_failed` the folder and the branch are there.
 `workspace.setup_retry` tries again. `setup_command_id` is that of the command
@@ -632,7 +658,8 @@ words are the same again. If the repository has another one by now, the answer i
 |---|---|
 | `setup_command_failed` | It ended with `exit_code`, or by a signal when that is null |
 | `setup_cancelled`, `setup_timed_out` | The setting `workspaces.setup_minutes` has the time |
-| `engine_stopped` | The engine ended first |
+| `engine_stopped`, `engine_stopping` | The engine ended first |
+| those of [worktrees](#errors-of-repositories-and-worktrees), such as `checkout_filter_failed` | The workspace is `unmade` |
 | `workspace_missing`, `workspace_incomplete` | The folder is gone, or git did not finish it |
 | `copy_not_ignored_in_workspace` | The branch has no rule that ignores the file, so a commit could include it |
 | other `copy_` codes | As below. `file` is the number of the file in the list, from 1 |
@@ -704,6 +731,7 @@ gone.
 | `returned` | The folder was there, and worked |
 | `reattached` | The folder was there, and git knows it again. Its files are as they were. `branch_moved`: the branch has other commits than when it went |
 | `recreated` | There was no folder. A new one has the last commit of the branch, and lacks `recovered_lost`. With `setup`, wait for the setup as for a new project |
+| `made` | It was `unmade`, and now it is there. Wait for the setup in the same way |
 
 `workspace.restore_from_trash` puts the folder back first and then does the same.
 It knows the place from when the folder went, and does not look for it elsewhere.
@@ -713,7 +741,8 @@ Use `workspace.recover` after the user has put a folder back by hand.
 There is no way back, except making a new project.
 
 `workspace.delete_merged_branch` is for after the folder is gone. It deletes the
-branch if all its commits are in the branch or tag that it was made from.
+branch if all its commits are in the branch or tag that it was made from. One that
+was there before the workspace is refused with `workspace_not_ours`.
 
 | Event | State | `data` |
 |---|---|---|
@@ -748,6 +777,7 @@ Worktrees that exist stay where they are. Earlier places are kept until
 | `repository_busy` | Another worktree is being made from it |
 | `base_ref_invalid`, `base_ref_not_found`, `base_ref_detached` | `base_ref_detached`: there is no `base_ref`, and no branch is checked out |
 | `branch_invalid`, `branch_exists`, `branch_blocked`, `branch_not_made` | `branch_blocked`: a branch with a similar name is in the way, such as `goober` for `goober/x` |
+| `branch_not_found`, `branch_checked_out`, `branch_not_followed` | About `existing_branch`. `branch_checked_out`: another worktree has it. `branch_not_followed`: git can't tell which remote it is from. The one of a remote can also give `branch_exists` and `branch_blocked` |
 | `workspace_name_invalid`, `path_exists` | No folder can be named after it, or there is one |
 | `workspace_root_invalid`, `workspace_root_outside`, `workspace_root_unsafe`, `workspace_root_changed`, `workspace_root_not_writable`, `workspace_root_in_repository`, `workspace_root_in_project`, `workspace_folder_failed` | About the folder that worktrees are made in |
 | `worktree_not_made`, `checkout_filter_failed`, `folder_changed`, `disk_full` | Git could not make the worktree. `checkout_filter_failed`: a filter for its files failed, or its program is missing, for example Git LFS |
@@ -827,6 +857,26 @@ At most two workspaces are watched at a time, by all connections together. Call
 `files.unwatch` when a workspace leaves the screen. A watch also ends with its
 connection. When the folder is gone, or the workspace is about to be removed,
 `files.watch_ended` comes with a `WatchEnded`, and nothing after it.
+
+### Opening it in an editor
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `editors.list` | `Empty` | `EditorList` |
+| `editors.open` | `OpenInEditor` | `Empty` |
+
+`editors.list` has the editors that Goober knows and that are where apps are
+installed. `editors.open` opens a file of a workspace in one of them, or the whole
+folder without a `path`. Most of them get the folder with the file, so that the
+project is open around it. It answers once macOS has taken it on, which says
+nothing about what the editor does with it. Only the app can call it, and it does
+so only on a click. See [SECURITY.md](SECURITY.md#opening-an-editor).
+
+Which one is the user's is the setting `tools.editor`. With `first`, and with one
+that isn't there any more, it is the first of the list.
+
+It has the errors of files, and `editor_not_found` when the editor isn't on this
+Mac, and `editor_did_not_open` when macOS refused or took longer than 10 seconds.
 
 ### Errors of files
 
@@ -1029,6 +1079,7 @@ about one setting, whose key is the `entity_id`.
 | `tools.warn_above` | 1 to 99 | `6` | card | no | yes |
 | `tools.claude.path` | one line, up to 1023 characters | none | no | yes | no |
 | `tools.codex.path` | one line, up to 1023 characters | none | no | yes | no |
+| `tools.editor` | first, vscode, cursor, zed, windsurf, vscode_insiders, vscodium, sublime, intellij, webstorm, pycharm, goland, rustrover, rubymine, phpstorm, nova, bbedit, textmate, xcode | `"first"` | no | no | yes |
 | `assistant.name` | one line, up to 100 characters | `"Goober"` | no | no | yes |
 | `assistant.character` | peanut, station_cat, night_owl, engine, robot | `"peanut"` | no | no | yes |
 | `assistant.color` | rose, lilac, periwinkle, sky, mint, sage, sand, grey | `"sand"` | no | no | yes |
@@ -1043,6 +1094,7 @@ about one setting, whose key is the `entity_id`.
 | `mcp.enabled` | on or off | `false` | no | yes | no |
 | `workspaces_root` | one line, up to 1023 characters | none | no | yes | no |
 | `workspaces.setup_minutes` | 1 to 1440 | `30` | no | no | yes |
+| `workspaces.last_choices` | for up to 200 repositories: `opens`, which is claude, codex, terminal, talk, `prefix` and `base` | `{}` | no | no | no |
 | `links.allowed_sites` | up to 200 host names | `[]` | no | yes | no |
 | `litellm.address` | one line, up to 500 characters | none | no | yes | no |
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
@@ -1067,6 +1119,13 @@ The app writes `ui.last_place` by itself, a moment after the user went somewhere
 and opens there again: `session/` and the id of a session, for example. It has a
 screen and an id and never a name.
 
+`workspaces.last_choices` is how the user began the last project from each
+repository, by its id: what was to be open in it, what stood before the last slash
+in the name of its branch, such as `feature/`, and the full name of what that was
+made from. Only what the user has chosen is there. The form for the next one
+begins with it. The app writes it, and takes a repository out when the user
+removes that. Nothing starts because of it.
+
 A value of another version of Goober that does not fit this list counts as if
 nobody had chosen one, and a key that is not in it is ignored. Neither is an
 error.
@@ -1089,8 +1148,8 @@ then stays as it is and is in `kept`.
 
 ### Text in settings
 
-The name and manner of the assistant, shortcuts, the place of the workspaces and
-the allowed sites are text that somebody wrote. Events have their ids only. A text
+The name and manner of the assistant, shortcuts, the place of the workspaces, what
+branches begin with and the allowed sites are text that somebody wrote. Events have their ids only. A text
 that was replaced is kept for an undo. `settings.purge` deletes every text that a
 setting has and had, and it goes back to its default. Of a setting that is
 `user_only` the text in use stays, because only its own method changes it.
@@ -2346,11 +2405,23 @@ that did not start the terminal can wait for it instead of trying to attach too
 early. One that attaches without waiting, such as the one that started it, has
 lost nothing: the snapshot has everything from the start.
 
+A coding tool says what it works on in the title that it asks for, with `ESC ] 0` or
+`ESC ] 2`. `title` in the `TerminalScreen` has that: one line of at most 200
+characters, without the sign that some tools have at its beginning, and with signs
+that are not seen written out. It is null for every other program, when a tool says
+nothing, and when it says only what its folder is called. It is in no event. When it
+changes a live message says so, at most five times in a second for each terminal, and
+it has the id and nothing else:
+
+```json
+{ "push": "live", "kind": "terminal.titled", "payload": { "id": "..." } }
+```
+
 While the connection that last used a terminal is open, every other connection
 gets `terminal_in_use` for everything but `get`, `list` and `rename`.
 
 `name` is what the user calls a terminal, and null until they do. A title that a
-program asks for never gets there. A name follows the rules of
+program asks for never gets there; that of a coding tool is in `title`. A name follows the rules of
 [other names](#names-and-other-text), but signs that are not seen are written out
 in it, as in `<U+202E>`, and an empty name takes the name away. So the name that
 was there before, or an empty one, can always be sent back to undo it. The
@@ -3347,6 +3418,7 @@ comes from an index in the engine's own database.
 
 | Method | Parameters | Answers with |
 |---|---|---|
+| `search.add_files` | `AddFiles` | |
 | `search.query` | `SearchQuery` | `SearchResults` |
 | `search.preview` | `PreviewOf` | `Versioned<SearchPreview>` |
 | `search.rebuild` | | `SearchRebuild` |
@@ -3373,8 +3445,13 @@ can be found when it is complete.
 
 Files are those that git tracks or would offer to track, at most 20,000 for a
 workspace. They are known once somebody has asked for the
-[changes](#changes-in-a-workspace) of the workspace, and go when it is moved to
-the Trash, forgotten or purged.
+[changes](#changes-in-a-workspace) of the workspace or has called
+`search.add_files`, and go when it is moved to the Trash, forgotten or purged.
+
+`search.add_files` asks git for them and answers when they can be found. The app
+calls it when the user opens the search, for the project they are in. Within ten
+seconds of the last time it answers at once. Its errors are those of
+`workspace.changes`.
 
 ### What to type
 
@@ -3409,7 +3486,9 @@ best result of all first. `total` says how many there are beside those in `hits`
 3. Then the rest.
 
 Within each of these the better match is first, and of two that are as good the
-newer one. The same search gives the same order again.
+newer one. The same search gives the same order again. Files are in the same places
+in every copy of a repository. So `near` takes the project that the user is in, and
+its files come before the others in each of the three.
 
 `marks` say which letters match, counted as JavaScript counts the `length` of a
 string. They go around whole characters, with the accents that belong to them.
