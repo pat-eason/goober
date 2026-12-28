@@ -11,8 +11,9 @@ use std::process::Command;
 use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, Shown, store_message};
 use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
-use goober_engine::{AppOrigin, Context, Registry};
+use goober_engine::{AppOrigin, Context, Registry, models};
 use goober_protocol::message::ErrorBody;
+use goober_protocol::models::ListModels;
 use goober_protocol::threads::ThreadStatus;
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
@@ -115,6 +116,12 @@ struct Close {
     status: String,
 }
 
+#[derive(Deserialize)]
+struct ListAs {
+    who: String,
+    list: ListModels,
+}
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| {
@@ -197,6 +204,18 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             };
             let sent = chat.send_message(Actor::Assistant, message).await;
             sent.map_err(ErrorBody::from)
+        }
+    });
+    // The way the assistant and tools outside of Goober will read this list.
+    let services = context.clone();
+    registry.method("test.models_for_tool", move |_: AppOrigin, it: ListAs| {
+        let services = services.clone();
+        async move {
+            let who = match it.who.as_str() {
+                "assistant" => Actor::Assistant,
+                _ => Actor::Mcp,
+            };
+            models::list_for_tool(&services, who, it.list).await
         }
     });
     // A thread at the end of a session and the first message in it, both or

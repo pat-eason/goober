@@ -10,6 +10,12 @@ export type ListModels = {
    * `litellm` is empty: what a proxy calls its models is up to whoever runs it.
    */
   provider: string;
+  /**
+   * Only for `chatgpt`: OpenAI may be asked, with the user's sign-in. For when the
+   * user has opened the list or wants to look again, and never for a start or for a
+   * page that is only looked at. Left out, the answer is what Goober knows by then.
+   */
+  ask?: boolean;
 };
 
 export type ListedModel = {
@@ -44,9 +50,10 @@ export type ListedModel = {
 export type ModelList = {
   models: Array<ListedModel>;
   /**
-   * Only for `chatgpt`, and only when OpenAI gave no list: the code of why. One of
-   * those that hold back an agent, such as `chatgpt_signed_out` or
-   * `plan_limits_not_set`, or of an error of the request.
+   * Only for `chatgpt`, and only when there is no list: the code of why.
+   * `chatgpt_not_asked` when nobody has asked OpenAI yet, one of those that hold back
+   * an agent, such as `chatgpt_signed_out` or `plan_limits_not_set`, or that of an
+   * error of the request.
    */
   missing?: string;
 };

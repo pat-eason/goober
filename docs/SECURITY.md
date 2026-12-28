@@ -1669,10 +1669,19 @@ they are. The two limits in requests hold these agents, over a restart as well, 
 request goes out before the user has chosen them. The user reads before the sign-in that
 credits can be used.
 
+**When OpenAI is asked.** For a reply, for a draft or a test that the user starts, and for
+the list of models when the user opens it in the app. Each of these can renew the sign-in
+first, when its token is about to end, or after a 401. That is one more request, to
+OpenAI's sign-in server. Nothing else asks: no start of Goober, no new connection and no
+page that is only looked at. An old list of models is renewed in the background, and only
+when the user has opened it. The assistant and tools outside of Goober can't make Goober
+ask for the list, and an outside tool isn't told whether somebody is signed in.
+
 **What comes back is text.** No tools are offered, and an event that would call one
-ends the reply as one that isn't understood. A line, a reply, the list of models and each name in it have a longest size,
-and a model whose id has a hidden character is not in the list. What OpenAI writes about
-an error is in no message and no log: only its code, when that is plain.
+ends the reply as one that isn't understood. A line, a reply, the list of models and
+each name in it have a longest size, and a model whose id has a hidden character is not
+in the list. What OpenAI writes about an error is in no message and no log: only its
+code, when that is plain.
 
 **When it ends.** Signing out ends a reply that is being written. After a 401 the token
 is renewed once, and the request is sent once more. When that is refused too, the
@@ -1681,9 +1690,7 @@ sign-in is over and nothing goes on trying.
 What stays open:
 
 - Nothing of this was seen with a real account yet.
-- When somebody is signed in and has chosen the limits, an app that asks for the list of
-  models makes the engine ask OpenAI once after each start. That says to OpenAI that
-  Goober runs. It is a request without any text of the user's.
+- The engine takes the app's word that the user has opened the list of models.
 
 ## What leaves the Mac
 
@@ -1698,8 +1705,8 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
   [answers with your Claude plan](#answers-from-the-users-claude-plan).
 - **To OpenAI, with your sign-in:** the same without files and plan documents, for an
   agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
-  the question which models you have there. Before that the sign-in itself, when you
-  [sign in with ChatGPT](#signing-in-with-chatgpt).
+  the question which models you have there, when you open that list. Before that the
+  sign-in itself, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
 - **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
   you have turned that on.
 

@@ -146,7 +146,8 @@ fn plan_replies_counted_first() {
         "plan_limits_not_set"
     );
     let test = json!({"provider": CHATGPT, "model": chat::MODEL});
-    let list = stand.app.call("models.list", json!({"provider": CHATGPT}));
+    let list = json!({"provider": CHATGPT, "ask": true});
+    let list = stand.app.call("models.list", list);
     assert_eq!(
         list,
         json!({"models": [], "missing": "plan_limits_not_set"})

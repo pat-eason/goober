@@ -99,7 +99,12 @@ impl Default for Lists {
 }
 
 impl Lists {
-    /// The list for this sign-in. Where there is one nobody waits for OpenAI: `ask`
+    /// The list for this sign-in, if there is one. Asks nobody, however old it is.
+    pub(super) fn known(&self, sign_in: u64) -> Option<Vec<ListedModel>> {
+        self.kept(sign_in).map(|kept| kept.models)
+    }
+
+    /// The same for somebody who wants to see it now, so OpenAI can be asked. Where there is one nobody waits for OpenAI: `ask`
     /// then runs on its own, and only once the list is old. Where there is none,
     /// several who want it at the same time ask once.
     ///
@@ -313,11 +318,14 @@ mod tests {
         let get = |sign_in, to| get(&lists, &asked, sign_in, to);
         // What did not come is not kept.
         assert_eq!(get(1, Err("gone")).await, Err("gone"));
+        assert_eq!(lists.known(1), None);
         let both = tokio::join!(get(1, Ok("a")), get(1, Ok("b")));
         assert_eq!(both, (Ok("a"), Ok("a")));
         assert_eq!(get(1, Ok("b")).await, Ok("a"));
         assert_eq!(asked.load(Ordering::SeqCst), 2);
         // Somebody else has signed in, and never sees the old one.
+        assert!(lists.known(1).is_some());
+        assert_eq!(lists.known(2), None);
         assert_eq!(get(2, Err("gone")).await, Err("gone"));
         assert_eq!(get(2, Ok("c")).await, Ok("c"));
         assert_eq!(get(1, Ok("d")).await, Ok("d"));
@@ -334,6 +342,10 @@ mod tests {
         let asked = Arc::default();
         let get = |to| get(&lists, &asked, 1, to);
         assert_eq!(get(Ok("a")).await, Ok("a"));
+        // Whoever only wants to know what is known asks nobody.
+        assert_eq!(lists.known(1).expect("a list")[0].id, "a");
+        tokio::task::yield_now().await;
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
         // The first of these asks, and the second not once more.
         let both = tokio::join!(get(Ok("b")), get(Ok("c")));
         assert_eq!(both, (Ok("a"), Ok("a")));

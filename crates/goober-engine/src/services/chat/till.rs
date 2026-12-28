@@ -99,6 +99,7 @@ use super::providers::{Providers, Proxy};
 use super::reading::access::{Changed, Leave};
 use super::{lock, look_up, settings};
 use crate::Secrets;
+use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::services::providers_litellm::{Auth, chosen};
 use crate::services::workspace::Rows;
@@ -128,9 +129,14 @@ pub(super) trait PlanRoute: Send + Sync {
     /// It is this one's turn, and it keeps its seat until it is all over.
     fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
 
-    /// The models that this user has there, if that is something to ask for. It takes
-    /// nothing from the plan. `today` is the day that the list is from.
-    fn models(&self, _today: i64) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
+    /// The models that this user has there, as far as that is known here. Only with
+    /// `may_ask` is the company asked, which takes nothing from the plan. `today` is the
+    /// day that a new list is from.
+    fn models(
+        &self,
+        _today: i64,
+        _may_ask: bool,
+    ) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
         Box::pin(async { Err(NoList("provider_unavailable")) })
     }
 }
@@ -813,18 +819,20 @@ impl Till {
         Ok((address, proxy.models(&key).await))
     }
 
-    /// Ask a plan which models the user has there. Like with the proxy it costs
-    /// nothing, is in no book, and is not sent before the limits are chosen.
+    /// Which models the user has on a plan. The company is asked only for a request of
+    /// the app's, which is `by`: nothing else here can make one. Like with the proxy that
+    /// costs nothing, is in no book, and is not sent before the limits are chosen.
     pub(super) async fn plan_models(
         &self,
         id: ProviderId,
+        by: Option<AppOrigin>,
     ) -> Result<Result<Vec<ListedModel>, NoList>, StoreError> {
         let limits = look_up(&self.database, |r| settings::limits(r)).await?;
         if limits.unset(id.pays()) {
             return Ok(Err(NoList(Refusal::not_set(id.pays()).code())));
         }
         match self.providers.plan(id) {
-            Some(plan) => Ok(plan.models(self.date()).await),
+            Some(plan) => Ok(plan.models(self.date(), by.is_some()).await),
             None => Ok(Err(NoList("provider_unavailable"))),
         }
     }

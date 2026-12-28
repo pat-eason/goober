@@ -397,7 +397,7 @@ fn token_only_through_access() {
     let session = &room.session;
     let mut told = Vec::new();
     stand.openai.models(200, json!({"models": []}));
-    let list = json!({"provider": CHATGPT});
+    let list = json!({"provider": CHATGPT, "ask": true});
     told.push(stand.app.call("models.list", list));
     stand.openai.reply(says("Hello."));
     stand.talk(session, "Hello.");

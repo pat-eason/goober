@@ -22,6 +22,7 @@ use super::messages::newest;
 use super::till::{Belongs, Errand, Held, How, Job, NoList, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
+use crate::connection::AppOrigin;
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants, words};
 
@@ -348,13 +349,15 @@ impl Chat {
         })
     }
 
-    /// Which models the user has on a plan, as far as somebody can be asked. That there
-    /// is no list is no error: an agent can have any model whose id the user knows.
+    /// Which models the user has on a plan, as far as that is known. With `by`, a request
+    /// of the app's, the company can be asked. That there is no list is no error: an
+    /// agent can have any model whose id the user knows.
     pub(in crate::services) async fn plan_models(
         &self,
         id: ProviderId,
+        by: Option<AppOrigin>,
     ) -> Result<PlanModelList, ChatError> {
-        Ok(match self.inner.till.plan_models(id).await? {
+        Ok(match self.inner.till.plan_models(id, by).await? {
             Ok(models) => PlanModelList {
                 models,
                 missing: None,

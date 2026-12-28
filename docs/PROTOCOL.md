@@ -1724,12 +1724,24 @@ ones, each for the newest model of its kind.
 
 For `chatgpt` OpenAI says which models there are, to whoever is signed in. The order is
 OpenAI's, none is `usual`, there are no `rates`, and `as_of` is the day on which it was
-asked. It is asked once after a sign-in or a start of the engine, when somebody calls
-`models.list`. After that the answer comes from memory, and one that is over an hour old
-is renewed in the background. Where there is none, `models` is empty and `missing` has
-the code of why: `plan_limits_not_set` before the limits for plans are chosen, one of
-those with `chatgpt_`, or an error of the request such as `unreachable`. It is never an
-error of `models.list`.
+asked.
+
+**OpenAI is asked only with `ask: true`.** Send that when the user opens the list, or
+wants to look again, and never at a start, at a new connection or for a page that is only
+looked at: the request goes out with the user's sign-in, which can be renewed for it. With
+`ask` the first call after a sign-in or a start of the engine waits for OpenAI. After that
+the answer comes from memory, and a list that is over an hour old is renewed in the
+background. Without `ask` the answer is what is known by then, however old it is, and
+nothing leaves the Mac. For every other provider `ask` changes nothing.
+
+Where there is no list, `models` is empty and `missing` has the code of why:
+`chatgpt_not_asked` when nobody has asked OpenAI yet, `plan_limits_not_set` before the
+limits for plans are chosen, one of the others with `chatgpt_`, or an error of the request
+such as `unreachable`. It is never an error of `models.list`.
+
+The assistant can't set `ask`, and a tool outside of Goober gets no list for `chatgpt` at
+all, because the answer says whether somebody is signed in. Both are refused with
+`models_not_for_tools`.
 
 An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever

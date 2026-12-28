@@ -115,10 +115,15 @@ impl PlanRoute for ChatGptRoute {
         })
     }
 
-    fn models(&self, today: i64) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
+    fn models(&self, today: i64, may_ask: bool) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
         Box::pin(async move {
             let sign_in = self.tokens.sign_in().await;
             let sign_in = sign_in.map_err(|why| NoList(why.code()))?;
+            // Nothing leaves this Mac here, and no token is renewed.
+            if !may_ask {
+                let known = self.lists.known(sign_in);
+                return known.ok_or(NoList("chatgpt_not_asked"));
+            }
             let openai = self.openai().ok_or(NoList("provider_unavailable"))?;
             let ask = ask_for_models(openai, self.tokens.clone());
             let list = self.lists.get(sign_in, today, ask).await;

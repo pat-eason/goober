@@ -46,7 +46,7 @@ mod events;
 pub mod files;
 pub mod handoff;
 pub mod inbox;
-mod models;
+pub mod models;
 pub mod plan_documents;
 pub mod pr_status;
 pub mod project_workspace;

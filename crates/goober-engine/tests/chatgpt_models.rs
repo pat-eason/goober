@@ -11,23 +11,42 @@ use chat::Talk;
 use chatgpt::{CHATGPT, Stand, TOKEN, refuses};
 use common::wait_for;
 use serde_json::{Value, json};
+use workspace::App;
 
 impl Stand {
+    /// The user has opened the list.
     fn list(&mut self) -> Value {
-        self.app.call("models.list", json!({"provider": CHATGPT}))
+        let ask = json!({"provider": CHATGPT, "ask": true});
+        self.app.call("models.list", ask)
     }
 
     /// The ids in the list, or why there is none.
     fn ids(&mut self) -> Result<Vec<String>, String> {
-        let list = self.list();
-        if let Some(why) = list["missing"].as_str() {
-            assert_eq!(list["models"], json!([]));
-            return Err(why.to_owned());
-        }
-        let models = list["models"].as_array().expect("a list").iter();
-        let id = |model: &Value| model["id"].as_str().expect("an id").to_owned();
-        Ok(models.map(id).collect())
+        ids(&self.list())
     }
+
+    /// The same as far as it is known, which asks nobody.
+    fn known(&mut self) -> Result<Vec<String>, String> {
+        let list = self.app.call("models.list", json!({"provider": CHATGPT}));
+        let no = json!({"provider": CHATGPT, "ask": false});
+        assert_eq!(self.app.call("models.list", no), list);
+        ids(&list)
+    }
+
+    /// How many requests have gone out: for the list, and to renew the sign-in.
+    fn went_out(&self) -> (usize, usize) {
+        (self.openai.connections(), self.sign_in.renewals().len())
+    }
+}
+
+fn ids(list: &Value) -> Result<Vec<String>, String> {
+    if let Some(why) = list["missing"].as_str() {
+        assert_eq!(list["models"], json!([]));
+        return Err(why.to_owned());
+    }
+    let models = list["models"].as_array().expect("a list").iter();
+    let id = |model: &Value| model["id"].as_str().expect("an id").to_owned();
+    Ok(models.map(id).collect())
 }
 
 fn model(id: &str) -> Value {
@@ -85,6 +104,76 @@ fn chatgpt_models_list() {
     assert_eq!(stand.ids(), Ok(vec!["gpt-z".to_owned()]));
 }
 
+/// Nothing goes to OpenAI for an app that starts or shows a page, and no sign-in is
+/// renewed for that. Only somebody who wants to see the list makes Goober ask.
+#[test]
+fn chatgpt_models_ask_nobody_by_themselves() {
+    let mut stand = Stand::new();
+    // The first token is over right away, so every request would renew it first.
+    stand.sign_in.script(|it| it.expires_in = 0);
+    let known = |stand: &mut Stand, why: &str| assert_eq!(stand.known(), Err(why.to_owned()));
+    known(&mut stand, "plan_limits_not_set");
+    stand.app.plan_limits(json!("off"), json!("off"));
+    known(&mut stand, "chatgpt_signed_out");
+    stand.sign_in();
+    known(&mut stand, "chatgpt_not_asked");
+    stand.turn(false);
+    known(&mut stand, "chatgpt_off");
+    stand.turn(true);
+    stand
+        .openai
+        .models(200, json!({"models": [model("gpt-a")]}));
+    known(&mut stand, "chatgpt_not_asked");
+    assert_eq!(stand.went_out(), (0, 0));
+
+    stand.sign_in.script(|it| it.expires_in = 3_600);
+    let a = Ok(vec!["gpt-a".to_owned()]);
+    assert_eq!(stand.ids(), a);
+    assert_eq!(stand.went_out(), (1, 1));
+    // From here on it is known, and only for this sign-in.
+    assert_eq!(stand.known(), a);
+    stand.sign_out();
+    known(&mut stand, "chatgpt_signed_out");
+    stand.sign_in();
+    known(&mut stand, "chatgpt_not_asked");
+    assert_eq!(stand.went_out(), (1, 1));
+}
+
+/// Nobody who acts for the user can make Goober ask OpenAI, and a tool outside of it is
+/// not even told that somebody is signed in.
+#[test]
+fn no_tool_asks_for_chatgpt_models() {
+    let mut stand = Stand::signed_in();
+    let list = |provider: &str, ask: Option<bool>| match ask {
+        Some(ask) => json!({"provider": provider, "ask": ask}),
+        None => json!({ "provider": provider }),
+    };
+    for (who, provider, ask) in [
+        ("assistant", CHATGPT, Some(true)),
+        ("assistant", "openai", Some(true)),
+        ("mcp", CHATGPT, Some(true)),
+        ("mcp", CHATGPT, Some(false)),
+        ("mcp", CHATGPT, None),
+    ] {
+        let asks = json!({"who": who, "list": list(provider, ask)});
+        let refused = stand.app.code("test.models_for_tool", asks);
+        assert_eq!(refused, "models_not_for_tools", "{who} {provider} {ask:?}");
+    }
+    let asks = json!({"who": "assistant", "list": list(CHATGPT, None)});
+    let known = stand.app.call("test.models_for_tool", asks);
+    assert_eq!(ids(&known), Err("chatgpt_not_asked".to_owned()));
+    let asks = json!({"who": "mcp", "list": list("openai", None)});
+    let known = stand.app.call("test.models_for_tool", asks);
+    assert!(!ids(&known).expect("a list").is_empty());
+    assert_eq!(stand.went_out(), (0, 0));
+
+    // The method itself is only for the app's connection.
+    let described = goober_engine::describe_protocol();
+    let mut methods = described["methods"].as_array().expect("methods").iter();
+    let method = methods.find(|it| it["name"] == "models.list");
+    assert_eq!(method.expect("the method")["origin"], "app");
+}
+
 /// Whoever asks gets an answer, and OpenAI is only asked when there could be one.
 #[test]
 fn chatgpt_models_say_why_there_are_none() {
@@ -127,7 +216,7 @@ fn chatgpt_models_are_asked_for_once() {
         .openai
         .models(200, json!({"models": [model("gpt-a")]}));
     stand.openai.hold_models(true);
-    let of = || json!({"provider": CHATGPT});
+    let of = || json!({"provider": CHATGPT, "ask": true});
     let ids = [(); 3].map(|()| stand.app.send("models.list", of()));
     wait_for("the request", || {
         (stand.openai.asked_for_models().len() == 1).then_some(())

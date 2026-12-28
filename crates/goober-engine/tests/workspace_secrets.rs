@@ -437,6 +437,8 @@ fn workspace_nothing_logged() {
 
     ask("models.list", json!({"provider": word}));
     ask("models.list", json!({"provider": "openai", word: word}));
+    ask("models.list", json!({"provider": "chatgpt", "ask": word}));
+    ask("models.list", json!({"provider": "chatgpt", "ask": true}));
 
     ask("profile.purge_about", json!({}));
     ask("profile.purge_about", json!({ word: word }));
