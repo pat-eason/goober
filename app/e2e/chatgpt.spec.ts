@@ -140,6 +140,8 @@ test("chatgpt_models: the list comes with the sign-in and the limits, and can st
   const look = group.getByRole("button", { name: "Look again" });
   await look.click();
   await expect(look).toBeFocused();
+  // It takes nothing while it looks.
+  await expect(look).toBeEnabled();
   await plans.withoutList(undefined);
   await look.press("Enter");
   await expect(rows.first()).toBeChecked();

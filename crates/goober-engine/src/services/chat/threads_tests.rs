@@ -34,6 +34,7 @@ use super::turn::{Turn, note};
 use super::{Chat, ChatError, NewMessage, lock, store_message};
 use crate::database::Database;
 use crate::services::Context;
+use crate::services::chatgpt_tokens::ChatGptTokens;
 use crate::services::thread_merge::{Drafts, confirm, discard};
 use crate::services::threads::{BranchPoint, NewThread, find, fork_thread};
 use crate::services::workspace::Rows;
@@ -142,8 +143,9 @@ fn idle_chat() -> &'static Chat {
     let closed = Database::closed();
     let chat = Chat::new(
         closed.clone(),
-        Subscriptions::new(closed),
+        Subscriptions::new(closed.clone()),
         Arc::new(MemoryStore::new()),
+        ChatGptTokens::new(closed, Arc::new(MemoryStore::new())),
         // Nothing is ever written there.
         Path::new("/nonexistent"),
     );

@@ -81,6 +81,10 @@ function wordsFor(
         text: "The reply got longer than Goober keeps, so it was cut off here.",
         ways: ["go on"],
       };
+    case "chatgpt_failed":
+      return { text: explainCode(code), ways: ["again"] };
+    case "chatgpt_incomplete":
+      return { text: explainCode(code), ways: some ? ["go on"] : ["again"] };
     case "reading_off":
       return {
         text: `You turned off reading files while ${name} was at it, so the reply stopped here.`,

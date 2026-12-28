@@ -84,7 +84,7 @@ fn provider(id: ProviderId, stub: &Stub) -> Box<dyn ChatProvider> {
         ProviderId::OpenAi => Box::new(OpenAi::stub(stub.address)),
         ProviderId::Fireworks => Box::new(Fireworks::stub(stub.address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(stub.address)),
-        ProviderId::ClaudePlan => panic!("it is not asked over HTTP"),
+        ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
     }
 }
 
@@ -118,7 +118,7 @@ fn model_of(id: ProviderId) -> &'static str {
         ProviderId::Anthropic => "claude-opus-5-6",
         ProviderId::OpenAi => "gpt-5.4",
         ProviderId::Fireworks => "accounts/fireworks/models/glm-5p3",
-        ProviderId::LiteLlm | ProviderId::ClaudePlan => "a-model",
+        ProviderId::LiteLlm | ProviderId::ClaudePlan | ProviderId::ChatGpt => "a-model",
     }
 }
 

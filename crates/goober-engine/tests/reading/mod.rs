@@ -144,7 +144,7 @@ impl Desk {
 pub fn agent(app: &mut Follower, name: &str) -> String {
     let (handle, provider) = name.split_once('@').unwrap_or((name, "openai"));
     // A plan has no key and no price.
-    if provider != PLAN {
+    if ![PLAN, "chatgpt"].contains(&provider) {
         let key = json!({"provider": provider, "key": "fake-key"});
         app.run("secrets.set", key);
         app.cheap(provider, MODEL);

@@ -3,7 +3,7 @@
 // somebody opens it. The text of a file is nowhere here.
 
 import type { FileRead, Message } from "@goober/protocol";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { useAnswer } from "../nav/data/answer.ts";
 import {
   linesWords,
@@ -14,7 +14,7 @@ import {
 import { Problem } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { Icon } from "../shell/icons.tsx";
-import { Plain } from "./text/text.tsx";
+import { FileName, Files, Plain } from "./text/text.tsx";
 
 export function ReadLine({ message }: { message: Message }) {
   const [isOpen, setOpen] = useState(false);
@@ -84,15 +84,24 @@ function Names({
 }
 
 function Name({ read, isOneOfMany }: { read: FileRead; isOneOfMany: boolean }) {
+  const { path, is_folder } = read;
   const lines = linesWords(read.lines);
+  const find = useContext(Files);
+  const name = (
+    <code>
+      <Plain>{pathWords(read, isOneOfMany)}</Plain>
+    </code>
+  );
   return (
     <li>
-      {read.path === "" && !isOneOfMany ? (
+      {path === "" && !isOneOfMany ? (
         TOP_FOLDER
+      ) : is_folder || isOneOfMany || find === undefined ? (
+        name
       ) : (
-        <code>
-          <Plain>{pathWords(read, isOneOfMany)}</Plain>
-        </code>
+        <FileName path={path} line={read.lines[0]?.from} find={find}>
+          {name}
+        </FileName>
       )}
       {lines !== "" && <span className="soft"> {lines}</span>}
     </li>

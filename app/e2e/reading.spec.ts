@@ -8,6 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { listed, Plan } from "./plan.ts";
 import { goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
 import {
+  checkout,
   expect,
   test,
   toSize,
@@ -166,7 +167,7 @@ test("read_line_and_paths: what was read stands above the reply, and opens", asy
     { text: ["60 seconds."] },
   );
   const line = lines(page);
-  const button = line.getByRole("button");
+  const button = line.getByRole("button", { name: /^Read / });
   await expect(button).toHaveText("Read 4 files and 1 folder");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(line.locator("li")).toHaveCount(0);
@@ -490,4 +491,109 @@ test("reading_a11y_narrow: the question and the line fit a small window", async 
   await expect(lines(page).locator("li")).toBeVisible();
   expect(await fits()).toBe(true);
   expect(await violations(page)).toEqual([]);
+});
+
+test("a file is named without its folders, and only one of the project is like that", async ({
+  ws,
+}) => {
+  // Only a repository has a list of all its files.
+  const at = await checkout(ws, "shop");
+  await mkdir(join(at, "lib"));
+  await writeFile(join(at, "lib/deliver.md"), "# Deliver\n");
+  const { session } = await shop(ws);
+  const { page } = ws;
+  await writeFile(join(at, "src/deliver.md"), "# Deliver\n");
+  const reply = await say(ws, session, "Where are the waits?", {
+    text: [
+      "In `long.ts:700`. Read `lib/deliver.md` too. Nobody knows which `deliver.md` is meant, and `ong.ts` is none.",
+    ],
+    usage: NEEDS,
+  });
+  const files = reply.locator(".text").getByRole("button");
+  await expect(files).toHaveText(["long.ts:700", "lib/deliver.md"]);
+  await expect(files.first()).toHaveAttribute("title", "Open src/long.ts");
+  await files.first().click();
+  await expect(page.locator("[data-wanted]")).toContainText("line 700");
+});
+
+test("beside a file the line above a message stays one line", async ({
+  ws,
+}) => {
+  const { session } = await shop(ws);
+  const { page } = ws;
+  const reply = await say(ws, session, "Where are the waits?", {
+    text: ["In `src/long.ts`."],
+    usage: NEEDS,
+  });
+  await toSize(ws, 1024, 700);
+  await reply.getByRole("button", { name: "src/long.ts" }).click();
+  await expect(page.getByRole("tab", { name: "long.ts" })).toBeVisible();
+  const header = reply.locator("header");
+  const height = (what: string) =>
+    header.locator(what).evaluate((it) => it.getClientRects()[0]?.height ?? 0);
+  const word = await height(".message-time");
+  expect(await height(".message-kind")).toBeLessThan(word * 1.6);
+  expect(await height("h2")).toBeLessThan(word * 1.6);
+
+  // The buttons lie over the end of it. They are there for the mouse and for keys.
+  const bin = reply.getByRole("button", { name: "Delete this message" });
+  await page.mouse.move(1, 1);
+  await expect(bin).toBeHidden();
+  await header.hover();
+  await expect(bin).toBeVisible();
+  const within = await header.boundingBox();
+  const last = await bin.boundingBox();
+  if (!within || !last) throw new Error("nothing is drawn");
+  expect(last.x + last.width).toBeLessThanOrEqual(within.x + within.width + 1);
+});
+
+test("a file that an agent names opens beside the conversation, at its line", async ({
+  ws,
+}) => {
+  const { session } = await shop(ws);
+  const { page } = ws;
+  const reply = await say(
+    ws,
+    session,
+    "Where are the waits?",
+    { asks: [read("src/deliver.ts"), folder("src")], usage: NEEDS },
+    {
+      text: [
+        "In `src/deliver.ts`, and `src/long.ts:700` calls them. `src/new.ts` is missing. Not `../../secret.ts`, `/etc/hosts`, `src` or `waits.length`.",
+      ],
+      usage: NEEDS,
+    },
+  );
+  const files = reply.locator(".text").getByRole("button");
+  // Only what is there, and in the project.
+  await expect(files).toHaveText(["src/deliver.ts", "src/long.ts:700"]);
+  expect(await violations(page)).toEqual([]);
+
+  await files.last().click();
+  const tab = (name: string) => page.getByRole("tab", { name });
+  await expect(tab("long.ts")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-wanted]")).toContainText("line 700");
+  await expect(page.locator("[data-wanted]")).toBeInViewport();
+  // What was said about it is still there to be read.
+  await expect(files.first()).toBeInViewport();
+
+  // The next one takes its place, also by a key.
+  await files.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(tab("deliver.ts")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("long.ts")).toHaveCount(0);
+
+  // Of what it has read, a file opens and a folder is only named.
+  await reply.getByRole("button", { name: /^Read 1 file/ }).click();
+  const read1 = reply.locator(".read-line li");
+  await expect(read1.getByRole("button")).toHaveText(["src/deliver.ts"]);
+
+  // Somebody writes the missing one, and it can be opened the next time it is seen.
+  await writeFile(join(ws.folders, "shop/src/new.ts"), "export {};\n");
+  await expect(async () => {
+    await ws.open("home");
+    await show(ws, session);
+    const all = ["src/deliver.ts", "src/long.ts:700", "src/new.ts"];
+    await expect(files).toHaveText(all, { timeout: 1_000 });
+  }).toPass();
 });

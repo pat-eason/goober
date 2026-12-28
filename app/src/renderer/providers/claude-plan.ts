@@ -65,8 +65,6 @@ export function useClaudePlan(needed: boolean, since = 0): Look["found"] {
 
 /** The same without asking. */
 export const useClaudePlanFound = (): Look["found"] => useLook().found;
-/** With when that was. */
-export const useClaudePlanLook = (): Look => useLook();
 
 const isVisible = (): boolean => document.visibilityState === "visible";
 function watchVisible(changed: () => void): () => void {
@@ -78,7 +76,7 @@ function watchVisible(changed: () => void): () => void {
  * A line can come while the window is hidden, and nobody is asked before the user
  * sees it. Without a window, as in a test, nobody does.
  */
-export const useIsSeen = (): boolean =>
+const useIsSeen = (): boolean =>
   useSyncExternalStore(watchVisible, isVisible, () => false);
 
 /**

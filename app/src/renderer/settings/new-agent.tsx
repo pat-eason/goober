@@ -14,9 +14,11 @@ import {
   createAgent,
   setChannelAgents,
   useAll,
+  useOne,
 } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { BackLink, type Joins, useWayBack } from "../nav/way-back.tsx";
+import { GoesToPlan, hasBegun } from "../providers/goes-to-plan.tsx";
 import { ModelList } from "../providers/model-list.tsx";
 import {
   type Chosen,
@@ -65,11 +67,16 @@ export function NewAgent({
 }) {
   const way = useWayBack(from);
   const channels = useAll("channels");
+  const session = useOne(
+    "sessions",
+    way?.joins?.what === "session" ? way.joins.id : "",
+  );
   const [draft, change] = useKept<Draft>(
     FORM,
     agents.size === 0 ? FIRST : EMPTY,
   );
-  const offer = useOffer();
+  // The list is what this page is for, so it is open from the beginning.
+  const offer = useOffer(true);
   const usual = useUsual(offer);
   const { name, persona } = draft;
   const handle = draft.handle ?? suggestHandle(name, handlesOf(agents));
@@ -83,7 +90,7 @@ export function NewAgent({
       // A handle that follows the name comes with it.
       ...(!(noName && draft.handle === undefined) &&
         problemOf("handle", sayHandle(agents, handle))),
-      ...problemOf("model", wrongModel(model)),
+      ...problemOf("model", wrongModel(model, offer)),
     };
   };
   const create = () =>
@@ -170,6 +177,7 @@ export function NewAgent({
                 provider: model && providerName(model.provider),
               })}
             </p>
+            {hasBegun(session) && <GoesToPlan provider={model?.provider} />}
           </>
         )}
       />

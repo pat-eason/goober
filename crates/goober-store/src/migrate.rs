@@ -180,9 +180,9 @@ mod tests {
                 // default: every project is asked to suggest tasks, and to bring
                 // up what the user has to decide, none asks GitHub anything, and
                 // nobody was told that agents can read files. No agent works on
-                // plan documents.
+                // plan documents. Nobody has changed a comment.
                 let added = match table.as_str() {
-                    "agent" => "|Integer(0)".to_owned(),
+                    "agent" | "review_comment" | "review_send" => "|Integer(0)".to_owned(),
                     "project" => {
                         format!("|Integer(1)|Integer(1)|Integer(0)|Text({:?})", b"not_told")
                     }

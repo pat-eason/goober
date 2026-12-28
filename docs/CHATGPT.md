@@ -2,15 +2,16 @@
 
 Chat agents can use the user's ChatGPT plan through "Sign in with ChatGPT", the
 route that OpenAI describes for open-source apps that run on the user's own
-computer. This file says what OpenAI's pages said when the sign-in was built,
-what Goober does with it, and where a page said nothing and Goober took the
-safer choice. [SECURITY.md](SECURITY.md#signing-in-with-chatgpt) has the rules
-that keep it safe.
+computer. This file says what OpenAI's pages said when this was built, what
+Goober does with it, and where a page said nothing and Goober took the safer
+choice. [SECURITY.md](SECURITY.md#signing-in-with-chatgpt) has the rules that
+keep it safe.
 
-The requests to OpenAI are in `crates/goober-chatgpt-auth`. The engine's
+The requests of the sign-in are in `crates/goober-chatgpt-auth`. The engine's
 `services/chatgpt_auth.rs` has the sign-in, and `services/chatgpt_tokens.rs` keeps
-the account, renews its tokens and signs out. The provider that uses the token
-and the screens come later.
+the account, renews its tokens and signs out. The requests for a reply and for the
+list of models are in `crates/goober-chat/src/provider/chatgpt.rs`, and
+`services/providers_chatgpt.rs` gives them the sign-in.
 
 ## What the pages said, read on 2026-12-20
 
@@ -210,6 +211,94 @@ Not confirmed, because no page and no public code of OpenAI's says it:
 - Whether Goober is listed twice in ChatGPT's settings after signing out and in
   again, because the client is registered again.
 
+## Replies and models, read on 2026-12-27
+
+**Models and inference**, the page `models-and-inference` beside those above
+
+- The models: `GET https://api.openai.com/v1/models` with the access token as
+  bearer. The answer has a list `models`. The page's example takes those with
+  `visibility == "list"`, and of each `slug` and `display_name`. It shows no answer.
+- No model is named as the default or the best one to begin with.
+- A reply: `POST https://api.openai.com/v1/responses`, "Set store to false and stream
+  to true on each HTTP inference request in this flow." The example sends `model`,
+  `input`, `store` and `stream`, and one item in `input` is
+  `{"role": "user", "content": "text"}`.
+- The events: `response.output_text.delta` with the text in `delta`,
+  `response.completed`, `response.incomplete`, `response.failed` with a code in
+  `response.error.code`, and `error` with a `message`. "Treat inference as
+  successful only after receiving `response.completed`."
+- Nothing left: `subscription_sharing_usage_limit_exceeded` or
+  `subscription_sharing_usage_unavailable`, as a refusal or in `response.failed`, also
+  after text has begun. "Do not assume the entire plan is empty or infer a reset time
+  from this code alone."
+- No field and no header says who paid for a reply or how much is left.
+
+**Preview limitations**, the same page as above
+
+- What the app itself wants to say goes into `instructions` or into a message of the
+  `developer`. One with `role: "system"` is refused.
+- `max_output_tokens`, `temperature`, `top_p`, `prompt_cache_retention` and the
+  others in the list above have to be left out.
+
+**API reference** of the Responses API, which is not about this route
+
+- `content` is a text or a list, `role` one of `user`, `assistant`, `system` and
+  `developer`, and `type` can be left out.
+- `incomplete_details.reason` can be `max_output_tokens`, `max_messages`,
+  `content_filter`, `steered` or `reasoning_deadline_exceeded`.
+
+What Goober does with this:
+
+| Moment | Goober |
+|---|---|
+| What is sent | `model`, `store: false`, `stream: true`, `instructions` and `input`, and nothing else. No tools, and no longest reply, so Goober ends a reply itself that gets too long |
+| Before anything is sent | The user has chosen both limits for plans, the plan is switched on, somebody is signed in, and the request is in the books. The list of models costs nothing and is in no book, and still isn't asked for before the limits are chosen, and only when the user wants to see it |
+| Who paid | It is told as "plan or credits" (`plan_or_credits`), because it was one of them and OpenAI doesn't say which. It counts for the limits, and has no amount. Only a request that OpenAI turned away because nothing is left, before there was any sign of the model, is told as the plan's |
+| Nothing left | `plan_used_up`. Nothing is sent again by itself, no time is told, and nothing is remembered: the user's next try is a request. What was written until then stays |
+| A 401 | One more try with a renewed token, and never a third |
+| Every other refusal, no connection, a time-out | One request, and no second one by itself |
+| The end of the connection before `response.completed` | The reply is interrupted. What is there stays |
+| The user signs out, or somebody else signs in | A reply that is being written ends at once, and nothing that was meant for the first sign-in goes out with the next |
+| The user switches the plan off | A reply that is being written goes on to its end, and nothing new begins |
+| Another way to pay | Never. Agents on the plan wait for the user, also when there is a key for OpenAI |
+| The list of models | In OpenAI's order, only those with `visibility: "list"`. One without a `slug`, or with a `slug` that is no good as an id, is left out. One without a good `display_name` is shown by its id. None is the usual one. Goober asks for it only when the user opens the list in the app. Then it is kept in memory for the sign-in that it came with, given at once, and renewed in the background when the user opens it and it is over an hour old |
+
+**Goober can't ask before credits are used.** With the Claude plan it can, because the
+program says when they begin to pay. OpenAI says it nowhere, neither before a request
+nor in its answer. So the user reads before the sign-in that credits can be used if the
+account has some, and what holds the agents afterwards are the two limits in requests.
+No page names a way to say "only from the plan" in a request.
+
+What OpenAI answers, and what Goober calls it. Every one of these is told to the user
+with a way to go on, which can be a model with an API key:
+
+| OpenAI's code | Goober's | Agents wait |
+|---|---|---|
+| `subscription_sharing_usage_limit_exceeded` | `plan_used_up` | yes |
+| `subscription_sharing_usage_unavailable`, `subscription_sharing_user_unavailable` | `chatgpt_usage_unknown` | yes |
+| `subscription_sharing_user_not_eligible` | `chatgpt_not_eligible` | yes |
+| `subscription_sharing_route_not_supported`, all that begin with `chatpass_v2_` | `chatgpt_not_allowed` | yes |
+| `subscription_sharing_unsupported_capability` | `chatgpt_unsupported` | yes |
+| A 401 to the renewed token too | `chatgpt_sign_in_again` | yes |
+| Any other refusal that Goober doesn't know | `chatgpt_unavailable` | yes |
+| `response.failed` or `error` with any other code | `chatgpt_failed` | no |
+| `response.incomplete`, whatever the reason | `chatgpt_incomplete` | no |
+
+`model_not_found`, a 408, a 429 and a 5xx without one of these codes are called what
+they are called with the other providers. A code that Goober doesn't know is in its log
+when it is 1 to 64 of `a-z 0-9 _ . -`, and otherwise "unknown". What OpenAI wrote
+beside it is in no log and no message.
+
+Not confirmed, because no page says it. Goober takes each of them if it is there, and
+nothing breaks if it isn't:
+
+- That an earlier answer can go along as an item with `role: "assistant"`. Only the
+  API reference has that.
+- The names of the numbers of tokens, `usage.input_tokens` and `usage.output_tokens`.
+- How long a conversation a model takes, and how much of it is cached.
+- That a request that is turned away with "nothing left" takes nothing from credits.
+- Other values of `visibility` than `list`. Those models are left out.
+
 ## What the user reads
 
 The screens show these sentences as they are. They are in
@@ -282,7 +371,12 @@ An agent that uses the plan can't go on, beside the four reasons above:
   notice before the sign-in, about training and credits.
 - What OpenAI keeps of what agents read: for individual plans OpenAI may train
   on it unless the user opted out; what `store: false` changes is not stated.
-- Whether credits are used once the plan's limit is reached.
+- Whether credits are used once the plan's limit is reached, and whether there is a
+  way to know that they were.
 - How long the preview lasts.
-- Signing in, renewing and signing out were tested against a stub on this Mac
-  only. Nobody has done it with a real account yet.
+- Who may use this route: one page says open-source and locally hosted apps, another
+  one that the sign-in is offered to a select group of commercial partners.
+- Everything here was tested against stand-ins on this Mac only: signing in,
+  renewing, signing out, replies and the list of models. Nobody has done it with a
+  real account yet. `chatgpt_live` in `crates/goober-chat` is a test for that which
+  only runs when somebody asks for it, with a token of their own.

@@ -130,13 +130,17 @@ export function priceOf({
   asks_at_micro_usd: asksAt,
 }: ReplyPrice): string {
   if (on_plan) return "Your plan pays for the reply.";
-  const costs =
-    most === null
-      ? "Nobody has told Goober what this model costs."
-      : `The reply costs ${roundDollars(most)} at most.`;
-  return asksAt === null
-    ? costs
-    : `${costs} Goober asks you again at ${showDollars(asksAt)}.`;
+  if (most === null) {
+    const unknown = "Nobody has told Goober what this model costs.";
+    return asksAt === null
+      ? unknown
+      : `${unknown} It asks you again at ${showDollars(asksAt)}.`;
+  }
+  // What a long reply could cost in the end is many times that, and nobody pays it
+  // without being asked.
+  return asksAt !== null && asksAt < most
+    ? `The reply costs ${showDollars(asksAt)} at most, unless you allow more.`
+    : `The reply costs ${roundDollars(most)} at most.`;
 }
 
 export const NOW = {

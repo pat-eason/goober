@@ -19,8 +19,8 @@ const AT_ONCE = 1_000;
 /**
  * The engine lists models for each company and plan that it can ask. Before the
  * sign-in with ChatGPT that list is empty, and only a refusal says that there is
- * no such plan. An engine that takes its time gets the list from OpenAI, and no
- * screen waits for that.
+ * no such plan. Nobody asks OpenAI for this: the engine answers from what it knows.
+ * No screen waits for one that takes its time.
  */
 async function askForModels(): Promise<void> {
   if (isAsked) return;

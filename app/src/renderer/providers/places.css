@@ -81,11 +81,13 @@
 }
 
 /* Each line is full before the next begins, also when a link comes after it. */
-.chatgpt-notice p {
+.chatgpt-notice p,
+.goes-to-plan {
   text-wrap: wrap;
 }
 
-.chatgpt-notice a {
+.chatgpt-notice a,
+.goes-to-plan a {
   white-space: nowrap;
 }
 

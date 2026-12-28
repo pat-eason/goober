@@ -1,6 +1,7 @@
 //! Reading a conversation back.
 
 use goober_chat::call::ContextUse;
+use goober_chat::provider::ProviderId;
 use goober_protocol::chat::{
     Burst, ChatLimits, ContextSize, Cost, ListMessages, Message, MessagePage, PlanQuestion,
     Question, ReplyEnd, UsageSession, UsageToday,
@@ -14,7 +15,7 @@ use goober_store::{Id, Row, StoreError};
 
 use super::reading::kept::{AFTER_READING, READING, reading};
 use super::reading::{Written, was_read};
-use super::till::{Counted, Today};
+use super::till::{Counted, PLAN_OR_CREDITS, Today, paid_by};
 use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -32,7 +33,7 @@ fn message_sql(rest: &str) -> String {
         "SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
            m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
            m.context_tokens, m.context_window,
-           (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis))
+           (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis, u.provider))
             FROM usage_event AS u WHERE u.message_id = m.id),
            m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}, {WRITTEN}
          FROM message AS m
@@ -138,16 +139,35 @@ fn documents(found: &str) -> Vec<ReplyDocument> {
 /// What all requests for one message have cost together. It is known only as well
 /// as the least known one of them: with one that nobody knows the price of there is
 /// no amount, because the sum of the others would look like all of it.
+///
+/// The same for who paid: it was the plan only if that is so for each of them. The
+/// user can change an agent while its reply waits for an answer, so a plan and a key
+/// can both have paid for a part. Then nobody can say in a word what it has cost.
 fn cost(costs: &str) -> Option<Cost> {
-    let costs: Vec<(Option<u64>, String)> = serde_json::from_str(costs).unwrap_or_default();
-    let has = |basis: &str| costs.iter().any(|it| it.1 == basis);
-    let first = &costs.first()?.1;
-    let basis = ["unknown", "estimated"].into_iter().find(|it| has(it));
-    let sum = |sum: u64, cost: &(Option<u64>, String)| Some(sum.saturating_add(cost.0?));
-    let whole = costs.iter().try_fold(0, sum);
+    type Round = (Option<u64>, String, Option<String>);
+    // What a reply is when it has no other rounds than these. The first that fits.
+    const KNOWN: [(&str, &[&str]); 4] = [
+        ("plan", &["plan"]),
+        (PLAN_OR_CREDITS, &["plan", PLAN_OR_CREDITS]),
+        ("measured", &["measured"]),
+        ("estimated", &["measured", "estimated"]),
+    ];
+    let rounds: Vec<Round> = serde_json::from_str(costs).unwrap_or_default();
+    if rounds.is_empty() {
+        return None;
+    }
+    let mut whole = Some(0_u64);
+    let mut paid = Vec::new();
+    for (amount, basis, provider) in rounds {
+        whole = whole.and_then(|sum| Some(sum.saturating_add(amount?)));
+        let provider = provider.and_then(|name| ProviderId::from_name(&name));
+        paid.push(paid_by(provider, basis));
+    }
+    let fits = |of: &[&str]| paid.iter().all(|it| of.contains(&it.as_str()));
+    let known = KNOWN.into_iter().find(|(_, of)| fits(of));
     Some(Cost {
-        micro_usd: whole.filter(|_| !has("unknown")),
-        basis: basis.unwrap_or(first).to_owned(),
+        micro_usd: known.and(whole),
+        basis: known.map_or("unknown", |(basis, _)| basis).to_owned(),
     })
 }
 
@@ -223,7 +243,7 @@ const BURST: &str = "
       b.question_code, b.question_reason, b.question_agent_id, b.question_reserve,
       b.question_spent, b.question_limit, b.question_answer, b.question_message_id,
       b.question_files,
-      (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis))
+      (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis, u.provider))
        FROM usage_event AS u WHERE u.message_id = b.question_message_id),
       b.question_requests, b.question_requests_limit, b.question_requests_more,
       b.question_resets_at
@@ -501,25 +521,51 @@ fn page(
 mod tests {
     use super::cost;
 
-    /// Rounds of one reply, each with its amount and how well that is known.
+    /// Rounds of one reply, each with its amount, how well that is known, and who was
+    /// asked.
     #[test]
     fn a_reply_is_known_as_well_as_its_least_known_round() {
         let told = |rounds: &str| cost(rounds).map(|it| (it.micro_usd, it.basis));
         let is = |amount: Option<u64>, basis: &str| Some((amount, basis.to_owned()));
         assert_eq!(told("[]"), None);
-        let measured = r#"[[7,"measured"],[5,"measured"]]"#;
+        let measured = r#"[[7,"measured","openai"],[5,"measured","openai"]]"#;
         assert_eq!(told(measured), is(Some(12), "measured"));
-        let guessed = r#"[[7,"measured"],[5,"estimated"],[1,"measured"]]"#;
+        let guessed =
+            r#"[[7,"measured","openai"],[5,"estimated","openai"],[1,"measured","openai"]]"#;
         assert_eq!(told(guessed), is(Some(13), "estimated"));
-        let plan = r#"[[null,"plan"],[null,"plan"]]"#;
-        assert_eq!(told(plan), is(None, "plan"));
+        for plan in [
+            r#"[[null,"plan","claude_plan"],[null,"plan","claude_plan"]]"#,
+            r#"[[null,"plan","chatgpt"]]"#,
+        ] {
+            assert_eq!(told(plan), is(None, "plan"), "{plan}");
+        }
+        for either in [
+            r#"[[null,"unknown","chatgpt"]]"#,
+            r#"[[null,"unknown","chatgpt"],[null,"unknown","chatgpt"]]"#,
+            // One round that is certain says nothing about the others.
+            r#"[[null,"unknown","chatgpt"],[null,"plan","chatgpt"]]"#,
+            r#"[[null,"plan","chatgpt"],[null,"unknown","chatgpt"]]"#,
+            r#"[[null,"plan","claude_plan"],[null,"unknown","chatgpt"]]"#,
+        ] {
+            assert_eq!(told(either), is(None, "plan_or_credits"), "{either}");
+        }
         for unknown in [
-            r#"[[null,"unknown"]]"#,
-            r#"[[null,"unknown"],[5,"measured"]]"#,
-            r#"[[7,"measured"],[null,"unknown"],[5,"estimated"]]"#,
-            r#"[[null,"plan"],[null,"unknown"],[null,"plan"]]"#,
+            r#"[[null,"unknown","openai"]]"#,
+            r#"[[null,"unknown","openai"],[5,"measured","openai"]]"#,
+            r#"[[7,"measured","openai"],[null,"unknown","openai"],[5,"estimated","openai"]]"#,
+            r#"[[null,"plan","claude_plan"],[null,"unknown","claude_plan"]]"#,
+            r#"[[null,"unknown","claude_plan"],[null,"unknown","chatgpt"]]"#,
             // Whatever is written beside it.
-            r#"[[7,"measured"],[5,"unknown"]]"#,
+            r#"[[7,"measured","openai"],[5,"unknown","openai"]]"#,
+            // Dollars for a part of it, and a plan for the rest, in any order.
+            r#"[[null,"plan","claude_plan"],[5,"measured","anthropic"]]"#,
+            r#"[[5,"measured","anthropic"],[null,"plan","claude_plan"]]"#,
+            r#"[[null,"unknown","chatgpt"],[5,"measured","openai"]]"#,
+            r#"[[5,"estimated","openai"],[null,"unknown","chatgpt"]]"#,
+            // Nobody here knows what these are.
+            r#"[[5,"new","openai"]]"#,
+            r#"[[null,"unknown","new"]]"#,
+            r#"[[null,"unknown",null]]"#,
         ] {
             assert_eq!(told(unknown), is(None, "unknown"), "{unknown}");
         }

@@ -210,29 +210,32 @@ function AgentPage({
           }
         />
       </div>
-      <AgentModel agent={agent} changing={changing} from={from} />
-      {isPlan(agent.provider) ? (
-        <PlanPays
-          name={plainName(name)}
-          plan={agent.provider}
-          back={[AGENTS, id, ...from]}
-        />
-      ) : agent.provider === LITELLM ? (
-        <HowItPays name={plainName(name)} model={agent.model} />
-      ) : (
-        <>
-          <KeyCard place={[AGENTS, id, ...from]} provider={agent.provider} />
-          <PriceCard
-            key={`${agent.provider}/${agent.model}`}
-            provider={agent.provider}
-            model={agent.model}
+      {/* One subject: the model, where it comes from, and what it costs. */}
+      <div className="joined">
+        <AgentModel agent={agent} changing={changing} from={from} />
+        {isPlan(agent.provider) ? (
+          <PlanPays
+            name={plainName(name)}
+            plan={agent.provider}
+            back={[AGENTS, id, ...from]}
           />
-        </>
-      )}
-      {/* On a plan the card about that says it. */}
-      {!isPlan(agent.provider) && (
-        <CantReadCard id={id} name={plainName(name)} />
-      )}
+        ) : agent.provider === LITELLM ? (
+          <HowItPays name={plainName(name)} model={agent.model} />
+        ) : (
+          <>
+            <KeyCard place={[AGENTS, id, ...from]} provider={agent.provider} />
+            <PriceCard
+              key={`${agent.provider}/${agent.model}`}
+              provider={agent.provider}
+              model={agent.model}
+            />
+          </>
+        )}
+        {/* On a plan the card about that says it. */}
+        {!isPlan(agent.provider) && (
+          <CantReadCard id={id} name={plainName(name)} />
+        )}
+      </div>
       <div className="stack">
         <SavedText
           label="Personality"

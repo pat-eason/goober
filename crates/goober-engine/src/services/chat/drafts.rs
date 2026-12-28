@@ -10,10 +10,11 @@ use std::hash::Hash;
 use goober_chat::call::{ContextUse, Refusal, quote};
 use goober_chat::context::{Block, Part, Render, Role};
 use goober_chat::money::MicroUsd;
-use goober_chat::provider::{ModelList, StopReason};
+use goober_chat::provider::{ModelList, ProviderId, StopReason};
 use goober_chat::spend::Pays;
 use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
 use goober_protocol::litellm::LiteLlmModels;
+use goober_protocol::models::ModelList as PlanModelList;
 use goober_store::Id;
 
 use super::history::{self, Place, View};
@@ -21,6 +22,7 @@ use super::messages::newest;
 use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
+use crate::connection::AppOrigin;
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants, words};
 
@@ -344,6 +346,26 @@ impl Chat {
             models,
             left_out: u64::try_from(left_out).unwrap_or(u64::MAX),
             problem: trouble,
+        })
+    }
+
+    /// Which models the user has on a plan, as far as that is known. With `by`, a request
+    /// of the app's, the company can be asked. That there is no list is no error: an
+    /// agent can have any model whose id the user knows.
+    pub(in crate::services) async fn plan_models(
+        &self,
+        id: ProviderId,
+        by: Option<AppOrigin>,
+    ) -> Result<PlanModelList, ChatError> {
+        Ok(match self.inner.till.plan_models(id, by).await? {
+            Ok(models) => PlanModelList {
+                models,
+                missing: None,
+            },
+            Err(why) => PlanModelList {
+                models: Vec::new(),
+                missing: Some(why),
+            },
         })
     }
 

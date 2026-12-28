@@ -1,0 +1,49 @@
+# What you have written about the lines of a change. See schema.md.
+
+[[entry]]
+method = "review.list"
+class = 1
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists your comments on the files of a workspace, and which of them you have sent."
+withheld = "Each comment has lines of a file with it, which can hold keys. An outside tool gets what you send it."
+note = "Leave out the lines that a comment quotes. They wait for the answer about files.read."
+
+[[entry]]
+method = "review.add"
+class = 2
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Adds a comment of yours to some lines of a file."
+does_not = "Changes nothing in the file and sends the comment to nobody."
+withheld = "A comment is what you say about a change, and a coding tool takes it for that. So only you write them."
+
+[[entry]]
+method = "review.update"
+class = 2
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Changes what a comment of yours says that you have not sent."
+does_not = "Changes nothing in the file and sends the comment to nobody."
+withheld = "A comment is what you say about a change, and a coding tool takes it for that. So only you write them."
+
+[[entry]]
+method = "review.mark_done"
+class = 2
+group = "review"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+does = "Marks a comment of yours as done, or takes that back."
+does_not = "Checks nothing. Goober does not know what was changed for it."
+withheld = "It means that you have looked and are content, and only you can say that."
+
+[[entry]]
+method = "review.delete"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Deletes a comment of yours for good, with the lines that it quotes."
+screen = "projects/project"
+field = "comments"
+reason = "irreversible_bulk"
+withheld = "An outside tool does not get to know which comments there are."

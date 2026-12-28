@@ -59,7 +59,7 @@ function Panel({ id, place, project, turned }: PanelProps) {
   if (!file || !view || !compare || project === undefined) return null;
   return (
     <FileTab
-      {...{ file, project, view, compare, turned }}
+      {...{ file, project, view, compare, turned, session }}
       goOn={session === undefined ? undefined : goOn}
     />
   );

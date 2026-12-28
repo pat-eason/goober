@@ -106,7 +106,7 @@ export type CreateAgent = {
   handle: string;
   name: string;
   /**
-   * `anthropic`, `openai`, `fireworks`, `litellm` or `claude_plan`.
+   * `anthropic`, `openai`, `fireworks`, `litellm`, `claude_plan` or `chatgpt`.
    */
   provider: string;
   /**

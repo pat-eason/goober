@@ -3,6 +3,7 @@
 
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import type {
 import type { Page } from "@playwright/test";
 import { filesWith } from "./find.ts";
 import {
+  checkout,
   expect,
   expectReachable,
   test,
@@ -190,6 +192,92 @@ test("mentions: the list, the handle, and the engine asks who was named", async 
   expect(stored.map(({ agent_id }) => agent_id)).toEqual([null, finch]);
   await expect(messages(page).first().locator(".mention")).toHaveText("@finch");
   expect(margo).not.toBe(finch);
+});
+
+test("mentions: who isn't in the session is in the list, and is offered a place", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  for (const name of ["Sol", "Soren"])
+    await ws.call("agent.create", {
+      handle: name.toLowerCase(),
+      name,
+      provider: "fireworks",
+      model: "fake",
+    });
+  const page = await open(ws, session);
+  const options = page.getByRole("option");
+  const others = page.getByRole("group", { name: "Not in this session" });
+  await field(page).pressSequentially("@");
+  await expect(options).toHaveCount(4);
+  await expect(others.getByRole("option")).toHaveCount(2);
+  expect(await violations(page)).toEqual([]);
+  // The keys go from the ones to the others.
+  await page.keyboard.press("ArrowUp");
+  await expect(options.last()).toHaveAttribute("aria-selected", "true");
+  // With more written, whoever fits best is chosen again.
+  await field(page).pressSequentially("so");
+  await expect(options).toHaveCount(2);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("@soren ");
+  await expect(options).toHaveCount(0);
+  await page.getByRole("button", { name: /^Add .?Soren/ }).click();
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("@soren ");
+  await field(page).pressSequentially("@");
+  await expect(others.getByRole("option")).toHaveCount(1);
+});
+
+test("mentions: a file of the project is named by a part of its name", async ({
+  ws,
+}) => {
+  const { margo } = await ws.talk();
+  const folder = await checkout(ws, "store");
+  await mkdir(join(folder, "src/pay"), { recursive: true });
+  for (const name of ["retry.ts", "retry-later.ts", "margo.ts"])
+    await writeFile(join(folder, "src/pay", name), "export {};\n");
+  const { id: channel_id } = await ws.call("channel.create", {
+    name: "Store",
+    agents: [margo],
+  });
+  const { id: project_id } = await ws.call("project.create", {
+    agent_reading: false,
+    channel_id,
+    name: "Store",
+    workspace: { kind: "folder", path: folder },
+  });
+  const { id } = await ws.call("session.create", { project_id, title: "Pay" });
+  const page = await open(ws, id);
+  const options = page.getByRole("option");
+  const files = page.getByRole("group", { name: "Files" });
+  // There is no file before somebody has begun to name one.
+  await field(page).pressSequentially("Look at @");
+  await expect(options).toHaveText([/^MMargo/, /^FFinch/]);
+  await expect(page.locator(".mentions")).toContainText("To name a file");
+  await field(page).pressSequentially("retry");
+  await expect(files.getByRole("option")).toHaveCount(2);
+  expect(await violations(page)).toEqual([]);
+  await options.filter({ hasText: "retry.ts" }).click();
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("Look at `src/pay/retry.ts` ");
+  // Also by the folders, and with the keys.
+  await field(page).pressSequentially("and @src/pay/retry-l");
+  await expect(options).toHaveText(["retry-later.tssrc/pay"]);
+  await page.keyboard.press("Enter");
+  const both = "Look at `src/pay/retry.ts` and `src/pay/retry-later.ts` ";
+  await expect(field(page)).toHaveValue(both);
+  await expect(options).toHaveCount(0);
+
+  // Once somebody is written out, Enter sends, whatever the files are called.
+  await field(page).fill("Hello @margo");
+  await expect(options).toHaveCount(0);
+  await ws.script([{ text: ["Hello."] }]);
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("");
+  await expect(messages(page).first()).toContainText("Hello @margo");
+  await ws.quiet(id);
 });
 
 test("mentions: what is said beforehand is what the engine does", async ({

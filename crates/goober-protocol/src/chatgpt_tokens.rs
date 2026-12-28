@@ -40,6 +40,88 @@ impl ChatGptWords {
     pub const TROUBLE: &'static str = "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.";
 }
 
+/// Why an agent on a ChatGPT plan can't answer, or why its reply isn't whole. Each is
+/// the `code` at the end of a reply, and each but the last two of a question as well.
+/// The other codes that a reply can end with are the same for every provider. Those
+/// that such an agent can also be held back with are `plan_used_up` and what `chat.rs`
+/// has about limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chatgpt_tokens.ts"))]
+pub enum ChatGptTrouble {
+    /// The user has switched agents on this plan off.
+    ChatgptOff,
+    ChatgptSignedOut,
+    /// Somebody was signed in, and that is over. See [`SignInOver`].
+    ChatgptSignInAgain,
+    /// The sign-in could not be renewed, because OpenAI could not be reached. When the
+    /// request itself could not be sent, a reply ends with `unreachable`.
+    ChatgptUnreachable,
+    /// The Keychain did not give or take the sign-in.
+    ChatgptKeychain,
+    /// Goober could not read whether agents may use the plan.
+    ChatgptSettingUnread,
+
+    /// From here on it is OpenAI that says no. It can't say just now whether there is
+    /// usage left.
+    ChatgptUsageUnknown,
+    /// Not with this account.
+    ChatgptNotEligible,
+    /// Not in this app, or not with what the user has allowed at the sign-in.
+    ChatgptNotAllowed,
+    /// Not with this model, or not with something else in the request.
+    ChatgptUnsupported,
+    /// For a reason that Goober doesn't know.
+    ChatgptUnavailable,
+
+    /// It broke off with an error of its own.
+    ChatgptFailed,
+    /// It stopped before the reply was whole.
+    ChatgptIncomplete,
+}
+
+impl ChatGptTrouble {
+    pub const ALL: [Self; 13] = [
+        Self::ChatgptOff,
+        Self::ChatgptSignedOut,
+        Self::ChatgptSignInAgain,
+        Self::ChatgptUnreachable,
+        Self::ChatgptKeychain,
+        Self::ChatgptSettingUnread,
+        Self::ChatgptUsageUnknown,
+        Self::ChatgptNotEligible,
+        Self::ChatgptNotAllowed,
+        Self::ChatgptUnsupported,
+        Self::ChatgptUnavailable,
+        Self::ChatgptFailed,
+        Self::ChatgptIncomplete,
+    ];
+
+    /// The code, as it is stored.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ChatgptOff => "chatgpt_off",
+            Self::ChatgptSignedOut => "chatgpt_signed_out",
+            Self::ChatgptSignInAgain => "chatgpt_sign_in_again",
+            Self::ChatgptUnreachable => "chatgpt_unreachable",
+            Self::ChatgptKeychain => "chatgpt_keychain",
+            Self::ChatgptSettingUnread => "chatgpt_setting_unread",
+            Self::ChatgptUsageUnknown => "chatgpt_usage_unknown",
+            Self::ChatgptNotEligible => "chatgpt_not_eligible",
+            Self::ChatgptNotAllowed => "chatgpt_not_allowed",
+            Self::ChatgptUnsupported => "chatgpt_unsupported",
+            Self::ChatgptUnavailable => "chatgpt_unavailable",
+            Self::ChatgptFailed => "chatgpt_failed",
+            Self::ChatgptIncomplete => "chatgpt_incomplete",
+        }
+    }
+
+    /// The one with this code. None for a code that every provider can have.
+    pub fn of(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.as_str() == code)
+    }
+}
+
 /// Why somebody who was signed in has to sign in again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

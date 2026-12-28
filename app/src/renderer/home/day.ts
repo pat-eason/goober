@@ -73,7 +73,7 @@ const GREETINGS: Record<Time, readonly [Greeting, Greeting, Greeting]> = {
   ],
   night: [
     ["Still up", "? What are we working out?"],
-    ["Hi", ". It is quiet now. What are you thinking about?"],
+    ["Hi", ". What are you thinking about?"],
     ["Late one", "? Let's get it out of your head."],
   ],
 };

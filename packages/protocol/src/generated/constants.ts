@@ -175,6 +175,13 @@ export const PLAN_DOCUMENT_LIMITS = {
   editsBytes: 24576,
 } as const;
 
+/** The same for the comments on a file. `lines` is how many one of them is about, `comments` how many of a folder are not done. */
+export const REVIEW_LIMITS = {
+  body: 10000,
+  lines: 200,
+  comments: 500,
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 

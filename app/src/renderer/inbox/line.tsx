@@ -18,7 +18,9 @@ export const What = ({
   isQuestion?: boolean;
 }) => (
   <span className="waiting-what">
-    <span className={isQuestion ? "unseen" : "waiting-title"}>{title}</span>
+    <span className={isQuestion ? "unseen" : "waiting-title"}>
+      {about === "" ? title : `${title}:`}
+    </span>
     {about !== "" && (
       <span className="soft">
         {" "}

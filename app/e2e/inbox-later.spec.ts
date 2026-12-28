@@ -269,7 +269,7 @@ test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   await expect(news(page)).toHaveCount(0);
   const id = await mergeThread(ws, session, "Refunds");
   await expect(news(page).getByRole("listitem")).toHaveText([
-    /^A thread was merged Refunds/,
+    /^A thread was merged: Refunds/,
   ]);
   await expect(countOn(page)).toHaveCount(0);
   await expect(listOn(page)).toHaveCount(0);

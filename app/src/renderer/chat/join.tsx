@@ -12,6 +12,7 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { theirSettings } from "../providers/place-words.ts";
 import { toast } from "../settings/parts/messages.ts";
 import {
@@ -42,9 +43,12 @@ export async function join(
 
 export function JoinForm({
   session,
+  hasBegun,
   close,
 }: {
   session: Session;
+  /** Something was said here, and whoever joins reads it. */
+  hasBegun: boolean;
   close: () => void;
 }) {
   const agents = useAll("agents");
@@ -98,6 +102,7 @@ export function JoinForm({
         onChoose={setChosen}
         problem={problem}
       />
+      {hasBegun && <GoesToPlan provider={agent.provider} />}
       <div className="buttons">
         <Button type="submit" weight="main" busy={busy}>
           Add

@@ -283,6 +283,7 @@ fn what_it_is_given() {
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
             "DISABLE_AUTOUPDATER",
+            "DISABLE_AUTO_COMPACT",
             "HOME",
             "LANG",
             "LOGNAME",
@@ -398,6 +399,9 @@ fn nothing_of_it_is_told() {
         ask(&mut stand, "claude_plan.state", json!({}));
     }
     ask(&mut stand, "claude_plan.state", json!({word: word}));
+    for of in [json!({}), json!({"session_id": word}), json!({word: word})] {
+        ask(&mut stand, "claude_plan.used_up", of);
+    }
     ask(
         &mut stand,
         "claude_plan.set_enabled",

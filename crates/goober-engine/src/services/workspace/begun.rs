@@ -27,7 +27,7 @@ const WORK: [(&str, &[&str]); 3] = [
     ),
     (
         "SELECT id FROM workspace WHERE project_id = ?1",
-        &["review_comment.workspace_id"],
+        &["review_comment.workspace_id", "review_send.workspace_id"],
     ),
     (
         "SELECT id FROM session WHERE project_id = ?1",

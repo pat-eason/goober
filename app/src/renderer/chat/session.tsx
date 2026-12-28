@@ -51,7 +51,7 @@ export function SessionScreen({
   // one without agents is there for a coding tool, which asks for no limits.
   useLimitsFirst(useUnits(isOpen ? session.agents : NOBODY));
   const conversation = useConversation({ session: id });
-  const { burst } = useShown(conversation);
+  const { burst, chunks, waiting } = useShown(conversation);
   const [adding, setAdding] = useState<string>();
   const room = isOpen && session.agents.length < LIMITS.agents;
   const isCrowded = session.agents.length >= CROWD;
@@ -98,7 +98,16 @@ export function SessionScreen({
         </div>
       </header>
       {room && adding === id && (
-        <JoinForm session={session} close={closeForm} />
+        <JoinForm
+          session={session}
+          // As the engine lists it, until the messages are here.
+          hasBegun={
+            session.first_words !== null ||
+            chunks.length > 0 ||
+            waiting.length > 0
+          }
+          close={closeForm}
+        />
       )}
       <div className="session-body">
         {(isAlone && alone) || (

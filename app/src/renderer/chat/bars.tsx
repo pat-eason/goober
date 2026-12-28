@@ -9,9 +9,10 @@ import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { MakerLink } from "../providers/maker-link.tsx";
 import { theirSettings } from "../providers/place-words.ts";
-import { KeyOrPlan } from "../providers/plan-instead.tsx";
+import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -21,7 +22,7 @@ import {
   useAction,
   type Weight,
 } from "../settings/parts/parts.tsx";
-import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, PLANS, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
@@ -36,7 +37,6 @@ import {
   useSince,
   type WayOut,
 } from "./plan-questions.ts";
-import { agree, askedAgain, isNothingLeft } from "./plan-use.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -334,20 +334,14 @@ export function Asking({
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
-  const { session } = conversation.line;
-  const isForPlan = isNothingLeft(question.code);
-  useEffect(() => {
-    if (isForPlan) askedAgain(session);
-  }, [isForPlan, session]);
   const answer = async (way: "burst.continue" | "burst.answer_now") => {
     try {
       const shown = { id: burst.id, question: question.id };
-      const goesOn = await (way === "burst.continue"
-        ? call("burst.continue", shown)
-        : call("burst.answer_now", shown));
-      if (question.code === "plan_usage_credits")
-        agree(session, question.plan?.resets_at ?? null);
-      conversation.putBurst(goesOn);
+      conversation.putBurst(
+        await (way === "burst.continue"
+          ? call("burst.continue", shown)
+          : call("burst.answer_now", shown)),
+      );
     } catch (error) {
       if (!hasCode(error, "question_answered")) throw error;
       // It is on its way out of the screen. Nothing was sent because of this.
@@ -366,6 +360,9 @@ export function Asking({
         </p>
         <p className="soft">{text}</p>
         {exact !== undefined && <p className="soft exact">{exact}</p>}
+        {question.code === "no_key" && who && (
+          <InsteadNotice agent={who.agent} />
+        )}
       </div>
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}
@@ -493,6 +490,7 @@ export function OutsideNotice({
   due,
   add,
   hasRoom,
+  hasBegun,
 }: {
   who: readonly Participant[];
   /** Who answers instead. */
@@ -500,6 +498,8 @@ export function OutsideNotice({
   add: (one: Participant) => Promise<void>;
   /** For one more agent in the session. */
   hasRoom: boolean;
+  /** Something was said here, and whoever joins reads it. */
+  hasBegun: boolean;
 }) {
   const { busy, problem, run } = useAction("Nobody was added.");
   return (
@@ -512,6 +512,20 @@ export function OutsideNotice({
           : `, so this goes to ${names.format(due.map(nameOf))}.`}
         {!hasRoom && " No more agents fit in here."}
       </p>
+      {hasRoom &&
+        hasBegun &&
+        PLANS.map((plan) => {
+          const theirs = who.filter(({ agent }) => agent.provider === plan);
+          return (
+            theirs.length > 0 && (
+              <GoesToPlan
+                key={plan}
+                provider={plan}
+                before={`Once added, ${names.format(theirs.map(nameOf))} ${theirs.length === 1 ? "reads" : "read"} everything said here so far.`}
+              />
+            )
+          );
+        })}
       {hasRoom && (
         <div className="buttons">
           {who.map((each) => (

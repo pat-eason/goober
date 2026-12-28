@@ -108,7 +108,8 @@
   gap: var(--space-2);
   align-items: baseline;
   justify-self: start;
-  max-width: 100%;
+  /* What stands out on both sides is no room that the words have to do without. */
+  max-width: calc(100% + 2 * var(--space-2));
   margin-inline: calc(-1 * var(--space-2));
   padding: var(--space-1) var(--space-2);
 }
@@ -202,6 +203,21 @@
   font-size: var(--text-small);
   text-align: end;
   white-space: nowrap;
+}
+
+/* Where a line has no facts, what goes on has their room too. */
+@container work (width >= 560px) {
+  .work-line:not(:has(.work-facts > :not(.unseen))) .work-state {
+    grid-area: 1 / 2 / auto / span 2;
+  }
+
+  .work-facts {
+    grid-area: 1 / 3;
+  }
+
+  .work-time {
+    grid-area: 1 / 4;
+  }
 }
 
 /* Too little room for columns: what goes on is below the name, and the facts are
