@@ -26,16 +26,17 @@ for each, with its title, its version, who wrote it and when.
 - **Ask for it.** While nothing is written, the page asks for the agent that answers in the
   session: "Ask Margo to write the plan". A click sends a message like any other, which
   you see in the conversation, with the same limits and the same cost. If the agent may
-  not write plan documents yet, the click turns that on, and the page says so before. When
-  the conversation has gone on since the last version, the same button asks to bring the
-  plan up to date.
+  not write plan documents yet, the click turns that on, and the page says so before. It
+  also says before when the conversation goes to another provider with it. When you have
+  talked on since the last version, the same button asks to bring the plan up to date.
 - **Read it.** It looks like the text of an agent in the chat, and is shown as safely: no
   picture and no HTML, a link asks before it opens, and characters that nobody sees are
   written out. A file that is named in it opens beside it.
 - **Write it.** You write the text as it is stored, with the signs for headings and lists.
   There is nothing to save: Goober makes a version when you pause and when you leave. If
   somebody else changes the document in the meantime, you see both texts and say which one
-  counts, and the other one is kept.
+  counts, and the other one is kept. If you quit before that, yours is the newest version
+  and the other one is before it.
 - **Find it.** The search has them under "Plans".
 
 Below a reply that wrote in a document there is a line that says so and opens it.
