@@ -59,13 +59,19 @@
   font-size: var(--text-interface);
 }
 
+/* Apart from what is said of the text that is there. */
+.handoff-notes + .handoff-ended,
+.plan-part-head:has(> .handoff-notes) + .handoff-ended {
+  margin-block-start: var(--space-2);
+}
+
 /* In a row of its own its words begin where the others do. */
 .handoff-ended > :not(p) {
   margin-inline-start: calc(-1 * var(--space-3));
 }
 
 .handoff-ended > p {
-  flex: 1 1 260px;
+  flex: 1 1 calc(340px * var(--text-scale));
   min-width: 0;
 }
 
