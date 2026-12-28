@@ -1787,7 +1787,8 @@ although the plan has refused it is paid with credits too.
   question about credits has to say so.
 - A draft is made in a session: `thread.merge.draft`, `handoff.draft` and `tasks.check`
   run when that session has a yes. Without one they are refused with
-  `plan_usage_credits`, and nothing is sent. `provider.test` is in no session and is always refused then.
+  `plan_usage_credits`, and nothing is sent. `provider.test` is in no session and is
+  always refused then.
 
 `used_up.credits` of the state is one value for the plan. `no`: nothing has said that
 credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
