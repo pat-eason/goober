@@ -2,6 +2,7 @@
 
 import type { Message } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
+import { Notice } from "../decisions/notice.tsx";
 import { AppAvatar, Avatar, OwnAvatar } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
@@ -195,6 +196,8 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             session={message.session_id}
             thread={message.thread_id ?? undefined}
           />
+        ) : message.decision ? (
+          <Notice of={message.decision} />
         ) : says && author === "agent" && text !== undefined ? (
           says(message, text, whole)
         ) : (

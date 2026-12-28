@@ -82,6 +82,7 @@ import type {
   ListFiles,
   ListMessages,
   ListModels,
+  ListPastDecisions,
   ListPastTasks,
   ListProjects,
   ListRecent,
@@ -118,6 +119,7 @@ import type {
   PreviewOf,
   PreviewTaskCheck,
   PrFolder,
+  PriceReply,
   Profile,
   ProgramElsewhere,
   ProgramPlace,
@@ -144,6 +146,7 @@ import type {
   RenameTerminal,
   RenameThread,
   ReorderTask,
+  ReplyPrice,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
@@ -360,6 +363,10 @@ export interface Calls {
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
   "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
+  "decisions.get": Call<ById, Versioned<Decision>>;
+  "decisions.past": Call<ListPastDecisions, Page<Decision>>;
+  "decisions.reply_price": Call<PriceReply, Versioned<ReplyPrice>>;
+  // Only for a button that the user pressed below that question.
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
   "decisions.edit": Call<EditDecision, Versioned<Decision>>;

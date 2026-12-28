@@ -95,7 +95,7 @@ export function MessageWithTasks({
 }
 
 /** While it is being written, and until the engine has had the time to read it. */
-function useIsComing({ state, end }: Message): boolean {
+export function useIsComing({ state, end }: Message): boolean {
   const isStreaming = state === "streaming";
   const [isSettled, setSettled] = useState(!isStreaming);
   useEffect(() => {

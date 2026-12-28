@@ -87,7 +87,9 @@ export const wroteAll = (count: number): string =>
   count === 2 ? "wrote both answers" : `wrote all ${count} answers`;
 
 const or = new Intl.ListFormat("en", { type: "disjunction" });
-const and = new Intl.ListFormat("en");
+const all = new Intl.ListFormat("en");
+/** "Margo and Finch". */
+export const and = (names: readonly string[]): string => all.format(names);
 const numbers = (count: number): string[] =>
   Array.from({ length: count }, (_, at) => String(at + 1));
 
@@ -95,7 +97,7 @@ const numbers = (count: number): string[] =>
 export const KEYS = {
   ready: (count: number) => `Press ${or.format(numbers(count))} to choose.`,
   early: (count: number) =>
-    `${and.format(numbers(count))} work once all of this was in view for a moment.`,
+    `${and(numbers(count))} work once all of this was in view for a moment.`,
 } as const;
 
 /** A click that came before anybody could see what it was on. */

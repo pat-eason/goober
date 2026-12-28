@@ -60,6 +60,7 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the settings"),
     codesUnder("### Errors of the chat"),
     codesUnder("### Errors of the tasks"),
+    codesUnder("### Errors of the decisions"),
     codesUnder("### Errors of the search"),
     codesUnder("### Errors", /./, "## Coding runs"),
     codesUnder("### Errors of a handoff"),
