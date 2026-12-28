@@ -104,6 +104,28 @@ fn the_end_of_the_engine_leaves_nothing() {
     assert_eq!(stand.own("texts").len(), 0);
 }
 
+/// The program is asked to end, and the engine waits until it has put its own things
+/// in order. It would be killed otherwise, in the middle of that.
+#[test]
+fn the_end_of_the_engine_waits_for_it() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let tidies_up = "@sh trap ': >\"$say/asked\"; until [ -e \"$say/go\" ]; do /bin/sleep 0.02; \
+                     done; : >\"$say/tidy\"; exit 0' TERM; \
+                     while :; do /bin/sleep 0.02; done";
+    stand.reply(good_with("Half", [json!(tidies_up)]));
+    stand.app.say(&room.session, "Hello.");
+    stand.app.until_text("Half");
+    stand.engine.signal(Signal::SIGTERM);
+    wait_for("the question to end", || {
+        stand.says("asked").exists().then_some(())
+    });
+    stand.say("go", "");
+    stand.app.wait_for_the_end();
+    stand.wait_for_the_end_of_all();
+    assert!(stand.says("tidy").exists(), "it was killed");
+}
+
 /// One that is killed ends nothing itself. The next one does, and what it had
 /// written down for the program is gone then.
 #[test]
@@ -254,6 +276,13 @@ fn hostile_output_bounds() {
         );
         stand.wait_for_the_end_of_all();
     }
+    // It has the conversation and never says a word.
+    stand.set_up(json!({"silence_ms": 300, "grace_ms": 200, "head_start_ms": 0}));
+    stand.reply([json!(READ), json!("@sh /bin/sleep 60")]);
+    stand.talk(&room.session, "@ana go");
+    let end = last(&mut stand, &room.session);
+    assert_eq!(end, "agent: - (interrupted: timed_out)");
+    stand.wait_for_the_end_of_all();
     // More than any reply has, which is no reason to end it.
     stand.set_up(json!({}));
     let many = json!({"type": "stream_event", "parent_tool_use_id": null, "event": {
