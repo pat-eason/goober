@@ -3373,7 +3373,9 @@ day, in dollars or in requests to a plan, and nobody is asked about it.
 
 **What it is made from.** What people and agents have said in this conversation and what
 came back from threads: with `thread_id` that of the thread, with what it began with.
-`messages` says how many that is. No file is in it and no list of tasks. The agent is not
+`messages` says how many that is. Comments on a change that were sent to an agent are such
+messages, with the lines that they are about. Nothing else of a file is in it, and no list
+of tasks. The agent is not
 given the decisions of the plan either, because Goober puts those below the brief itself,
 as they are when the build starts. But when the user decides something, Goober tells the
 agents in the conversation, and that is a part of it. So a brief can repeat an answer that
