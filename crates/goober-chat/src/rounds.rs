@@ -189,6 +189,11 @@ impl Round {
         calls(&self.steps).zip(&self.answers)
     }
 
+    /// Whether it answers this, whatever the answers are.
+    pub(crate) fn is_of(&self, asked: &Asked) -> bool {
+        self.steps == asked.steps
+    }
+
     /// How many bytes the tools brought into the conversation, with what goes
     /// back for each call. This is what [`Room`](crate::tools::Room) counts.
     pub fn text(&self) -> usize {

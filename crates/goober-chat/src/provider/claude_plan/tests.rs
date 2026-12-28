@@ -82,8 +82,12 @@ impl Talk for Running {
         self.log.lock().expect("free").said.push(line);
     }
 
-    fn waits(&mut self, it_does: bool) {
-        self.log.lock().expect("free").waits.push(it_does);
+    fn waits(&mut self) {
+        panic!("it has nothing to wait for");
+    }
+
+    fn goes_on(&mut self) -> Result<(), ProviderError> {
+        panic!("nor did it wait");
     }
 
     fn close(&mut self) {

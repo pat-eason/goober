@@ -22,8 +22,8 @@ use std::time::SystemTime;
 use goober_secrets::Secret;
 
 use super::{
-    BoxFuture, ChatProvider, ChatStream, Chunk, PlanFault, ProviderError, ProviderId,
-    ProviderRequest, Source, StopReason,
+    BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
+    StopReason,
 };
 use crate::tools::ROUNDS_PER_REPLY;
 use reading::Reading;
@@ -80,9 +80,12 @@ pub trait Talk: Send {
     /// Give it this line.
     fn say(&mut self, line: String);
 
-    /// Whether it waits for Goober now, and not Goober for it. How long that takes is
-    /// not its fault.
-    fn waits(&mut self, it_does: bool);
+    /// It waits for Goober from now on, and not Goober for it.
+    fn waits(&mut self);
+
+    /// It gets what it has waited for, and with that it makes another request. An
+    /// error when the user has to be asked before that.
+    fn goes_on(&mut self) -> Result<(), ProviderError>;
 
     /// It gets no more, so it can end.
     fn close(&mut self);
@@ -136,7 +139,8 @@ pub enum News {
 /// The program as a provider, for one reply: a request, and one more after each round.
 /// Dropping this ends a program that waits.
 ///
-/// Without rounds a request begins again, for as often as `launcher` allows.
+/// A request that no program waits for starts one, for as often as `launcher` allows.
+/// If there were rounds before, it reads about them in the conversation.
 pub struct ClaudePlan<L> {
     launcher: L,
     waiting: Waiting,
@@ -213,15 +217,11 @@ impl<L: Launcher> ChatProvider for ClaudePlan<L> {
         _key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
         // One that nobody goes on with ends here.
-        let waiting = put(&self.waiting, None);
-        if !request.rounds.is_empty() {
-            let goes_on = match waiting {
-                Some(mut program) => match program.goes_on(request) {
-                    Ok(()) => Ok(self.stream_of(program)),
-                    Err(error) => Err(error),
-                },
-                None => Err(ProviderError::Plan(PlanFault::NotStarted)),
-            };
+        if let Some(mut program) = put(&self.waiting, None)
+            && program.waits_for(request)
+        {
+            let goes_on = program.goes_on(request);
+            let goes_on = goes_on.map(|()| self.stream_of(program));
             return Box::pin(async { goes_on });
         }
         let order = is_model(&request.model).then(|| Order {
@@ -239,6 +239,11 @@ impl<L: Launcher> ChatProvider for ClaudePlan<L> {
             let order = order.ok_or(ProviderError::ModelNotFound)?;
             self.begin(order, conversation, reading).await
         })
+    }
+
+    fn waits_for(&self, request: &ProviderRequest) -> bool {
+        let mut place = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        place.as_mut().is_some_and(|it| it.waits_for(request))
     }
 }
 
@@ -305,14 +310,21 @@ impl Program {
         }
     }
 
-    /// Give it what the last round has brought. It was waiting for that.
-    fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
+    /// Whether it has all of this but the answers of the last round. One that has done
+    /// something wrong meanwhile still counts, because that is how the reply ends. One
+    /// that has only waited for too long doesn't: another can take its place.
+    fn waits_for(&mut self, request: &ProviderRequest) -> bool {
         self.catch_up();
+        self.broken != Some(ProviderError::TimedOut) && self.reading.waits_for(request)
+    }
+
+    /// Give it what the last round has brought, after [`Self::waits_for`].
+    fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
         if let Some(error) = self.broken.take() {
             return Err(error);
         }
         self.reading.goes_on(request)?;
-        self.talk.waits(false);
+        self.talk.goes_on()?;
         self.pass_on_lines();
         Ok(())
     }
@@ -364,7 +376,7 @@ impl PlanStream {
         let Some(mut program) = self.program.take() else {
             return;
         };
-        program.talk.waits(true);
+        program.talk.waits();
         program.catch_up();
         self.on_plan = program.is_on_plan();
         put(&self.waiting, Some(program));

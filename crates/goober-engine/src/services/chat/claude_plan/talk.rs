@@ -62,17 +62,7 @@ impl Launcher for Launch {
                 return fault(PlanFault::NotStarted);
             };
             let inner = &self.program.inner;
-            // Right before each start: another reply can have shown since this one was
-            // let in that credits pay.
-            let begin = || {
-                let (mut usage, now) = (lock(&inner.usage), now_ms());
-                let Some(ask) = usage.asks(now, self.session.as_ref()) else {
-                    return Ok(usage.began(now));
-                };
-                let after = |at: i64| Duration::from_millis(at.unsigned_abs());
-                let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
-                Err(ProviderError::PlanUsedUp { resets_at })
-            };
+            let begin = || begin(&self.program, self.session.as_ref());
             let mut began = begin()?;
             let mut started = inner.starter.reply(&self.tool.program, &order).await;
             if let Err(NotStarted::Changed) = started {
@@ -102,6 +92,18 @@ impl Launcher for Launch {
     }
 }
 
+/// Right before each request: another reply can have shown since this one was let in
+/// that credits pay.
+fn begin(program: &PlanProgram, session: Option<&Id>) -> Result<Began, ProviderError> {
+    let (mut usage, now) = (lock(&program.inner.usage), now_ms());
+    let Some(ask) = usage.asks(now, session) else {
+        return Ok(usage.began(now));
+    };
+    let after = |at: i64| Duration::from_millis(at.unsigned_abs());
+    let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
+    Err(ProviderError::PlanUsedUp { resets_at })
+}
+
 /// The side of whoever waits for the reply.
 struct Conversation {
     heard: UnboundedReceiver<Heard>,
@@ -112,6 +114,8 @@ struct Conversation {
     /// How long it is worth waiting for something that it says by itself.
     head_start: Instant,
     program: PlanProgram,
+    session: Option<Id>,
+    /// When it was given what it answers now.
     began: Began,
 }
 
@@ -133,6 +137,7 @@ impl Conversation {
             waits,
             head_start: Instant::now() + limits.head_start,
             program: launch.program.clone(),
+            session: launch.session.clone(),
             began,
         }
     }
@@ -163,8 +168,14 @@ impl Talk for Conversation {
         }
     }
 
-    fn waits(&mut self, it_does: bool) {
-        self.waits.send_replace(it_does);
+    fn waits(&mut self) {
+        self.waits.send_replace(true);
+    }
+
+    fn goes_on(&mut self) -> Result<(), ProviderError> {
+        self.began = begin(&self.program, self.session.as_ref())?;
+        self.waits.send_replace(false);
+        Ok(())
     }
 
     fn close(&mut self) {
@@ -217,10 +228,13 @@ async fn attend(
         let mut is_told = false;
         let mut status = None;
         let end = Instant::now() + limits.whole;
-        // It may be silent for as long as somebody else has to say something.
-        let silence = |it_waits: bool| match it_waits {
-            true => end,
-            false => end.min(Instant::now() + limits.silence),
+        // It has nothing to say while somebody else has to, and that can take longer.
+        let silence = |it_waits: bool| {
+            let most = match it_waits {
+                true => limits.waits,
+                false => limits.silence,
+            };
+            end.min(Instant::now() + most)
         };
         let mut deadline = silence(false);
         let mut output = output;

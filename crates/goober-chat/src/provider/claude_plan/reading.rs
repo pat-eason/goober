@@ -26,6 +26,7 @@
 //! the program can say more than this one.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
@@ -36,6 +37,7 @@ use super::{Ending, News};
 use crate::provider::anthropic::Events;
 use crate::provider::http::Decoder;
 use crate::provider::{Chunk, PlanFault, ProviderError, ProviderRequest, StopReason};
+use crate::rounds::{Asked, Round};
 
 /// Moments below this are in seconds since 1970, and in milliseconds from there
 /// on. In seconds it is a day in the year 5138.
@@ -46,6 +48,10 @@ pub(super) struct Reading {
     events: Events,
     /// The same as it was before the first one.
     fresh: ProviderRequest,
+    /// Stands for the rounds that the program knows about.
+    rounds: u64,
+    /// What the last answer has asked for, until the program gets that.
+    asked: Option<Asked>,
     /// None when the agent has no tools.
     channel: Option<Channel>,
     /// The call that is being written.
@@ -105,6 +111,13 @@ struct Written {
     arguments: String,
 }
 
+/// Two that differ are never taken for the same in one reply. It is for nothing else.
+fn mark(rounds: &[Round]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    rounds.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Kinds of errors, as the program calls them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Trouble {
@@ -153,6 +166,8 @@ impl Reading {
         fresh.tools = request.tools.filter(|offer| !offer.closed);
         Self {
             events: Events::new(&fresh),
+            rounds: mark(&request.rounds),
+            asked: None,
             channel: fresh.tools.map(|offer| Channel::new(offer.set)),
             fresh,
             call: None,
@@ -178,13 +193,26 @@ impl Reading {
         self.is_told = true;
     }
 
+    /// Whether this is the request before with one more round, for what the last answer
+    /// has asked for. A program can't forget anything, so with a round that was cut
+    /// down since then it is another one.
+    pub(super) fn waits_for(&self, request: &ProviderRequest) -> bool {
+        let Some((last, before)) = request.rounds.split_last() else {
+            return false;
+        };
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|it| last.is_of(it)) && self.rounds == mark(before)
+    }
+
     /// What the last answer asked for is done, and the program can have it. After that
-    /// comes the next answer. `request` is the one before with one more round.
+    /// comes the next answer. Only for one that it [waits for](Self::waits_for).
     pub(super) fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
         let (Some(channel), Answer::Asked) = (&mut self.channel, self.answer) else {
             return Err(ProviderError::Interrupted);
         };
         channel.answers(request)?;
+        self.asked = None;
+        self.rounds = mark(&request.rounds);
         self.fresh.tools = request.tools;
         self.opening = Opening::new(request.me.as_deref());
         self.answer = Answer::NotBegun;
@@ -444,11 +472,12 @@ impl Reading {
                 }
                 Chunk::Usage(_) => self.chunks.push_back(chunk),
                 // The end of this request. The program waits for the next one.
-                Chunk::Asks(_) => {
+                Chunk::Asks(asked) => {
                     let text = self.opening.end();
                     self.add(text);
                     self.answer = Answer::Asked;
-                    self.chunks.push_back(chunk);
+                    self.asked = Some(asked.clone());
+                    self.chunks.push_back(Chunk::Asks(asked));
                 }
                 Chunk::Done(StopReason::ToolUse) if self.answer == Answer::Asked => {
                     self.chunks.push_back(chunk);

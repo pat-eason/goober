@@ -537,6 +537,13 @@ pub trait ChatProvider: Send + Sync {
         request: &ProviderRequest,
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>>;
+
+    /// Whether this has all of the reply so far and waits for what the last round has
+    /// brought. Only a program does that. The request goes to this very one then, and
+    /// to no other. If not, the next one gets everything from the start.
+    fn waits_for(&self, _request: &ProviderRequest) -> bool {
+        false
+    }
 }
 
 /// A reply as it arrives.
