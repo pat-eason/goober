@@ -3,13 +3,7 @@
 // Without any there is the way to get one.
 
 import type { PlanDocument, Session } from "@goober/protocol";
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useRef,
-} from "react";
+import { type ReactNode, useId } from "react";
 import { Name } from "../../../identifiers/names.tsx";
 import { placeOf } from "../../../nav/places.ts";
 import { Button, PlusIcon } from "../../../settings/parts/parts.tsx";
@@ -32,8 +26,6 @@ export function DocumentsPanel({
 }: PlanPartProps) {
   const here = useHere(project.id, session.id);
   const written = usePapers().filter(({ plan }) => plan === session.id);
-  const box = useRef<HTMLDivElement>(null);
-  useKeyboard(box);
   if (here === undefined)
     return (
       <section className="plan-part doc" aria-label={DOCUMENTS.one}>
@@ -63,7 +55,7 @@ export function DocumentsPanel({
   const isOne = others.length === 1 && fresh === undefined;
   return (
     // The keyboard goes on here when what had it is gone.
-    <div ref={box} className="docs" tabIndex={-1}>
+    <div ref={keepKeyboard} className="docs" tabIndex={-1}>
       {strays.map((paper) => (
         <Editor key={paper.key} paper={paper} heading="h3" />
       ))}
@@ -203,26 +195,14 @@ export function DocumentsGroup({ project, session, here }: PlanGroupProps) {
  * What had the keyboard can go away without a click on something else: the button
  * that asked, and then what said that somebody is writing.
  */
-function useKeyboard(box: RefObject<HTMLElement | null>): void {
-  const wasHere = useRef(false);
-  useEffect(() => {
-    const it = box.current;
-    if (it === null) return;
-    const came = () => {
-      wasHere.current = true;
-    };
-    const left = ({ target }: FocusEvent) => {
-      wasHere.current = target instanceof Element && !target.checkVisibility();
-    };
-    it.addEventListener("focusin", came);
-    it.addEventListener("focusout", left);
-    return () => {
-      it.removeEventListener("focusin", came);
-      it.removeEventListener("focusout", left);
-    };
-  });
-  useEffect(() => {
-    if (!wasHere.current || document.activeElement !== document.body) return;
-    box.current?.focus({ preventScroll: true });
-  });
+function keepKeyboard(box: HTMLElement | null) {
+  const left = ({ target }: FocusEvent) =>
+    // The browser says it just before the element goes.
+    queueMicrotask(() => {
+      const isGone = target instanceof Element && !target.isConnected;
+      if (isGone && document.activeElement === document.body)
+        box?.focus({ preventScroll: true });
+    });
+  box?.addEventListener("focusout", left);
+  return () => box?.removeEventListener("focusout", left);
 }

@@ -15,12 +15,11 @@ export const DOCUMENTS = {
   looking: "Looking for the plan.",
   lookingFor: "Looking for this document.",
   empty: (name: string) =>
-    `Nothing is written down yet. ${name} can turn this conversation into a plan. You read it here, change what you want, and hand it off.`,
+    `Nothing is written down yet. ${name} can turn this conversation into a plan. You read it here and change what you want.`,
   /** Nobody has said a word yet, or nobody can write one. */
   untouched:
     "Nothing is written down yet. Talk about what you want to build first. Then an agent can turn that into a plan here.",
-  byHand:
-    "Nothing is written down yet. You can write the plan here, and hand it off.",
+  byHand: "Nothing is written down yet. You can write the plan here.",
   emptyClosed: "Nothing was written down in this plan.",
   nothing: "There is nothing in it yet.",
   wentOn: "More was said or decided since this was written.",
