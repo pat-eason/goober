@@ -3,6 +3,10 @@
 //! names in OpenAI's pages.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::fs::{File, Permissions};
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -893,22 +897,71 @@ fn chatgpt_codes_are_its_own() {
     assert_eq!(goes_on, ["chatgpt_failed", "chatgpt_incomplete"]);
 }
 
+/// The token in this file, if nobody but its owner can read it. An error says what is
+/// wrong and nothing of what is in it.
+fn token_in(file: &Path) -> Result<Secret, &'static str> {
+    let mut file = File::open(file).map_err(|_| "the file can't be opened")?;
+    // Of the file that is open, whatever its name leads to by now.
+    let about = file.metadata().map_err(|_| "the file can't be looked at")?;
+    if !about.is_file() {
+        return Err("this is no file");
+    }
+    if about.permissions().mode() & 0o077 != 0 {
+        return Err("others can read or change this file: chmod 600 it, and take a new token");
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|_| "the file has no text in it")?;
+    match text.trim() {
+        "" => Err("the file is empty"),
+        token => Ok(Secret::new(token.to_owned())),
+    }
+}
+
+/// What the live test does before it sends anything.
+#[test]
+fn chatgpt_live_takes_a_file_of_ones_own() {
+    let name = format!("goober-token-{}", std::process::id());
+    let file = std::env::temp_dir().join(name);
+    let with = |text: &str, mode: u32| {
+        std::fs::write(&file, text).expect("written");
+        std::fs::set_permissions(&file, Permissions::from_mode(mode)).expect("set");
+        let token = token_in(&file);
+        std::fs::remove_file(&file).expect("removed");
+        token.map(|it| it.expose().to_owned())
+    };
+    for mode in [0o644, 0o640, 0o604, 0o620, 0o666] {
+        let refused = with(TOKEN, mode).expect_err("others can use it");
+        assert!(refused.contains("chmod 600"), "{mode:o}: {refused}");
+    }
+    assert_eq!(with(&format!("{TOKEN}\n"), 0o600), Ok(TOKEN.to_owned()));
+    with(" \n", 0o600).expect_err("nothing in it");
+    token_in(&file).expect_err("no file");
+    token_in(&std::env::temp_dir()).expect_err("a folder");
+}
+
 /// With the owner's own sign-in, and so with some of their plan: one prompt, whether
 /// it streams, and whether tokens come back. Only the owner runs this. It takes an
 /// access token from the file that `GOOBER_LIVE_CHATGPT_TOKEN_FILE` names, so that it
-/// is in no command and no environment, and prints nothing of it.
+/// is in no command and no environment.
+///
+/// Make the file with `umask 077`, so that nobody else can ever read it: the test
+/// refuses one that others can. **Delete it when the test is over.** The token in it is
+/// good for a while longer, and the test leaves it where it is.
+///
+/// Nothing of the token is printed, and of an error only its code.
 ///
 /// `cargo test -p goober-chat -- --ignored --nocapture chatgpt_live`
 #[tokio::test]
 #[ignore = "uses the owner's ChatGPT plan"]
 async fn chatgpt_live() {
     let file = std::env::var_os("GOOBER_LIVE_CHATGPT_TOKEN_FILE").expect("the name of a file");
-    let token = std::fs::read_to_string(file).expect("the file");
-    let token = Secret::new(token.trim().to_owned());
+    let token = token_in(Path::new(&file)).unwrap_or_else(|why| panic!("{why}"));
     let plan = ChatGpt::new()
-        .expect("a client")
+        .unwrap_or_else(|_| panic!("no client"))
         .signed_in(Account::new(&[]));
-    let list = plan.models(&token).await.expect("the models");
+    let list = plan.models(&token).await;
+    let list = list.unwrap_or_else(|err| panic!("no models: {}", err.code()));
     println!(
         "{} models, and {} left out",
         list.models.len(),
@@ -917,7 +970,8 @@ async fn chatgpt_live() {
     let first = &list.models.first().expect("a model").id;
     let say = "Answer with the one word beans.";
     let request = render(&viewer("ana"), &[says(user(), say)]).request(first);
-    let chunks = drain(&plan, &request, &token).await.expect("a reply");
+    let chunks = drain(&plan, &request, &token).await;
+    let chunks = chunks.unwrap_or_else(|err| panic!("no reply: {}", err.code()));
     let pieces = chunks.iter().filter(|it| matches!(it, Chunk::Text(_)));
     println!("{} pieces of text: {:?}", pieces.count(), text_of(&chunks));
     let usage = chunks.iter().find_map(|it| match it {
@@ -928,5 +982,9 @@ async fn chatgpt_live() {
         "tokens: {}",
         usage.map_or("not reported".to_owned(), |it| format!("{it:?}"))
     );
-    assert_eq!(chunks.last(), Some(&Chunk::Done(StopReason::EndTurn)));
+    match chunks.last() {
+        Some(Chunk::Done(StopReason::EndTurn)) => {}
+        Some(Chunk::Error(err)) => panic!("it broke off: {}", err.code()),
+        _ => panic!("it did not end by itself"),
+    }
 }
