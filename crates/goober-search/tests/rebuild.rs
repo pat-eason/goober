@@ -401,6 +401,17 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP INDEX review_comment_client;
+             ALTER TABLE review_comment DROP COLUMN client_id;
+             ALTER TABLE review_comment DROP COLUMN updated_seq;
+             ALTER TABLE review_comment DROP COLUMN before_done;
+             DROP INDEX review_send_workspace;
+             DROP INDEX review_send_build_worktree;
+             DROP INDEX review_send_run;
+             ALTER TABLE review_send DROP COLUMN workspace_id;
+             ALTER TABLE review_send DROP COLUMN build_worktree_id;
+             ALTER TABLE review_send DROP COLUMN reason;
+             ALTER TABLE review_send DROP COLUMN updated_seq;
              DROP TABLE message_read_document;
              ALTER TABLE agent DROP COLUMN plan_documents;
              DROP TABLE message_read;
