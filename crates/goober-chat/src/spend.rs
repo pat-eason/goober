@@ -32,7 +32,8 @@ pub enum Limit<T = MicroUsd> {
 }
 
 impl<T: Copy> Limit<T> {
-    fn amount(self) -> Option<T> {
+    /// None when there is none, whether the user has said so or not.
+    pub fn amount(self) -> Option<T> {
         match self {
             Self::Amount(amount) => Some(amount),
             Self::Unset | Self::Off => None,

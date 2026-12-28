@@ -34,7 +34,11 @@ test("plan_one_page: a session has one plan, and its parts are on one page", asy
   await expect(page.getByRole("tabpanel", { name: PLAN })).toBeFocused();
 
   const plan = new Plan(page);
-  await expect(plan.at.getByRole("heading")).toHaveText([PLAN, "Tasks 1"]);
+  await expect(plan.at.getByRole("heading")).toHaveText([
+    PLAN,
+    "Decisions",
+    "Tasks 1",
+  ]);
   // It is to be read, and has nothing to choose a view with.
   await expect(plan.at.getByRole("tab")).toHaveCount(0);
   await expect(plan.at.getByRole("tablist")).toHaveCount(0);
@@ -60,7 +64,11 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   const { page } = desk;
   await newTab(desk);
   const plan = new Plan(page);
-  await expect(plan.at.getByRole("heading")).toHaveText([PLAN, "Tasks 1"]);
+  await expect(plan.at.getByRole("heading")).toHaveText([
+    PLAN,
+    "Decisions",
+    "Tasks 1",
+  ]);
   type StandIns = { standIns: { addToPlan: () => void } };
   await page.evaluate(() =>
     (window as unknown as StandIns).standIns.addToPlan(),
@@ -68,6 +76,7 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   await expect(plan.at.getByRole("heading")).toHaveText([
     PLAN,
     "Notes 2",
+    "Decisions",
     "Tasks 1",
   ]);
   await expect(plan.at).toContainText(

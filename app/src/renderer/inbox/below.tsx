@@ -94,7 +94,11 @@ function PutOff({ item, time }: { item: InboxItem; time: number }) {
     <li>
       <div className="kept-line" data-put-off={item.id}>
         <span id={id} className="kept-text">
-          <What title={titleOf(item)} about={gistOf(item)} />
+          <What
+            title={titleOf(item)}
+            about={gistOf(item)}
+            isQuestion={"decision" in item.detail}
+          />
           <ProjectOf id={item.project_id} />
           <span className="soft kept-when">
             {backAt(item.later?.until ?? null, time)}

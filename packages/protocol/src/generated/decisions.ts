@@ -440,6 +440,38 @@ export type MoveDecision = {
 
 export type PastDecisionState = "decided" | "dropped";
 
+/**
+ * Parameters of `decisions.reply_price`.
+ */
+export type PriceReply = {
+  decision_id: string;
+  /**
+   * Who would go on, as in `go_on_with`.
+   */
+  agent_id: string;
+};
+
+/**
+ * What it costs when an agent goes on with an answer: all requests of that one
+ * reply together, however much it reads for it.
+ */
+export type ReplyPrice = {
+  /**
+   * A monthly plan of the user's pays for it, so there is no amount.
+   */
+  on_plan: boolean;
+  /**
+   * Millionths of a dollar. Null on a plan, and when nobody knows the price of
+   * the model.
+   */
+  most_micro_usd: number | null;
+  /**
+   * The user is asked again before more than this is spent. Null when the reply
+   * can't come to that, or without such a limit.
+   */
+  asks_at_micro_usd: number | null;
+};
+
 export type RunDecision = {
   id: string;
   number: number;

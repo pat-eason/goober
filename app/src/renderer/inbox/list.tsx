@@ -209,7 +209,11 @@ function Line({
       <State item={item} isOver={isOver} />
       {/* The same can have happened in several, so that comes second. */}
       <ProjectOf id={item.project_id} />
-      <What title={titleOf(item)} about={gistOf(item)} />
+      <What
+        title={titleOf(item)}
+        about={gistOf(item)}
+        isQuestion={"decision" in item.detail}
+      />
       {isOver ? (
         <span className="soft">over</span>
       ) : (

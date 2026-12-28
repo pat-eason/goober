@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { SessionScreen } from "../chat/session.tsx";
+import { MessageWithDecision } from "../decisions/under.tsx";
 import { placeOf } from "../nav/places.ts";
 import { AskAgents } from "../session/ask.tsx";
 import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
@@ -42,9 +43,11 @@ const actions = (message: Message) => (
   </>
 );
 const says = (message: Message, text: string, whole: ReactNode) => (
-  <MessageWithTasks message={message} text={text}>
-    {whole}
-  </MessageWithTasks>
+  <MessageWithDecision message={message} text={text}>
+    <MessageWithTasks message={message} text={text}>
+      {whole}
+    </MessageWithTasks>
+  </MessageWithDecision>
 );
 const below = (message: Message) => <Branches message={message} />;
 

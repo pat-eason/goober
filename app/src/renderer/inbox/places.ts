@@ -2,6 +2,7 @@
 // there is all that happens. Nothing is typed there and nothing is answered.
 
 import type { InboxItem, InboxNews } from "@goober/protocol";
+import { goToPlanOf } from "../decisions/way.ts";
 import { goTo, PROJECTS, placeOf } from "../nav/places.ts";
 import { openMessage } from "../search/go.ts";
 import { wayToProgram } from "../session/address.ts";
@@ -44,6 +45,9 @@ export interface WayThere {
   go: () => Promise<void>;
 }
 
+/** For what the engine calls "Open decision". Its answers are on the list too. */
+const MORE_WAYS = "More ways to answer";
+
 /** Undefined for what is nowhere else than in the list. */
 export function wayTo(item: InboxItem): WayThere | undefined {
   const { about, open, project_id: project } = item;
@@ -78,7 +82,10 @@ export function wayTo(item: InboxItem): WayThere | undefined {
       const [, stops] = COUNTED[isPlan ? "requests" : "dollars"].cards;
       return to(addressOf("settings", "limits", stops.id));
     }
-    case "decision":
+    case "decision": {
+      const go = wayToQuestion(item);
+      return go && { label: MORE_WAYS, go };
+    }
     case "request":
       return undefined;
   }
@@ -97,16 +104,17 @@ export function wayToNews({
 }
 
 /**
- * To the message that asked for a decision, or to the conversation if there is
- * no message to show. Undefined when it was asked in none.
+ * To the message that asked for a decision, or to its plan when none did. Undefined
+ * for what is no decision.
  */
-export function wayToQuestion(item: InboxItem): WayThere["go"] | undefined {
-  const { about, detail } = item;
-  const { session_id: session, thread_id } = about;
-  if (session === null || !("decision" in detail)) return undefined;
-  const { message_id: id } = detail.decision;
+export function wayToQuestion({
+  detail,
+}: InboxItem): WayThere["go"] | undefined {
+  if (!("decision" in detail)) return undefined;
+  const { decision } = detail;
+  const { message_id: id, set_aside } = decision;
   return async () => {
-    if (id === null) goTo(placeOf.thread(session, thread_id ?? undefined));
+    if (id === null || set_aside) goToPlanOf(decision);
     else openMessage((await call("message.get", { id })).value);
   };
 }

@@ -1,0 +1,225 @@
+/* A decision where somebody comes across it: in the conversation and in the plan.
+   The question, its answers and the frames around the words of others look as
+   they do on Home: see ../inbox/inbox.css. */
+
+.decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-panel);
+  overflow-wrap: anywhere;
+}
+
+/* What waits for the user stands out, and nothing else does. */
+.decision[data-state="waits"] {
+  border-color: var(--color-card-edge-strong);
+}
+
+.decision p {
+  max-width: var(--size-text-column);
+  margin: 0;
+}
+
+.decision-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.decision h3 {
+  margin: 0;
+  font-size: var(--text-reading);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-body);
+}
+
+.decision-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-interface);
+}
+
+.decision-yours {
+  flex: none;
+}
+
+.decision .waiting-answers > li[data-chosen] .waiting-number {
+  background: var(--color-control);
+  font-weight: var(--weight-strong);
+}
+
+/* It costs something, so it is beside none of the answers. */
+.decision-lets {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-interface);
+}
+
+.decision-lets > input {
+  flex: none;
+  margin: 0;
+}
+
+.decision-lets > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
+/* Their words begin where all others do, and end there too. */
+.decision-buttons {
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+.decision p.decision-told {
+  max-width: none;
+}
+
+.decision-buttons [data-later] {
+  margin-inline-start: auto;
+}
+
+.decision-own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The keys work while the keyboard is in the card, so only then are they named.
+   A button keeps its size, and the words are at the very end, so nothing that
+   somebody could be about to click moves. */
+.decision:not(:focus, :focus-within) .waiting-key {
+  visibility: hidden;
+}
+
+.decision:not(:focus, :focus-within) .decision-keys {
+  display: none;
+}
+
+/* One line for what is over: the question, and what counts. */
+.decision-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.decision-what {
+  flex: 1;
+  min-width: 0;
+}
+
+.decision-answer {
+  font-weight: var(--weight-medium);
+}
+
+.decision-ways {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The words of an agent that are no decision, and what comes before there is one. */
+.decision :is(ul),
+.decision-again {
+  font-size: var(--text-interface);
+}
+
+.decision-notice p {
+  max-width: var(--size-text-column);
+  margin: 0;
+}
+
+.decision-gone {
+  margin-block: var(--space-2);
+}
+
+/* In the plan ----------------------------------------------------------------------
+   Many of them stand below each other there, so each is a row like that of a task. */
+
+.decision-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decision-list > li {
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+/* An opened one is the same card as in the conversation, so that its answers can't
+   be taken for rows of the list. */
+.decision[data-place="plan"]:is([data-opened], :has(form)) {
+  margin-block: var(--space-3);
+}
+
+.decision[data-place="plan"]:focus-visible:not([data-opened]) {
+  outline-offset: 3px;
+}
+
+.decision[data-place="plan"]:not([data-opened], :has(form)) {
+  margin: 0;
+  padding: var(--space-2) 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+}
+
+.decision[data-place="plan"] .decision-line {
+  align-items: flex-start;
+}
+
+.decision-about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* What waits has its button. The rest is for whoever points at the row, or is in it
+   with the keyboard. */
+.decision[data-place="plan"]:not(
+    [data-state="waits"],
+    :hover,
+    :focus-within,
+    :has([aria-expanded="true"], [aria-disabled])
+  )
+  .decision-ways {
+  opacity: 0;
+}
+
+.decision-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+}
+
+.decision-list + .decision-form,
+.decisions > .decision-form:not(:first-child) {
+  margin-block-start: var(--space-3);
+}
+
+/* The button is beside the field, and not beside its name. */
+.decision-field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.decision-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.decision, .decision-again) ol:not(.waiting-answers) {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}

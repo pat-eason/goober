@@ -484,6 +484,18 @@ export const setTasksSuggest = (
     () => call("project.set_tasks_suggest", { id, tasks_suggest }),
   );
 
+/** Whether its agents bring questions to the user. What that costs is said before. */
+export const setDecisionsSuggest = (
+  id: string,
+  decisions_suggest: boolean,
+): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => ({ ...now, decisions_suggest }),
+    () => call("project.set_decisions_suggest", { id, decisions_suggest }),
+  );
+
 export const moveProject = (id: string, channel_id: string): Promise<void> =>
   mirror.change(
     "projects",

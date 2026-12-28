@@ -254,7 +254,7 @@ fn asked_in(
         .collect()
 }
 
-fn nobody() -> ChatError {
+pub(super) fn nobody() -> ChatError {
     ChatError::refused(
         "nobody_to_answer",
         "every agent that could answer is archived or not in this session",

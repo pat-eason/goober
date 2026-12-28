@@ -23,7 +23,7 @@ import {
 import { placeOf } from "../nav/places.ts";
 import { ReadingSetting } from "../reading/ask.tsx";
 import { call } from "../shell/engine.ts";
-import { SuggestSetting } from "../tasks/setting.tsx";
+import { DecisionsSetting, SuggestSetting } from "../tasks/setting.tsx";
 import { ProjectTool } from "../tools/project.tsx";
 import { WorkspaceLine } from "../workspaces/folder-line.tsx";
 import { RemoveRow, WorkspaceSetup } from "../workspaces/project-setup.tsx";
@@ -141,6 +141,7 @@ export function ProjectSettings({ project }: { project: Project }) {
             <ProjectTool project={project} disabled={closed} />
             <ReadingSetting project={project} disabled={closed} />
             <SuggestSetting project={project} disabled={closed} />
+            <DecisionsSetting project={project} disabled={closed} />
             {!closed && (
               <PullRequestSetting project={id} folder={workspace.id} />
             )}
