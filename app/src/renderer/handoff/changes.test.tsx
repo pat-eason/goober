@@ -1,6 +1,6 @@
-import type { HandoffPreview } from "@goober/protocol";
+import type { HandoffPreview, TaskReview } from "@goober/protocol";
 import { expect, test } from "vitest";
-import { changesBetween, factsChanged } from "./changes.ts";
+import { changesBetween, factsChanged, tasksBetween } from "./changes.ts";
 import { build, preview, question, task } from "./data/for-tests.ts";
 
 const { folder } = preview();
@@ -75,6 +75,42 @@ test("when it is as it was again, it says what had changed", () => {
   // Something that no part of a preview has a word for.
   expect(between({}, { text: "Other" })).toEqual([
     "The text isn't the same as before. This is how it is now.",
+  ]);
+});
+
+test("open tasks that are different are named, and so is how they stand", () => {
+  const one = (number: number, revision = 1, after: number[] = []) => ({
+    task: { id: `t${number}`, number, revision, title: { text: `T${number}` } },
+    after_not_in_build: after.map((it) => ({
+      task_id: `t${it}`,
+      why: "left_out",
+    })),
+  });
+  const review = (
+    tasks: ReturnType<typeof one>[],
+    left: ReturnType<typeof one>[] = [],
+  ) =>
+    ({
+      tasks,
+      left_out: left.map(({ task }) => task),
+    }) as unknown as TaskReview;
+  const before = review([one(1), one(2), one(3)]);
+  const now = (...how: Parameters<typeof review>) =>
+    plain(tasksBetween(before, review(...how)));
+  expect(now([one(1), one(2), one(3)])).toEqual([]);
+  expect(now([one(1), one(2, 2), one(4)])).toEqual([
+    'The task #2 "T2" has changed.',
+    'The task #4 "T4" is new.',
+    `The task #3 "T3" isn't part of this any more.`,
+  ]);
+  expect(now([one(1), one(2)], [one(3)])).toEqual([
+    "Others of them are left out now.",
+  ]);
+  expect(now([one(2), one(1), one(3)])).toEqual([
+    "They are in another order now.",
+  ]);
+  expect(now([one(1), one(2), one(3, 1, [9])])).toEqual([
+    "What some of them come after is different now.",
   ]);
 });
 

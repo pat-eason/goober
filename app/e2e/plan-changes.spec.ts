@@ -161,7 +161,14 @@ test("changed_since_you_looked: whoever hasn't got to the end can't have read it
   // Also when something else than a mouse presses it.
   await markOn(page).dispatchEvent("click");
   expect((await documentBy(ws, id)).read).toBeNull();
+  // The head stays. It has an edge as soon as the text goes under it.
+  const edge = () =>
+    page
+      .locator(".doc-head")
+      .evaluate((head) => getComputedStyle(head, "::after").content);
+  expect(await edge()).toBe("none");
   await textOn(page).getByText("Line 80.").scrollIntoViewIfNeeded();
+  await expect.poll(edge).toBe('""');
   await page.mouse.move(700, 500);
   await page.mouse.wheel(0, 2_000);
   await expect(markOn(page)).not.toHaveAttribute("aria-disabled");
@@ -499,6 +506,13 @@ test("documents_in_project_list_and_purge: moved, put away and deleted for good"
   // The archive is below, and one that is in there can be read and taken out.
   await choose("Retries", "Archive");
   await expect(textOn(page)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Back to/ }).click();
+  const empty = page.getByRole("region", { name: "Plan document" });
+  await expect(empty).toContainText(
+    "What was written down is in the archive, below.",
+  );
+  await expect(empty).not.toContainText("Nothing is written down yet.");
+  await press(page, "Everything in this project");
   const archive = page.locator(".doc-archive");
   await archive.getByRole("button", { name: "In the archive 1" }).click();
   await archive.getByRole("link").click();

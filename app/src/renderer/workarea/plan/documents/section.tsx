@@ -35,8 +35,10 @@ export function DocumentsPanel({
   isBare,
 }: PlanPartProps) {
   const here = useHere(project.id, session.id);
+  const archive = useHere(project.id, session.id, "archived");
   const written = usePapers().filter(({ plan }) => plan === session.id);
-  if (here === undefined)
+  // Without a text here, the first sentence is about what was put away.
+  if (here === undefined || (here.length === 0 && archive === undefined))
     return (
       <section className="plan-part doc" aria-label={DOCUMENTS.one}>
         <p className="doc-note">{DOCUMENTS.looking}</p>
@@ -52,11 +54,13 @@ export function DocumentsPanel({
     const { key } = papers.beginNew(session.id);
     beginAt(key, here.length === 0 ? "text" : "title");
   };
+  const hasArchive = (archive?.length ?? 0) > 0;
   const ask = (own?: (isMain: boolean) => ReactNode) =>
     isOpen && (
       <AskForPlan
         session={session}
         documents={here}
+        hasArchive={hasArchive}
         isMain={isBare && !fresh}
         own={own}
       />
@@ -73,7 +77,6 @@ export function DocumentsPanel({
         <Document
           key={only.id}
           id={only.id}
-          session={session}
           project={project}
           isOpen={isOpen}
           heading="h3"
@@ -110,7 +113,9 @@ export function DocumentsPanel({
               </Button>
             ))
           ) : (
-            <p className="doc-note">{DOCUMENTS.emptyClosed}</p>
+            <p className="doc-note">
+              {hasArchive ? DOCUMENTS.bare(true) : DOCUMENTS.emptyClosed}
+            </p>
           )}
         </section>
       )}

@@ -103,6 +103,21 @@ const STILL_GOOD: ReadonlySet<string> = new Set([
   "size_out_of_range",
 ]);
 
+/**
+ * What the user has said of the tasks doesn't count any more: one of them is another
+ * one, it was used for a start that failed, it took too long, or the engine has
+ * started anew.
+ */
+const TASKS_OVER: ReadonlySet<string> = new Set([
+  "tasks_changed",
+  "preview_over",
+  "confirmation_not_found",
+  "confirmation_other_session",
+]);
+
+/** The page has what is different in the tasks, which says more than the code. */
+export const isAboutTasks = (code: string): boolean => TASKS_OVER.has(code);
+
 /** It is asked again by itself once there is a connection. */
 const NO_ANSWER: ReadonlySet<string> = new Set([
   "not_connected",
@@ -136,9 +151,25 @@ export const contentOf = ({
 const isAlike = (a: HandoffPreview, b: HandoffPreview): boolean =>
   contentOf(a) === contentOf(b);
 
+/**
+ * What the user has changed themselves is no news to them. Where it would start is
+ * nothing that they say on this page, so that is all that can be different.
+ */
+function elsewhere(
+  { folder }: HandoffPreview,
+  next: HandoffPreview,
+): HandoffPreview | undefined {
+  const { path, branch } = next.folder;
+  return folder.path === path && folder.branch === branch
+    ? undefined
+    : { ...next, folder };
+}
+
 export class Handoff {
   /** Whether somebody could be looking. Without that nothing is asked again. */
   isSeen: () => boolean = () => true;
+  /** What the user said of the tasks is good for nothing now. Nobody keeps it. */
+  tasksOver: () => void = () => undefined;
   readonly #session: string;
   readonly #engine: HandoffEngine;
   readonly #listeners = new Set<() => void>();
@@ -370,9 +401,20 @@ export class Handoff {
         void this.#ask(false);
       else {
         this.#stale = 0;
-        this.#stop({ is: "refused", code });
+        if (tasks.kind !== "none" && TASKS_OVER.has(code))
+          this.#backToTasks(wish);
+        else this.#stop({ is: "refused", code });
       }
     }
+  }
+
+  /** The open tasks come first again. The page keeps saying what came of a click. */
+  #backToTasks(wish: Wish): void {
+    const next: Wish = { ...wish, tasks: { kind: "none" } };
+    if (this.#shownFor === wish) this.#shownFor = next;
+    this.#wish = next;
+    this.tasksOver();
+    void this.#ask(false);
   }
 
   #stop(stage: Stage): void {
@@ -383,13 +425,15 @@ export class Handoff {
   #put(next: HandoffPreview, wish: Wish): void {
     const { shown: before } = this.#state;
     const isSame = before !== undefined && isAlike(before, next);
-    const isOther = !isSame && before !== undefined && this.#shownFor === wish;
+    const isWish = this.#shownFor === wish;
     this.#shownFor = wish;
     // The tasks that were added are not open any more.
     const old = this.#state.news?.is === "added" ? undefined : this.#state.news;
+    const was =
+      before && !isSame && (isWish ? before : elsewhere(before, next));
     const news: News | undefined =
-      old === undefined && isOther
-        ? { is: "changed", tried: false, parts: [], before }
+      old === undefined && was
+        ? { is: "changed", tried: false, parts: [], before: was }
         : old;
     // Somebody has changed it back. After a click the user has to know all the
     // same why nothing was started.
@@ -406,8 +450,10 @@ export class Handoff {
 
   #putTasks(open: readonly HandoffTask[], wish: Wish): void {
     const { shown, news } = this.#state;
+    // Why nothing was started is still to be told.
+    const isTold = news?.is === "failed" || news?.is === "lost";
     // Without this the user would not know why the page is another one now.
-    if (shown !== undefined && this.#shownFor === wish) {
+    if (shown !== undefined && this.#shownFor === wish && !isTold) {
       const known = new Set(
         [...shown.tasks, ...shown.tasks_left_out].map(({ task_id }) => task_id),
       );

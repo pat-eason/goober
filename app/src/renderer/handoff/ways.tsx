@@ -1,16 +1,26 @@
-// The ways to the page: from the plan, from the top of a conversation, and from one
-// message in it. None of them starts anything. They lead to where the user reads
+// The ways to the page: from the plan, from the top of a conversation, from a thread,
+// and from one message. None of them starts anything. They lead to where the user reads
 // what a coding tool would get.
 
 import type { Message, Project, Session } from "@goober/protocol";
 import { placeOf } from "../nav/places.ts";
-import { Button, ButtonLink } from "../settings/parts/parts.tsx";
+import {
+  Button,
+  ButtonLink,
+  Problem,
+  useAction,
+} from "../settings/parts/parts.tsx";
 import { useThreads } from "../threads/data/threads.ts";
 import { isOver } from "../threads/data/tree.ts";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { openPlan } from "../workarea/plan/open.ts";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
-import { beginWith, briefs, handoffOf } from "./data/handoffs.ts";
+import {
+  beginWith,
+  beginWithThread,
+  briefs,
+  handoffOf,
+} from "./data/handoffs.ts";
 import { useKnownTools } from "./tools.ts";
 import {
   BEFORE,
@@ -106,6 +116,44 @@ export function FromConversation({
         </span>
       </ButtonLink>
     </span>
+  );
+}
+
+/**
+ * In a thread. It has no plan of its own, so this leads to the one of its session,
+ * with what was said last in the thread.
+ */
+export function FromThread({
+  session: { id },
+  project,
+  thread,
+}: {
+  session: Session;
+  project: Project;
+  thread: string;
+}) {
+  const { tool } = useKnownTools(project);
+  const label = handOffTo(tool);
+  const { busy, problem, run } = useAction();
+  const go = async () => {
+    await beginWithThread(id, thread);
+    begin(id);
+    openPlan(id, "handoff");
+  };
+  return (
+    <>
+      <Button
+        weight="quiet"
+        busy={busy}
+        // Beside the others there is no room for the name of the tool.
+        aria-label={label}
+        title={`${label}. ${BEFORE}`}
+        onClick={() => void run(go)}
+      >
+        {HAND_OFF}
+      </Button>
+      {problem !== undefined && <Problem>{problem}</Problem>}
+    </>
   );
 }
 

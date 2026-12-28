@@ -43,6 +43,40 @@ export function whenSeen(
   };
 }
 
+/**
+ * What does something of its own with Space, or takes it as a letter. Nothing here
+ * asks for a role: the panel of the tab has one, and all of the page is in that.
+ */
+const TAKES_SPACE =
+  "a[href], button, input, select, summary, textarea, [contenteditable]";
+
+/**
+ * Space does the same as "Read on", for as long as that button is there: it is the
+ * key that moves on in everything that is long. Whatever has the keyboard comes
+ * first, so it never presses anything and is never missing in a text. The browser
+ * would go on by more than there is above the bar, and past the end of a task.
+ */
+export function readOnWithSpace(button: HTMLElement): () => void {
+  const page = button.closest(".plan");
+  const listen = (event: KeyboardEvent) => {
+    const { key, target } = event;
+    if (key !== " " || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
+    const at = target instanceof HTMLElement ? target : document.body;
+    // Another pane has the keyboard, or one of the controls. After a click into the
+    // text it is with what is around the page.
+    if (!page || !(at.contains(page) || page.contains(at))) return;
+    if (at.closest(TAKES_SPACE)) return;
+    // The tab is behind another one.
+    if (!button.checkVisibility()) return;
+    event.preventDefault();
+    readOn(button);
+  };
+  document.addEventListener("keydown", listen);
+  return () => document.removeEventListener("keydown", listen);
+}
+
 /** So much of what somebody has just read stays in view. */
 const STAYS = 48;
 
@@ -56,7 +90,9 @@ export function readOn(button: HTMLElement): void {
   const at =
     next.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
   // It is above for whoever went to the end in one go. They get to see it with
-  // what is around it.
-  const top = at < 0 ? at - room / 2 : Math.max(room - STAYS, STAYS);
+  // what is around it. Otherwise it stays in view until it is told as seen, however
+  // fast somebody presses: what has gone by unseen would have to come back.
+  const step = Math.max(room - STAYS, STAYS);
+  const top = at < 0 ? at - room / 2 : Math.min(step, Math.max(at - STAYS, 0));
   page.scrollBy({ top });
 }

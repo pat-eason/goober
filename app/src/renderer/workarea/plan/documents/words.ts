@@ -14,14 +14,18 @@ export const DOCUMENTS = {
   one: "Plan document",
   looking: "Looking for the plan.",
   lookingFor: "Looking for this document.",
-  empty: (name: string) =>
-    `Nothing is written down yet. ${name} can turn this conversation into a plan. You read it here and change what you want.`,
+  /** With one in the archive there was something, so nobody looks for it. */
+  bare: (hasArchive: boolean) =>
+    hasArchive
+      ? "What was written down is in the archive, below."
+      : "Nothing is written down yet.",
+  empty: (name: string, hasArchive: boolean) =>
+    `${name} can turn this conversation into a ${hasArchive ? "new plan" : "plan"}. You read it here and change what you want.`,
   /** Nobody has said a word yet, or nobody can write one. */
   untouched:
-    "Nothing is written down yet. Talk about what you want to build first. Then an agent can turn that into a plan here.",
-  byHand: "Nothing is written down yet. You can write the plan here.",
-  /** Below it there is why, and what to do. */
-  bare: "Nothing is written down yet.",
+    "Talk about what you want to build first. Then an agent can turn that into a plan here.",
+  byHand: (hasArchive: boolean) =>
+    `You can write ${hasArchive ? "a new plan" : "the plan"} here.`,
   emptyClosed: "Nothing was written down in this plan.",
   nothing: "There is nothing in it yet.",
   wentOn: "More was said or decided since this was written.",

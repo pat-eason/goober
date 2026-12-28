@@ -2,19 +2,20 @@
 // it works, and one button. It is a state of the plan tab, and the page stays when
 // the tool has started, so that everybody can read what it was asked for.
 
-import type { HandoffPreview, Session } from "@goober/protocol";
+import type { Session } from "@goober/protocol";
 import { type ComponentProps, useEffect, useMemo, useRef } from "react";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { planIn, useTasks } from "../tasks/data/lists.ts";
 import { lookNow } from "../tools/found.ts";
 import { RUNNABLE } from "../tools/names.ts";
+import { useHere } from "../workarea/plan/documents/data/documents.ts";
 import { BackIcon } from "../workarea/plan/everything.tsx";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
 import { Bar, type Doing } from "./bar.tsx";
 import { CameFrom, Offered, Reading, Writing } from "./brief.tsx";
 import { factsChanged } from "./changes.ts";
 import { TaskCheck } from "./check.tsx";
-import { doneWriting, type Kept } from "./data/briefs.ts";
+import { doneWriting, isWritten, type Kept } from "./data/briefs.ts";
 import { withText } from "./data/draft.ts";
 import type { HandoffState } from "./data/handoff.ts";
 import {
@@ -24,6 +25,7 @@ import {
   handoffOf,
   noteSeen,
   reads,
+  take,
   useCheck,
   useHandoff,
   useKept,
@@ -34,6 +36,7 @@ import { isAllRead } from "./data/reads.ts";
 import { OpenDecisions } from "./decisions.tsx";
 import { useDraft } from "./draft.tsx";
 import { Facts, ToolPicker } from "./facts.tsx";
+import { SourcePicker } from "./source-picker.tsx";
 import { TextSoFar, WholeText } from "./text.tsx";
 import { useToolChoice } from "./tools.ts";
 import { AFTER, handedOff, PAGE, pageTitle, TASKS, tasksIn } from "./words.ts";
@@ -51,6 +54,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
   const state = useHandoff(id);
   const check = useCheck(id, project.id);
   const choice = useToolChoice(project, kept.tool);
+  const hasDocument = (useHere(project.id, id)?.length ?? 0) > 0;
   const { stage, shown } = state;
   const { brief, writing, tasks = NONE } = kept;
   const isWriting = writing !== undefined;
@@ -94,7 +98,13 @@ export function HandoffPage({ session, project, back }: PanelProps) {
       for (const tool of RUNNABLE) lookNow(tool);
       handoffOf(id).look();
     },
-    takeTool: (tool) => change({ tool }),
+    takeTool: (tool) =>
+      // The tasks were confirmed for one tool, and another one can't have that.
+      change(
+        tasks.kind === "confirmed" && tool !== choice.tool
+          ? { tool, tasks: undefined, confirmedFor: choice.tool }
+          : { tool },
+      ),
     withoutThread: () => {
       if (brief?.from)
         change({
@@ -107,7 +117,10 @@ export function HandoffPage({ session, project, back }: PanelProps) {
         .confirm()
         .then((confirmation_id) => {
           if (confirmation_id !== undefined)
-            change({ tasks: { kind: "confirmed", confirmation_id } });
+            change({
+              tasks: { kind: "confirmed", confirmation_id },
+              confirmedFor: undefined,
+            });
         }),
     withoutTasks: () => {
       if (stage.is !== "open_tasks") return;
@@ -132,7 +145,16 @@ export function HandoffPage({ session, project, back }: PanelProps) {
   const isBackground = hasOpen === true && tasks.kind !== "without_open";
   const isAll = shown !== undefined && (stage.is === "ready" || isFixed);
   const isComing = stage.is === "asking" || stage.is === "idle";
+  const isRefused = stage.is === "refused";
+  /** The tasks are what it is about, and there is no text yet that has both. */
+  const isBeside = isChecking || (isRefused && isBackground);
   const { news } = state;
+  const { review } = check;
+  const [taken, left] = isAll
+    ? [shown.tasks.length, shown.tasks_left_out.length]
+    : isRefused && tasks.kind === "confirmed" && review
+      ? [review.tasks.length, review.left_out.length]
+      : [0, 0];
 
   return (
     <div className="handoff" data-stage={stage.is} ref={page}>
@@ -150,7 +172,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
         {!isStarted && (
           <ToolPicker
             choice={choice}
-            choose={isFixed ? undefined : (tool) => change({ tool })}
+            choose={isFixed ? undefined : doing.takeTool}
           />
         )}
         <div className="handoff-main">
@@ -170,6 +192,24 @@ export function HandoffPage({ session, project, back }: PanelProps) {
               <Button onClick={retry}>{PAGE.retry}</Button>
             </div>
           )}
+          {!isFixed && !isWriting && (
+            <SourcePicker
+              session={session}
+              project={project}
+              brief={brief}
+              chosen={kept.source}
+              choose={(source) =>
+                // From the conversation it begins again, unless the user has written
+                // something. From elsewhere it is for that one to say what to take.
+                change(
+                  source === undefined && !isWritten(kept)
+                    ? { source, brief: undefined, isEmpty: undefined }
+                    : { source },
+                )
+              }
+              take={(brief) => take(id, brief)}
+            />
+          )}
           {isWriting ? (
             <Writing
               title={isBackground ? TASKS.background : PAGE.field}
@@ -183,14 +223,10 @@ export function HandoffPage({ session, project, back }: PanelProps) {
           ) : (
             <Reading
               title={
-                isStarted
-                  ? AFTER.text
-                  : isChecking
-                    ? TASKS.background
-                    : PAGE.text
+                isStarted ? AFTER.text : isBeside ? TASKS.background : PAGE.text
               }
               // The heading of the page says as much, where this is all of it.
-              isNamed={!isStarted && (isChecking || isBackground)}
+              isNamed={!isStarted && (isBeside || isBackground)}
               from={
                 brief &&
                 !isFixed &&
@@ -229,8 +265,8 @@ export function HandoffPage({ session, project, back }: PanelProps) {
                   read={read}
                   noteRead={(parts) => reads.note(id, parts)}
                 />
-              ) : isChecking && text === undefined ? (
-                <p className="task-soft">{TASKS.noBackground}</p>
+              ) : isBeside && text === undefined ? (
+                <p className="task-soft">{TASKS.noBackground(hasDocument)}</p>
               ) : (
                 <TextSoFar text={text ?? ""} isComing={isComing} />
               )}
@@ -248,9 +284,9 @@ export function HandoffPage({ session, project, back }: PanelProps) {
           project={project}
           tool={tool}
           tasks={
-            isAll && hasTasks(shown) ? (
+            taken + left > 0 ? (
               <>
-                {tasksIn(shown.tasks.length, shown.tasks_left_out.length)}{" "}
+                {tasksIn(taken, left)}{" "}
                 {!isFixed && (
                   <button
                     type="button"
@@ -271,6 +307,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
         state={state}
         check={check}
         choice={choice}
+        confirmedFor={kept.confirmedFor}
         writing={
           isWriting
             ? { isEmpty: writing.trim() === "" && !isBackground, done }
@@ -283,9 +320,6 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     </div>
   );
 }
-
-const hasTasks = ({ tasks, tasks_left_out }: HandoffPreview): boolean =>
-  tasks.length + tasks_left_out.length > 0;
 
 /** What there is to see below. Nothing while that is about to be different. */
 function leadOf(

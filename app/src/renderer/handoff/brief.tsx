@@ -8,6 +8,7 @@ import { useOne } from "../nav/data/workspace.ts";
 import { openMessage } from "../search/go.ts";
 import { Button, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
+import { usePlace } from "../tasks/text.tsx";
 import { TASK } from "../tasks/words.ts";
 import type { Brief, From } from "./data/briefs.ts";
 import { CameFromDraft, Mark, useOfferedWords } from "./draft.tsx";
@@ -170,18 +171,28 @@ export function CameFrom({
     );
   return (
     <p className="handoff-from">
-      <Said from={from} />
+      <Said session={session} from={from} />
       {isChanged && ` ${FROM.isChanged}`}{" "}
       {from.message !== undefined && <ToMessage id={from.message} />}
     </p>
   );
 }
 
-function Said({ from: { agent: id } }: { from: From }): string {
+/** Of the main line it goes without saying. A thread is named. */
+function Said({
+  session,
+  from: { agent: id, thread },
+}: {
+  session: string;
+  from: From;
+}): string {
   const agent = useOne("agents", id ?? "");
-  return id === undefined
-    ? FROM.you
-    : FROM.said(plainName(agent?.name, "an agent"));
+  const name = usePlace(session, thread ?? null);
+  const place = thread === undefined ? undefined : name;
+  return FROM.said(
+    id === undefined ? "you" : plainName(agent?.name, "an agent"),
+    place,
+  );
 }
 
 function ToMessage({ id }: { id: string }) {

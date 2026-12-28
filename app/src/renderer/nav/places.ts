@@ -16,8 +16,9 @@ export const MODEL = "model";
 export const MAIN = "main";
 export const THREADS = "threads";
 export const PLAN = "plan";
-/** Before the id of one of its documents. */
+/** Before the id of one of its documents, and of a build that was started from it. */
 export const DOC = "doc";
+export const RUN = "run";
 
 export const placeOf = {
   home: addressOf(HOME),
@@ -38,6 +39,9 @@ export const placeOf = {
   /** One of the documents of its plan, or another one that is opened in it. */
   document: (session: string, id: string) =>
     addressOf(PROJECTS, "session", session, PLAN, DOC, id),
+  /** What a build was asked for. Its terminal has an address of its own. */
+  askedFor: (session: string, run: string) =>
+    addressOf(PROJECTS, "session", session, PLAN, RUN, run),
   /** The thread that was shown last, with the map of all of them. */
   threads: (session: string) =>
     addressOf(PROJECTS, "session", session, THREADS),

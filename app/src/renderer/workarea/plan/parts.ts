@@ -3,7 +3,7 @@
 // is, puts one below the other, and makes the list of everything in the project.
 // No part has a tab, an address or a switch of its own.
 
-import type { Project, Session } from "@goober/protocol";
+import type { Project, Session, Task } from "@goober/protocol";
 import { type ComponentType, useSyncExternalStore } from "react";
 
 /** An answer that somebody looks at. Undefined until it is known. */
@@ -100,6 +100,19 @@ export interface HandoffStep {
     project: Project;
     back: () => void;
   }>;
+  /** What was started from this plan, at the end of its page. */
+  Started?: ComponentType<{ session: Session; project: Project }>;
+  /** What one of these was asked for, on all of the tab. */
+  Asked?: ComponentType<{
+    run: string;
+    session: Session;
+    project: Project;
+    back: () => void;
+  }>;
+  /** In an opened task: the way to what was started with it, if anything was. */
+  OfTask?: ComponentType<{ task: Task }>;
+  /** Whether this run was started from a plan, so that there is something to read. */
+  wasAsked?: (run: string) => Watched<boolean>;
 }
 
 interface Registered {

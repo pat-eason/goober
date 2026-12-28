@@ -24,11 +24,11 @@ import { announce } from "../settings/parts/messages.ts";
 import { Button, ButtonLink, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
 import { goesOn as isAtWork, useRuns } from "../workarea/data/runs.ts";
-import { changesBetween } from "./changes.ts";
+import { changesBetween, tasksBetween } from "./changes.ts";
 import { type CheckState, isAllSeen } from "./data/check.ts";
-import { contentOf, type HandoffState } from "./data/handoff.ts";
+import { contentOf, type HandoffState, isAboutTasks } from "./data/handoff.ts";
 import { NO_TOOL, refusalOf, type Way } from "./refusals.ts";
-import { readOn } from "./seen.ts";
+import { readOn, readOnWithSpace } from "./seen.ts";
 import { showRun, startShown } from "./start.ts";
 import { StartButton } from "./start-button.tsx";
 import type { ToolChoice } from "./tools.ts";
@@ -36,6 +36,7 @@ import {
   AFTER,
   asking,
   BAR,
+  confirmedBefore,
   NEWS,
   nameOfFolder,
   notTold,
@@ -70,6 +71,8 @@ export interface BarProps {
   state: HandoffState;
   check: CheckState;
   choice: ToolChoice;
+  /** The tool that the tasks were confirmed for, before this one was chosen. */
+  confirmedFor: string | undefined;
   /** The user is in the field. `done` says what they have written. */
   writing: { isEmpty: boolean; done: () => void } | undefined;
   /** Another text is about to come, and this is what there is to say meanwhile. */
@@ -132,7 +135,13 @@ function Inside(props: BarProps) {
       </>
     );
   if (stage.is === "refused") return <Refused {...props} code={stage.code} />;
-  if (stage.is === "open_tasks") return <Confirming {...props} />;
+  if (stage.is === "open_tasks")
+    // Nobody should read and confirm all of them first, to be told then.
+    return props.choice.isNone ? (
+      <Refused {...props} code="coding_tool_not_found" />
+    ) : (
+      <Confirming {...props} />
+    );
   const { running } = state.shown ?? {};
   if (stage.is === "ready" && running)
     return <AlreadyRunning run={running.run} here={props.session.id} />;
@@ -230,14 +239,22 @@ function ToStart({ session, state, choice, isRead }: BarProps) {
 }
 
 /** In the place of the button that it leads to. */
-const ReadOn = ({ describedBy }: { describedBy: string }) => (
-  <Button
-    aria-describedby={describedBy}
-    onClick={({ currentTarget }) => readOn(currentTarget)}
-  >
-    {READ_ON}
-  </Button>
-);
+function ReadOn({ describedBy }: { describedBy: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (button.current) return readOnWithSpace(button.current);
+  }, []);
+  return (
+    <Button
+      ref={button}
+      aria-describedby={describedBy}
+      aria-keyshortcuts="Space"
+      onClick={({ currentTarget }) => readOn(currentTarget)}
+    >
+      {READ_ON}
+    </Button>
+  );
+}
 
 /** What is going on, or where it would start. */
 function useWords({ stage, shown }: HandoffState, { tool }: ToolChoice) {
@@ -304,17 +321,33 @@ function useIsSlow(isWaiting: boolean): boolean {
 // The tasks ------------------------------------------------------------------------
 
 /** The plan has open tasks, and nobody has said yet what is to be with them. */
-function Confirming({ state, check, choice, doing }: BarProps) {
+function Confirming({
+  state,
+  check,
+  choice,
+  confirmedFor: before,
+  doing,
+}: BarProps) {
   const id = useId();
   const { stage, news } = state;
   const open = stage.is === "open_tasks" ? stage.open.length : 0;
   // The page was about the text a moment ago.
   const added =
     news?.is === "added" && news.tasks > 0 && NEWS.added(news.tasks);
-  const tried = news?.tried === true && NEWS.nothing;
-  const { review, busy, code } = check;
+  const { review, busy, code, news: later } = check;
+  const tried =
+    (later?.is === "too_late" && TASKS.notConfirmed) ||
+    (news?.tried === true && NEWS.nothing);
   const count = review?.tasks.length ?? 0;
+  const out = review?.left_out.length ?? 0;
   const isSeen = isAllSeen(check);
+  const different = later && review ? tasksBetween(later.before, review) : [];
+  const isOther = different.length > 0;
+  /** A start failed for a reason of its own, and the yes to the tasks went with it. */
+  const reason =
+    news?.is === "failed" && isAboutTasks(news.code)
+      ? undefined
+      : newsOf(state, choice)?.words;
   const canConfirm = count > 0 && review?.problem === null && isSeen && !busy;
   const why = count > 0 ? review?.problem : undefined;
   const words = () => {
@@ -322,18 +355,27 @@ function Confirming({ state, check, choice, doing }: BarProps) {
     if (review !== undefined && count === 0) return TASKS.allOut;
     if (why === "handoff_too_large") return TASKS.tooLarge;
     if (why) return refusalOf(why, choice).words;
-    return TASKS.words(open);
+    if (isOther) return isSeen ? TASKS.words(open) : TASKS.readNew;
+    if (later && later.is !== "meanwhile") return TASKS.sameAgain(count);
+    if (before !== undefined && before !== choice.tool)
+      return confirmedBefore(before, choice.tool, open);
+    return out > 0 ? TASKS.someOut(out) : TASKS.words(open);
   };
   const leadsOn = review !== undefined && count > 0 && !why && !isSeen;
   return (
     <>
       <Says
         id={id}
-        title={tried || added || TASKS.title(open)}
-        isNews={code !== undefined || Boolean(why || tried || added)}
+        title={
+          tried || (isOther && NEWS.different) || added || TASKS.title(open)
+        }
+        isNews={code !== undefined || Boolean(why || tried || isOther || added)}
       >
+        {[...(reason ?? []), ...different].map((each) => (
+          <p key={each}>{each}</p>
+        ))}
         <p>
-          {tried && added} {words()}
+          {tried && !isOther && added} {words()}
         </p>
       </Says>
       <Does>
@@ -347,7 +389,7 @@ function Confirming({ state, check, choice, doing }: BarProps) {
             off={!canConfirm}
             describedBy={id}
             press={doing.confirm}
-            tooEarly={() => announce(BAR.early)}
+            tooEarly={() => announce(TASKS.early)}
           >
             {TASKS.confirm(count || open)}
           </StartButton>

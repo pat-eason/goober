@@ -21,6 +21,7 @@
 
 /* It stays while somebody reads or writes far below. */
 .doc-head {
+  container-type: scroll-state;
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
@@ -31,6 +32,18 @@
   margin-block-start: calc(-1 * var(--space-2));
   padding-block: var(--space-2);
   background: var(--color-panel);
+}
+
+/* Where the text goes under it. Without this its next line looks like one more line
+   of the head. */
+@container scroll-state(stuck: top) {
+  .doc-head::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    border-block-end: var(--edge) solid var(--color-panel-edge);
+  }
 }
 
 .doc-head > div:first-of-type {

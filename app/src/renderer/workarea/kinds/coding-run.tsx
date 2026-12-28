@@ -22,6 +22,7 @@ import {
   watchRuns,
 } from "../data/runs.ts";
 import { useSeen } from "../data/seen.ts";
+import { useWayToAsked, WHAT_IT_WAS_ASKED } from "../plan/asked.ts";
 import {
   type ClosingProps,
   type Doubt,
@@ -131,8 +132,14 @@ function Panel(props: PanelProps) {
   const { id, place, facts, shown, held, turned, close } = props;
   const terminal = terminalOf(id);
   useSeen(id, shown);
+  const readAsked = useWayToAsked(id);
   const canGoOn = facts.over && readRuns().get(id ?? "")?.can_resume;
-  const goOn = canGoOn && id !== null && <GoOn id={id} place={place} />;
+  const goOn = (
+    <>
+      {canGoOn && id !== null && <GoOn id={id} place={place} />}
+      {readAsked && <Button onClick={readAsked}>{WHAT_IT_WAS_ASKED}</Button>}
+    </>
+  );
   if (terminal === null)
     return (
       <div className="empty">

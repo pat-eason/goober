@@ -22,6 +22,7 @@ import { KindIcon } from "./kinds/icon.tsx";
 import { factsOf, fullName, kindOf } from "./kinds/kinds.ts";
 import { stacksOf, tabFor } from "./layout/tree.ts";
 import { type Anchor, Menu, type MenuGroup, type MenuItem } from "./menu.tsx";
+import { useWayToAsked, WHAT_IT_WAS_ASKED } from "./plan/asked.ts";
 import { StateMark } from "./state-mark.tsx";
 import { canClose, type DrawnTab } from "./tab-row.tsx";
 import { spokenEntry, stateWords } from "./words.ts";
@@ -232,6 +233,10 @@ export function TabMenu({
   close: () => void;
 }) {
   const kind = kindOf(tab.kind);
+  const readAsked = useWayToAsked(tab.kind === "coding_run" ? tab.ref : null);
+  const asked: MenuItem[] = readAsked
+    ? [{ id: "asked", name: WHAT_IT_WAS_ASKED, run: readAsked }]
+    : [];
   // With room for one pane only there is no beside, and nowhere to move to.
   const arrange: MenuItem[] = isNarrow
     ? []
@@ -290,6 +295,7 @@ export function TabMenu({
                 action: "rename",
                 run: act.rename,
               },
+              ...asked,
             ]
           : tab.flags?.preview
             ? [{ id: "keep", name: "Keep open", run: act.keep }]

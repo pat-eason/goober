@@ -36,6 +36,10 @@ export function handoffOf(session: string): Handoff {
     runs: runsOf,
   });
   made.isSeen = () => isSeen(session);
+  made.tasksOver = () => {
+    checks.get(session)?.isOver();
+    briefs.change(session, { tasks: undefined });
+  };
   all.set(session, made);
   return made;
 }
@@ -175,9 +179,13 @@ const briefFrom = ({ id, thread_id, agent_id, body }: Message): Brief => ({
  * got to. What the user said last is often only "yes, do that". Without any
  * answer it is what the user said.
  */
-async function lastSaid(session: string): Promise<Brief | undefined> {
+async function lastSaid(
+  session: string,
+  thread?: string,
+): Promise<Brief | undefined> {
   const { messages } = await call("message.list", {
     session_id: session,
+    ...(thread !== undefined && { thread_id: thread }),
     limit: RECENT,
   });
   const some = messages.filter(saysSomething);
@@ -201,10 +209,23 @@ export async function beginWithLast(session: string): Promise<void> {
 }
 
 /** Begin with this message, unless that would write over the user's own text. */
-export function beginWith(message: Message): void {
-  const { session_id: session } = message;
-  const kept = briefs.of(session);
-  const brief = briefFrom(message);
-  if (isWritten(kept)) briefs.change(session, { offered: brief });
+export const beginWith = (message: Message): void =>
+  take(message.session_id, briefFrom(message));
+
+/**
+ * The same with what was said last in a thread. With nothing in it that could be
+ * handed off the page begins as it always does.
+ */
+export async function beginWithThread(
+  session: string,
+  thread: string,
+): Promise<void> {
+  const brief = await lastSaid(session, thread);
+  if (brief !== undefined) take(session, brief);
+}
+
+/** This is the text now, or it is offered when the user has one of their own. */
+export function take(session: string, brief: Brief): void {
+  if (isWritten(briefs.of(session))) briefs.change(session, { offered: brief });
   else briefs.change(session, { brief, writing: undefined });
 }
