@@ -9,6 +9,7 @@ import { describe, expect, test, vi } from "vitest";
 import { TOOL_NAMES } from "../tools/names.ts";
 import type { RepositoryEntry } from "../workspaces/data.ts";
 import type { Known } from "./data/known.ts";
+import type { Entry } from "./data/results.ts";
 import type { Own } from "./entries.ts";
 import type { Around } from "./list.tsx";
 
@@ -35,6 +36,7 @@ const { BEGINNINGS, OWN, ownOf } = await import("./entries.ts");
 const { doesOf, isPlace } = await import("./go.ts");
 const { List } = await import("./list.tsx");
 const { workEntries } = await import("./work.ts");
+const { Searchable } = await import("./data/words.ts");
 
 const KNOWN: Known = {
   sessions: new Map(),
@@ -302,6 +304,70 @@ describe("search_actions", () => {
     expect(tool?.does).toBe(`Start ${TOOL_NAMES.claude}`);
     repository?.run({});
     expect(location.hash).toBe("#/projects/new-project-in/r1");
+  });
+});
+
+describe("search_running", () => {
+  const entry = (
+    id: string,
+    label: string,
+    tool: string,
+    project: string,
+  ): Entry => ({
+    id: `coding_run:${id}`,
+    kind: "running",
+    label: new Searchable(label),
+    synonyms: label === tool ? [] : [new Searchable(tool)],
+    about: new Searchable(`${tool} in ${project}`),
+    of: new Searchable(project),
+  });
+  const running = [
+    entry("1", "Retry with backoff", TOOL_NAMES.claude, "Webhooks"),
+    entry("2", TOOL_NAMES.claude, TOOL_NAMES.claude, "Fees"),
+    entry("3", "New limits", TOOL_NAMES.codex, "Limits"),
+  ];
+  const groups = (text: string) =>
+    arrange({
+      text,
+      only: undefined,
+      results: undefined,
+      entries: [...OWN, ...running],
+      known: KNOWN,
+    }).groups;
+  const first = (text: string) => groups(text)[0]?.rows[0]?.key;
+
+  test("by what it works on, and by the name of its tool", () => {
+    expect(first("retry back")).toBe("running coding_run:1");
+    const found = groups(TOOL_NAMES.claude).flatMap(({ rows }) => rows);
+    expect(found.map(({ key }) => key)).toEqual(
+      expect.arrayContaining(["running coding_run:1", "running coding_run:2"]),
+    );
+  });
+
+  test("a setting keeps its place, whatever a tool says that it works on", () => {
+    expect(first("dark mode")).toBe("setting look.palette");
+  });
+
+  test("its project finds it too, after everything that is called so", () => {
+    const project = {
+      ...entry("4", "Webhooks", "Terminal", ""),
+      of: undefined,
+    };
+    const { groups } = arrange({
+      text: "webhooks",
+      only: undefined,
+      results: undefined,
+      entries: [...running, project as Entry],
+      known: KNOWN,
+    });
+    expect(groups.map(({ label, rows }) => [label, rows[0]?.key])).toEqual([
+      ["Best match", "running coding_run:4"],
+      ["Running", "running coding_run:1"],
+    ]);
+  });
+
+  test("one that has stopped meanwhile leads nowhere", () => {
+    expect(ownOf({ key: "running coding_run:1" })).toBeUndefined();
   });
 });
 

@@ -38,6 +38,7 @@ import {
   whole,
 } from "./data/content.ts";
 import { fileBy, pathOf, watchFiles } from "./data/known.ts";
+import { sawLine, useWantedLine } from "./data/wanted.ts";
 import { Text } from "./text.tsx";
 import {
   EMPTY,
@@ -207,6 +208,8 @@ function View({
     then();
     setPressed((times) => times + 1);
   }, []);
+  const wanted = useWantedLine(ref);
+  const onSeen = useCallback(() => sawLine(ref), [ref]);
   const name = marked(path.slice(path.lastIndexOf("/") + 1));
   const rows = content?.state === "ok" ? content.rows : NO_ROWS;
   const colors = useMemo(
@@ -261,6 +264,8 @@ function View({
         label={isChange ? `Changes in ${name}` : `Text of ${name}`}
         place={`${ref} ${isChange ? compare : "whole"}`}
         turned={turned + pressed}
+        wanted={isChange ? undefined : wanted}
+        onSeen={onSeen}
       >
         {isGone && <Says {...GONE} />}
         {!content && !problem && isSlow && <Nothing title={LOOKING} />}

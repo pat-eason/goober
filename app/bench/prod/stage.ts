@@ -157,6 +157,7 @@ const stage = {
         },
         paste: (paste) => seen.pastes.push(paste),
         link: (link) => seen.links.push(link),
+        file: async () => undefined,
         untyped: (code) => seen.untyped.push(code),
       },
       !options.noGuard,

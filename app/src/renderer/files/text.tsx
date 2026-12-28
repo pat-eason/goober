@@ -31,6 +31,7 @@ const Line = memo(function Line({
   text,
   spans,
   isOpen,
+  isWanted,
   hasSign,
 }: {
   kind: Row["kind"];
@@ -39,6 +40,8 @@ const Line = memo(function Line({
   /** What has a colour in it. */
   spans: readonly Span[] | undefined;
   isOpen: boolean;
+  /** Somebody came for this one. */
+  isWanted: boolean;
   /** It is one of a change. */
   hasSign: boolean;
 }) {
@@ -53,7 +56,11 @@ const Line = memo(function Line({
     );
   const [shown, left] = lineOf(text, spans);
   return (
-    <div className="view-line code" data-kind={kind}>
+    <div
+      className="view-line code"
+      data-kind={kind}
+      data-wanted={isWanted || undefined}
+    >
       <span className="view-number" aria-hidden="true">
         {number}
       </span>
@@ -84,6 +91,8 @@ export function Text({
   label,
   place,
   turned,
+  wanted,
+  onSeen,
   children,
 }: {
   rows: readonly Row[];
@@ -98,6 +107,9 @@ export function Text({
   place: string;
   /** Each time this grows, the keyboard comes here. */
   turned: number;
+  /** The number of a line to go to. `onSeen` says that this is there. */
+  wanted?: number | undefined;
+  onSeen?: () => void;
   /** In place of rows. */
   children: ReactNode;
 }) {
@@ -110,6 +122,19 @@ export function Text({
   useLayoutEffect(() => {
     if (isThere && body.current) body.current.scrollTop = read.get(place) ?? 0;
   }, [isThere, place]);
+  // It stays marked for as long as the text is there, or until the next one.
+  const [marked, setMarked] = useState<number>();
+  const room = size?.room ?? 0;
+  useLayoutEffect(() => {
+    if (!isThere || wanted === undefined || !body.current) return;
+    const at = rows.findLastIndex(
+      ({ kind, number }) => kind !== "part" && number <= wanted,
+    );
+    // With what is above it. Whoever reads a line wants to know where it is.
+    body.current.scrollTop = Math.max(0, at * row - room / 3);
+    setMarked(rows[at]?.number);
+    onSeen?.();
+  }, [isThere, wanted, rows, row, room, onSeen]);
   useEffect(() => {
     if (turned > 0) body.current?.focus({ preventScroll: true });
   }, [turned]);
@@ -152,6 +177,7 @@ export function Text({
                 text={it.text}
                 spans={colors[from + at]}
                 isOpen={it.kind !== "part" && it.isOpen === true}
+                isWanted={it.kind !== "part" && it.number === marked}
                 hasSign={isChange}
               />
             ))}

@@ -89,6 +89,12 @@
   background: var(--color-removed-line);
 }
 
+/* The one that somebody came for. */
+.view-line[data-wanted] {
+  background: var(--color-raised);
+  box-shadow: inset 3px 0 var(--color-focus);
+}
+
 .view-number {
   flex: none;
   box-sizing: content-box;

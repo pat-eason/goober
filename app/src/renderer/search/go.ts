@@ -3,6 +3,7 @@
 
 import type { Message, SearchHit } from "@goober/protocol";
 import { showMessage } from "../chat/data/talk.ts";
+import { wantLine } from "../files/data/wanted.ts";
 import { openFile } from "../files/open.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { marked } from "../identifiers/names.tsx";
@@ -43,7 +44,8 @@ export function doesOf(row: Row, on: boolean): string {
     case "assistant":
       return `Ask ${row.asked.name}`;
     case "setting":
-    case "action": {
+    case "action":
+    case "running": {
       const own = ownOf(row);
       if (own?.flip) return on ? "Turn off" : "Turn on";
       return own?.does ?? "Open";
@@ -88,7 +90,11 @@ export function addressOfThing(
  * In the session that the user is in, if it is one of that project, or else in the
  * one that was used last. Without a session there is only the project to go to.
  */
-export async function openFound(hit: SearchHit, here: Here): Promise<void> {
+export async function openFound(
+  hit: SearchHit,
+  here: Here,
+  line?: number,
+): Promise<void> {
   const project = hit.project_id ?? "";
   // The id of a file is that of its folder, and then its path.
   const [folder = ""] = hit.id.split("/", 1);
@@ -102,7 +108,9 @@ export async function openFound(hit: SearchHit, here: Here): Promise<void> {
   try {
     await goToArea(placeOf.session(session), area);
     const at = { session, folder, path };
-    await openFile(area, at, "whole", { keep: true, keyboard: true });
+    const how = { keep: true, keyboard: true };
+    const ref = await openFile(area, at, "whole", how);
+    if (ref !== undefined && line !== undefined) wantLine(ref, line);
   } catch (error) {
     // The search is gone by then, so it says what it was about.
     const name = marked(path.slice(path.lastIndexOf("/") + 1));
