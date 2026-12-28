@@ -74,38 +74,42 @@ export const MessageItem = memo(function MessageItem(props: MessageProps) {
   return (
     <>
       <Day of={view.message.created_at} after={before} />
-      {view.message.decision ? (
-        <Told {...props} view={view} of={view.message.decision} />
-      ) : (
-        <Shown {...props} view={view} />
-      )}
+      <Shown {...props} view={view} />
     </>
   );
 });
 
-/** What Goober tells the agents of a decision. */
+/**
+ * What Goober tells the agents of a decision: that alone when all of it is in the
+ * message above, or else `here`. Not around the message, which stays the same one
+ * when its text is deleted: what is left of it is said in a dialog in there.
+ */
 function Told({
+  conversation,
+  message: { id, session_id },
   of,
-  ...props
-}: MessageProps & { view: View; of: DecisionNotice }) {
-  const { conversation, id, view } = props;
-  const above = useIdBefore(conversation, id);
-  const isAbove = useIsAbove(of, view.message.session_id, above);
-  return <Shown {...props} isAbove={isAbove} />;
+  above,
+  here,
+}: {
+  conversation: Conversation;
+  message: Message;
+  of: DecisionNotice;
+  above?: ReactNode;
+  here?: ReactNode;
+}) {
+  const before = useIdBefore(conversation, id);
+  return useIsAbove(of, session_id, before) ? above : here;
 }
 
-function Shown({
-  view,
-  isAbove = false,
-  ...props
-}: MessageProps & {
-  view: View;
-  /** All that it says is in the message above it. */
-  isAbove?: boolean;
-}) {
+function Shown({ view, ...props }: MessageProps & { view: View }) {
   const { message, blocks, text } = view;
   const { id, author, agent_id, body, state, note } = message;
   const { actions, says, below } = props;
+  const told = message.decision && {
+    conversation: props.conversation,
+    message,
+    of: message.decision,
+  };
   const heading = useId();
   const agents = useAll("agents");
   const agent = agents.get(agent_id ?? "");
@@ -159,7 +163,9 @@ function Shown({
         <span className="note message-time" aria-hidden="true">
           {time.format(message.created_at)}
         </span>
-        {isAbove && <span className="note">{TOLD_ABOVE}</span>}
+        {told && (
+          <Told {...told} above={<span className="note">{TOLD_ABOVE}</span>} />
+        )}
         {isStreaming &&
           (some ? (
             <span className="note">is writing</span>
@@ -222,8 +228,8 @@ function Shown({
             session={message.session_id}
             thread={message.thread_id ?? undefined}
           />
-        ) : message.decision ? (
-          !isAbove && <Notice of={message.decision} />
+        ) : told ? (
+          <Told {...told} here={<Notice of={told.of} />} />
         ) : says && author === "agent" && text !== undefined ? (
           says(message, text, whole)
         ) : (

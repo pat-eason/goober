@@ -453,7 +453,7 @@ async fn what_the_program_says_it_has_is_nothing() {
         with("mcp_servers", Value::Null),
         with("plugins", json!([{"name": "canary", "path": "/x"}])),
         // It runs in another mode than the one that it was started in.
-        with("permissionMode", json!("bypassPermissions")),
+        with("permissionMode", json!("acceptEdits")),
         with("permissionMode", json!("default")),
         with("permissionMode", Value::Null),
         json!({"type": "system", "subtype": "hook_started", "hook_name": "canary"}),
