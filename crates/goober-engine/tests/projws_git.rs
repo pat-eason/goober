@@ -404,7 +404,8 @@ fn refs_to_choose_from() {
     ];
     let expected = json!({
         "names": names, "truncated": false, "current": "refs/heads/main",
-        "suggested": "refs/remotes/origin/develop",
+        "suggested": "refs/remotes/origin/develop", "remotes": [],
+        "checked_out": [{"name": "refs/heads/main", "path": main}],
     });
     assert_eq!(refs, expected);
     git(&main, &["checkout", "-q", "--detach"]);

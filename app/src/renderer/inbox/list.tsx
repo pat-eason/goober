@@ -3,16 +3,20 @@
 // one look says what there is. Nothing here moves by itself, see data/drawn.ts.
 
 import type { Inbox } from "@goober/protocol";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { written } from "../identifiers/names.tsx";
+import { useAll } from "../nav/data/workspace.ts";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
+import { DownIcon } from "../shell/icons.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
-import { gistOf, ProjectOf, What } from "./line.tsx";
+import { ProjectOf, useGist, What } from "./line.tsx";
 import { Since, State, StateOfAll, useTime } from "./state.tsx";
+import { type Entry, entriesOf } from "./together.ts";
 import type { List } from "./view.ts";
-import { GROUPS, headline } from "./words.ts";
+import { cutOffTogether, GROUPS, headline, titleOf } from "./words.ts";
 
 /** So many lines at first. More of them would push everything else away. */
 const FEW = 6;
@@ -46,6 +50,9 @@ function Items({ list }: { list: List }) {
   const id = useId();
   const time = useTime();
   const [isAll, setAll] = useState(false);
+  // Which one stood by itself when the user wanted to see the others. It stays
+  // where it is, so that nothing moves but what they opened.
+  const [apart, setApart] = useState<{ alone: string | undefined }>();
   const isEmpty = items.length === 0;
   useEffect(() => {
     // The last one was answered, so there is no next one for the keyboard.
@@ -53,10 +60,19 @@ function Items({ list }: { list: List }) {
   }, [isEmpty, turn]);
 
   const open = items.find(({ item }) => item.id === list.opened);
-  const few = items.filter((each, at) => at < FEW || each === open);
-  const shown = isAll ? items : few;
-  const rest = items.length - few.length;
-  const groups = [...Map.groupBy(shown, ({ item }) => item.class)];
+  const entries = entriesOf(items, apart ? apart.alone : open?.item.id);
+  const hasOpen = ({ items }: Entry) =>
+    open !== undefined && items.includes(open);
+  const few = entries.filter((each, at) => at < FEW || hasOpen(each));
+  const shown = isAll ? entries : few;
+  const rest = entries.length - few.length;
+  const groups = [...Map.groupBy(shown, ({ first }) => first.item.class)];
+  const row = (each: DrawnItem) =>
+    each === open ? (
+      <OpenItem {...each} list={list} time={time} />
+    ) : (
+      <Line {...each} time={time} open={list.open} />
+    );
   return (
     <section
       className="home-waiting"
@@ -73,21 +89,30 @@ function Items({ list }: { list: List }) {
           </Button>
         )}
       </header>
-      {groups.map(([group, items]) => (
+      {groups.map(([group, entries]) => (
         <section key={group} aria-label={GROUPS[group]}>
           <p className="waiting-group" aria-hidden="true">
             {GROUPS[group]}
           </p>
           <ul>
-            {items.map((each) => (
-              <li key={each.item.id}>
-                {each === open ? (
-                  <OpenItem {...each} list={list} time={time} />
-                ) : (
-                  <Line {...each} time={time} open={list.open} />
-                )}
-              </li>
-            ))}
+            {entries.map((entry) =>
+              entry.items.length > 1 ? (
+                <li key="cut off">
+                  <Together
+                    {...entry}
+                    isApart={apart !== undefined}
+                    isOpen={hasOpen(entry)}
+                    turn={() =>
+                      setApart(apart ? undefined : { alone: open?.item.id })
+                    }
+                  >
+                    {row}
+                  </Together>
+                </li>
+              ) : (
+                <li key={entry.first.item.id}>{row(entry.first)}</li>
+              ),
+            )}
           </ul>
         </section>
       ))}
@@ -104,6 +129,66 @@ function Items({ list }: { list: List }) {
   );
 }
 
+/**
+ * What a restart leaves: every tool that was at work has ended, and each would be
+ * a line that says the same. They are one line until the user wants to see them,
+ * and each still has its own answer.
+ */
+function Together({
+  items,
+  isMore,
+  isApart,
+  isOpen,
+  turn,
+  children,
+}: Entry & {
+  isApart: boolean;
+  /** One of them is open. */
+  isOpen: boolean;
+  turn: () => void;
+  children: (each: DrawnItem) => ReactNode;
+}) {
+  const projects = useAll("projects");
+  const names = items.flatMap(({ item }) => {
+    const project = projects.get(item.project_id ?? "");
+    return project === undefined ? [] : written(project.name);
+  });
+  const says = (
+    <>
+      <span className="waiting-state" aria-hidden="true" />
+      <What
+        title={cutOffTogether(items.length, isMore)}
+        about={isApart ? "" : [...new Set(names)].join(", ")}
+      />
+    </>
+  );
+  return (
+    <>
+      {isOpen ? (
+        // It can't fold up over the one that is open.
+        <p className="waiting-line">{says}</p>
+      ) : (
+        <button
+          type="button"
+          className="waiting-line"
+          aria-expanded={isApart}
+          onClick={turn}
+        >
+          {says}
+          <DownIcon />
+        </button>
+      )}
+      {isApart && (
+        <ul className="waiting-apart">
+          {items.map((each) => (
+            <li key={each.item.id}>{children(each)}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 /** One that isn't open. All of it is the button that opens it. */
 function Line({
   item,
@@ -111,6 +196,7 @@ function Line({
   time,
   open,
 }: DrawnItem & { time: number; open: (id: string) => void }) {
+  const gist = useGist(item);
   return (
     <button
       type="button"
@@ -122,8 +208,13 @@ function Line({
       onClick={() => open(item.id)}
     >
       <State item={item} isOver={isOver} />
-      <What title={item.title} about={gistOf(item)} />
+      {/* The same can have happened in several, so that comes second. */}
       <ProjectOf id={item.project_id} />
+      <What
+        title={titleOf(item)}
+        about={gist}
+        isQuestion={"decision" in item.detail}
+      />
       {isOver ? (
         <span className="soft">over</span>
       ) : (

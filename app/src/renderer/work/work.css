@@ -1,0 +1,351 @@
+/* One line for each piece of work. Its columns are where those of the next list
+   are, so that the eye can go down one of them. */
+.work-lines {
+  container: work / inline-size;
+}
+
+.work-list {
+  /* Nothing goes on in any of them, so the names have that room too. */
+  --name-and-goes-on: minmax(0, 1fr) 0;
+
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-list:has(button.work-state) {
+  --name-and-goes-on: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.work-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--name-and-goes-on) 144px 48px;
+  gap: var(--space-4);
+  align-items: center;
+  min-height: 54px;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  transition: background-color var(--time-hover);
+}
+
+.work-line:hover {
+  background: var(--color-raised);
+}
+
+.work-link {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  min-width: 0;
+  text-decoration: none;
+}
+
+/* All of the line leads there, but for what lies above it. */
+.work-link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-control);
+  content: "";
+}
+
+.work-link:focus-visible {
+  outline: none;
+}
+
+.work-link:focus-visible::after {
+  outline: var(--edge-focus) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--edge-focus));
+}
+
+.work-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.work-what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-what > .name {
+  font-weight: var(--weight-medium);
+}
+
+.work-branch {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.work-line button {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Behind the words, which let the pointer through. */
+.work-fact > button {
+  position: absolute;
+  inset: 0;
+}
+
+.work-line button:hover {
+  background: var(--color-control);
+}
+
+.work-state {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-self: start;
+  /* What stands out on both sides is no room that the words have to do without. */
+  max-width: calc(100% + 2 * var(--space-2));
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+}
+
+.work-says {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.work-more {
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  line-height: var(--line-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.work-line:is([data-mark="waits"], [data-mark="news"]) .work-words {
+  color: var(--color-ink);
+}
+
+/* In the line and not in the corner of an icon. They differ in size, and the words
+   after them begin at the same place. */
+.goes-on-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 1em;
+}
+
+.goes-on-mark > .tab-mark {
+  position: relative;
+  inset: auto;
+}
+
+.work-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: start;
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.work-fact {
+  position: relative;
+  max-width: 100%;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 1px var(--space-2);
+}
+
+.work-fact > :first-child {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.work-changes,
+.work-pr {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.work-pr > .pr-mark > .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.work-pr:not([data-sure]),
+.work-age {
+  color: var(--color-ink-soft);
+}
+
+.work-time {
+  font-size: var(--text-small);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* Where a line has no facts, what goes on has their room too. */
+@container work (width >= 560px) {
+  .work-line:not(:has(.work-facts > :not(.unseen))) .work-state {
+    grid-area: 1 / 2 / auto / span 2;
+  }
+
+  .work-facts {
+    grid-area: 1 / 3;
+  }
+
+  .work-time {
+    grid-area: 1 / 4;
+  }
+}
+
+/* Too little room for columns: what goes on is below the name, and the facts are
+   side by side. */
+@container work (width < 560px) {
+  .work-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .work-link {
+    grid-area: 1 / 1;
+  }
+
+  .work-time {
+    grid-area: 1 / 2;
+  }
+
+  .work-state,
+  .work-facts {
+    grid-column: 1 / -1;
+    margin-inline-start: calc(27px - var(--space-2));
+  }
+
+  .work-state:empty {
+    display: none;
+  }
+
+  .work-facts {
+    flex-flow: row wrap;
+    margin-inline-start: 27px;
+    column-gap: var(--space-4);
+  }
+}
+
+/* The same for one project, at the top of its page. */
+.project-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fact {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.fact-box {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 11px 14px;
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.fact-box {
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+button.fact-box:hover {
+  background: var(--color-raised);
+}
+
+.fact > .button {
+  align-self: end;
+  margin: 0 var(--space-1) var(--space-1) 0;
+}
+
+.fact-name,
+.fact-about {
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.fact-what {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  font-weight: var(--weight-medium);
+}
+
+.fact-branch {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-now {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.running-one {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: calc(100% + 20px);
+  min-height: 40px;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--time-hover);
+}
+
+.running-one:hover {
+  background: var(--color-raised);
+}

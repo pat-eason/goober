@@ -3,7 +3,9 @@ import { expect, test, vi } from "vitest";
 
 // The module of the engine looks for the preload as soon as it is loaded.
 vi.stubGlobal("window", { goober: { onStatus: () => {} } });
-const { isOpen, summaryOf, viewedIn } = await import("./changes.ts");
+const { isOpen, nextToView, summaryOf, viewedIn } = await import(
+  "./changes.ts"
+);
 
 const file = (
   path: string,
@@ -99,6 +101,25 @@ test("only what can be viewed is counted for that", () => {
   // Those that aren't listed are still to be viewed.
   const cut = { ...list, count: 100, complete: false };
   expect(viewedIn(summaryOf(cut), marks)).toEqual({ viewed: 1, of: 97 });
+});
+
+test("after a file comes the next one to view, and those above it at the end", () => {
+  const files = [
+    file("a"),
+    file("b"),
+    file("c"),
+    file("vendor", { kind: "nested", lines: null }),
+    file("d"),
+  ];
+  const marks = new Map([["b", "viewed" as const]]);
+  expect(nextToView(files, marks, "a")).toBe("c");
+  expect(nextToView(files, marks, "c")).toBe("d");
+  expect(nextToView(files, marks, "d")).toBe("a");
+  // One that has changed since is one to view again.
+  const all = new Map(["a", "c", "d"].map((it) => [it, "viewed" as const]));
+  expect(nextToView(files, new Map([...marks, ...all]), "a")).toBeUndefined();
+  const again = new Map([...marks, ...all, ["d", "changed" as const] as const]);
+  expect(nextToView(files, again, "a")).toBe("d");
 });
 
 test("an answer is open as long as somebody was too slow for a part of it", () => {

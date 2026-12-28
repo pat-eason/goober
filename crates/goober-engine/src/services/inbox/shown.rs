@@ -10,8 +10,8 @@ use goober_protocol::chat::{Burst, Question};
 use goober_protocol::decisions::Decision;
 use goober_protocol::inbox::{
     InboxAbout, InboxCount, InboxDay, InboxDetail, InboxFolder, InboxItem, InboxKind, InboxLimits,
-    InboxNames, InboxOffer, InboxOpen, InboxQuestion, InboxQuote, InboxRequest, InboxRow, InboxRun,
-    InboxSetup, InboxSpending, InboxTask, InboxTasks,
+    InboxNames, InboxOffer, InboxOpen, InboxPlanToday, InboxQuestion, InboxQuote, InboxRequest,
+    InboxRow, InboxRun, InboxSetup, InboxSpending, InboxTask, InboxTasks,
 };
 use goober_protocol::tasks::SuggestionKind;
 use goober_protocol::workspace::{Limits, StoredText};
@@ -236,6 +236,8 @@ fn spending(
         reserve_micro_usd: None,
         spent_micro_usd: None,
         limit_micro_usd: None,
+        reply: None,
+        plan: None,
     });
     more.about = InboxAbout {
         session_id: Some(burst.session_id.clone()),
@@ -245,20 +247,33 @@ fn spending(
         ..InboxAbout::default()
     };
     more.answers = match kind {
+        // They cost money, and nobody knows how much. So that is asked where the user
+        // sees the session that a yes is for, and it is refused from here.
+        InboxKind::BurstAsks if question.code == "plan_usage_credits" => Vec::new(),
+        InboxKind::BurstAsks if question.plan.is_some() => words::to_send_more(),
         InboxKind::BurstAsks => words::to_spend(),
         InboxKind::BurstDayLimit => words::to_try_again(),
+        InboxKind::PlanUsedUp => words::to_ask_the_plan(),
         // Something has to change first, and not here.
         _ => Vec::new(),
     };
     more.context = quotes(db, burst, question.agent_id.as_deref())?;
     let replies = "SELECT count(*) FROM usage_event WHERE burst_id = ?1 AND purpose = 'reply'";
     let replies = db.one(replies, [&burst.id], |row| row.get(0))?;
-    Ok(InboxDetail::Spending(InboxSpending {
+    let plan_today = match question.plan {
+        Some(_) => Some(InboxPlanToday {
+            requests: now.day.map_or(0, |day| day.plan_requests),
+            limit: chat::plan_day_limit(db)?,
+        }),
+        None => None,
+    };
+    Ok(InboxDetail::Spending(Box::new(InboxSpending {
+        plan_today,
         question,
         replies: replies.unwrap_or(0),
         today_micro_usd: now.day.map_or(0, |day| day.spent),
         day_limit_micro_usd: chat::day_limit(db)?,
-    }))
+    })))
 }
 
 /// The last message of each of the other agents in this line, the newest first.
@@ -394,7 +409,7 @@ fn tasks(
     session: Option<&str>,
 ) -> Result<Vec<InboxTask>, StoreError> {
     let first = db.rows(
-        "SELECT c.body, t.suggestion_kind, t.agent_id
+        "SELECT c.body, t.suggestion_kind, t.agent_id, t.after_reading
          FROM task AS t
            JOIN task_version AS v ON v.task_id = t.id AND v.revision = t.current_revision
            LEFT JOIN content AS c ON c.id = v.title_content_id
@@ -406,10 +421,11 @@ fn tasks(
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get(3)?,
             ))
         },
     )?;
-    let first = first.into_iter().map(|(title, change, by)| {
+    let first = first.into_iter().map(|(title, change, by, after_reading)| {
         Ok(InboxTask {
             title: title.as_deref().map(line),
             change: match change.as_deref() {
@@ -418,6 +434,7 @@ fn tasks(
                 _ => SuggestionKind::Add,
             },
             agent: agent(db, by.as_deref())?,
+            after_reading,
         })
     });
     first.collect()

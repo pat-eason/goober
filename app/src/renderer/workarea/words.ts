@@ -50,11 +50,20 @@ export function stateWords(
   return facts.works ? "at work" : undefined;
 }
 
-/** "Terminal 2" and "Payment step plan" say it already. */
-const kindWord = (kind: TabKind, name: string): string | undefined =>
-  kind === "plan" || name.startsWith(KIND_WORDS[kind])
-    ? undefined
-    : KIND_WORDS[kind];
+/**
+ * "Terminal 2" and "Plan" say it already. What a coding tool calls
+ * its own tab says least of all which tool that is.
+ */
+const kindWord = (kind: TabKind, { name, given }: TabFacts) =>
+  given
+    ? given.by
+    : name.startsWith(KIND_WORDS[kind])
+      ? undefined
+      : KIND_WORDS[kind];
+
+/** Below a name that the user has not given and Goober neither. */
+export const saidBy = ({ by, last }: NonNullable<TabFacts["given"]>): string =>
+  last ? `Last named by ${by}.` : `Named by ${by}.`;
 
 const inOne = (...parts: (string | undefined)[]): string =>
   parts.filter((part) => part !== undefined).join(", ");
@@ -66,7 +75,7 @@ export function spokenName(
   mark: WaitingMark | undefined,
 ): string {
   const name = fullName(facts);
-  const [what, state] = [kindWord(kind, name), stateWords(facts, mark)];
+  const [what, state] = [kindWord(kind, facts), stateWords(facts, mark)];
   // How it ended is written behind its name. So it is said in that order, for
   // whoever says to the Mac what to click.
   const isWritten = facts.over && mark === undefined;
@@ -83,7 +92,7 @@ export function spokenEntry(
   mark: WaitingMark | undefined,
 ): string {
   const name = fullName(facts);
-  return inOne(name, stateWords(facts, mark), kindWord(kind, name));
+  return inOne(name, stateWords(facts, mark), kindWord(kind, facts));
 }
 
 export const countOf = (count: number, one: string, many: string): string =>

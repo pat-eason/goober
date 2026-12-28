@@ -94,6 +94,10 @@ rebuildable from the log.
 - A message that tells the agents what the user [decided](DECISIONS.md) has no text.
   It says which version of the decision and which answer it is about, and what the
   agents read is made from those each time.
+- A [plan document](PLAN-DOCUMENTS.md) has each version of its text whole, and beside it
+  which lines were written in which version. That is noted with the version and never
+  found by comparing. Whoever changes one, and whatever they change, goes through one
+  function, `change` in `services/plan_documents/change.rs`, that knows who asks.
 
 ## Workspaces
 
@@ -129,8 +133,9 @@ workspace is isolated from, and what not, is in
 
 ### Looking at the files
 
-- `goober-files` lists a folder, reads a file and watches a folder. It goes from
-  an open folder to one name at a time, so no link and no swap leads it outside.
+- `goober-files` lists a folder, reads a file, looks for a text in files and
+  watches a folder. It goes from an open folder to one name at a time, so no link
+  and no swap leads it outside. What an agent gets has a door of its own there.
   `goober-worktree` opens what it copies with the same code. It knows nothing of
   git, and nothing in it writes or starts anything.
 - `services/files` says which folder belongs to a workspace and whether it can be
@@ -204,19 +209,39 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   errors. Version one targets Anthropic, OpenAI, an OpenAI-compatible provider,
   and a LiteLLM proxy of the user's own. Origins are compiled in, except for that
   of the proxy; redirects are off.
-- **Agents have no tools that start a program or change anything.** Text goes in
+- **A plan of the user's** can answer too. What more it needs than a key is behind one
+  interface of the till (`PlanRoute` in `services/chat/till.rs`): a place, because only
+  a few may write at once, and a pass, once it is certain that the plan can be used.
+  The Claude plan is reached by the user's own signed-in program.
+  `goober-chat/src/provider/claude_plan` writes what the program is given and reads
+  what it says, and starts nothing. `services/chat/claude_plan` finds it, starts it and
+  ends it. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md). The ChatGPT plan is reached over HTTPS
+  with a sign-in that Goober keeps. `goober-chat/src/provider/chatgpt.rs` has the
+  requests, and `services/providers_chatgpt.rs` the sign-in for one of them. See
+  [CHATGPT.md](CHATGPT.md).
+- **Agents have no tools that start a program or change a file.** Text goes in
   and text comes out; nothing parses agent output into commands. Each agent is told
   so in a fixed text (`goober-chat/src/abilities.rs`), so that it promises nothing
   it can't do.
-- **Tools that only look** are a closed list (`goober-chat/src/tools.rs`). So far
-  the engine offers none of them to anybody. A reply with tools takes several
-  requests, its rounds: the agent asks, the caller answers, and the agent goes on.
-  Each request is one of its own for the spending limits, and one function
-  (`reply_ceiling`) says what all of them can cost together. In the last one the
-  agent can't ask any more, so a reply always ends with an answer. Rounds are in
-  memory only.
-  Which models can use tools stands beside the prices, in `prices.toml`; a model
-  that refuses them gets the same request once more without.
+- **The tools** are a closed list (`goober-chat/src/tools.rs`): to look at the files
+  of the project, and to read and write [plan documents](PLAN-DOCUMENTS.md). A reply
+  with tools takes several requests, its rounds: the agent asks, the engine answers,
+  and the agent goes on. Each request is one of its own for the spending limits, and
+  one function (`reply_ceiling`) says what all of them can cost together. In the last
+  one the agent can't ask any more, so a reply always ends with an answer. Rounds are
+  in memory only.
+  In the engine, `chat/reply.rs` goes from one request to the next, in one loop for
+  all tools. `chat/reading` has who may (`access.rs`), how a file is looked at, and
+  what is written down of what was read (`kept.rs`), and `chat/documents.rs` has what
+  an agent does with plan documents. A round in which it wrote stays in the request
+  whatever happens, and what was read is the first to go. Files are for each project
+  and documents for each agent to turn on. `AGENT_READING_LIVE` in `chat/reading` is
+  true only as long as the app shows what was read. The rules are in SECURITY.md, for
+  [files](SECURITY.md#agents-reading-files) and for
+  [plan documents](SECURITY.md#agents-and-plan-documents).
+  Which models can use tools stands beside the prices, in `prices.toml`. A model
+  that refuses them gets the same request once more without, and that is remembered
+  for the place where it is, so that not every reply begins with a refusal.
 - **Context assembly.** The transcript is append-only and each agent has a seen
   cursor. The view for one agent is a pure function of the events up to a
   sequence number: its persona in `system`, its own turns as assistant turns,
@@ -268,6 +293,10 @@ and what a run of it cannot tell. A tool that is added gets its words there.
 - `services/handoff` shows what a build starts with, and starts it. What that is stands
   in one struct, `Facts` in `facts.rs`. It is read for the preview and again in the
   transaction that stores the run, and the two have to be the same to the byte.
+- The brief can come from an agent. `services/handoff/draft.rs` has what it is asked, and
+  `Chat::draft_until` asks it like for every other draft. What a purpose is not made from
+  stands in `DraftPurpose::leaves_out`: a new kind of message that carries the text of a
+  file or a page belongs in there.
 - A run can be started for something: an `Errand`, in `services/agents/errand.rs`. It
   writes what it has to say in the transaction of the run, and hears whether the program
   started. `services/agents` starts runs and does not know what they are for. A later
@@ -324,6 +353,15 @@ the best ones. The aim is 100 ms for 19 of 20 searches. It is met with 200,000
 documents and not with 500,000. `bench/results/search-latency.json` has the
 numbers for these and for commands, purges and making the index again.
 
+### Colours for code
+
+Code has colours in messages, files and changes. `app/src/renderer/highlight` makes
+them: it goes over each line once and says where a word, a text or a comment begins
+and ends, for seventeen languages that are tables in `languages.ts`. It gives numbers
+and never markup, so whoever draws the code still draws text. A language comes only
+from that list, its steps are counted, and a text over 200 KiB or a line over 2,000
+characters has no colours. A new language is one table and one sample.
+
 ### The search in the app
 
 Command K opens one field over any screen. `app/src/renderer/search` has all of
@@ -367,7 +405,7 @@ How long it takes from a key to the list on the screen is in
 | `crates/goober-agents` | Coding-agent adapters |
 | `crates/goober-worktree` | Git repositories, worktrees and copied files |
 | `crates/goober-trash` | Moving a folder to the Trash |
-| `crates/goober-files` | Reading and watching the files of a folder |
+| `crates/goober-files` | Reading, searching and watching the files of a folder |
 | `crates/goober-pr` | What `gh` is asked about a pull request, and what its answers say |
 | `crates/goober-text` | Characters that nobody sees, and letters that look alike |
 | `crates/goober-tasks` | Reading suggestions of tasks and questions to the user out of text, and the text for a coding tool |

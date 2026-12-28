@@ -39,6 +39,11 @@ fn models_list_has_each_model_by_name_and_one_that_is_usual() {
         let usual = rows.iter().filter(|row| row["usual"] == true);
         assert_eq!(usual.count(), 1, "{provider:?}");
     }
+    // A plan has no price for a model, and says so.
+    let rows = models(&mut app, "claude_plan");
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|row| row["rates"] == Value::Null));
+    assert_eq!(rows.iter().filter(|row| row["usual"] == true).count(), 1);
     // What a proxy calls its models is up to whoever runs it.
     assert_eq!(models(&mut app, "litellm"), Vec::<Value>::new());
     // What was sent is not repeated: it could be anything.
@@ -76,6 +81,11 @@ fn models_list_asks_nobody_and_works_before_anything_was_chosen() {
     for provider in ["anthropic", "openai", "fireworks"] {
         models(&mut app, provider);
         // The stand-ins write down whatever reaches them.
+        assert_eq!(app.requests(provider), Vec::<Value>::new(), "{provider}");
+        // There is nobody to ask, also when somebody wants to.
+        let of = |ask: bool| json!({"provider": provider, "ask": ask});
+        let lists = [true, false].map(|ask| app.call("models.list", of(ask)));
+        assert_eq!(lists[0], lists[1], "{provider}");
         assert_eq!(app.requests(provider), Vec::<Value>::new(), "{provider}");
     }
     let limits = app.call("limits.get", json!({}));

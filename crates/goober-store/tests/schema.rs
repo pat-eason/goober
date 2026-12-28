@@ -938,6 +938,300 @@ fn decisions_schema() {
     );
 }
 
+/// A document with its first version, in one go as the store writes it. Each test
+/// replaces a part of it.
+struct NewDocument {
+    document: String,
+    version: String,
+    runs: String,
+}
+
+impl NewDocument {
+    fn sql(&self) -> String {
+        format!(
+            "BEGIN; {}; {}; {}; COMMIT",
+            self.document, self.version, self.runs
+        )
+    }
+}
+
+#[test]
+fn plan_documents_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other) = (id("project"), id("folder project"));
+    let (session, sage, reply) = (id("session"), id("sage"), id("reply"));
+    let version = |number: u32, writer: &str| {
+        format!(
+            "INSERT INTO plan_document_version (id, document_id, version, title_content_id,
+               body_content_id, written_by, agent_id, pairing_id, source_message_id, burst_id,
+               mark_outside, restored_from, proposal_id, created_seq)
+             VALUES ('v{number}', 'n', {number}, 'title', 'body', {writer}, 1)"
+        )
+    };
+    let agent = format!("'agent', {sage}, NULL, {reply}, NULL, 0, NULL, NULL");
+    let run = |version: u32, from: u32, lines: u32, written_in: u32| {
+        format!(
+            "INSERT INTO plan_document_run VALUES ('n', {version}, {from}, {lines}, {written_in})"
+        )
+    };
+    let new = || NewDocument {
+        document: format!(
+            "INSERT INTO plan_document (id, project_id, plan_session_id, state, current_version,
+               created_seq, updated_seq) VALUES ('n', {project}, {session}, 'active', 1, 1, 1)"
+        ),
+        version: version(1, &agent),
+        runs: format!("{}; {}", run(1, 1, 2, 1), run(1, 3, 1, 1)),
+    };
+    let refused = |why: &str, sql: &str| {
+        refused(&db, why, sql);
+        if !db.is_autocommit() {
+            db.execute_batch("ROLLBACK").expect("goes back");
+        }
+    };
+
+    // What the document itself can be.
+    let document = |part: &str, wrong: &str| {
+        let mut new = new();
+        new.document = with(&new.document, part, wrong);
+        new.sql()
+    };
+    refused("CHECK", &document("'active'", "'waiting'"));
+    refused("FOREIGN KEY", &document("'active', 1", "'active', 2"));
+    let elsewhere = "a document is in a plan of its project";
+    refused(elsewhere, &document(&project, &other));
+    refused(elsewhere, &document(&session, "'nowhere'"));
+
+    // Who can have written a version. A tool that is connected begins a document
+    // and changes none, and Goober says so of what it writes.
+    let by = |number: u32, writer: &str| {
+        let mut new = new();
+        new.version = with(&new.version, &agent, writer);
+        match number {
+            1 => new.sql(),
+            _ => version(number, writer),
+        }
+    };
+    for writer in [
+        "'system', NULL, NULL, NULL, NULL, 0, NULL, NULL".to_owned(),
+        format!("'agent', NULL, NULL, {reply}, NULL, 0, NULL, NULL"),
+        format!("'agent', {sage}, NULL, NULL, NULL, 0, NULL, NULL"),
+        format!("'user', {sage}, NULL, NULL, NULL, 0, NULL, NULL"),
+        format!("'user', NULL, NULL, {reply}, NULL, 0, NULL, NULL"),
+        format!("'assistant', {sage}, NULL, NULL, NULL, 0, NULL, NULL"),
+        "'outside', NULL, NULL, NULL, NULL, 0, NULL, NULL".to_owned(),
+        format!("'outside', NULL, NULL, {reply}, NULL, 1, NULL, NULL"),
+        "'user', NULL, NULL, NULL, NULL, 2, NULL, NULL".to_owned(),
+        "'user', NULL, NULL, NULL, NULL, 0, 1, NULL".to_owned(),
+        format!("'agent', {sage}, NULL, {reply}, NULL, 0, NULL, 'p'"),
+    ] {
+        refused("CHECK", &by(1, &writer));
+    }
+    for fine in [
+        "'outside', NULL, NULL, NULL, NULL, 1, NULL, NULL",
+        "'assistant', NULL, NULL, NULL, NULL, 0, NULL, NULL",
+        "'user', NULL, NULL, NULL, NULL, 0, NULL, NULL",
+    ] {
+        accepted(&db, &with(&by(1, fine), "COMMIT", "ROLLBACK"));
+    }
+
+    // Each line has one writer, and none is left out in between.
+    let runs = |runs: &str| {
+        let mut new = new();
+        new.runs = runs.to_owned();
+        new.sql()
+    };
+    let line = "each line has one writer";
+    refused(line, &runs(&run(1, 2, 1, 1)));
+    refused(
+        line,
+        &runs(&format!("{}; {}", run(1, 1, 2, 1), run(1, 2, 1, 1))),
+    );
+    refused(
+        line,
+        &runs(&format!("{}; {}", run(1, 1, 2, 1), run(1, 4, 1, 1))),
+    );
+    refused("CHECK", &runs(&run(1, 1, 0, 1)));
+    refused("CHECK", &runs(&run(1, 1, 1, 2)));
+    refused("FOREIGN KEY", &runs(&run(2, 1, 1, 1)));
+    accepted(&db, &new().sql());
+
+    // The next versions.
+    let user = "'user', NULL, NULL, NULL, NULL, 0, NULL, NULL";
+    refused("versions are counted without a gap", &version(3, user));
+    refused("UNIQUE", &with(&version(1, user), "'v1'", "'v0'"));
+    let outside = "'outside', NULL, NULL, NULL, NULL, 1, NULL, NULL";
+    refused("CHECK", &version(2, outside));
+    refused(
+        "CHECK",
+        &version(2, &with(&agent, "0, NULL, NULL", "0, 1, NULL")),
+    );
+    refused("CHECK", &version(2, &with(user, "0, NULL", "0, 2")));
+    refused(
+        "CHECK",
+        &version(2, &with(user, "0, NULL, NULL", "0, NULL, 'p'")),
+    );
+    let taken = with(outside, "1, NULL, NULL", "1, NULL, 'p'");
+    refused("FOREIGN KEY", &version(2, &taken));
+    accepted(&db, &version(2, user));
+    accepted(&db, &version(3, &with(user, "0, NULL", "0, 1")));
+
+    // A change that waits.
+    let proposal = |id: &str, writer: &str, state: &str| {
+        format!(
+            "INSERT INTO plan_document_proposal (id, document_id, base_version, edits_content_id,
+               written_by, agent_id, pairing_id, source_message_id, burst_id, mark_outside, state,
+               taken_as, created_seq, ended_seq)
+             VALUES ('{id}', 'n', 2, 'edits', {writer}, {state})"
+        )
+    };
+    let sages = format!("'agent', {sage}, NULL, {reply}, NULL, 0");
+    let (tools, waits) = (
+        "'outside', NULL, NULL, NULL, NULL, 1",
+        "'waiting', NULL, 1, NULL",
+    );
+    for (writer, state) in [
+        ("'user', NULL, NULL, NULL, NULL, 0", waits),
+        ("'outside', NULL, NULL, NULL, NULL, 0", waits),
+        (sages.as_str(), "'waiting', 2, 1, NULL"),
+        (sages.as_str(), "'waiting', NULL, 1, 5"),
+        (sages.as_str(), "'taken', NULL, 1, 5"),
+        (sages.as_str(), "'left', NULL, 1, NULL"),
+        (sages.as_str(), "'gone', NULL, 1, 5"),
+    ] {
+        refused("CHECK", &proposal("p", writer, state));
+    }
+    refused(
+        "FOREIGN KEY",
+        &with(&proposal("p", &sages, waits), "'n', 2", "'n', 9"),
+    );
+    accepted(&db, &proposal("p", &sages, waits));
+    refused("UNIQUE", &proposal("q", &sages, waits));
+    accepted(&db, &proposal("q", tools, waits));
+    refused("UNIQUE", &proposal("r", tools, waits));
+    refused(
+        "a proposal is never changed",
+        "UPDATE plan_document_proposal SET edits_content_id = 'x'",
+    );
+    accepted(
+        &db,
+        "UPDATE plan_document_proposal SET state = 'left', ended_seq = 5 WHERE id = 'p'",
+    );
+    accepted(&db, &proposal("r", &sages, waits));
+    refused(
+        "a proposal ends once",
+        "UPDATE plan_document_proposal SET state = 'waiting', ended_seq = NULL WHERE id = 'p'",
+    );
+
+    // What never changes, and how far somebody can have come.
+    for (why, sql) in [
+        (
+            "a version of a document is never changed",
+            "UPDATE plan_document_version SET body_content_id = 'x'",
+        ),
+        (
+            "who wrote a line never changes",
+            "UPDATE plan_document_run SET written_in = 1",
+        ),
+        (
+            "where a document came from never changes",
+            &format!("UPDATE plan_document SET project_id = {other} WHERE id = 'n'"),
+        ),
+        (
+            elsewhere,
+            "UPDATE plan_document SET plan_session_id = 'nowhere' WHERE id = 'n'",
+        ),
+        ("CHECK", "INSERT INTO plan_document_seen VALUES ('n', 1, 2)"),
+        (
+            "FOREIGN KEY",
+            "INSERT INTO plan_document_seen VALUES ('n', 9, NULL)",
+        ),
+    ] {
+        refused(why, sql);
+    }
+    accepted(
+        &db,
+        "UPDATE plan_document SET plan_session_id = NULL, current_version = 3 WHERE id = 'n'",
+    );
+    refused(
+        "a document never goes back to an older version",
+        "UPDATE plan_document SET current_version = 2 WHERE id = 'n'",
+    );
+    accepted(
+        &db,
+        "UPDATE plan_document SET state = 'purged' WHERE id = 'n'",
+    );
+    refused(
+        "a deleted document does not come back",
+        "UPDATE plan_document SET state = 'active' WHERE id = 'n'",
+    );
+}
+
+#[test]
+fn agent_reading_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, task) = (id("project"), id("task"));
+    let refused = |why: &str, sql: &str| refused(&db, why, sql);
+    let answer = format!("UPDATE project SET agent_reading = 'yes' WHERE id = {project}");
+    refused("CHECK", &answer);
+    let mark = format!("UPDATE task SET after_reading = 2 WHERE id = {task}");
+    refused("CHECK", &mark);
+    refused(
+        "CHECK",
+        &mark
+            .replace("task", "decision")
+            .replace("WHERE", "WHERE 1 --"),
+    );
+
+    let read = format!(
+        "INSERT INTO message_read VALUES ({}, 1, {}, 3, 4, 'which')",
+        id("broken reply"),
+        id("asking burst")
+    );
+    refused("CHECK", &with(&read, "3, 4", "0, 0"));
+    refused("CHECK", &with(&read, "3, 4", "-1, 4"));
+    refused("NOT NULL", &with(&read, "'which'", "NULL"));
+    refused(
+        "FOREIGN KEY",
+        &with(&read, &id("asking burst"), "'nothing'"),
+    );
+    accepted(&db, &read);
+    refused("UNIQUE", &read);
+
+    let model = "INSERT INTO model_tools VALUES ('openai', 'm', 1, 1)";
+    refused("CHECK", &with(model, "1, 1", "2, 1"));
+    accepted(&db, model);
+    refused("UNIQUE", model);
+    accepted(&db, &with(model, "openai", "anthropic"));
+}
+
+#[test]
+fn documents_in_replies_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let refused = |why: &str, sql: &str| refused(&db, why, sql);
+    let on = format!(
+        "UPDATE agent SET plan_documents = 2 WHERE id = {}",
+        id("sage")
+    );
+    refused("CHECK", &on);
+
+    let read = format!(
+        "INSERT INTO message_read_document VALUES ({}, {}, 3, {}, 0, 1, 1, 9)",
+        id("reply"),
+        id("document"),
+        id("burst")
+    );
+    // Only one with a mark is worth a row.
+    refused("CHECK", &with(&read, "0, 1, 1, 9", "0, 0, 0, 9"));
+    refused("CHECK", &with(&read, "0, 1, 1, 9", "2, 1, 1, 9"));
+    refused("FOREIGN KEY", &with(&read, ", 3, ", ", 7, "));
+    refused("FOREIGN KEY", &with(&read, &id("burst"), "'nothing'"));
+    accepted(&db, &read);
+    refused("UNIQUE", &read);
+}
+
 #[test]
 fn identifiers_schema() {
     let (_dir, _store, world, db) = seeded();
@@ -1331,6 +1625,46 @@ fn usage_names_its_message() {
         "FOREIGN KEY",
         "UPDATE usage_event SET message_id = 'nothing'",
     );
+}
+
+/// Nobody can say what one request to a plan costs. Every other row without an
+/// amount has to say that it is not known.
+#[test]
+fn only_a_plan_or_the_unknown_has_no_amount() {
+    let (_dir, _store, world, db) = seeded();
+    let (paid, plan) = (world.id("usage").as_str(), world.id("plan usage").as_str());
+    let set = |id: &str, basis: &str, cost: &str| {
+        format!(
+            "UPDATE usage_event SET cost_basis = '{basis}', cost_micro_usd = {cost}
+             WHERE id = '{id}'"
+        )
+    };
+    for id in [paid, plan] {
+        for basis in ["measured", "estimated", "subscription_equivalent"] {
+            refused(&db, "CHECK", &set(id, basis, "NULL"));
+            accepted(&db, &set(id, basis, "1"));
+        }
+        for basis in ["unknown", "plan"] {
+            refused(&db, "CHECK", &set(id, basis, "0"));
+            refused(&db, "CHECK", &set(id, basis, "1"));
+            accepted(&db, &set(id, basis, "NULL"));
+        }
+        refused(&db, "CHECK", &set(id, "free", "NULL"));
+    }
+}
+
+/// A question is about money or about requests to a plan.
+#[test]
+fn a_question_counts_one_thing() {
+    let (_dir, _store, world, db) = seeded();
+    let burst = world.id("plan burst").as_str();
+    for column in ["question_reserve", "question_spent", "question_limit"] {
+        refused(
+            &db,
+            "CHECK",
+            &format!("UPDATE burst SET {column} = 1 WHERE id = '{burst}'"),
+        );
+    }
 }
 
 /// The way to find text that nothing points at any more.

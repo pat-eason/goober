@@ -41,7 +41,8 @@ impl Rates {
         let write = match provider {
             ProviderId::Anthropic => input.times(2, 1),
             ProviderId::OpenAi => input.times(5, 4),
-            ProviderId::Fireworks => input,
+            // A plan has no prices, so nobody enters one.
+            ProviderId::Fireworks | ProviderId::ClaudePlan | ProviderId::ChatGpt => input,
             // Any company can be behind it, so the dearest of them all.
             ProviderId::LiteLlm => input.times(2, 1),
         };
@@ -50,6 +51,23 @@ impl Rates {
             cache_read: cache_read.unwrap_or(input),
             cache_write: cache_write.unwrap_or(write),
             output,
+        }
+    }
+
+    /// The same for a model of Anthropic's behind a proxy that was told up to where
+    /// to cache. What [`entered`](Self::entered) filled in is for the case that
+    /// nobody knows the company. Anthropic takes a quarter more than for the input
+    /// for writing to the cache for five minutes, and at most a tenth for reading.
+    /// What the user has entered stays.
+    fn with_marks(self) -> Self {
+        let filled_in = Self::entered(ProviderId::LiteLlm, self.input, self.output, None, None);
+        if self != filled_in {
+            return self;
+        }
+        Self {
+            cache_read: self.input.times(1, 10),
+            cache_write: self.input.times(5, 4),
+            ..self
         }
     }
 
@@ -66,6 +84,14 @@ pub struct Price {
 }
 
 impl Price {
+    /// See [`Rates::with_marks`].
+    pub(crate) fn with_marks(self) -> Self {
+        Self {
+            rates: self.rates.with_marks(),
+            long: self.long.map(|(over, rates)| (over, rates.with_marks())),
+        }
+    }
+
     /// What it costs at most to read a prompt that is in nobody's cache.
     pub fn reading(&self, provider: ProviderId, tokens: u64) -> MicroUsd {
         self.reserve(provider, tokens, 0)
@@ -88,7 +114,11 @@ impl Price {
             let percent = match provider {
                 ProviderId::Anthropic => REGIONAL_PERCENT,
                 // What somebody enters for a model of a proxy is all there is.
-                ProviderId::OpenAi | ProviderId::Fireworks | ProviderId::LiteLlm => FULL_PERCENT,
+                ProviderId::OpenAi
+                | ProviderId::Fireworks
+                | ProviderId::LiteLlm
+                | ProviderId::ClaudePlan
+                | ProviderId::ChatGpt => FULL_PERCENT,
             };
             cost(&parts, percent)
         };
@@ -184,15 +214,17 @@ impl Prices {
 }
 
 /// A model of the built-in table, as people pick it from a list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Listed {
     pub provider: ProviderId,
     pub id: String,
     /// What the provider calls it.
     pub name: String,
     /// The one to start with. Each provider has one.
+    #[serde(default)]
     pub usual: bool,
-    /// The day on which its price was read, such as `2026-12-15`.
+    /// The day on which this was read, such as `2026-12-15`.
     pub as_of: String,
 }
 
@@ -200,15 +232,15 @@ pub struct Listed {
 /// was asked for: it is as old as `as_of` says.
 pub fn listed(provider: ProviderId) -> impl Iterator<Item = &'static Listed> {
     static LISTED: LazyLock<Vec<Listed>> = LazyLock::new(|| {
-        let rows = table(TABLE).unwrap_or_default().model;
-        let listed = rows.into_iter().map(|row| Listed {
+        let table = table(TABLE).unwrap_or_default();
+        let priced = table.model.into_iter().map(|row| Listed {
             provider: row.provider,
             id: row.id,
             name: row.name,
             usual: row.usual,
             as_of: row.as_of,
         });
-        listed.collect()
+        priced.chain(table.plan).collect()
     });
     LISTED.iter().filter(move |it| it.provider == provider)
 }
@@ -219,6 +251,8 @@ struct Table {
     #[allow(dead_code)]
     version: u32,
     model: Vec<Row>,
+    /// Those that a plan answers with, which have no price.
+    plan: Vec<Listed>,
     tools: Vec<ToolsRow>,
 }
 
@@ -310,6 +344,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::spend::Pays;
 
     fn rate(dollars: &str) -> Rate {
         Rate::parse(dollars).expect("a price")
@@ -328,6 +363,9 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // What a proxy calls its models says nothing about a price.
                 ProviderId::LiteLlm => panic!("{id} can have no price of ours"),
+                ProviderId::ClaudePlan | ProviderId::ChatGpt => {
+                    panic!("{id} is paid for by the month")
+                }
             };
             assert!(row.source.starts_with(official), "{id}: {}", row.source);
             let date = row.as_of.as_bytes();
@@ -374,6 +412,7 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // It can be any model at all.
                 ProviderId::LiteLlm => panic!("nobody knows"),
+                ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
             };
             assert!(row.source.starts_with(official), "{}", row.source);
             assert_eq!(row.as_of.len(), 10, "{}", row.as_of);
@@ -411,6 +450,32 @@ mod tests {
         }
         assert_eq!(names.len(), Prices::built_in().models().count());
         assert_eq!(listed(ProviderId::LiteLlm).count(), 0);
+    }
+
+    /// The names are the arguments that its program gets.
+    #[test]
+    fn a_plan_has_models_and_no_price() {
+        let rows: Vec<_> = listed(ProviderId::ClaudePlan).collect();
+        let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["fable", "opus", "sonnet", "haiku"]);
+        assert_eq!(rows.iter().filter(|row| row.usual).count(), 1);
+        for row in rows {
+            assert!((1..=40).contains(&row.name.chars().count()), "{}", row.name);
+            let known = Prices::built_in().model(row.provider, &row.id);
+            assert_eq!(known, Model::default(), "{}", row.id);
+        }
+        // Which ones OpenAI has for a plan it says itself, to somebody who is signed in.
+        assert_eq!(listed(ProviderId::ChatGpt).count(), 0);
+        // Nothing with a price is a plan's, and the other way round.
+        let table = table(TABLE).expect("the table can be read");
+        let pays = |provider: ProviderId| provider.pays();
+        assert!(
+            table
+                .model
+                .iter()
+                .all(|it| pays(it.provider) == Pays::Money)
+        );
+        assert!(table.plan.iter().all(|it| pays(it.provider) == Pays::Plan));
     }
 
     #[test]

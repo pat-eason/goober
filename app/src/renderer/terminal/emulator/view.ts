@@ -6,10 +6,18 @@
 
 import { TERMINAL_LIMITS } from "@goober/protocol";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { type ITerminalOptions, Terminal } from "@xterm/xterm";
+import { type ILink, type ITerminalOptions, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { findPaths, type PrintedPath } from "../../files/paths.ts";
 import { call, EngineError, openTerminal } from "../../shell/engine.ts";
-import { type Link, linksAt, linksOnScreen, readLink } from "../input/links.ts";
+import { isKeptFromPrograms } from "../../workarea/keys.ts";
+import {
+  type Link,
+  lineAt,
+  linksAt,
+  linksOnScreen,
+  readLink,
+} from "../input/links.ts";
 import { bracketed, inspectPaste, type Paste } from "../input/paste.ts";
 import { Typing } from "../input/typing.ts";
 import { CREDIT, Feed } from "./feed.ts";
@@ -83,15 +91,22 @@ export type ViewState =
 
 /**
  * Not the title that a program gives itself, and not its bell. Whatever is
- * printed can have them in it, also a file that somebody else wrote, so nobody
- * hears of them.
+ * printed can have them in it, also a file that somebody else wrote. The title of
+ * a coding tool comes from the engine, which has cleaned it.
  */
+/** What opens the file with this path, if there is one that can be opened. */
+export type FindFile = (
+  path: Pick<PrintedPath, "path" | "line">,
+) => Promise<(() => void) | undefined>;
+
 export interface ViewEvents {
   state(state: ViewState): void;
   /** The user has to look at this before it goes in. See `insert`. */
   paste(paste: Paste): void;
   /** The user clicked an address. */
   link(link: Link): void;
+  /** The pointer is on a line with a path in it. See `FindFile`. */
+  file: FindFile;
   /** What was typed did not arrive. */
   untyped(code: string): void;
 }
@@ -174,6 +189,11 @@ export class TerminalView implements Drawer {
             leave: () => this.#point(),
           })),
         ),
+    });
+    term.registerLinkProvider({
+      provideLinks: (y, found) => {
+        this.#filesAt(y - 1).then(found, () => found(undefined));
+      },
     });
     term.onData((data) => this.#fromUser(data));
     // An old way to report the mouse, in bytes. Beyond the 95th column they are
@@ -430,10 +450,12 @@ export class TerminalView implements Drawer {
 
   /**
    * Whether a key goes to the program. On a Mac, Command is for the app and
-   * the system, with whatever other key. Everything else is for the program.
+   * the system, with whatever other key. Everything else is for the program,
+   * but for the keys that lead to the next session: a program can hardly tell
+   * them from Tab alone.
    */
   #forProgram(event: KeyboardEvent): boolean {
-    if (!event.metaKey) return true;
+    if (!event.metaKey) return !isKeptFromPrograms(event);
     const isSelectAll =
       event.key === "a" && !event.shiftKey && !event.altKey && !event.ctrlKey;
     if (event.type === "keydown" && isSelectAll) {
@@ -471,6 +493,31 @@ export class TerminalView implements Drawer {
     // the Command key too, which keeps the click from the program.
     const taken = this.term.modes.mouseTrackingMode !== "none";
     if (link && (!taken || event.metaKey)) this.#events.link(link);
+  }
+
+  /**
+   * The files in the line that row `y` is a part of. They always take the Command
+   * key: a click in the text is for selecting it, or for the program.
+   */
+  async #filesAt(y: number): Promise<ILink[]> {
+    const { text, rangeOf } = lineAt(this.term, y);
+    const found = findPaths(text).map(async (it): Promise<ILink[]> => {
+      const range = rangeOf(it.at, it.length);
+      const open = range && (await this.#events.file(it));
+      if (!range || !open) return [];
+      return [
+        {
+          range,
+          text: it.path,
+          activate: (event) => {
+            if (event.metaKey) open();
+          },
+          hover: () => this.#point("Hold Command and click to open this file"),
+          leave: () => this.#point(),
+        },
+      ];
+    });
+    return (await Promise.all(found)).flat();
   }
 
   #point(address?: string): void {

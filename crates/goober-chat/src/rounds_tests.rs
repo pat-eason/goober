@@ -92,6 +92,53 @@ fn calls_that_are_not_done_have_an_answer() {
     assert!(round.answers() <= round.text() as u64 + Round::MOST_OF_OURS);
 }
 
+/// When a request is too long, what was read goes first, the last of it before
+/// the rest. What the agent wrote is never left out: it would write it again.
+#[test]
+fn a_round_that_wrote_stays() {
+    const WRITE: (&str, &str) = ("create_document", r#"{"title":"Beans","text":"Rows."}"#);
+    let round = |calls: &[(&str, &str)], answers: &[&str]| {
+        let asked = Asked::scripted("Let me see.", calls).expect("calls");
+        asked.answered(answers.iter().copied().map(Answer::new).collect())
+    };
+    let file = ("read_file", FILE);
+    let first = round(&[file], &["one"]);
+    let both = round(&[file, WRITE], &["two", "applied"]);
+    let wrote = round(&[WRITE], &["applied again"]);
+    let last = round(&[file], &["three"]);
+    let all = [&first, &both, &wrote, &last];
+    let request = crate::context::Render::default().request("a-model");
+    let request = all
+        .iter()
+        .fold(request, |it, round| it.after((*round).clone()));
+    let said = |request: &ProviderRequest| -> Vec<Vec<String>> {
+        let answers = |round: &Round| round.calls().map(|(_, it)| it.text.clone()).collect();
+        request.rounds.iter().map(answers).collect()
+    };
+
+    assert!(request.has_written());
+    let shorter = request.clone().without_the_last_read().expect("a file");
+    assert_eq!(shorter.rounds, [first.clone(), both.clone(), wrote.clone()]);
+    let shorter = shorter.without_the_last_read().expect("another");
+    let kept = vec![GONE.to_owned(), "applied".to_owned()];
+    let written = vec!["applied again".to_owned()];
+    assert_eq!(
+        said(&shorter),
+        [vec!["one".to_owned()], kept.clone(), written.clone()]
+    );
+    // Each call still has its answer, and the model its own words.
+    assert!(shorter.rounds[1].steps == both.steps);
+    let shorter = shorter.without_the_last_read().expect("the first");
+    assert_eq!(said(&shorter), [kept, written]);
+    assert!(shorter.clone().without_the_last_read().is_none());
+    assert_eq!(request.without_all_read().rounds, shorter.rounds);
+
+    // One that was refused is no different: the agent has to know that too.
+    let refused = Asked::scripted("", &[("edit_document", r#"{"id":7}"#)]).expect("a call");
+    assert!(refused.answered(Vec::new()).without_read().is_some());
+    assert!(first.without_read().is_none());
+}
+
 #[test]
 fn nothing_but_the_offered_tools() {
     for strict in [true, false] {

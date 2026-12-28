@@ -122,8 +122,9 @@ mod tests {
     use crate::connection::{Guard, open_writer};
     use crate::history::watch::Watch;
     use crate::history::{
-        projections, seed_chat, seed_decisions, seed_every_decision, seed_first, seed_inbox,
-        seed_layout, seed_plans, seed_tasks, seed_viewed,
+        projections, seed_chat, seed_decisions, seed_document_replies, seed_documents,
+        seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plan_use, seed_plans,
+        seed_reading, seed_tasks, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -177,10 +178,15 @@ mod tests {
             for row in rows {
                 // New columns come last. An old row has nothing in them, or the
                 // default: every project is asked to suggest tasks, and to bring
-                // up what the user has to decide, and none asks GitHub anything.
+                // up what the user has to decide, none asks GitHub anything, and
+                // nobody was told that agents can read files. No agent works on
+                // plan documents. Nobody has changed a comment.
                 let added = match table.as_str() {
-                    "project" => "|Integer(1)|Integer(1)|Integer(0)",
-                    _ => "",
+                    "agent" | "review_comment" | "review_send" => "|Integer(0)".to_owned(),
+                    "project" => {
+                        format!("|Integer(1)|Integer(1)|Integer(0)|Text({:?})", b"not_told")
+                    }
+                    _ => String::new(),
                 };
                 let same = |new: &&String| {
                     let rest = new.strip_prefix(row.as_str());
@@ -198,7 +204,11 @@ mod tests {
         let world = seed_plans(&store, world);
         let world = seed_layout(&store, world);
         let world = seed_inbox(&store, world);
-        seed_decisions(&store, world);
+        let world = seed_decisions(&store, world);
+        let world = seed_documents(&store, world);
+        let world = seed_plan_use(&store, world);
+        let world = seed_reading(&store, world);
+        seed_document_replies(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -550,6 +560,120 @@ mod tests {
         assert!(projections(dir.path()) == filled && filled != migrated);
     }
 
+    /// Nobody has told the user of a project from before that its agents can read
+    /// its files, so none of them does. What the user says later is in the log.
+    #[test]
+    fn agent_reading_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "agent_reading");
+        let world = seed_chat(&store, seed_first(&store));
+        let world = seed_tasks(&store, world);
+        let world = seed_decisions(&store, world);
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let read = |sql: &str| {
+            let found = store.read(|r| r.query(sql, [], |row| row.get::<_, String>(0)));
+            found.expect("reads")
+        };
+        let answers = "SELECT DISTINCT agent_reading FROM project";
+        assert_eq!(read(answers), ["not_told"]);
+        let marked = "SELECT id FROM task WHERE after_reading <> 0
+             UNION ALL SELECT id FROM decision WHERE after_reading <> 0";
+        assert_eq!(read(marked), [""; 0]);
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        let project = world.id("project").clone();
+        let set = |value: &'static str| {
+            let project = project.clone();
+            store.write(move |tx| {
+                let row = RowChange::update(
+                    "project",
+                    [("id", (&project).into())],
+                    [("agent_reading", value.into())],
+                );
+                let kind = "project.agent_reading_set";
+                tx.append(NewEvent::new(Actor::User, kind, "project", &project).row(row))
+            })
+        };
+        set("off").expect("says no");
+        assert!(matches!(set("always"), Err(StoreError::Constraint(_))));
+        seed_reading(&store, world);
+        assert_eq!(read(answers), ["on", "not_told"]);
+        assert_eq!(read(marked).len(), 2);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
+    }
+
+    /// A database that has everything but documents is as it was, and can have
+    /// them. Who wrote which line comes out of the log again.
+    #[test]
+    fn plan_document_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_document");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let world = seed_tasks(&store, world);
+        let world = seed_plans(&store, world);
+        let world = seed_decisions(&store, world);
+        store.close().expect("closes");
+        let before = projections(dir.path());
+
+        // Not further: what came later gives other tables a column more.
+        let store = store_before(dir.path(), "plan_basis");
+        let mut migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+        migrated.retain(|table, rows| {
+            let new = !before.contains_key(table);
+            assert!(!new || rows.is_empty(), "{table}");
+            !new
+        });
+        assert!(migrated == before);
+
+        seed_documents(&store, world);
+        let filled = projections(dir.path());
+        assert_eq!(filled["plan_document"].len(), 1);
+        assert_eq!(filled["plan_document_version"].len(), 3);
+        assert_eq!(filled["plan_document_run"].len(), 5);
+        assert_eq!(filled["plan_document_proposal"].len(), 2);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
+    }
+
+    /// No agent works on plan documents before the user has said so, and no reply
+    /// from before has read one. What is different later is in the log.
+    #[test]
+    fn documents_in_replies_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "documents_in_replies");
+        let world = seed_chat(&store, seed_first(&store));
+        let world = seed_documents(&store, world);
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let read = |sql: &str| {
+            let found = store.read(|r| r.query(sql, [], |row| row.get::<_, i64>(0)));
+            found.expect("reads")
+        };
+        let on = "SELECT DISTINCT plan_documents FROM agent ORDER BY 1";
+        assert_eq!(read(on), [0]);
+        assert_eq!(read("SELECT count(*) FROM message_read_document"), [0]);
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_document_replies(&store, world);
+        assert_eq!(read(on), [0, 1]);
+        assert_eq!(read("SELECT count(*) FROM message_read_document"), [1]);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
+    }
+
     /// What the schema has that belongs to `decision_option` or names it, but for
     /// the table itself.
     fn around_the_answers(dir: &std::path::Path) -> Vec<(String, String, Option<String>)> {
@@ -604,10 +728,14 @@ mod tests {
             ]
         );
 
-        let store = crate::Store::open(dir.path()).expect("migrates");
+        // Not further: what came later gives these tables a column more.
+        let store = store_before(dir.path(), "plan_document");
         assert_eq!(store.opened().from_version, 14);
         let check = |store: &crate::Store, after: &str| {
-            assert!(projections(dir.path()) == before, "{after}");
+            // Later migrations add tables, and leave these alone.
+            let mut now = projections(dir.path());
+            now.retain(|table, _| before.contains_key(table));
+            assert!(now == before, "{after}");
             assert_eq!(around_the_answers(dir.path()), around, "{after}");
             let db = crate::history::raw(dir.path());
             let broken = db
@@ -677,6 +805,68 @@ mod tests {
         assert!(matches!(add(6), Err(StoreError::Constraint(_))));
         let filled = projections(dir.path());
         assert_eq!(filled["decision_option"].len(), 17);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled);
+    }
+
+    /// What the ledger has stays as it is, and its indexes with it. After that a
+    /// request can be paid by a plan.
+    #[test]
+    fn plan_basis_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "plan_basis");
+        let world = seed_first(&store);
+        let world = seed_chat(&store, world);
+        let agent = world.id("sage").clone();
+        // One that has no amount, as a build from before this wrote it.
+        let unknown = store.write(move |tx| {
+            let id = Id::new();
+            let row = RowChange::insert(
+                "usage_event",
+                [("id", (&id).into())],
+                [
+                    ("ts", Value::NOW),
+                    ("source", "chat".into()),
+                    ("kind", "response".into()),
+                    ("agent_id", (&agent).into()),
+                    ("cost_basis", "unknown".into()),
+                    ("seq", Value::SEQ),
+                ],
+            );
+            tx.append(NewEvent::new(Actor::System, "test.added", "usage_event", &id).row(row))
+        });
+        unknown.expect("adds it");
+        store.close().expect("closes");
+        let before = projections(dir.path());
+        assert_eq!(before["usage_event"].len(), 2);
+        let indexes = || {
+            let db = crate::history::raw(dir.path());
+            let mut all = db
+                .prepare(
+                    "SELECT name, sql FROM sqlite_schema
+                     WHERE type = 'index' AND tbl_name = 'usage_event' ORDER BY name",
+                )
+                .expect("prepares");
+            let rows = all.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            });
+            rows.expect("runs")
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .expect("reads")
+        };
+        let indexed = indexes();
+        assert_eq!(indexed.len(), 7);
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let migrated = projections(dir.path());
+        assert!(migrated["usage_event"] == before["usage_event"]);
+        assert_eq!(indexes(), indexed);
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_plan_use(&store, world);
+        let filled = projections(dir.path());
+        assert_eq!(filled["usage_event"].len(), 3);
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled);
     }

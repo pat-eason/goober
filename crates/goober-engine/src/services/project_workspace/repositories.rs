@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use goober_protocol::project_workspace::{
-    self as wire, AddRepository, CheckCopyFiles, CopyFilesChecked, RepositoryDetails,
+    self as wire, AddRepository, CheckCopyFiles, CheckedOut, CopyFilesChecked, RepositoryDetails,
     RepositoryRefs, SetSetup, SetupSaved, UpdateRepository, WorkspaceLimits,
 };
 use goober_protocol::workspace::{
@@ -289,11 +289,16 @@ impl ProjectWorkspaces {
         let known = self.known(id).await?;
         let found = self.at_hand(&known).await?;
         let refs = self.git().refs(&found).await?;
+        let checked_out = refs.checked_out.into_iter();
         Ok(RepositoryRefs {
             names: refs.names,
             truncated: refs.truncated,
             current: refs.current,
             suggested: refs.suggested,
+            remotes: refs.remotes,
+            checked_out: checked_out
+                .map(|(name, path)| CheckedOut { name, path })
+                .collect(),
         })
     }
 

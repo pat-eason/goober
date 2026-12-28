@@ -359,3 +359,21 @@ fn closing_a_terminal_types_nothing() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(std::fs::read(&path).expect("fixture"), b"");
 }
+
+#[test]
+fn a_new_title_wakes_whoever_waits_for_one() {
+    let terminal = spawn(&["sh", "-c", r"read a; printf '\033]0;one\007'; read b"]);
+    let calls = Arc::<Alarm>::default();
+    let waker = Waker::from(Arc::clone(&calls));
+    let mut cx = Context::from_waker(&waker);
+    let mut next = pin!(terminal.next_title(None));
+    assert_eq!(next.as_mut().poll(&mut cx), Poll::Pending);
+    assert_eq!(next.as_mut().poll(&mut cx), Poll::Pending);
+    terminal.write_input(b"\r").expect("input");
+    eventually("a call", || calls.0.load(Ordering::SeqCst) == 1);
+    let title = Some("one".to_owned());
+    assert_eq!(next.as_mut().poll(&mut cx), Poll::Ready(title));
+    // It is known now.
+    let mut next = pin!(terminal.next_title(Some("one")));
+    assert_eq!(next.as_mut().poll(&mut cx), Poll::Pending);
+}

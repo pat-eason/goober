@@ -396,7 +396,7 @@ exposure = { assistant = true, mcp_look = false, mcp_change = false }
 does = "Makes a new project, with a worktree of its own or in a folder you choose, and runs the setup command if it is shown here."
 does_not = "Sends nothing to an agent and starts no build."
 withheld = "A new project is not part of what an outside tool was given, and making one can run a setup command."
-note = "No tool passes a folder on. For a project in a folder the dialog of the Mac opens after the click."
+note = "No tool passes a folder on: the dialog of the Mac opens after the click. None passes agent_reading on, which only the app sends: the engine refuses it from anybody else."
 
 [[entry]]
 method = "project.get"
@@ -429,7 +429,7 @@ method = "project.purge"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = true }
-does = "Deletes the names, the places, and the tasks of a closed project for good."
+does = "Deletes the names, the places, the tasks, and the plan documents of a closed project for good."
 screen = "projects/project"
 field = "delete-project"
 reason = "irreversible_bulk"
@@ -624,8 +624,8 @@ class = 1
 group = "find"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
-does = "Finds sessions, messages, projects, channels, agents, and files by their words."
-note = "For an outside tool without files, and with parts of messages that are as short as those of message.list."
+does = "Finds sessions, messages, projects, channels, agents, files, and plan documents by their words."
+note = "For an outside tool without files, and with parts of messages that are as short as those of message.list. Of a plan document it gets the title without keys, and no part of the text."
 
 [[entry]]
 method = "search.rebuild"

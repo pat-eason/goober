@@ -12,7 +12,7 @@ import type {
 } from "@goober/protocol";
 import { ago } from "../home/when.ts";
 import { roundDollars } from "../settings/money.ts";
-import { nameOf } from "../tools/names.ts";
+import { nameOf, withName } from "../tools/names.ts";
 
 const NUMBERS = [
   "One",
@@ -35,10 +35,20 @@ export function headline(open: number): string {
   return `${number} things are waiting for you`;
 }
 
+/** What kind of thing it is, with the name of the coding tool that it is about. */
+export const titleOf = ({
+  title,
+  about,
+}: Pick<InboxItem, "title" | "about">): string => withName(title, about.tool);
+
+/** Several of these at once are what is left of a restart. */
+export const cutOffTogether = (count: number, isMore: boolean): string =>
+  `${NUMBERS[count - 1] ?? count.toLocaleString("en")} ${isMore ? "more " : ""}coding tools ended in the middle of their work`;
+
 /** On the row of a project. A single one is said as it is on Home. */
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined
-    ? items[0].title
+    ? titleOf(items[0])
     : headline(items.length);
 
 /** Command and U where there is nowhere to go. */
@@ -54,7 +64,7 @@ export const NEXT_LATER = "Goober takes you to what waits once this is closed.";
 export const GROUPS: Readonly<Record<number, string>> = {
   1: "Work has stopped",
   2: "Blocked until you fix it",
-  3: "Nothing has stopped",
+  3: "Can wait",
 };
 
 /** After what waits: "for 12 min", "since yesterday". */
@@ -77,7 +87,9 @@ export const wroteAll = (count: number): string =>
   count === 2 ? "wrote both answers" : `wrote all ${count} answers`;
 
 const or = new Intl.ListFormat("en", { type: "disjunction" });
-const and = new Intl.ListFormat("en");
+const all = new Intl.ListFormat("en");
+/** "Margo and Finch". */
+export const and = (names: readonly string[]): string => all.format(names);
 const numbers = (count: number): string[] =>
   Array.from({ length: count }, (_, at) => String(at + 1));
 
@@ -85,7 +97,7 @@ const numbers = (count: number): string[] =>
 export const KEYS = {
   ready: (count: number) => `Press ${or.format(numbers(count))} to choose.`,
   early: (count: number) =>
-    `${and.format(numbers(count))} work once all of this was in view for a moment.`,
+    `${and(numbers(count))} work once all of this was in view for a moment.`,
 } as const;
 
 /** A click that came before anybody could see what it was on. */
@@ -93,7 +105,7 @@ export const TOO_EARLY =
   "That was too soon to count, so nothing was answered. Press it again.";
 
 /** After what the engine says that a choice does, where agents are told. */
-export const NOBODY_GOES_ON = "If you want them to go on, write to them there.";
+export const NOBODY_GOES_ON = "They go on when you write to them.";
 
 /** Under what a coding tool asks. That its terminal takes it is said above. */
 export const ANSWER_THERE = "Goober never answers this for you.";
@@ -160,8 +172,10 @@ export function done(
   if (typeof answer === "object") return `You chose answer ${answer.choose}.`;
   switch (answer) {
     case "go_on":
-      return kind === "burst_day_limit"
-        ? `Goober tries again for ${who}. If your limit still holds, it is back on the list.`
+      if (kind === "burst_day_limit")
+        return `Goober tries again for ${who}. If your limit still holds, it is back on the list.`;
+      return kind === "plan_used_up"
+        ? `Goober tries again for ${who}. If your plan is still used up, it is back on the list.`
         : `${who} goes on.`;
     case "stop":
       return "This round is over. The replies that are there stay.";

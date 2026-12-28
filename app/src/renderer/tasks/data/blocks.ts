@@ -68,13 +68,21 @@ export function useBlock({ id, session_id }: Message): TaskBlock | undefined {
   return useSyncExternalStore(watch, () => now()?.get(id));
 }
 
+/** What came of the question in this message. Undefined when it asks nothing. */
+export function useDecisionBlock({
+  id,
+  session_id,
+}: Message): DecisionBlock | undefined {
+  const { watch, now } = decisions.of(session_id);
+  return useSyncExternalStore(watch, () => now()?.get(id));
+}
+
 /**
  * Why no list was taken from a message that has one: it asks the user to decide
  * something as well, and the engine reads neither then. In the engine's words.
  */
-export function useNotTaken({ id, session_id }: Message): string | undefined {
-  const { watch, now } = decisions.of(session_id);
-  const block = useSyncExternalStore(watch, () => now()?.get(id));
+export function useNotTaken(message: Message): string | undefined {
+  const block = useDecisionBlock(message);
   return block?.outcome === "two_kinds" ? block.says : undefined;
 }
 

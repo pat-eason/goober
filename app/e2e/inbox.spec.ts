@@ -110,7 +110,7 @@ test("inbox_decision: it is answered on Home, and says that nobody goes on", asy
   );
   await expect(all).toContainText(/Margo says it is .Finch.'s idea/);
   await expect(all).toContainText("Margo would take answer 2, because:");
-  await expect(all).toContainText("write to them there");
+  await expect(all).toContainText("They go on when you write to them.");
   // No answer looks better, also not the one that Margo would take.
   await expect(all.locator("[data-answer]")).toHaveCount(2);
   await expect(all.locator(".button-main")).toHaveCount(0);
@@ -462,6 +462,39 @@ test("inbox_spending: the most it can cost is on the button, and no key does it"
   expect((await inboxOf(ws)).items).toEqual([]);
 });
 
+test("inbox_stays_in_place: what loads below it moves no button aside", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { margo } = await ws.onboard();
+  const { id: channel } = await ws.call("channel.create", {
+    name: "Growth",
+    agents: [margo],
+  });
+  await ws.open("home");
+  await failSetup(ws, channel, "Gift cards", "test -e ../ready");
+  const places = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    const look = () => {
+      const button = document.querySelector(".waiting-item [data-answer]");
+      const { x, y } = button?.getBoundingClientRect() ?? {};
+      if (button) seen.add(`${x} ${y}`);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  await page.locator(".waiting-came button").click();
+  await answerOn(page, "Run setup again");
+  // The page is longer than the window now, and has a bar.
+  await expect(page.locator(".work-line")).toHaveCount(1);
+  const isLonger = page
+    .locator(".screen")
+    .evaluate((it) => it.scrollHeight > it.clientHeight);
+  expect(await isLonger).toBe(true);
+  expect(await places.evaluate((seen) => [...seen])).toHaveLength(1);
+});
+
 test("inbox_setup: the command that runs is the one that is shown", async ({
   ws,
 }) => {
@@ -522,7 +555,7 @@ test("inbox_finished: a build that is over is not amber, and gone once it is see
   await run.ends();
   await waitsFor(ws, "run_finished");
   await come(page);
-  await expect(heading(page)).toHaveText("A build is finished");
+  await expect(heading(page)).toHaveText("Claude Code is finished");
   await expect(listOn(page).locator("[data-waiting]")).toHaveCount(0);
   // It counts, and nobody waits for an answer.
   await expect(countOn(page)).toHaveText("1 waiting");
@@ -562,7 +595,7 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   await expect(linesOn(page)).toHaveCount(0);
 
   await listOn(page).getByRole("button", { name: "Show 1 new" }).click();
-  await expect(heading(page)).toHaveText("A build waits for an answer");
+  await expect(heading(page)).toHaveText("Claude Code waits for your answer");
   await expect(itemOn(page)).toBeFocused();
   await expect(linesOn(page)).toContainText(["Which color?"]);
   await expect(box(page)).toHaveValue("A text that I have begun");
@@ -575,6 +608,8 @@ test("inbox_came: Home that is open stays as it is until the user wants the list
   const { session } = await talkAway(ws);
   await ws.open("home");
   await box(page).fill("A new idea");
+  // It stands above the box, and comes once Home knows that nothing is there.
+  await expect(page.locator(".home-picture")).toBeVisible();
   const before = await box(page).boundingBox();
   await askDecision(ws, session, "Which color?");
   const came = page.locator(".waiting-came");
@@ -645,6 +680,7 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
   // A project has five open ones at the most, and an agent two in a session.
   for (const name of ["One", "Two", "Three", "Four"]) {
     const { id: project_id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id,
       name,
       workspace: { kind: "folder", path: await ws.folder(name) },

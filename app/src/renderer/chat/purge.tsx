@@ -53,11 +53,12 @@ const COPIES: Record<string, readonly [string, string]> = {
     "message that told agents of a decision",
     "messages that told agents of decisions",
   ],
+  document: ["plan document", "plan documents"],
 };
 const OTHER = ["other text", "other texts"] as const;
 
 /** The engine keeps these, whatever it is asked. */
-const STAYS = ["brief", "thread"];
+const STAYS = ["brief", "thread", "document"];
 const canGo = ({ kind }: TextCopy) => !STAYS.includes(kind);
 
 /** How many there are of each kind, and in which session if it is another. */

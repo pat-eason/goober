@@ -17,6 +17,8 @@ const { answeredIn, wayTo } = await import("./places.ts");
 
 interface Case {
   detail: string;
+  /** What it says there. */
+  is?: object;
   open: InboxItem["open"]["place"];
   about?: object;
   /** Where Command and U leads. Undefined is Home, with the item open. */
@@ -48,6 +50,7 @@ const CASES: Record<InboxKind, Case> = {
     ...inChat,
     there: "#/settings/limits/limits.daily_stop",
   },
+  plan_used_up: { detail: "spending", open: "chat", about: CHAT, ...inChat },
   burst_held: { detail: "spending", open: "chat", about: CHAT, ...inChat },
   setup_failed: {
     detail: "setup",
@@ -64,7 +67,14 @@ const CASES: Record<InboxKind, Case> = {
     open: "limits",
     there: "#/settings/limits/limits.daily_stop",
   },
-  decision_open: { detail: "decision", open: "decision", about: CHAT },
+  // It was written into a plan, and no message asks it.
+  decision_open: {
+    detail: "decision",
+    is: { id: "a-decision", message_id: null, plan_session_id: "a-session" },
+    open: "decision",
+    about: CHAT,
+    there: "#/projects/session/a-session/plan",
+  },
   tasks_suggested: {
     detail: "tasks",
     open: "plan",
@@ -78,11 +88,11 @@ const CASES: Record<InboxKind, Case> = {
   request: { detail: "request", open: "request" },
 };
 
-const made = ({ detail, open, about }: Case) =>
+const made = ({ detail, is = {}, open, about }: Case) =>
   ({
     project_id: "a-project",
     about: { session_id: null, thread_id: null, run_id: null, ...about },
-    detail: { [detail]: {} },
+    detail: { [detail]: is },
     open: { place: open, label: "Go there" },
   }) as unknown as InboxItem;
 
@@ -94,6 +104,14 @@ test("next_reaches_what_is_counted: every kind has a place where it is answered"
     await wayTo(item)?.go();
     expect(went, kind).toEqual(each.there === undefined ? [] : [each.there]);
   }
+});
+
+test("the limit of a plan is not the one in dollars", async () => {
+  const held = made(CASES.burst_day_limit);
+  const spending = { plan_today: { requests: 300, limit: 300 } };
+  went.length = 0;
+  await wayTo({ ...held, detail: { spending } } as InboxItem)?.go();
+  expect(went).toEqual(["#/settings/limits/limits.plan.daily_requests"]);
 });
 
 test("agents that are held in a thread are answered in that thread", () => {

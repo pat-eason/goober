@@ -16,7 +16,8 @@ import {
   useTasks,
 } from "./data/lists.ts";
 import { move } from "./data/move.ts";
-import { useDrafts, useOpened } from "./data/writing.ts";
+import { useOpened } from "./data/opened.ts";
+import { useDrafts } from "./data/writing.ts";
 import { type Held, useDrag } from "./drag.tsx";
 import { focusNext, focusSuggestions, rootOf } from "./focus.ts";
 import { beginNew, NewForm, StrayForm } from "./form.tsx";

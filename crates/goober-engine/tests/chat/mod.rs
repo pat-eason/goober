@@ -11,8 +11,9 @@ use std::process::Command;
 use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, Shown, store_message};
 use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
-use goober_engine::{AppOrigin, Context, Registry};
+use goober_engine::{AppOrigin, Context, Registry, models};
 use goober_protocol::message::ErrorBody;
+use goober_protocol::models::ListModels;
 use goober_protocol::threads::ThreadStatus;
 use goober_store::{
     Actor, ContentKind, Id, NewEvent, RowChange, Store, StoreError, Value as Stored,
@@ -66,6 +67,9 @@ struct DraftOf {
     session: String,
     thread: Option<String>,
     purpose: String,
+    /// The user was shown that a plan pays. Otherwise a large amount.
+    #[serde(default)]
+    on_plan: bool,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +116,12 @@ struct Close {
     status: String,
 }
 
+#[derive(Deserialize)]
+struct ListAs {
+    who: String,
+    list: ListModels,
+}
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
     on_store(context, registry, "test.query", |store, params: Query| {
         store.read(|r| {
@@ -155,6 +165,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         async move {
             let purpose = match params.purpose.as_str() {
                 "recap" => DraftPurpose::Recap,
+                "tasks" => DraftPurpose::Tasks,
                 _ => DraftPurpose::Handoff,
             };
             let draft = Draft {
@@ -166,7 +177,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 agent: None,
                 instruction: "Sum up this conversation.".to_owned(),
                 // These tests are about something else than the price.
-                shown: Shown(Some(u64::MAX)),
+                shown: match params.on_plan {
+                    true => Shown::Plan,
+                    false => Shown::Money(Some(u64::MAX)),
+                },
             };
             let done = chat.draft(draft).await.map_err(ErrorBody::from)?;
             Ok::<_, ErrorBody>(json!({
@@ -190,6 +204,18 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             };
             let sent = chat.send_message(Actor::Assistant, message).await;
             sent.map_err(ErrorBody::from)
+        }
+    });
+    // The way the assistant and tools outside of Goober will read this list.
+    let services = context.clone();
+    registry.method("test.models_for_tool", move |_: AppOrigin, it: ListAs| {
+        let services = services.clone();
+        async move {
+            let who = match it.who.as_str() {
+                "assistant" => Actor::Assistant,
+                _ => Actor::Mcp,
+            };
+            models::list_for_tool(&services, who, it.list).await
         }
     });
     // A thread at the end of a session and the first message in it, both or
@@ -388,6 +414,9 @@ fn run(
 /// whatever kind it is.
 pub const MODEL: &str = "test-model";
 
+/// A provider that is asked with a monthly plan of the user's.
+pub const PLAN: &str = "claude_plan";
+
 /// What a reply with the fake's usual usage costs: 100 tokens in and 10 out.
 pub const REPLY_COST: u64 = 110;
 
@@ -435,11 +464,14 @@ pub trait Talk: App {
             .iter()
             .map(|name| {
                 let (handle, provider) = name.split_once('@').unwrap_or((name, "openai"));
-                self.run(
-                    "secrets.set",
-                    json!({"provider": provider, "key": "fake-key"}),
-                );
-                self.cheap(provider, MODEL);
+                // A plan has no key and no price.
+                if provider != PLAN {
+                    self.run(
+                        "secrets.set",
+                        json!({"provider": provider, "key": "fake-key"}),
+                    );
+                    self.cheap(provider, MODEL);
+                }
                 let params = json!({
                     "handle": handle, "name": handle, "provider": provider, "model": MODEL,
                 });
@@ -479,6 +511,16 @@ pub trait Talk: App {
 
     fn no_limits(&mut self) {
         self.limits(json!("off"), json!("off"));
+    }
+
+    /// Those for plans: a number of requests, or `"off"`.
+    fn plan_limits(&mut self, burst_ask: Value, daily_stop: Value) {
+        let limit = |limit: Value| match limit.is_number() {
+            true => json!({ "requests": limit }),
+            false => limit,
+        };
+        let set = json!({"burst_ask": limit(burst_ask), "daily_stop": limit(daily_stop)});
+        assert_eq!(self.run("limits.set_plan", set.clone()), set);
     }
 
     fn script(&mut self, provider: &str, replies: Value) {

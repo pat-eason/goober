@@ -4,21 +4,26 @@
 import type {
   AcceptSuggestion,
   AddDecision,
+  AddFiles,
   AddRepository,
+  AddReviewComment,
   AddSessionAgent,
   AddTask,
   AdoptWorkLayout,
   Agent,
   AgentDetails,
+  AgentFiles,
   AllowedSite,
   AnswerDecision,
   AnswerInboxItem,
+  AskUsedUp,
   Burst,
   ById,
   ChangeDecision,
   ChangeList,
   ChannelPurge,
   ChatChannel,
+  ChatGptPlanEnabled,
   ChatPurge,
   CheckAddress,
   CheckCodingTool,
@@ -26,6 +31,9 @@ import type {
   CheckPalette,
   CheckTasks,
   CheckWorkspaces,
+  ClaudePlanEnabled,
+  ClaudePlanState,
+  ClaudePlanUsedUp,
   ClosedTerminal,
   CloseTerminal,
   CodingRun,
@@ -47,14 +55,17 @@ import type {
   DraftHandoff,
   DraftMerge,
   EditDecision,
+  EditorList,
   EditTask,
   Empty,
   FileContent,
   FileDiff,
   FileList,
+  FilesRead,
   FindProgram,
   ForkThread,
   GetDiff,
+  GetOverview,
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
@@ -77,9 +88,11 @@ import type {
   ListFiles,
   ListMessages,
   ListModels,
+  ListPastDecisions,
   ListPastTasks,
   ListProjects,
   ListRecent,
+  ListReview,
   ListSessions,
   ListTaskBlocks,
   ListTasks,
@@ -90,6 +103,7 @@ import type {
   LiteLlmAddress,
   LiteLlmModels,
   LiteLlmSetup,
+  MarkReviewDone,
   MarkViewed,
   MergeDraft,
   Merged,
@@ -100,30 +114,36 @@ import type {
   ModelList,
   ModelName,
   ModelPrice,
+  MoveDecision,
   MoveProject,
   MoveTask,
   OfProject,
   OpenFileRef,
+  OpenInEditor,
   Page,
   PaletteCheck,
   PlaceMarks,
+  PlanLimits,
   PreviewHandoff,
   PreviewOf,
   PreviewTaskCheck,
   PrFolder,
   PriceHandoffDraft,
+  PriceReply,
   Profile,
   ProgramElsewhere,
   ProgramPlace,
   Project,
   ProjectFolder,
   ProjectPurge,
+  ProjectReading,
   ProjectToolSettings,
   ProjectToolSettingsFound,
   ProviderTest,
   PrRefreshed,
   PrStatus,
   PrStatusSwitch,
+  PurgeSetting,
   PurgeText,
   PutOffInboxItem,
   ReadContext,
@@ -136,6 +156,7 @@ import type {
   RenameTerminal,
   RenameThread,
   ReorderTask,
+  ReplyPrice,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
@@ -144,6 +165,8 @@ import type {
   RestoredThread,
   ResumeCodingRun,
   RetrySetup,
+  ReviewComment,
+  ReviewList,
   ReviewTasks,
   RunTasks,
   SearchPreview,
@@ -156,12 +179,17 @@ import type {
   SendMessage,
   Session,
   SessionAgentAdded,
+  SetAgentReading,
   SetChannelAgents,
+  SetChatGptPlan,
+  SetClaudePlan,
   SetCodingToolPath,
+  SetDecisionsSuggest,
   SetLimits,
   SetLiteLlm,
   SetLiteLlmModels,
   SetLook,
+  SetPlanLimits,
   SetPrice,
   SetProjectAgents,
   SetPrStatus,
@@ -178,6 +206,10 @@ import type {
   SetWorkspacesRoot,
   ShowCodingToolHooks,
   ShownDecision,
+  SignedOut,
+  SignInCancelled,
+  SignInNotice,
+  SignInState,
   SpawnTerminal,
   SpendLimits,
   StartCodingRun,
@@ -207,6 +239,7 @@ import type {
   UpdateProfile,
   UpdateProject,
   UpdateRepository,
+  UpdateReviewComment,
   UsageSession,
   UsageToday,
   Versioned,
@@ -214,6 +247,7 @@ import type {
   WatchFiles,
   WatchPr,
   WorkLayout,
+  WorkOverview,
   WorkspaceForgotten,
   WorkspaceRecovery,
   WorkspaceRemoval,
@@ -272,10 +306,16 @@ export interface Calls {
   "secrets.set": Call<SetSecret, Empty>;
   "secrets.exists": Call<SecretName, SecretExists>;
   "secrets.delete": Call<SecretName, SecretDeleted>;
+  // A sign-in starts in the main process: see `chatgptSignIn` in api.ts.
+  "chatgpt.sign_in_notice": Call<Empty, SignInNotice>;
+  "chatgpt.sign_in_state": Call<Empty, SignInState>;
+  "chatgpt.sign_in_cancel": Call<Empty, SignInCancelled>;
+  "chatgpt.sign_out": Call<Empty, SignedOut>;
   "settings.get": Call<GetSettings, Versioned<Partial<SettingValues>>>;
   "settings.set": Call<SetSetting, Versioned<SettingsChanged>>;
   "settings.reset": Call<ResetSettings, Versioned<SettingsChanged>>;
   "settings.undo": Call<UndoSetting, Versioned<SettingsChanged>>;
+  "settings.purge": Call<PurgeSetting, Versioned<TextPurge>>;
   "settings.check_palette": Call<CheckPalette, PaletteCheck>;
   "links.allow_site": Call<AllowedSite, Versioned<SettingsChanged>>;
   "links.remove_site": Call<AllowedSite, Versioned<SettingsChanged>>;
@@ -294,6 +334,7 @@ export interface Calls {
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "burst.answer_now": Call<ContinueBurst, Versioned<Burst>>;
   "context.meter": Call<ReadContext, Versioned<ContextMeter>>;
   "thread.fork": Call<ForkThread, Versioned<Thread>>;
   "thread.get": Call<ById, Versioned<Thread>>;
@@ -302,6 +343,7 @@ export interface Calls {
   "thread.rename": Call<RenameThread, Versioned<Thread>>;
   "thread.park": Call<ById, Versioned<Thread>>;
   "thread.reopen": Call<ById, Versioned<Thread>>;
+  "search.add_files": Call<AddFiles, Empty>;
   "search.query": Call<SearchQuery, SearchResults>;
   "search.preview": Call<PreviewOf, Versioned<SearchPreview>>;
   "search.rebuild": Call<Empty, SearchRebuild>;
@@ -340,16 +382,39 @@ export interface Calls {
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
   "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
+  "decisions.get": Call<ById, Versioned<Decision>>;
+  "decisions.past": Call<ListPastDecisions, Page<Decision>>;
+  "decisions.reply_price": Call<PriceReply, Versioned<ReplyPrice>>;
+  // Only for a button that the user pressed below that question.
   "decisions.answer": Call<AnswerDecision, Versioned<Decision>>;
   "decisions.add": Call<AddDecision, Versioned<Decision>>;
   "decisions.edit": Call<EditDecision, Versioned<Decision>>;
   "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
   "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
+  "decisions.move": Call<MoveDecision, Versioned<Decision>>;
+  "decisions.restore": Call<ById, Versioned<Decision>>;
+  // Only for what the user said when they saw who gets what is read.
+  "project.set_agent_reading": Call<SetAgentReading, Versioned<Project>>;
+  "project.agent_reading": Call<ById, Versioned<ProjectReading>>;
+  "agent.file_access": Call<ById, Versioned<AgentFiles>>;
+  "agent.try_files_again": Call<ById, Versioned<AgentFiles>>;
+  "message.files_read": Call<ById, Versioned<FilesRead>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
+  "project.set_decisions_suggest": Call<
+    SetDecisionsSuggest,
+    Versioned<Project>
+  >;
+  "project.decisions_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;
   "limits.set": Call<SetLimits, SpendLimits>;
+  "limits.get_plan": Call<Empty, PlanLimits>;
+  "limits.set_plan": Call<SetPlanLimits, PlanLimits>;
+  "chatgpt.set_enabled": Call<SetChatGptPlan, ChatGptPlanEnabled>;
+  "claude_plan.state": Call<Empty, ClaudePlanState>;
+  "claude_plan.used_up": Call<AskUsedUp, ClaudePlanUsedUp>;
+  "claude_plan.set_enabled": Call<SetClaudePlan, ClaudePlanEnabled>;
   "models.list": Call<ListModels, ModelList>;
   "price.get": Call<ModelName, ModelPrice>;
   "price.set": Call<SetPrice, ModelPrice>;
@@ -360,12 +425,21 @@ export interface Calls {
   "files.read": Call<ReadFile, FileContent>;
   "files.watch": Call<WatchFiles, Empty>;
   "files.unwatch": Call<WatchFiles, Empty>;
+  // Only for a click. It starts another app on the user's Mac.
+  "editors.list": Call<Empty, EditorList>;
+  "editors.open": Call<OpenInEditor, Empty>;
   "files.diff": Call<GetDiff, FileDiff>;
   // Only for what the user ticked. It is for the contents of that moment, and not
   // for what comes after them.
   "files.mark_viewed": Call<MarkViewed, Empty>;
   "files.unmark_viewed": Call<UnmarkViewed, Empty>;
   "files.viewed_list": Call<ListViewed, ViewedFiles>;
+  // The comments of the user's on the lines of a file. Only for what they wrote.
+  "review.list": Call<ListReview, Versioned<ReviewList>>;
+  "review.add": Call<AddReviewComment, Versioned<ReviewComment>>;
+  "review.update": Call<UpdateReviewComment, Versioned<ReviewComment>>;
+  "review.mark_done": Call<MarkReviewDone, Versioned<ReviewComment>>;
+  "review.delete": Call<ById, Versioned<TextPurge>>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;
@@ -446,6 +520,7 @@ export interface Calls {
   "workspace.restore_from_trash": Call<ById, WorkspaceRecovery>;
   "workspace.forget": Call<ById, WorkspaceForgotten>;
   "workspace.delete_merged_branch": Call<ById, Empty>;
+  "work.overview": Call<GetOverview, WorkOverview>;
   // The id is that of a build worktree.
   "worktree.report": Call<ById, WorkspaceReport>;
   "worktree.remove": Call<RemoveWorkspace, WorkspaceRemoval>;

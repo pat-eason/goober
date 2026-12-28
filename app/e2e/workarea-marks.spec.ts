@@ -30,7 +30,7 @@ import {
 } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
-const PLAN = "Payment step plan";
+const PLAN = "Plan";
 const CANARY = "canary-question-51c9";
 
 /** The next message to an agent waits until the user agrees to what it costs. */
@@ -882,15 +882,29 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
     await desk.menu.locator(".tab-mark").evaluateAll((marks) => {
       for (const mark of marks) (mark as HTMLElement).style.opacity = "0";
     });
-    const taken: Buffer[] = [];
-    for (const icon of await icons.all())
-      taken.push(await icon.locator("svg").screenshot());
+    const taken: number[][] = [];
+    for (const icon of await icons.all()) {
+      const picture = await icon.locator("svg").screenshot();
+      taken.push(
+        await ws.goober.app.evaluate(
+          ({ nativeImage }, png) => [
+            ...nativeImage
+              .createFromBuffer(Buffer.from(png, "base64"))
+              .toBitmap(),
+          ],
+          picture.toString("base64"),
+        ),
+      );
+    }
     await desk.press("Escape");
     return taken;
   };
   const before = await pictures();
-  const isSame = (a: Buffer | undefined, b: Buffer | undefined) =>
-    a !== undefined && b !== undefined && a.equals(b);
+  // A corner can come out one shade of 256 lighter or darker the next time.
+  const isSame = (a: number[] = [], b: number[] = []) =>
+    a.length > 0 &&
+    a.length === b.length &&
+    a.every((value, at) => Math.abs(value - (b[at] ?? 0)) <= 2);
   for (const [at, one] of before.entries())
     for (const other of before.slice(at + 1))
       expect(isSame(one, other)).toBe(false);
@@ -912,7 +926,7 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
   await expect(desk.tab("Codex needs you, Terminal")).toHaveCount(1);
   await expect(desk.tab("Terminal, Coding agent, at work")).toHaveCount(1);
   await expect(desk.tab("Plan, Session")).toHaveCount(1);
-  await expect(desk.tab("Plan plan")).toHaveCount(1);
+  await expect(desk.tab("Plan")).toHaveCount(2);
   expect(await drawing(row.locator(".kind-icon"))).toEqual(all);
   const after = await pictures();
   expect(after.map((it, at) => isSame(it, before[at]))).toEqual(

@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: min(720px, 100% - 2 * var(--space-4));
+  width: min(760px, 100% - 2 * var(--space-4));
   margin-inline: auto;
   padding-block: var(--space-4) calc(var(--space-3) + var(--space-4));
   font-size: var(--text-interface);
@@ -107,8 +107,27 @@
   transition: background-color var(--time-hover);
 }
 
-.waiting-line:hover {
+button.waiting-line:hover {
   background: var(--color-raised);
+}
+
+p.waiting-line {
+  margin: 0;
+  cursor: default;
+}
+
+.waiting-line > svg {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+.waiting-line[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+/* Below the line that they were, and still of one kind with each other. */
+.home-waiting .waiting-apart {
+  padding-inline-start: calc(8px + var(--space-3));
 }
 
 .waiting-what {
@@ -121,6 +140,14 @@
 
 .waiting-title {
   font-weight: var(--weight-medium);
+}
+
+.waiting-item h3 .waiting-title {
+  font-weight: inherit;
+}
+
+.waiting-item h3 .soft {
+  font-weight: var(--weight-normal);
 }
 
 .waiting-line[data-over] .waiting-title {
@@ -144,9 +171,24 @@
   min-width: 0;
 }
 
+/* One below the other they can be compared, so each is as wide. The project is
+   what tells two lines apart that say the same. */
 .waiting-line .waiting-project {
-  flex: 0 1 auto;
-  max-width: 30%;
+  flex: 0 0 40%;
+  color: var(--color-ink);
+}
+
+.waiting-line .waiting-project .name {
+  font-weight: var(--weight-medium);
+}
+
+.waiting-line .waiting-project + .waiting-what .waiting-title {
+  color: var(--color-ink-soft);
+  font-weight: inherit;
+}
+
+.waiting-line[data-over] .waiting-project {
+  color: var(--color-ink-soft);
 }
 
 .waiting-line .waiting-project .name {
@@ -329,12 +371,26 @@
   visibility: hidden;
 }
 
+.keys-hint {
+  display: inline-grid;
+}
+
+.keys-hint > span,
+.keys-hint::after {
+  grid-area: 1 / 1;
+}
+
+.keys-hint::after {
+  content: attr(data-first);
+  visibility: hidden;
+}
+
 /* A button counts after it has been in view for a moment. */
-.waiting-item .button[data-answer]:not([data-ready], [aria-disabled]) {
+.button[data-answer]:not([data-ready], [aria-disabled]) {
   color: var(--color-ink-soft);
 }
 
-.waiting-item .button-main[data-answer]:not([data-ready], [aria-disabled]) {
+.button-main[data-answer]:not([data-ready], [aria-disabled]) {
   background: var(--color-control);
 }
 

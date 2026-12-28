@@ -7,7 +7,7 @@ import { plainName } from "../identifiers/names.tsx";
 import { setSessionState } from "../nav/data/workspace.ts";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { placeOf } from "../nav/places.ts";
-import { useLimitsFirst } from "../settings/limits-first.ts";
+import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import {
   Button,
   ButtonLink,
@@ -27,25 +27,31 @@ interface SessionProps
   > {
   session: Session;
   project: Project;
-  /** In the header, before what it has cost. */
+  /** In the header, after what it has cost. */
   tools?: ReactNode;
+  /** In place of the conversation, as long as nobody takes part. */
+  alone?: ReactNode;
 }
 
 /** From so many agents on, their meters need the header for themselves. */
 const CROWD = 3;
+const NOBODY: readonly string[] = [];
 
 export function SessionScreen({
   session,
   project,
   tools,
+  alone,
   ...extras
 }: SessionProps) {
   const { id, state } = session;
   const isOpen = state === "open" && project.state === "open";
-  // Whoever opens it wants to talk to somebody. A closed one is only to read.
-  useLimitsFirst(isOpen);
+  const isAlone = isOpen && session.agents.length === 0;
+  // Whoever opens it wants to talk to somebody. A closed one is only to read, and
+  // one without agents is there for a coding tool, which asks for no limits.
+  useLimitsFirst(useUnits(isOpen ? session.agents : NOBODY));
   const conversation = useConversation({ session: id });
-  const { burst } = useShown(conversation);
+  const { burst, chunks, waiting } = useShown(conversation);
   const [adding, setAdding] = useState<string>();
   const room = isOpen && session.agents.length < LIMITS.agents;
   const isCrowded = session.agents.length >= CROWD;
@@ -74,12 +80,13 @@ export function SessionScreen({
           </Button>
         )}
         <div className="session-end">
-          {tools}
+          {/* Not beside the handoff, which it would seem to be the price of. */}
           <SessionCost
             conversation={conversation}
             session={id}
             writing={burst?.state === "running"}
           />
+          {tools}
           <ButtonLink
             weight="quiet"
             href={placeOf.sessionSettings(id)}
@@ -91,19 +98,32 @@ export function SessionScreen({
         </div>
       </header>
       {room && adding === id && (
-        <JoinForm session={session} close={closeForm} />
+        <JoinForm
+          session={session}
+          // As the engine lists it, until the messages are here.
+          hasBegun={
+            session.first_words !== null ||
+            chunks.length > 0 ||
+            waiting.length > 0
+          }
+          close={closeForm}
+        />
       )}
       <div className="session-body">
-        <Talk
-          {...extras}
-          session={session}
-          project={project}
-          // Not how it began: that would be said again where the user writes.
-          name={plainName(session.title, "this session")}
-          closed={
-            isOpen ? undefined : <Closed session={session} project={project} />
-          }
-        />
+        {(isAlone && alone) || (
+          <Talk
+            {...extras}
+            session={session}
+            project={project}
+            // Not how it began: that would be said again where the user writes.
+            name={plainName(session.title, "this session")}
+            closed={
+              isOpen ? undefined : (
+                <Closed session={session} project={project} />
+              )
+            }
+          />
+        )}
       </div>
     </div>
   );

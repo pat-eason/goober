@@ -133,7 +133,7 @@ export const MOVE = {
     plan === undefined ? "From no session to" : `From the plan of ${plan} to`,
   noSession: "No session",
   /** The engine takes nothing into the plan of a closed one. */
-  onlyOpen: "Closed sessions aren't here. Open one again to move a task to it.",
+  onlyOpen: "Closed sessions aren't here. Open one again to move this to it.",
   isIn: (number: number, plan: string | undefined) =>
     plan === undefined
       ? `${numberOf(number)} is in no plan now.`
@@ -263,6 +263,7 @@ export const CHECK = {
   notNow: "Not now",
   atMost: "at most",
   unknown: "Goober doesn't know what it costs",
+  onPlan: "one request to your plan",
   nobody: "No agent of this session can do it, because all are archived.",
   looking: "Looking up what it costs.",
   isGoingOn: (agent: string) =>
@@ -273,6 +274,7 @@ export const CHECK = {
   brokeOff: (agent: string) =>
     `${agent} didn't get to the end, so nothing was taken from it.`,
   notDone: "Not compared.",
+  orLater: "compare again once your plan has usage again",
   dearer:
     "By now this can cost more than you were shown, so nothing was sent. This is the new price.",
   close: "Close",
@@ -284,10 +286,13 @@ export const SETTING = {
   what: "When a message settles work, the agent ends it with the tasks that come of it. You add the ones that you want.",
   about: (dollars: string) =>
     `Changing this makes agents read their open conversations again once: about ${dollars}.`,
+  /** `dollars` is what others than those on a plan cost, if there are any. */
+  onPlan: (dollars: string | undefined) =>
+    `Changing this makes agents read their open conversations again once: ${dollars === undefined ? "" : `about ${dollars}, and `}a little more of your plan.`,
   unknown:
     "Changing this makes agents read their open conversations again once. What that costs is unknown, because one of the models has no price.",
   nothing:
-    "No agent has said anything in an open session here, so changing this costs nothing.",
+    "No agent has said anything in an open session here, so changing this makes nobody read again.",
   looking: "Looking up what a change costs.",
 } as const;
 

@@ -3,26 +3,53 @@
 //! Before a request is sent, the most it can cost is set aside in a [`Ledger`].
 //! If that does not fit under a limit, nothing is sent. Afterwards the amount
 //! set aside is replaced by the real cost.
+//!
+//! What a request to a monthly plan costs nobody can say. So those are counted:
+//! each takes one from its limits before it is sent.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::money::MicroUsd;
 
-/// One spending limit. There is no amount in this crate: the user picks each.
+/// How a request is paid for. It decides what is counted and which limits hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pays {
+    /// By the token, in dollars.
+    Money,
+    /// By a monthly plan that the user has with the company.
+    Plan,
+}
+
+/// One limit, in dollars or in requests. There is no amount in this crate: the
+/// user picks each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Limit {
+pub enum Limit<T = MicroUsd> {
     /// The user has not decided. Nothing is sent until they do.
     Unset,
     /// The user wants no limit.
     Off,
-    Amount(MicroUsd),
+    Amount(T),
 }
 
-impl Limit {
-    fn amount(self) -> Option<MicroUsd> {
+impl<T: Copy> Limit<T> {
+    /// None when there is none, whether the user has said so or not.
+    pub fn amount(self) -> Option<T> {
         match self {
             Self::Amount(amount) => Some(amount),
             Self::Unset | Self::Off => None,
+        }
+    }
+
+    fn is_unset(self) -> bool {
+        matches!(self, Self::Unset)
+    }
+
+    /// The same limit with its amount as something else.
+    pub fn map<U>(self, change: impl FnOnce(T) -> U) -> Limit<U> {
+        match self {
+            Self::Unset => Limit::Unset,
+            Self::Off => Limit::Off,
+            Self::Amount(amount) => Limit::Amount(change(amount)),
         }
     }
 }
@@ -34,11 +61,69 @@ pub struct Limits {
     pub burst_ask: Limit,
     /// Above this, nothing is sent until the limit is raised or the day ends.
     pub daily_stop: Limit,
+    pub plan: PlanLimits,
+}
+
+/// The same two for what a plan pays for, in requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanLimits {
+    pub burst_ask: Limit<u64>,
+    pub daily_stop: Limit<u64>,
+}
+
+impl PlanLimits {
+    pub const UNSET: Self = Self {
+        burst_ask: Limit::Unset,
+        daily_stop: Limit::Unset,
+    };
+
+    /// Whether one more request could be sent now. Counts nothing, so another one
+    /// can still take the last of them.
+    pub(crate) fn check(&self, day: &Ledger, burst: Option<&Ledger>) -> Result<(), OverPlan> {
+        let today = day.lock();
+        let amounts = burst.map(|ledger| (ledger, ledger.lock()));
+        self.room(
+            &today,
+            amounts.as_ref().map(|(ledger, it)| (*ledger, &**it)),
+        )
+    }
+
+    fn room(&self, today: &Amounts, burst: Option<(&Ledger, &Amounts)>) -> Result<(), OverPlan> {
+        if let Some(limit) = self.daily_stop.amount()
+            && today.requests >= limit
+        {
+            return Err(OverPlan::Day {
+                used: today.requests,
+                limit,
+            });
+        }
+        if let Some((ledger, amounts)) = burst
+            && let Some(limit) = self.burst_ask.amount()
+            && amounts.requests >= limit.max(amounts.allowed)
+        {
+            let day = self.daily_stop.amount();
+            let left = day.map_or(u64::MAX, |day| day - today.requests);
+            return Err(OverPlan::Burst(PlanAsk {
+                used: amounts.requests,
+                limit,
+                // Not more than there are today, and not none: that would be asked
+                // for forever.
+                more: limit.max(1).min(left),
+                burst: ledger.clone(),
+            }));
+        }
+        Ok(())
+    }
 }
 
 impl Limits {
-    pub(crate) fn unset(&self) -> bool {
-        [self.burst_ask, self.daily_stop].contains(&Limit::Unset)
+    /// Whether the user has still to decide on one of the two that hold for a
+    /// request that is paid like this. The others don't matter to it.
+    pub fn unset(&self, pays: Pays) -> bool {
+        match pays {
+            Pays::Money => self.burst_ask.is_unset() || self.daily_stop.is_unset(),
+            Pays::Plan => self.plan.burst_ask.is_unset() || self.plan.daily_stop.is_unset(),
+        }
     }
 
     /// Whether an amount has to be known.
@@ -100,6 +185,29 @@ impl Ask {
             left: shown,
             rest_in: Some(self.burst),
         }
+    }
+}
+
+/// A request to a plan that waits for the user to say yes. Cannot be copied, so
+/// that one question has one answer.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PlanAsk {
+    /// Requests of this burst so far.
+    pub used: u64,
+    pub limit: u64,
+    /// How many more a yes allows. Show this one.
+    pub more: u64,
+    burst: Ledger,
+}
+
+impl PlanAsk {
+    /// The user said yes to that many more, whoever in the burst sends them.
+    ///
+    /// The burst keeps it, and not the reply: there each reply of an agent is a
+    /// few requests, and a limit that is reached would ask before every one.
+    pub fn approve(self) {
+        let mut amounts = self.burst.lock();
+        amounts.allowed = amounts.allowed.max(self.used.saturating_add(self.more));
     }
 }
 
@@ -166,6 +274,10 @@ struct Amounts {
     reserved: MicroUsd,
     overrun: bool,
     unpriced: bool,
+    /// Requests to a plan, those under way included.
+    requests: u64,
+    /// Up to how many of them the user has said yes to, for a burst.
+    allowed: u64,
 }
 
 impl Amounts {
@@ -182,6 +294,18 @@ impl Ledger {
             spent,
             ..Amounts::default()
         })))
+    }
+
+    /// And with the requests to a plan from before.
+    #[must_use]
+    pub fn with_requests(self, requests: u64) -> Self {
+        self.lock().requests = requests;
+        self
+    }
+
+    /// Requests to a plan, those under way included.
+    pub fn requests(&self) -> u64 {
+        self.lock().requests
     }
 
     pub fn spent(&self) -> MicroUsd {
@@ -205,14 +329,36 @@ pub(crate) enum Over {
     Burst(Ask),
 }
 
-/// An amount set aside for one request.
+/// Why a request to a plan was not counted, and so cannot be sent.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OverPlan {
+    Day { used: u64, limit: u64 },
+    Burst(PlanAsk),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Held {
+    /// The most it can cost. None when the model has no price.
+    Money(Option<MicroUsd>),
+    /// One request to a plan.
+    Request,
+}
+
+/// What became of a request.
+enum End {
+    /// It was never sent, or clearly refused.
+    Free,
+    /// What it cost. None when that is not known.
+    Cost(Option<MicroUsd>),
+}
+
+/// An amount set aside for one request, or the request itself if a plan pays.
 ///
 /// Dropped without [`settle`](Self::settle) it counts as spent if the request
 /// was sent, because then nobody knows what became of it.
 #[derive(Debug)]
 pub(crate) struct Reservation {
-    /// None when the model has no price.
-    amount: Option<MicroUsd>,
+    held: Held,
     ledgers: Vec<Ledger>,
     approval: Option<Approval>,
     open: bool,
@@ -271,13 +417,41 @@ impl Reservation {
         }
         today.reserved = today.reserved.plus(reserve);
         drop(today);
-        Ok(Self {
-            amount,
+        Ok(Self::of(Held::Money(amount), day, burst, approval))
+    }
+
+    /// The same for a request that a plan pays for: it takes one from both
+    /// limits, or none from either. That it is counted before it is sent makes
+    /// sure that several at once cannot share the last one.
+    pub(crate) fn on_a_plan(
+        limits: &PlanLimits,
+        day: &Ledger,
+        burst: Option<&Ledger>,
+    ) -> Result<Self, OverPlan> {
+        // Locked in the same order as above.
+        let mut today = day.lock();
+        let mut amounts = burst.map(|ledger| (ledger, ledger.lock()));
+        limits.room(
+            &today,
+            amounts.as_ref().map(|(ledger, it)| (*ledger, &**it)),
+        )?;
+        if let Some((_, amounts)) = &mut amounts {
+            amounts.requests = amounts.requests.saturating_add(1);
+        }
+        today.requests = today.requests.saturating_add(1);
+        drop(amounts);
+        drop(today);
+        Ok(Self::of(Held::Request, day, burst, None))
+    }
+
+    fn of(held: Held, day: &Ledger, burst: Option<&Ledger>, approval: Option<Approval>) -> Self {
+        Self {
+            held,
             ledgers: std::iter::once(day).chain(burst).cloned().collect(),
             approval,
             open: true,
             sent: false,
-        })
+        }
     }
 
     /// From now on it can cost something.
@@ -285,33 +459,64 @@ impl Reservation {
         self.sent = true;
     }
 
+    /// So many more requests can have been made for this one, and nobody was asked.
+    /// They count even when that is more than a limit allows.
+    pub(crate) fn with_further(&mut self, requests: u64) {
+        if let Held::Request = self.held {
+            for ledger in &self.ledgers {
+                let mut amounts = ledger.lock();
+                amounts.requests = amounts.requests.saturating_add(requests);
+            }
+        }
+    }
+
+    /// The most it can cost. None when nobody knows, or a plan pays.
     pub(crate) fn amount(&self) -> Option<MicroUsd> {
-        self.amount
+        match self.held {
+            Held::Money(amount) => amount,
+            Held::Request => None,
+        }
     }
 
     /// Replaces the amount with the real cost. None when that is not known,
-    /// which happens only to a model without a price. Gives back what is left of
-    /// a yes that is good for more than this request.
+    /// which happens only to a model without a price and to a plan. Gives back
+    /// what is left of a yes that is good for more than this request.
     pub(crate) fn settle(mut self, cost: Option<MicroUsd>) -> Option<Approval> {
-        self.close(cost);
-        let reserve = self.amount.unwrap_or_default();
+        self.close(End::Cost(cost));
+        let reserve = self.amount().unwrap_or_default();
         self.approval.take()?.after(reserve, cost?)
     }
 
-    fn close(&mut self, cost: Option<MicroUsd>) {
+    /// The request was clearly refused, so it counts for nothing.
+    pub(crate) fn give_back(mut self) -> Option<Approval> {
+        self.close(End::Free);
+        let reserve = self.amount().unwrap_or_default();
+        self.approval.take()?.after(reserve, MicroUsd::ZERO)
+    }
+
+    fn close(&mut self, end: End) {
         if !std::mem::take(&mut self.open) {
             return;
         }
-        let reserve = self.amount.unwrap_or_default();
         for ledger in &self.ledgers {
             let mut amounts = ledger.lock();
+            let reserve = match (self.held, &end) {
+                (Held::Money(reserve), _) => reserve.unwrap_or_default(),
+                (Held::Request, End::Free) => {
+                    amounts.requests = amounts.requests.saturating_sub(1);
+                    continue;
+                }
+                // It was counted when it was let through.
+                (Held::Request, End::Cost(_)) => continue,
+            };
             amounts.reserved = amounts.reserved.minus(reserve);
-            match cost {
-                Some(cost) => {
+            match end {
+                End::Free => {}
+                End::Cost(Some(cost)) => {
                     amounts.spent = amounts.spent.plus(cost);
                     amounts.overrun |= cost > reserve;
                 }
-                None => amounts.unpriced = true,
+                End::Cost(None) => amounts.unpriced = true,
             }
         }
     }
@@ -319,12 +524,12 @@ impl Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        let cost = if self.sent {
-            self.amount
+        let end = if self.sent {
+            End::Cost(self.amount())
         } else {
-            Some(MicroUsd::ZERO)
+            End::Free
         };
-        self.close(cost);
+        self.close(end);
     }
 }
 
@@ -338,6 +543,14 @@ mod tests {
 
     fn limits(burst: Limit, day: Limit) -> Limits {
         Limits {
+            burst_ask: burst,
+            daily_stop: day,
+            plan: PlanLimits::UNSET,
+        }
+    }
+
+    fn plan_limits(burst: Limit<u64>, day: Limit<u64>) -> PlanLimits {
+        PlanLimits {
             burst_ask: burst,
             daily_stop: day,
         }
@@ -432,6 +645,128 @@ mod tests {
         let approval = yes();
         let _held = make(10, yes()).expect("approved");
         assert!(matches!(make(10, approval), Err(Over::Day { .. })));
+    }
+
+    /// Whoever comes first has the last of them. What is held for one that was
+    /// not sent goes to the next.
+    #[test]
+    fn requests_to_a_plan_are_counted_before_they_are_sent() {
+        let day = Ledger::default().with_requests(7);
+        let limits = plan_limits(Limit::Off, Limit::Amount(10));
+        let make = || Reservation::on_a_plan(&limits, &day, Some(&Ledger::default()));
+        let taken: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..10).map(|_| scope.spawn(make)).collect();
+            threads
+                .into_iter()
+                .filter_map(|thread| thread.join().expect("no panic").ok())
+                .collect()
+        });
+        assert_eq!(taken.len(), 3);
+        assert_eq!(day.requests(), 10);
+        let full = OverPlan::Day {
+            used: 10,
+            limit: 10,
+        };
+        assert_eq!(make().expect_err("the day is full"), full);
+
+        // One is sent and lost, one is never sent, one is refused.
+        let mut taken = taken.into_iter();
+        let mut next = || taken.next().expect("three");
+        let mut lost = next();
+        lost.sent();
+        drop(lost);
+        assert_eq!(day.requests(), 10);
+        drop(next());
+        assert_eq!(day.requests(), 9);
+        let mut refused = next();
+        refused.sent();
+        assert_eq!(refused.give_back(), None);
+        assert_eq!(day.requests(), 8);
+        // No money is in it anywhere.
+        let mut answered = make().expect("there is room");
+        answered.sent();
+        assert_eq!(answered.settle(None), None);
+        assert_eq!(day.requests(), 9);
+        assert_eq!(
+            (day.spent(), day.reserved()),
+            (MicroUsd::ZERO, MicroUsd::ZERO)
+        );
+    }
+
+    /// A yes is for as many more as the question said, whoever sends them, and
+    /// it says nothing about the day.
+    #[test]
+    fn a_yes_to_a_plan_is_for_the_rest_of_the_burst() {
+        let (day, burst) = (Ledger::default(), Ledger::default());
+        let make = |burst_ask, daily_stop| {
+            let limits = plan_limits(burst_ask, daily_stop);
+            Reservation::on_a_plan(&limits, &day, Some(&burst)).map(|mut it| {
+                it.sent();
+                drop(it);
+            })
+        };
+        let two = Limit::Amount(2);
+        let asked = |result| match result {
+            Err(OverPlan::Burst(ask)) => ask,
+            other => panic!("asks: {other:?}"),
+        };
+        make(two, Limit::Off).expect("the first");
+        make(two, Limit::Off).expect("the second");
+        // Asked twice is not said yes twice.
+        let again = asked(make(two, Limit::Off));
+        let ask = asked(make(two, Limit::Off));
+        assert_eq!((ask.used, ask.limit, ask.more), (2, 2, 2));
+        assert_eq!((day.requests(), burst.requests()), (2, 2));
+        ask.approve();
+        again.approve();
+        make(two, Limit::Amount(4)).expect("the third");
+        make(two, Limit::Amount(4)).expect("the fourth");
+        assert_eq!(
+            make(two, Limit::Amount(4)),
+            Err(OverPlan::Day { used: 4, limit: 4 })
+        );
+        assert_eq!(asked(make(two, Limit::Off)).used, 4);
+
+        // Nobody is told of more than there still are today.
+        assert_eq!(asked(make(two, Limit::Amount(5))).more, 1);
+
+        // Less than what was sent already: a yes is good for one more all the
+        // same.
+        let ask = asked(make(Limit::Amount(0), Limit::Off));
+        assert_eq!((ask.used, ask.limit, ask.more), (4, 0, 1));
+        ask.approve();
+        make(Limit::Amount(0), Limit::Off).expect("the fifth");
+        assert_eq!(asked(make(Limit::Amount(0), Limit::Off)).used, 5);
+        // Another burst begins at nothing.
+        let limits = plan_limits(two, Limit::Off);
+        assert!(Reservation::on_a_plan(&limits, &day, Some(&Ledger::default())).is_ok());
+    }
+
+    /// Which limits hold depends on who pays.
+    #[test]
+    fn money_and_plans_have_limits_of_their_own() {
+        let mut both = limits(Limit::Off, Limit::Amount(amount(1)));
+        assert!(!both.unset(Pays::Money));
+        assert!(both.unset(Pays::Plan));
+        both.plan = plan_limits(Limit::Amount(3), Limit::Unset);
+        assert!(both.unset(Pays::Plan));
+        both.plan = plan_limits(Limit::Unset, Limit::Off);
+        assert!(both.unset(Pays::Plan));
+        both.plan = plan_limits(Limit::Amount(3), Limit::Off);
+        assert!(!both.unset(Pays::Plan));
+        both.burst_ask = Limit::Unset;
+        assert!(both.unset(Pays::Money));
+        assert!(!both.unset(Pays::Plan));
+
+        // Requests to a plan use up no money, and the other way round.
+        let (day, burst) = (Ledger::default(), Ledger::default());
+        let tight = limits(Limit::Amount(amount(5)), Limit::Amount(amount(5)));
+        let request = Reservation::on_a_plan(&both.plan, &day, Some(&burst));
+        let money = Reservation::make(&tight, &day, Some(&burst), Some(amount(5)), None);
+        assert_eq!((day.requests(), day.reserved()), (1, amount(5)));
+        money.expect("fits").settle(Some(amount(5)));
+        drop(request);
+        assert_eq!((burst.requests(), burst.spent()), (0, amount(5)));
     }
 
     /// It gets smaller by what is really spent, it is worth nothing elsewhere,

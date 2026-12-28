@@ -1,0 +1,6 @@
+⟦comment -- All that is open⟧
+⟦keyword CREATE⟧ ⟦keyword TABLE⟧ ⟦keyword IF⟧ ⟦keyword NOT⟧ ⟦keyword EXISTS⟧ refund (
+  id ⟦type BIGINT⟧ ⟦keyword PRIMARY⟧ ⟦keyword KEY⟧,
+  note ⟦type text⟧ ⟦keyword DEFAULT⟧ ⟦string 'it'⟧⟦string 's "fine"'⟧ ⟦comment /* yes */⟧
+);
+⟦keyword select⟧ ⟦call count⟧(*), ⟦string "user"⟧.name ⟦keyword from⟧ refund r ⟦keyword left⟧ ⟦keyword join⟧ ⟦string "user"⟧ ⟦keyword on⟧ r.user_id = ⟦string "user"⟧.id ⟦keyword where⟧ amount >= ⟦number 10.5⟧ ⟦keyword and⟧ note ⟦keyword is⟧ ⟦keyword not⟧ ⟦number null⟧;

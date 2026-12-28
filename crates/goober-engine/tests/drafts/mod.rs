@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::chat::Talk;
+use crate::common::wait_for;
 use crate::delivery::Follower;
 use crate::workspace::App;
 
@@ -39,6 +40,7 @@ pub fn click(from: &Value, offer: &Value) -> Value {
     let mut params = from.clone();
     params["agent_id"] = offer["agent_id"].clone();
     params["shown_micro_usd"] = offer["micro_usd"].clone();
+    params["shown_on_plan"] = offer["on_plan"].clone();
     params
 }
 
@@ -58,6 +60,14 @@ pub fn draft(app: &mut Follower, from: &Value, text: &str) -> Value {
 
 pub fn stop(app: &mut Follower, from: &Value) {
     assert_eq!(app.call("handoff.draft_stop", from.clone()), json!({}));
+}
+
+/// Wait until this provider has more requests than these. An event tells of each one
+/// before it leaves, and one that is stopped by then takes no answer of the script's.
+pub fn until_asked(app: &mut Follower, provider: &str, before: usize) {
+    wait_for("the request", || {
+        (app.requests(provider).len() > before).then_some(())
+    });
 }
 
 /// The last request that this provider got.

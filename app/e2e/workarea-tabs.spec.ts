@@ -632,41 +632,7 @@ test("thread_tab_one_thread: a tab goes from one to another, and two can stand s
   );
 });
 
-/** Where the lines and stops of the map are, on the screen. */
-const drawing = (page: Page) =>
-  page.evaluate(() => {
-    const partOf = (element: Element, pseudo: string) => {
-      const box = element.getBoundingClientRect();
-      const style = getComputedStyle(element, pseudo);
-      if (style.content === "none") return undefined;
-      const px = (value: string) => Number.parseFloat(value);
-      return {
-        top: box.top + px(style.top),
-        bottom: box.bottom - px(style.bottom),
-        left: box.left + px(style.left),
-        fill: style.backgroundColor,
-      };
-    };
-    const lines = [...document.querySelectorAll(".map-line")];
-    const at = lines.findIndex((it) => it.querySelector("[aria-current]"));
-    const title = document.querySelector(".thread-title") as Element;
-    return {
-      at,
-      joined: lines.map((it) => partOf(it, "::before")),
-      stops: lines.map((it) =>
-        partOf(it.querySelector(".map-dot") as Element, "::before"),
-      ),
-      names: lines.map(
-        (it) => it.querySelector(".name")?.getBoundingClientRect().left ?? 0,
-      ),
-      toTitle: partOf(title, "::before"),
-      dot: partOf(title, "::after"),
-      map: document.querySelector(".thread-map")?.getBoundingClientRect()
-        .bottom,
-    };
-  });
-
-test("thread_line_station: the line of what is shown goes on below, the others end in a stop", async ({
+test("thread_line_station: the map says where this is, and the title has the sign of a thread", async ({
   ws,
 }) => {
   const { desk, session } = await talkIn(ws);
@@ -675,34 +641,49 @@ test("thread_line_station: the line of what is shown goes on below, the others e
   const pay = await fork(ws, session, "Apple Pay");
   await fork(ws, session, "Receipts");
   await follow(desk, "thread", pay);
-  await expect(page.locator(".thread-title")).toContainText("Apple Pay");
-  await expect(page.locator(".map-line")).toHaveCount(4);
-  const { at, joined, stops, names, toTitle, dot, map } = await drawing(page);
-  expect(at).toBe(2);
-  // From its row on, without a gap, to the stop beside the title below.
-  expect(joined.map((it) => it !== undefined)).toEqual([
-    false,
-    false,
-    true,
-    true,
-  ]);
-  const last = joined[3];
-  if (!last || !toTitle || !dot || !map) throw new Error("no line is drawn");
-  expect(Math.abs(last.top - (joined[2]?.bottom ?? 0))).toBeLessThan(1.5);
-  expect(Math.abs(map - last.bottom)).toBeLessThan(2.5);
-  expect(toTitle.top).toBeLessThan(map + 1.5);
-  expect(toTitle.bottom).toBeGreaterThan(dot.top);
-  expect(Math.abs(toTitle.left - last.left)).toBeLessThan(1);
-  // Every thread has its stop before its name, and only one of them is full.
-  for (const [at, stop] of stops.entries())
-    expect(stop?.left).toBeLessThan(names[at] as number);
-  const empty = "rgba(0, 0, 0, 0)";
-  expect(stops.map((it) => it?.fill === empty)).toEqual([
-    true,
-    true,
-    false,
-    true,
-  ]);
+  const title = page.locator(".thread-title");
+  await expect(title).toContainText("Apple Pay");
+  const lines = page.locator(".map-line");
+  await expect(lines).toHaveCount(4);
+  const drawn = await lines.evaluateAll((all) =>
+    all.map((line) => {
+      const dot = line.querySelector(".map-dot") as Element;
+      const style = getComputedStyle(dot, "::before");
+      const name = line.querySelector(".name") as Element;
+      const left =
+        dot.getBoundingClientRect().left + Number.parseFloat(style.left);
+      return {
+        isHere: line.querySelector("[aria-current]") !== null,
+        isFull: style.backgroundColor !== "rgba(0, 0, 0, 0)",
+        isBefore: left < name.getBoundingClientRect().left,
+      };
+    }),
+  );
+  // Every thread has its stop before its name, and only this one's is full.
+  expect(drawn).toEqual(
+    [false, false, true, false].map((isHere) => ({
+      isHere,
+      isFull: isHere,
+      isBefore: true,
+    })),
+  );
+  // The sign stands above the pictures of those who talk.
+  const middleOf = (at: Locator) =>
+    at.evaluate((it) => {
+      const { left, width } = it.getBoundingClientRect();
+      return left + width / 2;
+    });
+  await ws.script([{ text: ["Two days"] }]);
+  await ws.call("session.send_message", {
+    session_id: session,
+    thread_id: pay,
+    text: "How long does it take?",
+  });
+  await expect(page.locator(".thread")).toContainText("Two days");
+  const picture = page.locator(".thread .message .avatar").last();
+  const apart =
+    (await middleOf(title.locator("svg").first())) - (await middleOf(picture));
+  expect(Math.abs(apart)).toBeLessThan(2);
 });
 
 test("threads_entry_in_header: how many there are, and the way to the last one", async ({
@@ -979,6 +960,7 @@ test("sidebar_switches_sessions: each has its own arrangement, and what runs the
   // In one where nothing has begun yet there is the beginning of a session.
   const { channel_id } = await ws.call("project.get", { id: project });
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "receipts app",
     workspace: { kind: "folder", path: await ws.folder("receipts") },

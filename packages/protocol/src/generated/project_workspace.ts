@@ -38,6 +38,20 @@ export type CheckWorkspaces = {
 };
 
 /**
+ * A branch, and the folder of the worktree that it is checked out in.
+ */
+export type CheckedOut = {
+  /**
+   * The full name.
+   */
+  name: string;
+  /**
+   * As git has it. The folder can be gone.
+   */
+  path: string;
+};
+
+/**
  * The answer of `repository.check_copy_files`.
  */
 export type CopyFilesChecked = {
@@ -133,6 +147,17 @@ export type RepositoryRefs = {
    * What to offer first.
    */
   suggested: string | null;
+  /**
+   * The names of the remotes. One can have a slash in it, so these tell where
+   * the name of a branch begins in `refs/remotes/`. First is the one that the
+   * current branch follows, then `origin`. When two have a branch of the same
+   * name, the first one is usually meant.
+   */
+  remotes: Array<string>;
+  /**
+   * The branches in `names` that have a folder. Git gives each only one.
+   */
+  checked_out: Array<CheckedOut>;
 };
 
 /**
@@ -204,6 +229,11 @@ export type SetupLog = {
    * Why the last attempt did not work. Null while it runs and when it did.
    */
   failure: SetupFailure | null;
+  /**
+   * Git could not make the folder, and `failure` says why. `text` is what git
+   * printed then. `workspace.recover` tries it again, as it was asked for.
+   */
+  unmade: boolean;
   /**
    * What the setup command printed, as it came: it can hold secrets, and
    * sequences that mean something to a terminal. Show it as text.

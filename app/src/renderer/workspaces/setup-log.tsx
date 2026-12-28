@@ -21,12 +21,15 @@ export interface SetupOutput {
   /** Undefined until the first answer. */
   text: string | undefined;
   failure: SetupFailure | null;
+  /** Git could never make the folder, and the text is what git said. */
+  unmade: boolean;
   problem: string | undefined;
 }
 
 const NOTHING: SetupOutput = {
   text: undefined,
   failure: null,
+  unmade: false,
   problem: undefined,
 };
 
@@ -55,8 +58,8 @@ export function useSetupLog(workspace: Project["workspace"]): SetupOutput {
         text = (part.size < from ? "" : text) + part.text;
         from = part.next;
         const more = part.next < part.size;
-        if (!more)
-          setOutput({ text, failure: part.failure, problem: undefined });
+        const { failure, unmade } = part;
+        if (!more) setOutput({ text, failure, unmade, problem: undefined });
         if (more) return void read();
       } catch (error) {
         if (!wanted) return;
@@ -77,9 +80,11 @@ export function useSetupLog(workspace: Project["workspace"]): SetupOutput {
 export function LogView({
   output,
   running,
+  label = "Setup log",
 }: {
   output: SetupOutput;
   running: boolean;
+  label?: string;
 }) {
   const box = useRef<HTMLElement>(null);
   const follows = useRef(true);
@@ -118,7 +123,7 @@ export function LogView({
         // It scrolls, so it has to be reachable without a mouse.
         // biome-ignore lint/a11y/noNoninteractiveTabindex: for the keys that scroll.
         tabIndex={0}
-        aria-label="Setup log"
+        aria-label={label}
         onScroll={({ currentTarget: at }) => {
           follows.current =
             at.scrollHeight - at.scrollTop - at.clientHeight < 8;

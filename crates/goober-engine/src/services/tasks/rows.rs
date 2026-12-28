@@ -91,7 +91,8 @@ fn task_sql(rest: &str) -> String {
            (SELECT json_group_array(json_array(other.id, other.number, other.state,
               other.plan_session_id) ORDER BY other.position)
             FROM task_dep AS d JOIN task AS other ON other.id = d.depends_on_task_id
-            WHERE d.task_id = t.id AND other.plan_session_id IS NOT t.plan_session_id)
+            WHERE d.task_id = t.id AND other.plan_session_id IS NOT t.plan_session_id),
+           t.after_reading
          FROM task AS t
            JOIN task_version AS v ON v.task_id = t.id AND v.revision = t.current_revision
            {SAYS_FROM}
@@ -164,6 +165,7 @@ fn task(row: &Row<'_>) -> rusqlite::Result<(i64, Task)> {
         similar_title: Vec::new(),
         created_at: row.get(at(14))?,
         done_at: row.get(at(15))?,
+        after_reading: row.get(at(21))?,
     };
     Ok((row.get(at(16))?, task))
 }

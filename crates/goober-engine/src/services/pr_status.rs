@@ -31,7 +31,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use goober_pr::{Branch, Checks, Found, Number, Problem, Remote, Repo, remote};
 use goober_protocol::message::{Empty, ErrorBody};
-use goober_protocol::pr_status::{PrFolder, PrRefreshed, PrStatus, PrWords, SetPrStatus, WatchPr};
+use goober_protocol::pr_status::{
+    PrFolder, PrRead, PrRefreshed, PrStatus, PrWords, SetPrStatus, WatchPr,
+};
 use goober_store::Id;
 use goober_worktree::head::{Standing, Upstream};
 use goober_worktree::{Checkout, Refused};
@@ -48,9 +50,9 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 mod clock;
-mod find;
+pub(super) mod find;
 mod pace;
-mod run;
+pub(super) mod run;
 mod switch;
 mod watch;
 mod words;
@@ -311,6 +313,35 @@ impl PrStatuses {
             standing,
             now,
         ))
+    }
+
+    /// What was read about this branch, for a list of many folders. Nobody is asked
+    /// for it, not even git, so it is up to whoever asks to know the branch and the
+    /// last commit. Nothing in it was written by others but the names of the
+    /// repository and the branch.
+    pub(super) fn remembered(
+        &self,
+        folder: &str,
+        branch: &str,
+        commit: Option<&str>,
+    ) -> Option<Box<PrRead>> {
+        let folder = Id::parse(folder).ok()?;
+        let Kept {
+            asked,
+            good,
+            problem,
+        } = self.folders().all.get(&folder)?.kept.clone()?;
+        let good = good.filter(|_| asked.branch.as_str() == branch)?;
+        let head = good.found.shown.as_ref().and_then(|it| it.head.as_deref());
+        // More than that only git can say.
+        let is_same = head.is_some() && head == commit;
+        let standing = is_same.then_some(Standing::Same);
+        let now = self.setup().clock.now().wall;
+        let about = words::asked(&folder, &asked);
+        match words::read(about, &asked.repo, good, problem, standing, now) {
+            PrStatus::Read(read) => Some(words::without_texts(read)),
+            _ => None,
+        }
     }
 
     /// What the looks at this branch have come to. Those at another branch say

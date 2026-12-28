@@ -479,6 +479,7 @@ test("the terminals of a project are its own, and start in its folder", async ({
       agents: [],
     });
     const project = await call<Made>(page, "project.create", {
+      agent_reading: false,
       channel_id: channel.value.id,
       name: "checkout",
       workspace: { kind: "folder", path: folder },

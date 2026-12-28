@@ -14,16 +14,18 @@ import {
   createAgent,
   setChannelAgents,
   useAll,
+  useOne,
 } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { BackLink, type Joins, useWayBack } from "../nav/way-back.tsx";
+import { GoesToPlan, hasBegun } from "../providers/goes-to-plan.tsx";
+import { ModelList } from "../providers/model-list.tsx";
 import {
   type Chosen,
-  ModelList,
   useOffer,
   useUsual,
   wrongModel,
-} from "../providers/model-list.tsx";
+} from "../providers/offer.ts";
 import { handlesOf, sayHandle, suggestHandle, unlessTaken } from "./handle.ts";
 import { CreateForm, type Problems } from "./parts/form.tsx";
 import { announce, toast } from "./parts/messages.ts";
@@ -49,6 +51,9 @@ const EMPTY: Draft = {
   persona: "",
 };
 
+/** The first one can be added as it is. The name is marked, to type over it. */
+const FIRST: Draft = { ...EMPTY, name: "Planner" };
+
 /** Longer names would make the button too wide. */
 const SHORT = 24;
 
@@ -62,8 +67,16 @@ export function NewAgent({
 }) {
   const way = useWayBack(from);
   const channels = useAll("channels");
-  const [draft, change] = useKept<Draft>(FORM, EMPTY);
-  const offer = useOffer();
+  const session = useOne(
+    "sessions",
+    way?.joins?.what === "session" ? way.joins.id : "",
+  );
+  const [draft, change] = useKept<Draft>(
+    FORM,
+    agents.size === 0 ? FIRST : EMPTY,
+  );
+  // The list is what this page is for, so it is open from the beginning.
+  const offer = useOffer(true);
   const usual = useUsual(offer);
   const { name, persona } = draft;
   const handle = draft.handle ?? suggestHandle(name, handlesOf(agents));
@@ -77,7 +90,7 @@ export function NewAgent({
       // A handle that follows the name comes with it.
       ...(!(noName && draft.handle === undefined) &&
         problemOf("handle", sayHandle(agents, handle))),
-      ...problemOf("model", wrongModel(model)),
+      ...problemOf("model", wrongModel(model, offer)),
     };
   };
   const create = () =>
@@ -154,6 +167,7 @@ export function NewAgent({
               value={persona}
               onText={(persona) => change({ persona })}
               problem={problem("persona")}
+              data-optional
             />
             <p data-joins={way?.joins?.what ?? "nothing"}>
               {sayJoins(who ?? "The agent", handle, way?.joins, {
@@ -163,6 +177,7 @@ export function NewAgent({
                 provider: model && providerName(model.provider),
               })}
             </p>
+            {hasBegun(session) && <GoesToPlan provider={model?.provider} />}
           </>
         )}
       />

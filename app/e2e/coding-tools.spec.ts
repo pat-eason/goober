@@ -36,7 +36,10 @@ const waiting = async (ws: Workspace): Promise<number> =>
 
 /** The one that was started last, once it takes orders. */
 async function newest(ws: Workspace, count: number): Promise<Run> {
-  await expect.poll(async () => (await runs(ws)).length).toBe(count);
+  // It is listed before its terminal is there.
+  const inTerminals = async () =>
+    (await runs(ws)).filter(({ terminal_id }) => terminal_id !== null).length;
+  await expect.poll(inTerminals).toBe(count);
   const [run] = (await runs(ws)).sort((a, b) => b.created_at - a.created_at);
   return new Run(ws, run as CodingRun).ready();
 }
@@ -166,6 +169,10 @@ test("tool_goes_on: after the engine ended, in the same tab and the same convers
   await desk.shows(`${SESSION} [${TOOL}, Coding agent]`);
   await expect(button).toHaveCount(0);
 
+  // The tab is there before the engine has a terminal for it.
+  await expect
+    .poll(async () => (await runs(ws))[0]?.terminal_id ?? null)
+    .not.toBeNull();
   const [now] = await runs(ws);
   expect(await runs(ws)).toHaveLength(1);
   expect(now?.id).toBe(run.id);
@@ -209,6 +216,8 @@ test("tool_closes: at rest without a question, at work after one, and both can g
   await expect(desk.dialog).toContainText("Something still goes on in it");
   expect(await violations(desk.page)).toEqual([]);
   await desk.dialog.getByRole("button", { name: "Cancel" }).click();
+  // For as long as it asks, no key goes past it.
+  await expect(desk.dialog).toHaveCount(0);
   expect(await second.state()).toBe("working");
   await desk.press("Meta+w");
   await desk.dialog.getByRole("button", { name: "End it" }).click();
@@ -269,7 +278,7 @@ test("tool_before_session: beside a new session, without an agent for the chat",
   await expect(mark).toBeVisible();
   await run.asks("pnpm test");
   await expect(
-    page.getByRole("button", { name: /A build waits for an answer/ }),
+    page.getByRole("button", { name: /Claude Code waits for your answer/ }),
   ).toBeVisible();
   await expect(mark).toBeHidden();
   // And a click on it leads there.

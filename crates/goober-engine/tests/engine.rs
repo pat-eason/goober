@@ -71,12 +71,12 @@ fn auth_right_token() {
             "engine_version": env!("CARGO_PKG_VERSION"),
             // `fake` says that this engine was built for tests.
             "capabilities": [
-                "agent", "burst", "channel", "chatgpt", "coding_run", "coding_tool", "context",
-                "decisions", "engine", "events", "fake", "fake_chatgpt", "files", "handoff",
-                "inbox", "limits", "links", "litellm", "message", "models", "pr", "price",
-                "profile", "project", "provider",
-                "repository", "search", "secrets", "session", "settings", "tasks", "terminal",
-                "thread", "usage", "work_layout", "workspace", "worktree",
+                "agent", "burst", "channel", "chatgpt", "claude_plan", "coding_run",
+                "coding_tool", "context", "decisions", "docs", "editors", "engine", "events",
+                "fake", "fake_chatgpt", "files", "handoff", "inbox", "limits", "links", "litellm",
+                "message", "models", "pr", "price", "profile", "project", "provider",
+                "repository", "review", "search", "secrets", "session", "settings", "tasks",
+                "terminal", "thread", "usage", "work", "work_layout", "workspace", "worktree",
             ],
             "scopes": ["all"],
         }

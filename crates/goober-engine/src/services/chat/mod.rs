@@ -8,11 +8,17 @@
 //! - `send` stores a message, which then waits for its turn.
 //! - `runner` gives each conversation a task of its own, which takes one message
 //!   after the other and lets the agents reply.
-//! - `turn` is one reply, from the request to the stored text.
+//! - `reply` is the turn of one agent, with as many requests as it takes.
+//! - `turn` is the message that it writes, from the first request to the stored
+//!   text.
+//! - `reading` lets agents look at the files of their project.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
+//! - `documents` is what an agent can do with plan documents while it replies.
+//! - `claude_plan` is the program of the user's that answers for their Claude plan.
 //! - `messages` reads all of it back, and `purge` deletes it.
-//! - `context_meter` says how much each agent has to read by now.
+//! - `context_meter` says how much each agent has to read by now, and
+//!   `reply_price` what its next reply can cost.
 //! - `merges` reads what came out of threads. Ending a thread is the business of
 //!   [`thread_merge`](super::thread_merge).
 //! - `told` is how the agents learn what the user decided. Deciding is the
@@ -25,19 +31,22 @@
 //! for all of them together.
 //!
 //! No text of a conversation is kept in memory, except the replies that are
-//! being written. Everything else is read when it is needed. So a purge, which
-//! is refused while anybody who can see the text is writing, has nothing to
-//! chase.
+//! being written and what their agents have read for them. Everything else is
+//! read when it is needed. So a purge, which is refused while anybody who can
+//! see the text is writing, has nothing to chase.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use goober_chat::provider::ProviderRequest;
 use goober_chat::tokens::{KnownPrefix, KnownPrefixes};
 use goober_protocol::chat::{
-    ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPrice,
+    ContinueBurst, ListMessages, ModelName, PurgeText, SendMessage, SetLimits, SetPlanLimits,
+    SetPrice,
 };
+use goober_protocol::claude_plan::{AskUsedUp, SetClaudePlan};
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::workspace::ById;
@@ -49,10 +58,14 @@ use crate::database::Database;
 use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
+use super::chatgpt_tokens::ChatGptTokens;
+use super::plan_documents::PlanDocuments;
 use super::workspace::WorkspaceError;
 
+mod claude_plan;
 mod clock;
 mod context_meter;
+mod documents;
 mod drafts;
 #[cfg(feature = "test-providers")]
 mod fake;
@@ -62,7 +75,10 @@ mod messages;
 mod names;
 mod providers;
 mod purge;
+pub(super) mod reading;
 mod recover;
+mod reply;
+mod reply_price;
 mod runner;
 mod send;
 mod settings;
@@ -74,18 +90,21 @@ mod turn;
 
 pub(super) use clock::now_ms;
 pub(super) use drafts::writer;
-pub use drafts::{Draft, DraftPurpose, Drafted, Shown, Why};
+pub use drafts::{Draft, DraftCosts, DraftPurpose, Drafted, Shown, Why};
 pub(super) use history::changed_since;
 pub use history::{Counts, Place};
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub(super) use purge::purge_told;
 pub(super) use send::can_go_on;
 pub use send::{NewMessage, store_message};
-pub(crate) use settings::{BURST_ASK, DAILY_STOP};
-pub(super) use settings::{day_limit, day_limit_since, prices as model_prices};
+pub(crate) use settings::{BURST_ASK, DAILY_STOP, PLAN_BURST, PLAN_DAILY};
+pub(super) use settings::{day_limit, day_limit_since, plan_day_limit, prices as model_prices};
 pub(super) use till::{Stop, Today, reached};
 
+use claude_plan::PlanProgram;
 use history::Recorded;
+use providers::{ChatGptRoute, ClaudeRoute, Providers};
+use reading::Reading;
 use runner::Traffic;
 use till::Till;
 use turn::Open;
@@ -113,19 +132,38 @@ struct Inner {
     /// agent the size of its prompt goes by the books then, and the money that
     /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
+    reading: Reading,
+    /// For agents that write in them while they reply.
+    documents: PlanDocuments,
+    claude_plan: PlanProgram,
 }
 
 impl Chat {
-    pub(crate) fn new(database: Database, subscriptions: Subscriptions, secrets: Secrets) -> Self {
-        let till = Till::new(database.clone(), secrets, Arc::new(clock::SystemClock));
+    pub(crate) fn new(
+        database: Database,
+        subscriptions: Subscriptions,
+        secrets: Secrets,
+        chatgpt: ChatGptTokens,
+        data_dir: &Path,
+    ) -> Self {
+        let claude_plan = PlanProgram::new(database.clone(), data_dir);
+        let providers = Providers::new(
+            ClaudeRoute::new(claude_plan.clone()),
+            ChatGptRoute::new(chatgpt),
+        );
+        let clock = Arc::new(clock::SystemClock);
+        let till = Till::new(database.clone(), secrets, providers, clock);
         Self {
             inner: Arc::new(Inner {
+                documents: PlanDocuments::new(database.clone()),
+                claude_plan,
                 database,
                 subscriptions,
                 till,
                 traffic: Mutex::default(),
                 open: Mutex::default(),
                 known: Mutex::default(),
+                reading: Reading::default(),
             }),
         }
     }
@@ -198,6 +236,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     const USER: Actor = Actor::User;
     #[cfg(feature = "test-providers")]
     fake::register(registry, chat);
+    reading::register(registry, chat);
     let mut on = Methods { registry, chat: chat.clone() };
 
     on.add("session.send_message", |it, p: SendMessage| async move {
@@ -215,9 +254,20 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("burst.get", |it, p: ById| async move { it.burst(p.id).await });
     on.add("burst.stop", |it, p: ById| async move { it.stop(USER, p.id).await });
     on.add("burst.continue", |it, p: ContinueBurst| async move { it.go_on(USER, p).await });
+    on.add("burst.answer_now", |it, p: ContinueBurst| async move { it.answer_now(USER, p).await });
+
+    on.add("agent.file_access", |it, p: ById| async move { it.file_access(p.id).await });
+    on.add("agent.try_files_again", |it, p: ById| async move { it.try_files_again(USER, p.id).await });
+    on.add("message.files_read", |it, p: ById| async move { it.files_read(p.id).await });
+    on.add("project.agent_reading", |it, p: ById| async move { it.agent_reading(p.id).await });
 
     on.add("limits.get", |it, _: Empty| async move { it.limits().await });
     on.add("limits.set", |it, p: SetLimits| async move { it.set_limits(USER, p).await });
+    on.add("limits.get_plan", |it, _: Empty| async move { it.plan_limits().await });
+    on.add("limits.set_plan", |it, p: SetPlanLimits| async move { it.set_plan_limits(USER, p).await });
+    on.add("claude_plan.state", |it, _: Empty| async move { it.claude_plan().await });
+    on.add("claude_plan.used_up", |it, p: AskUsedUp| async move { it.claude_plan_used_up(&p) });
+    on.add("claude_plan.set_enabled", |it, p: SetClaudePlan| async move { it.set_claude_plan(USER, p).await });
     on.add("price.get", |it, p: ModelName| async move { it.price(p).await });
     on.add("price.set", |it, p: SetPrice| async move { it.set_price(USER, p).await });
     on.add("usage.today", |it, _: Empty| async move { it.usage_today().await });

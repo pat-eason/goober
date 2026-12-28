@@ -136,10 +136,24 @@ seed_fail "~/.claude.json" $G scripts/x.sh 'cat ~/.claude.json'
 seed_fail "~/.claude/settings.json" $G app/src/a.ts 'read("~/.claude/settings.json")'
 seed_pass "doc may mention them" $G docs/a.md 'Goober never reads auth.json or ~/.claude.json.'
 seed_pass "oauth.json is not auth.json" $G crates/x/src/a.rs 'open("oauth.json")'
+KEPT='const NAMES: [&str; 2] = [
+    "auth.json",
+    ".claude.json",
+];'
+seed_pass "the names that no agent is given" $G crates/goober-files/src/secrets.rs "$KEPT"
+seed_fail "one of them beside that list" $G crates/goober-files/src/secrets.rs "$KEPT
+fn read() { open(\"auth.json\"); }"
+seed_fail "the same list in another file" $G crates/goober-files/src/list.rs "$KEPT"
 seed_fail "Codex's own folder" $G crates/x/src/a.rs 'let p = "~/.codex/config.toml";'
 seed_fail "Codex's own folder by variable" $G scripts/x.sh 'ls "$HOME/.codex"'
 seed_fail "the variable that moves it" $G crates/x/src/a.rs 'env("CODEX_HOME", dir)'
 seed_pass "a project's own .codex" $G crates/x/src/a.rs 'Some(".codex")'
+seed_fail "no_claude_login_of_our_own a button" $G app/src/a.tsx '<button>Sign in with Claude</button>'
+seed_fail "no_claude_login_of_our_own a token" $G crates/x/src/a.rs 'env.set("CLAUDE_CODE_OAUTH_TOKEN", token)'
+seed_fail "no_claude_login_of_our_own its page" $G crates/x/src/a.rs 'const PAGE: &str = "https://claude.ai/oauth/authorize";'
+seed_fail "no_claude_login_of_our_own a long-lived one" $G crates/x/src/a.rs '["setup-token"]'
+seed_pass "no_claude_login_of_our_own a test may lay a trap" $G crates/x/tests/a.rs 'command.env("CLAUDE_CODE_OAUTH_TOKEN", canary)'
+seed_pass "no_claude_login_of_our_own the user's own program" $G crates/x/src/a.rs '["claude", "auth", "login"]'
 
 # --- check-naming -----------------------------------------------------------
 G=check-naming
@@ -486,6 +500,21 @@ seed_fail "Codex on a server" $G crates/x/src/a.rs 'argv.push("--remote".into())
 seed_pass "Codex's own list" $G crates/x/src/a.rs 'let f = "--no-daemon";'
 seed_pass "tests may name them" $G crates/x/src/a_tests.rs 'let f = "--sandbox";'
 seed_fail "a mode of its own" $G crates/x/src/a.rs 'let f = "--permission-mode";'
+seed_fail "even the one that refuses" $G crates/x/src/a.rs '"--permission-mode",
+"dontAsk",'
+REPLY=crates/goober-engine/src/services/chat/claude_plan/start.rs
+seed_pass "a reply on a plan refuses" $G $REPLY '"--permission-mode",
+"dontAsk",'
+seed_fail "a reply on a plan refuses nothing" $G $REPLY '"--permission-mode",
+"acceptEdits",'
+seed_fail "a reply on a plan with two modes" $G $REPLY '"--permission-mode",
+"dontAsk",
+"--permission-mode",
+"plan",'
+seed_fail "a reply on a plan without questions" $G $REPLY '"--permission-mode",
+"dontAsk",
+"--dangerously-skip-permissions",'
+seed_fail "a reply on a plan that has no mode" $G $REPLY 'const REPLY: [&str; 1] = ["-p"];'
 seed_fail "uses a transcript" $G crates/x/src/a.rs 'let p = it.transcript_path;'
 seed_pass "a comment may explain" $G crates/x/src/a.rs '// Never `--permission-mode`.'
 hook_repo() { # hook_repo HOOK_DEPENDENCIES: goober-hook among other crates
@@ -673,6 +702,28 @@ seed_pass "the name of a provider is no provider" $G $OTHER 'let id = ProviderId
 use goober_chat::call::{ContextUse, Refusal};'
 seed_pass "goober-chat has them" $G crates/goober-chat/src/x.rs 'pub struct Anthropic(Http);'
 seed_fail "another service makes a proxy" $G $OTHER 'let it = LiteLlm::new(&address);'
+seed_fail "another service asks the user's plan" $G $OTHER 'let it = ClaudePlan::new(launch);'
+seed_fail "so does the module that starts its program" $G crates/goober-engine/src/services/chat/claude_plan/talk.rs 'use goober_chat::provider::{ClaudePlan, Launcher};'
+seed_pass "what the app is told about it" $G $OTHER 'let it = ClaudePlanState { enabled };'
+seed_fail "another service asks a ChatGPT plan" $G $OTHER 'let it = ChatGpt::new()?;'
+seed_fail "or takes one that is signed in" $G $OTHER 'use goober_chat::provider::{ChatGptPlan, SignIn};'
+seed_pass "the name of a ChatGPT plan" $G $OTHER 'let id = ProviderId::ChatGpt;
+let state = ChatGptPlanEnabled { enabled };'
+ROUTES=crates/goober-engine/src/services/chat/providers.rs
+seed_fail "token_only_through_access another service has it" $G $OTHER 'let access = context.chatgpt.access().await?;'
+seed_fail "token_only_through_access another service sends with it" $G $OTHER 'use super::providers_chatgpt::token;'
+seed_fail "token_only_through_access another crate does" $G crates/goober-mcp/src/x.rs 'let access = tokens.access().await?;'
+seed_pass "token_only_through_access the plan's route" $G $ROUTES 'let access = self.tokens.access().await?;
+let list = plan.models(&key).await;'
+seed_fail "a plan's models are asked for in two places" $G $ROUTES 'plan.models(&key);
+plan.models(&key);'
+seed_fail "a plan's models are asked for by a service" $G $OTHER 'plan.models(&key);'
+seed_fail "an agent gets another provider" $G $OTHER 'let row = RowChange::update("agent", [("id", id)], set);'
+seed_fail "the same in more than one line" $G $OTHER 'let row = RowChange::update(
+    "agent",
+    [("id", id)],'
+seed_pass "the user changes an agent" $G crates/goober-engine/src/services/workspace/agents.rs 'let row = RowChange::update("agent", [("id", id)], set);'
+seed_pass "a message of an agent" $G $OTHER '("author", "agent".into()),'
 seed_fail "the till lists models in two places" $G $TILL 'Call::admit(a); call.start(&key);
 proxy.models(&key);
 proxy.models(&key);'
@@ -681,16 +732,18 @@ HTTP=crates/goober-chat/src/provider/http.rs
 http_with() { # http_with LINES...: a small http.rs with these lines in it
   printf '%s\n' 'const ONE: &str = "https://one.example/v1";' \
     'const TWO: &str = "https://two.example/v1";' \
+    'const THREE: &str = "https://three.example/v1";' \
     '    .redirect(redirect::Policy::none())' '    .no_proxy()' '    .referer(false)' \
     '    .https_only(https_only)' "$@"
 }
-THREE='const THREE: &str = "https://three.example/v1";'
-seed_pass "fixed_addresses as they should be" $G $HTTP "$(http_with "$THREE" 'Client::builder()')"
-seed_fail "fixed_addresses a fourth one" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'const FOUR: &str = "https://four.example";')"
-seed_fail "fixed_addresses one without https" $G $HTTP "$(http_with 'const THREE: &str = "http://three.example";' 'Client::builder()')"
-seed_fail "fixed_addresses a second client" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'Client::new()')"
-seed_fail "fixed_addresses a client that follows" $G $HTTP "$(http_with "$THREE" 'Client::builder()' 'redirect::Policy::limited(3)')"
-seed_fail "fixed_addresses without its rules" $G $HTTP "$THREE"
+FOUR='const FOUR: &str = "https://four.example/v1";'
+seed_pass "fixed_addresses as they should be" $G $HTTP "$(http_with "$FOUR" 'Client::builder()')"
+seed_fail "fixed_addresses one is missing" $G $HTTP "$(http_with 'Client::builder()')"
+seed_fail "fixed_addresses a fifth one" $G $HTTP "$(http_with "$FOUR" 'Client::builder()' 'const FIVE: &str = "https://five.example";')"
+seed_fail "fixed_addresses one without https" $G $HTTP "$(http_with 'const FOUR: &str = "http://four.example";' 'Client::builder()')"
+seed_fail "fixed_addresses a second client" $G $HTTP "$(http_with "$FOUR" 'Client::builder()' 'Client::new()')"
+seed_fail "fixed_addresses a client that follows" $G $HTTP "$(http_with "$FOUR" 'Client::builder()' 'redirect::Policy::limited(3)')"
+seed_fail "fixed_addresses without its rules" $G $HTTP "$FOUR"
 seed_fail "fixed_addresses a client elsewhere in goober-chat" $G crates/goober-chat/src/x.rs 'let it = Client::builder().build();'
 seed_fail "fixed_addresses a user's address for a company" $G crates/goober-chat/src/provider/compatible.rs '        Http::to_the_users(address).map(Self)'
 SIGNIN=crates/goober-chatgpt-auth
@@ -807,6 +860,8 @@ look_into "an engine with real providers" passes "$(engine_with Anthropic)"
 look_into "an engine with the scripted one" fails "$(engine_with Anthropic FakeProvider)"
 look_into "an engine that answers fake.script" fails "$(engine_with Anthropic fake.script)"
 look_into "an engine that goes to the server of a test" fails "$(engine_with Anthropic _ZN11goober_chat8provider7litellm7LiteLlm4stub17h0E)"
+look_into "an engine that sends a ChatGPT plan's requests to a test" fails "$(engine_with Anthropic _ZN11goober_chat8provider7chatgpt7ChatGpt4stub17h0E)"
+look_into "an engine that answers fake.chatgpt" fails "$(engine_with Anthropic fake.chatgpt)"
 look_into "an engine that answers fake_chatgpt.stub" fails "$(engine_with Anthropic fake_chatgpt.stub)"
 look_into "an engine with a stub sign-in server" fails "$(engine_with Anthropic http://127.0.0.1:1/goober-chatgpt-auth-stub)"
 look_into "an engine with OpenAI's sign-in" passes "$(engine_with Anthropic https://auth.openai.com/api/accounts/oauth/token)"

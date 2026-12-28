@@ -181,7 +181,11 @@ pub fn seed(store: &Store) -> World {
     let world = seed_plans(store, world);
     let world = seed_layout(store, world);
     let world = seed_inbox(store, world);
-    seed_decisions(store, world)
+    let world = seed_decisions(store, world);
+    let world = seed_documents(store, world);
+    let world = seed_plan_use(store, world);
+    let world = seed_reading(store, world);
+    seed_document_replies(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -282,6 +286,82 @@ pub fn seed_decisions(store: &Store, world: World) -> World {
 /// thread, open and dropped with that thread, and one whose texts were deleted.
 pub fn seed_every_decision(store: &Store, world: World) -> World {
     play(store, 16, world, every_decision)
+}
+
+/// A document that an agent wrote and the user edited, with a change that waited
+/// and was taken and one that still waits.
+pub fn seed_documents(store: &Store, world: World) -> World {
+    play(store, 7, world, documents)
+}
+
+/// A reply that a plan of the user's paid for, and a question before the next.
+pub fn seed_plan_use(store: &Store, world: World) -> World {
+    play(store, 0, world, plan_use)
+}
+
+/// A project whose agents may read its files, a reply that did, what was written
+/// after it, and a model that can't.
+pub fn seed_reading(store: &Store, world: World) -> World {
+    play(store, 1, world, |s| {
+        let on = vec![("agent_reading", "on".into()), UPDATED];
+        s.update("project", "project", on);
+        let which = s.text("what was read", ContentKind::PATH);
+        let of = vec![
+            ("message_id", s.id("reply")),
+            CREATED,
+            ("burst_id", s.id("burst")),
+            ("files", 2i64.into()),
+            ("folders", 1i64.into()),
+            ("what_content_id", which),
+        ];
+        let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
+        let read = read.row(RowChange::insert("message_read", of, []));
+        s.tx.append(read).expect("appends");
+        for (it, table) in [("open decision", "decision"), ("task", "task")] {
+            let marked = vec![("after_reading", true.into()), UPDATED];
+            s.update(it, table, marked);
+        }
+        let asks = vec![
+            ("question_message_id", s.id("broken reply")),
+            ("question_files", 2i64.into()),
+            ("question_answer", 1i64.into()),
+        ];
+        s.update("asking burst", "burst", asks);
+        let model = RowChange::upsert(
+            "model_tools",
+            [
+                ("place", s.id("reply")),
+                ("model", Value::token("claude-x").expect("a token")),
+            ],
+            [("takes", false.into()), UPDATED],
+        );
+        let event = NewEvent::new(Actor::System, "test.added", "model_tools", "model_tools");
+        s.tx.append(event.row(model)).expect("appends");
+    })
+}
+
+/// An agent that may work on plan documents, and a reply for which it has read
+/// one with a mark.
+pub fn seed_document_replies(store: &Store, world: World) -> World {
+    play(store, 0, world, |s| {
+        let on = vec![("plan_documents", true.into()), UPDATED];
+        s.update("sage", "agent", on);
+        let key = [
+            ("message_id", s.id("reply")),
+            ("document_id", s.id("document")),
+            ("version", 2i64.into()),
+        ];
+        let of = vec![
+            ("burst_id", s.id("burst")),
+            ("mark_read_files", false.into()),
+            ("mark_read_web", true.into()),
+            ("mark_outside", false.into()),
+            CREATED,
+        ];
+        let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
+        let read = read.row(RowChange::insert("message_read_document", key, of));
+        s.tx.append(read).expect("appends");
+    })
 }
 
 fn play(
@@ -652,6 +732,56 @@ fn conversation(s: &mut Scene<'_, '_>) {
             ("cost_micro_usd", 8_250i64.into()),
             ("cost_basis", "estimated".into()),
             ("seq", Value::SEQ),
+        ],
+    );
+}
+
+fn plan_use(s: &mut Scene<'_, '_>) {
+    let (session, human) = (s.id("session"), s.id("chosen message"));
+    s.add(
+        "plan burst",
+        "burst",
+        vec![
+            ("session_id", session),
+            ("message_id", human),
+            ("state", "running".into()),
+            CREATED,
+        ],
+    );
+    let (session, burst, agent) = (s.id("session"), s.id("plan burst"), s.id("sage"));
+    s.add(
+        "plan usage",
+        "usage_event",
+        vec![
+            ("ts", Value::NOW),
+            ("source", "chat".into()),
+            ("kind", "response".into()),
+            ("purpose", "reply".into()),
+            ("session_id", session),
+            ("burst_id", burst),
+            ("agent_id", agent),
+            ("provider", "a_plan".into()),
+            ("model", Value::token("a-model").expect("a token")),
+            ("input_tokens", 700i64.into()),
+            ("output_tokens", 40i64.into()),
+            ("cost_basis", "plan".into()),
+            ("seq", Value::SEQ),
+        ],
+    );
+    let agent = s.id("sage");
+    s.update(
+        "plan burst",
+        "burst",
+        vec![
+            ("state", "waiting".into()),
+            ("question_seq", Value::SEQ),
+            ("question_code", "plan_ask_to_continue".into()),
+            ("question_reason", "limit".into()),
+            ("question_agent_id", agent),
+            ("question_requests", 20i64.into()),
+            ("question_requests_limit", 20i64.into()),
+            ("question_requests_more", 20i64.into()),
+            ("question_resets_at", 1_800_000_000_000i64.into()),
         ],
     );
 }
@@ -1183,6 +1313,121 @@ fn decisions(s: &mut Scene<'_, '_>) {
         ("state_then", "decided".into()),
     ]);
     s.link("decision_asked", asked);
+}
+
+const DOCUMENT: ContentKind = ContentKind("plan_document");
+
+/// A version of the document: its two texts, whatever else is in its row, and its
+/// runs as (from line, lines, written in).
+fn document_says(
+    s: &mut Scene<'_, '_>,
+    event: NewEvent,
+    version: i64,
+    (title, body): (Value, Value),
+    set: Vec<Set>,
+    runs: &[(i64, i64, i64)],
+) -> NewEvent {
+    let document = s.world.id("document").clone();
+    let mut row = vec![
+        ("document_id", (&document).into()),
+        ("version", version.into()),
+        ("title_content_id", title),
+        ("body_content_id", body),
+        CREATED,
+    ];
+    row.extend(set);
+    let row = RowChange::insert("plan_document_version", [("id", (&Id::new()).into())], row);
+    runs.iter()
+        .fold(event.row(row), |event, &(from, lines, written_in)| {
+            let key = [
+                ("document_id", (&document).into()),
+                ("version", version.into()),
+                ("from_line", from.into()),
+            ];
+            let set = [("lines", lines.into()), ("written_in", written_in.into())];
+            event.row(RowChange::insert("plan_document_run", key, set))
+        })
+}
+
+fn documents(s: &mut Scene<'_, '_>) {
+    let by_agent = |s: &Scene<'_, '_>| {
+        vec![
+            ("written_by", "agent".into()),
+            ("agent_id", s.id("sage")),
+            ("source_message_id", s.id("reply")),
+            ("mark_read_web", true.into()),
+        ]
+    };
+    let on = |s: &Scene<'_, '_>, version: i64| {
+        RowChange::update(
+            "plan_document",
+            [("id", s.id("document"))],
+            [("current_version", version.into()), UPDATED],
+        )
+    };
+    let id = s.new_id("document");
+    let event = |kind| NewEvent::new(Actor::Agent, kind, "plan_document", &id);
+    let row = vec![
+        ("project_id", s.id("project")),
+        ("plan_session_id", s.id("session")),
+        ("state", "active".into()),
+        ("current_version", 1i64.into()),
+        CREATED,
+        UPDATED,
+    ];
+    let row = RowChange::insert("plan_document", [("id", (&id).into())], row);
+    let title = s.text("document first title", ContentKind("plan_document_title"));
+    let body = s.text("document first text", DOCUMENT);
+    let texts = (title.clone(), body);
+    let made = event("test.added").row(row);
+    let made = document_says(s, made, 1, texts, by_agent(s), &[(1, 3, 1)]);
+    s.tx.append(made).expect("appends");
+
+    let body = s.text("document text", DOCUMENT);
+    let saved = event("test.edited").row(on(s, 2));
+    let user = vec![("written_by", "user".into())];
+    let saved = document_says(s, saved, 2, (title, body), user, &[(1, 2, 1), (3, 1, 2)]);
+    s.tx.append(saved).expect("appends");
+
+    let proposed = |s: &mut Scene<'_, '_>, name, text, base: i64| {
+        let mut set = vec![
+            ("document_id", s.id("document")),
+            ("base_version", base.into()),
+            (
+                "edits_content_id",
+                s.text(text, ContentKind("plan_document_edits")),
+            ),
+            ("state", "waiting".into()),
+            CREATED,
+        ];
+        set.extend(by_agent(s));
+        s.add(name, "plan_document_proposal", set);
+    };
+    proposed(s, "taken proposal", "taken edits", 2);
+    let title = s.text("document title", ContentKind("plan_document_title"));
+    let body = s.text("document newest text", DOCUMENT);
+    let mut set = by_agent(s);
+    set.push(("proposal_id", s.id("taken proposal")));
+    let taken = event("test.taken").row(on(s, 3));
+    let taken = document_says(s, taken, 3, (title, body), set, &[(1, 2, 1), (3, 2, 3)]);
+    let ended = RowChange::update(
+        "plan_document_proposal",
+        [("id", s.id("taken proposal"))],
+        [
+            ("state", "taken".into()),
+            ("taken_as", 3i64.into()),
+            ("ended_seq", Value::SEQ),
+        ],
+    );
+    s.tx.append(taken.row(ended)).expect("appends");
+    proposed(s, "waiting proposal", "waiting edits", 3);
+
+    let seen = RowChange::upsert(
+        "plan_document_seen",
+        [("document_id", (&id).into())],
+        [("seen_version", 3i64.into()), ("read_version", 2i64.into())],
+    );
+    s.tx.append(event("test.seen").row(seen)).expect("appends");
 }
 
 fn coding(s: &mut Scene<'_, '_>) {

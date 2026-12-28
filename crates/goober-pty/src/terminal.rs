@@ -13,7 +13,7 @@ use rustix::process::Pid;
 use crate::error::PtyError;
 use crate::pty::{self, End, Line, Master, Process, Pty, Slave};
 use crate::ring::OutputRing;
-use crate::screen::{Grid, Screen, TermSize};
+use crate::screen::{Grid, Screen, TermSize, Title};
 use crate::snapshot::{Capture, LiveScreen, Snapshot};
 use crate::stream::{OutputStream, Queue};
 
@@ -96,6 +96,15 @@ struct Shared {
     session: Mutex<Session>,
     exit: Mutex<Exit>,
     exited: Condvar,
+    titled: Mutex<Titled>,
+}
+
+/// What the program calls its terminal.
+#[derive(Default)]
+struct Titled {
+    title: Title,
+    /// Tasks that wait for another one.
+    waiting: Vec<Waker>,
 }
 
 #[derive(Default)]
@@ -143,6 +152,7 @@ impl Terminal {
             session: Mutex::new(Session::new(size, grid)),
             exit: Mutex::default(),
             exited: Condvar::new(),
+            titled: Mutex::default(),
         });
         let _ = hand_over.send(Arc::clone(&shared));
         Ok(Self { shared })
@@ -208,6 +218,24 @@ impl Terminal {
     /// The visible screen. `None` in [`GridMode::None`].
     pub fn screen(&self) -> Option<Screen> {
         self.shared.session().screen()
+    }
+
+    /// Wait until the title is another one than `known`, and return it. None is no
+    /// title. It is what the program says, whatever is in it.
+    ///
+    /// Only the last one counts: whoever asks late does not hear of the others.
+    pub async fn next_title(&self, known: Option<&str>) -> Option<String> {
+        poll_fn(|cx| {
+            let mut titled = self.shared.titled();
+            if titled.title.as_deref() != known {
+                return Poll::Ready(titled.title.clone());
+            }
+            if !titled.waiting.iter().any(|it| it.will_wake(cx.waker())) {
+                titled.waiting.push(cx.waker().clone());
+            }
+            Poll::Pending
+        })
+        .await
     }
 
     pub fn stats(&self) -> TerminalStats {
@@ -296,6 +324,10 @@ impl Shared {
         self.exit.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn titled(&self) -> MutexGuard<'_, Titled> {
+        self.titled.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn slave(&self) -> MutexGuard<'_, Option<Slave>> {
         self.slave.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -306,9 +338,21 @@ impl Shared {
     fn run(&self) {
         let mut buf = vec![0; READ_BUFFER];
         while let Ok(n @ 1..) = self.master.read(&mut buf) {
-            let (answer, views) = self.session().output(&buf[..n]);
+            let (answer, views, title) = {
+                let mut session = self.session();
+                let (answer, views) = session.output(&buf[..n]);
+                (answer, views, session.new_title())
+            };
             if !answer.is_empty() {
                 self.master.reply(&answer);
+            }
+            if let Some(title) = title {
+                let waiting = {
+                    let mut titled = self.titled();
+                    titled.title = title;
+                    std::mem::take(&mut titled.waiting)
+                };
+                waiting.into_iter().for_each(Waker::wake);
             }
             for view in views {
                 view.wait_for_room();
@@ -395,6 +439,11 @@ impl Session {
         };
         self.views.retain(|view| view.push(bytes));
         (answer, self.views.clone())
+    }
+
+    /// The title of the terminal, if the program has set it since the last time.
+    pub(crate) fn new_title(&mut self) -> Option<Title> {
+        self.grid.as_mut()?.new_title()
     }
 
     fn end(&mut self) {

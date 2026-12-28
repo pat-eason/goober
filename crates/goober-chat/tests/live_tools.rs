@@ -11,7 +11,7 @@
 //! `live.rs` has the names of the other keys, and what a LiteLLM proxy needs.
 //! `live_tools_litellm` tries one with everything that Goober knows about it.
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::context::{Entry, Render, Speaker, Viewer, render};
 use goober_chat::provider::{
     Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi, ProviderRequest,
@@ -46,6 +46,7 @@ fn question() -> Render {
         user: handle("pat"),
         about_user: String::new(),
         files: FileAccess::On,
+        documents: DocumentAccess::Off,
         suggest_tasks: false,
         raise_decisions: false,
     };
@@ -65,6 +66,13 @@ fn look(asked: &Asked) -> Vec<Answer> {
             "1\t# Plan\n2\tGrow {WORD} beans along the fence.\n"
         )),
         Arguments::ReadFile(_) => Answer::failed("There is no such file."),
+        Arguments::SearchFiles(_) => Answer::new(format!(
+            "file: plan.md\n2: Grow {WORD} beans along the fence.\n"
+        )),
+        Arguments::ListDocuments(_)
+        | Arguments::ReadDocument(_)
+        | Arguments::CreateDocument(_)
+        | Arguments::EditDocument(_) => panic!("only the tools for files are given"),
     });
     answers.collect()
 }

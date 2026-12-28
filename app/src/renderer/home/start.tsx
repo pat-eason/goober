@@ -15,12 +15,14 @@ import {
 import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import { stillToAnswer } from "../chat/data/mentions.ts";
 import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
+import { UsingPlans } from "../chat/plans.tsx";
 import { Avatar, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
+import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -159,6 +161,7 @@ export function Start({
         label={{ id: heading }}
         hint="Describe the idea, or the thing that's bugging you"
         participants={participants}
+        project={project}
         lead={lead}
         send={send}
         busy={false}
@@ -169,6 +172,8 @@ export function Start({
         }}
         // What else is missing is said above the field.
         nobody={project && all.length > 0 ? NOBODY : ""}
+        after={<UsingPlans participants={participants} />}
+        isHeld={need !== undefined && !limitsMissing}
         before={
           <>
             <Heading className="home-greeting" id={heading}>
@@ -214,9 +219,11 @@ export function Start({
 
 /** What has to come first, and the way there. */
 export function Missing({
-  need: { title, text, label, href, code },
+  need: { title, text, label, href, code, keyless },
+  weight = "main",
 }: {
   need: Need;
+  weight?: "main" | "second";
 }) {
   useEffect(() => announce(`${title} ${text}`), [title, text]);
   return (
@@ -224,10 +231,17 @@ export function Missing({
       <div className="home-need-text">
         <p className="home-need-title">{title}</p>
         <p className="soft">{text}</p>
+        {keyless && <InsteadNotice agent={keyless} />}
       </div>
-      <ButtonLink weight="main" href={href}>
-        {label}
-      </ButtonLink>
+      <div className="buttons">
+        {keyless ? (
+          <KeyOrPlan agent={keyless} href={href} label={label} />
+        ) : (
+          <ButtonLink weight={weight} href={href}>
+            {label}
+          </ButtonLink>
+        )}
+      </div>
     </div>
   );
 }

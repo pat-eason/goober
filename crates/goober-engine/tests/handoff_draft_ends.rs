@@ -9,7 +9,7 @@ mod workspace;
 
 use chat::{REPLY_COST, Room, Talk, start};
 use delivery::Follower;
-use drafts::{ask, click, draft, from, look, offer, stop};
+use drafts::{ask, click, draft, from, look, offer, stop, until_asked};
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -40,12 +40,14 @@ fn handoff_draft_stops() {
     stop(&mut app, &here);
 
     let shown = offer(&mut app, &here);
-    let running = json!({"agent_id": agents[0], "shown_micro_usd": shown["micro_usd"]});
+    let running = json!({
+        "agent_id": agents[0], "shown_micro_usd": shown["micro_usd"], "on_plan": false,
+    });
     app.script("openai", json!([{"text": ["Goal\nThe be"], "open": true}]));
     let asked = other.send("handoff.draft", click(&here, &shown));
     let begun = app.until("handoff.drafting");
     assert_eq!(begun["payload"], drafting(&here, running.clone()));
-    app.until("call.started");
+    until_asked(&mut app, "openai", 1);
     let now = look(&mut app, &here);
     assert_eq!((&now["running"], &now["offer"]), (&running, &shown));
     // One at a time of a conversation, whoever asks. Another one is another one.
@@ -71,7 +73,8 @@ fn handoff_draft_stops() {
     assert!(!done.to_string().contains("The be"), "{done}");
     // The provider has not said how much it was, so it counts as the most that it can
     // have been.
-    assert_eq!(done["cost_micro_usd"], shown["micro_usd"]);
+    let most = json!({"micro_usd": shown["micro_usd"], "basis": "estimated"});
+    assert_eq!(done["cost"], most);
     let books = app.query(
         "SELECT cost_micro_usd FROM usage_event WHERE purpose = 'brief' ORDER BY cost_micro_usd",
     );
@@ -108,7 +111,7 @@ fn handoff_draft_stops_at_once() {
         app.until("handoff.drafting");
         // Both happen. The reply that was meant for it is for the next one then.
         if app.requests("openai").len() == sent {
-            assert_eq!(done["cost_micro_usd"], 0);
+            assert_eq!(done["cost"], Value::Null, "it was free");
         }
     }
 }
@@ -159,11 +162,17 @@ fn handoff_draft_unfinished() {
         assert_eq!(done["problem"]["code"], problem, "{reply}");
         assert_eq!(done["agent_id"], *room.agents[0]);
         assert!(done.get("text").is_none() && !done.to_string().contains("beans"));
-        assert!(done["cost_micro_usd"].is_u64(), "{done}");
+        // Only what the provider has refused was free.
+        let refused = ["auth", "overloaded"]
+            .map(|it| json!(it))
+            .contains(&problem);
+        assert_eq!(done["cost"]["micro_usd"].is_u64(), !refused, "{done}");
+        assert_eq!(done["cost"].is_null(), refused, "{done}");
     }
     // Nobody hears of any of it in the conversation.
     assert_eq!(app.lines(&room.session).len(), 2);
-    assert_eq!(draft(&mut app, &here, BRIEF)["cost_micro_usd"], REPLY_COST);
+    let done = draft(&mut app, &here, BRIEF);
+    assert_eq!(done["cost"]["micro_usd"], REPLY_COST);
 }
 
 /// The window that has asked goes away. The next one is told that a brief is being
@@ -179,7 +188,7 @@ fn handoff_draft_of_a_window_that_is_gone() {
     app.script("openai", json!([{"text": ["Goal"], "open": true}]));
     other.send("handoff.draft", click(&here, &shown));
     app.until("handoff.drafting");
-    app.until("call.started");
+    until_asked(&mut app, "openai", 1);
     drop(other);
     let mut next = Follower::enter(&engine);
     let running = look(&mut next, &here)["running"].clone();
@@ -203,7 +212,7 @@ fn handoff_draft_and_a_purge() {
     let shown = offer(&mut app, &here);
     app.script("openai", json!([{"text": ["Goal\n"], "open": true}]));
     let asked = other.send("handoff.draft", click(&here, &shown));
-    app.until("call.started");
+    until_asked(&mut app, "openai", 1);
     for (method, id) in [
         ("message.purge", &said[0]),
         ("session.purge", &room.session),

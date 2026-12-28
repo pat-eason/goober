@@ -776,6 +776,7 @@ impl WorkLayouts {
                 compare,
                 as_text: false,
                 show_anyway: false,
+                all_lines: false,
             });
             if diff.await.is_ok_and(|diff| diff.old.is_some()) {
                 return true;

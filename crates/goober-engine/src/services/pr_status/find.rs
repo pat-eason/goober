@@ -19,6 +19,7 @@ use std::fs::{self, Metadata};
 use std::future::pending;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use goober_pr::{Args, Ended, OLDEST, Problem, Version};
 use goober_worktree::End;
@@ -67,13 +68,18 @@ impl Default for Places {
     }
 }
 
-/// A file that was looked at.
+/// A file that was looked at. The program that answers for a plan is looked at in
+/// the same way.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Program {
+pub(in crate::services) struct Program {
     /// Without a link anywhere in it.
     path: PathBuf,
     file: File,
 }
+
+/// Somebody else can change the program, or a folder on the way to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::services) struct NotSafe;
 
 /// What tells a file from any other, and from itself before it was changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +109,16 @@ impl Program {
     /// Look at what is there. None when there is nothing.
     fn look(place: &Path) -> Option<Result<Self, Problem>> {
         Self::look_as(Uid::effective().as_raw(), |_, it| it.uid(), place)
+    }
+
+    /// The same for a program that is not `gh`. None also when what is there cannot
+    /// be started.
+    pub(in crate::services) fn look_at_another(place: &Path) -> Option<Result<Self, NotSafe>> {
+        match Self::look(place)? {
+            Ok(program) => Some(Ok(program)),
+            Err(Problem::NotSafe) => Some(Err(NotSafe)),
+            Err(_) => None,
+        }
     }
 
     /// The same for any user. `owner` says whose something is.
@@ -141,12 +157,12 @@ impl Program {
         )
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(in crate::services) fn path(&self) -> &Path {
         &self.path
     }
 
     /// Whether it is still the file that was looked at.
-    pub(super) fn is_same(&self) -> bool {
+    pub(in crate::services) fn is_same(&self) -> bool {
         fs::symlink_metadata(&self.path).is_ok_and(|it| File::of(&it) == self.file)
     }
 }
@@ -199,7 +215,7 @@ pub(super) async fn find(
     let mut seen = Vec::new();
     let by_login = async {
         match places.login {
-            true => ask_shell(limits).await,
+            true => ask_shell(NAME, limits.shell).await,
             false => None,
         }
     };
@@ -262,20 +278,20 @@ async fn check_version(
     }
 }
 
-/// Where the user's login shell finds it. None when it finds none, and when it
-/// does not get through its start-up files.
-async fn ask_shell(limits: Limits) -> Option<PathBuf> {
-    let ready = spawn_blocking(|| {
+/// Where the user's login shell finds the program with this name. None when it
+/// finds none, and when it does not get through its start-up files.
+pub(in crate::services) async fn ask_shell(name: &'static str, time: Duration) -> Option<PathBuf> {
+    let ready = spawn_blocking(move || {
         let login = Login::current();
         let env = login.environment()?.set("TERM", "dumb")?;
-        Ok::<_, crate::spawn::SpawnError>(login.run_unseen(env, [WHICH, NAME]))
+        Ok::<_, crate::spawn::SpawnError>(login.run_unseen(env, [WHICH, name]))
     });
     let run = Run {
-        label: "where gh is",
+        label: "where a program is",
         program: ready.await.ok()?.ok()?,
         input: Vec::new(),
         output: Output::Keep { most: PRINTED },
-        time: limits.shell,
+        time,
         stop_with: StopWith::HangUp,
         stop: Box::pin(pending()),
     };
@@ -286,7 +302,7 @@ async fn ask_shell(limits: Limits) -> Option<PathBuf> {
     // What the start-up files print comes before it.
     let printed = String::from_utf8(done.output).ok()?;
     let path = PathBuf::from(printed.lines().next_back()?);
-    (path.is_absolute() && path.ends_with(NAME)).then_some(path)
+    (path.is_absolute() && path.ends_with(name)).then_some(path)
 }
 
 #[cfg(test)]

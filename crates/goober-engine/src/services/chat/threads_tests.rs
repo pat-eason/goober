@@ -7,6 +7,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::Path;
 use std::sync::Arc;
 
 use goober_chat::burst::Burst;
@@ -25,7 +26,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::drafts::Counted;
-use super::history::{A_MESSAGE, Place, reach, shown_in, view};
+use super::history::{self, A_MESSAGE, Place, Tools, View, reach, shown_in};
 use super::purge::COPIES;
 use super::runner::{begin, ended};
 use super::till::{Errand, How};
@@ -33,10 +34,16 @@ use super::turn::{Turn, note};
 use super::{Chat, ChatError, NewMessage, lock, store_message};
 use crate::database::Database;
 use crate::services::Context;
+use crate::services::chatgpt_tokens::ChatGptTokens;
 use crate::services::thread_merge::{Drafts, confirm, discard};
 use crate::services::threads::{BranchPoint, NewThread, find, fork_thread};
 use crate::services::workspace::Rows;
 use crate::subscriptions::Subscriptions;
+
+/// As for a reply in this engine.
+fn view(db: &impl Rows, place: &Place, agent: &Id) -> Result<Option<View>, StoreError> {
+    history::view(db, place, agent, Tools::Given { files: false })
+}
 
 /// Numbers that look random and are the same in every run (SplitMix64).
 struct Numbers(u64);
@@ -102,7 +109,10 @@ impl Ground {
             "channel_id": channel.value.id, "name": "Pond",
             "workspace": {"kind": "folder", "path": path},
         }));
-        let project = workspace.create_project(user, project).await.expect("made");
+        let project = workspace
+            .create_project(None, user, project)
+            .await
+            .expect("made");
         let limits = params(json!({"burst_ask": "off", "daily_stop": "off"}));
         context.chat.set_limits(user, limits).await.expect("set");
         Self {
@@ -133,8 +143,11 @@ fn idle_chat() -> &'static Chat {
     let closed = Database::closed();
     let chat = Chat::new(
         closed.clone(),
-        Subscriptions::new(closed),
+        Subscriptions::new(closed.clone()),
         Arc::new(MemoryStore::new()),
+        ChatGptTokens::new(closed, Arc::new(MemoryStore::new())),
+        // Nothing is ever written there.
+        Path::new("/nonexistent"),
     );
     Box::leak(Box::new(chat))
 }

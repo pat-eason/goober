@@ -65,7 +65,7 @@ const CALLABLE = new Set<string>(
 
 /**
  * What these ask for is told to the connection that asked, and it has to be one
- * that follows the events. So they go over the one of the page itself.
+ * that follows the events. So they go over the one that the page listens to.
  */
 const TOLD_TO_WHO_ASKED = new Set<string>([
   "files.watch",
@@ -82,11 +82,14 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  *   not plainly an end does.
  * - `handoff.confirm` starts a coding tool with a text that anybody can have
  *   written some of.
- * - `handoff.draft` spends the user's money on that text.
+ * - `handoff.draft` spends the user's money, or their plan, on that text.
+ * - `editors.open` starts another app, and that one can run what is set up in the
+ *   folder it gets.
  */
 const needsClick = (method: string, params: Record<string, unknown>): boolean =>
   method === ("handoff.confirm" satisfies Method) ||
   method === ("handoff.draft" satisfies Method) ||
+  method === ("editors.open" satisfies Method) ||
   (method === ("project.set_pr_status" satisfies Method) &&
     params.on !== false);
 
@@ -99,6 +102,8 @@ class Page {
     subscription: new Set(),
     terminal: new Set(),
   };
+  /** The subscription that hears of what the page watches. */
+  ear: PortOutlet | undefined;
   watchesStatus = false;
   watchesNotices = false;
   /** A dialog is open on top of it. */
@@ -164,12 +169,17 @@ export class Pages {
     ipc.handle(CHANNEL.chatgptSignIn, (event, ticket) =>
       this.#signIn(event, ticket),
     );
-    ipc.on(CHANNEL.subscribe, (event, sinceSeq) => {
+    ipc.on(CHANNEL.subscribe, (event, wish) => {
       const outlet = this.#accept(event, "subscription", MAX_SUBSCRIPTIONS);
       if (outlet === undefined) return;
-      if (Number.isSafeInteger(sinceSeq) && sinceSeq >= 0)
-        link.subscribe(sinceSeq, outlet);
-      else outlet.close();
+      const { since, hears } = isRecord(wish) ? wish : {};
+      if (!Number.isSafeInteger(since) || (since as number) < 0) {
+        outlet.close();
+        return;
+      }
+      const page = this.#sender(event);
+      if (page !== undefined && hears === true) page.ear = outlet;
+      link.subscribe(since as number, outlet);
     });
     ipc.on(CHANNEL.terminal, (event, wish) => {
       const { terminal, credit } = isRecord(wish) ? wish : {};
@@ -281,8 +291,8 @@ export class Pages {
       return { error: appError("no_click", "the user has not clicked") };
     if (!TOLD_TO_WHO_ASKED.has(method))
       return this.#link.invoke(method as Method, params);
-    const [first] = page.outlets.subscription;
-    return this.#link.invokeOver(first, method as Method, params);
+    // Any other one of the page would hear of it, and nobody would listen.
+    return this.#link.invokeOver(page.ear, method as Method, params);
   }
 
   /**
@@ -323,7 +333,7 @@ export class Pages {
     kind: Kind,
     most: number,
     refusal?: object,
-  ): Outlet | undefined {
+  ): PortOutlet | undefined {
     const page = this.#sender(event);
     const [port] = event.ports;
     if (page === undefined || port === undefined || event.ports.length !== 1) {
@@ -336,7 +346,10 @@ export class Pages {
       port.close();
       return undefined;
     }
-    const outlet = new PortOutlet(port, () => open.delete(outlet));
+    const outlet = new PortOutlet(port, () => {
+      open.delete(outlet);
+      if (page.ear === outlet) page.ear = undefined;
+    });
     open.add(outlet);
     return outlet;
   }

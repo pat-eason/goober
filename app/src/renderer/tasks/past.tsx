@@ -3,7 +3,7 @@
 // is what one sees.
 
 import type { PastState, Project, Task } from "@goober/protocol";
-import { useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { plainSession } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { announce } from "../settings/parts/messages.ts";
@@ -11,7 +11,8 @@ import { Button } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { DownIcon } from "../shell/icons.tsx";
 import { change, type Reach, useOver, usePast } from "./data/lists.ts";
-import { setOpened, useOpened, wordsOf } from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
+import { wordsOf } from "./data/writing.ts";
 import { focusNext, rootOf } from "./focus.ts";
 import { Head, reopen, walk } from "./row.tsx";
 import { Rest, Source, Versions, Warnings } from "./text.tsx";
@@ -63,8 +64,37 @@ function Group({
   count: number;
 }) {
   const { project, reach } = props;
+  return (
+    <Fold
+      name={`${state}/${project.id}/${reach ?? "none"}`}
+      state={state}
+      title={title}
+      why={why}
+      count={count}
+    >
+      <List {...props} state={state} />
+    </Fold>
+  );
+}
+
+/** Something of the plan that is over, under its heading. */
+export function Fold({
+  name,
+  state,
+  title,
+  why,
+  count,
+  children,
+}: {
+  /** By this it is known whether it was opened. */
+  name: string;
+  state: PastState;
+  title: string;
+  why?: string | undefined;
+  count: number;
+  children: ReactNode;
+}) {
   const id = useId();
-  const name = `${state}/${project.id}/${reach ?? "none"}`;
   const isOpened = useOpened(name);
   return (
     <section className="tasks-more" data-past={state} aria-labelledby={id}>
@@ -84,7 +114,7 @@ function Group({
       {isOpened && (
         <>
           {why && <p className="tasks-note">{why}</p>}
-          <List {...props} state={state} />
+          {children}
         </>
       )}
     </section>

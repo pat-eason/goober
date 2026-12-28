@@ -156,3 +156,14 @@ function joined(marks: Mark[]): Mark[] {
   }
   return all;
 }
+
+/**
+ * A file with the number of a line, as programs print it: `src/pay.ts:12`. The
+ * engine looks for the file, and the line is for when it opens.
+ */
+export function lineIn(text: string): { text: string; line?: number } {
+  const [, file, line] =
+    /^\s*(\S*[^\s:\d.]\S*?):(\d{1,7})(?::\d+)?:?\s*$/.exec(text) ?? [];
+  if (file === undefined || !/[./]/.test(file)) return { text };
+  return { text: file, line: Number(line) };
+}

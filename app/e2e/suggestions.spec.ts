@@ -141,12 +141,12 @@ test("suggestion_add_after_full: a plan behind another tab has shown nothing", a
 }) => {
   const { desk, page, session } = await talked(ws);
   await page.getByRole("link", { name: /^Plan: / }).click();
-  await desk.shows("Payment step, Session [Payment step plan]");
+  await desk.shows("Payment step, Session [Plan]");
   await desk.tab("Payment step, Session").click();
   await suggest(ws, { session_id: session }, "Then this.", PICKER);
   await chip(last(page)).click();
   // Nor does going from one to the other show the end of it.
-  for (const tab of ["Payment step plan", "Payment step, Session"]) {
+  for (const tab of ["Plan", "Payment step, Session"]) {
     await expect(button(page, "Show all of it")).toBeVisible();
     await expect(button(card(page, PICKER.title), "Add")).toBeDisabled();
     await desk.tab(tab).click();
@@ -168,7 +168,9 @@ test("suggestion_not_yours: what a person writes is never a suggestion", async (
   await expect(last(page)).toContainText("Fine.");
   await expect(page.locator(".log")).toContainText("TASKS:");
   await expect(page.locator(".log")).toContainText(COLUMN.title);
-  await expect(page.locator(".under, .under-line")).toHaveCount(0);
+  await expect(page.locator(".under, .under-line, .under-coming")).toHaveCount(
+    0,
+  );
   expect(await waiting(ws, project)).toEqual([]);
 });
 
@@ -515,7 +517,9 @@ test("tasks_setting_cost: a change says what it costs, and works at once", async
   await ws.open("projects", "session", session);
   await expect(last(page)).toContainText("TASKS:");
   await expect(last(page)).toContainText(COLUMN.title);
-  await expect(page.locator(".under, .under-line")).toHaveCount(0);
+  await expect(page.locator(".under, .under-line, .under-coming")).toHaveCount(
+    0,
+  );
   expect(await waiting(ws, project)).toEqual([]);
 
   // It can be switched on again, and one of the agents has no price by then. Such

@@ -6,10 +6,16 @@ import type { ModelRates } from "./chat.js";
  */
 export type ListModels = {
   /**
-   * `anthropic`, `openai` or `fireworks`. The list of `litellm` is empty: what
-   * a proxy calls its models is up to whoever runs it.
+   * `anthropic`, `openai`, `fireworks`, `claude_plan` or `chatgpt`. The list of
+   * `litellm` is empty: what a proxy calls its models is up to whoever runs it.
    */
   provider: string;
+  /**
+   * Only for `chatgpt`: OpenAI may be asked, with the user's sign-in. For when the
+   * user has opened the list or wants to look again, and never for a start or for a
+   * page that is only looked at. Left out, the answer is what Goober knows by then.
+   */
+  ask?: boolean;
 };
 
 export type ListedModel = {
@@ -18,25 +24,51 @@ export type ListedModel = {
    */
   id: string;
   /**
-   * What the provider calls it. At most 40 characters.
+   * What the provider calls it, in at most 40 characters. With `chatgpt` it is the
+   * id where OpenAI gives no name that can be shown.
    */
   name: string;
   /**
-   * True for one model of each provider: the one to start with.
+   * True for one model of each provider: the one to start with. For none of
+   * `chatgpt`, because OpenAI doesn't say which that would be.
    */
   usual: boolean;
   /**
-   * The day on which its price was read, such as `2026-12-15`.
+   * The day on which this was read, such as `2026-12-15`.
    */
   as_of: string;
   /**
    * What it costs now. A price that the user entered goes before the one that
-   * came with Goober.
+   * came with Goober. Null for a plan, which has no price for a model.
    */
-  rates: ModelRates;
+  rates: ModelRates | null;
 };
 
 /**
  * The answer of `models.list`, in the order in which people see it.
  */
-export type ModelList = { models: Array<ListedModel> };
+export type ModelList = {
+  models: Array<ListedModel>;
+  /**
+   * Only for `chatgpt`, and only when there is no list: why.
+   */
+  missing?: ModelsMissing;
+};
+
+/**
+ * Why there is no list of the models on a ChatGPT plan. What an agent is held back
+ * with too has the same code there.
+ */
+export type ModelsMissing =
+  | "chatgpt_not_asked"
+  | "plan_limits_not_set"
+  | "chatgpt_off"
+  | "chatgpt_signed_out"
+  | "chatgpt_sign_in_again"
+  | "chatgpt_unreachable"
+  | "chatgpt_keychain"
+  | "chatgpt_setting_unread"
+  | "chatgpt_not_eligible"
+  | "chatgpt_not_allowed"
+  | "chatgpt_unavailable"
+  | "chatgpt_failed";

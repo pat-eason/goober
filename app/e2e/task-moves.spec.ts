@@ -93,9 +93,7 @@ test("project_list_grouped: by session, with what is in none and in closed ones"
   await group(plan, "Tax rounding")
     .getByRole("link", { name: "Open its plan" })
     .click();
-  await expect(plan.at.getByRole("heading").first()).toHaveText(
-    "Tax rounding plan",
-  );
+  await expect(plan.page.locator(".top-bar")).toContainText("Tax rounding");
   await plan.shows("Agree on how to round");
 });
 
@@ -116,7 +114,7 @@ test("task_moves_with_undo: it is in the other plan as it was, and back again", 
     "No session",
   ]);
   await expect(menu).toContainText(
-    "Closed sessions aren't here. Open one again to move a task to it.",
+    "Closed sessions aren't here. Open one again to move this to it.",
   );
   expect(await violations(page)).toEqual([]);
   await item(plan, "Tax rounding").click();

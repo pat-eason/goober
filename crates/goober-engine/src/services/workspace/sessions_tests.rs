@@ -38,6 +38,7 @@ async fn all_found(search: &Search, session: &str, project: &str) -> Vec<(&'stat
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 10,
+        near: None,
     };
     let found = search.find(query).await.expect("searches");
     let [group] = found.groups.try_into().expect("one kind");
@@ -121,7 +122,10 @@ async fn only_the_app_is_told_how_a_session_began() {
         "channel_id": channel.value.id, "name": "Pond",
         "workspace": {"kind": "folder", "path": path},
     }));
-    let project = workspace.create_project(user, project).await.expect("made");
+    let project = workspace
+        .create_project(None, user, project)
+        .await
+        .expect("made");
     let new: CreateSession = params(json!({"project_id": project.value.id}));
     let session = workspace.create_session(user, new).await.expect("made");
     let session = session.value.id;

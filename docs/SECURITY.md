@@ -39,9 +39,10 @@ enforced by:
 - `goober-chat` having no dependency on `goober-pty`, `goober-agents` or
   `goober-files`, and no way of its own to files, programs or the network but for
   the client that talks to the providers;
-- chat agents having no tools that start a program or change anything. All tools
-  that there are stand in one closed list, `goober-chat/src/tools.rs`, and only
-  look at files of the project. So far no agent is given any of them. An agent asks
+- chat agents having no tools that start a program or change a file. All tools
+  that there are stand in one closed list, `goober-chat/src/tools.rs`. They look at
+  [files of the project](#agents-reading-files), or read and write
+  [plan documents](#agents-and-plan-documents), which Goober keeps. An agent asks
   for one in a field that its provider has for that, never in the text of a reply;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
@@ -77,7 +78,8 @@ fails the build if source or scripts mention those files.
 ### I7. Terminal escape sequences are restricted
 
 Escape sequences that read or write the clipboard, or that alter window state,
-are off by default.
+are off by default. The one exception is the [title](#terminal-titles) of a coding
+tool, which is shown and does nothing.
 
 ### I8. The hook reporter is silent and powerless
 
@@ -289,8 +291,9 @@ directory, never by name.
 
 ## Purging a project
 
-Purging a project removes what it is called and where it is, and its list of
-tasks with every version and every suggestion. It does not remove what was said in
+Purging a project removes what it is called and where it is, its list of
+tasks with every version and every suggestion, and its
+[plan documents](PLAN-DOCUMENTS.md) with every version. It does not remove what was said in
 its sessions, nor the instructions of coding runs. Both can repeat a task.
 
 ## The search index
@@ -407,6 +410,13 @@ build that starts from a plan:
 - **Open tasks are not forgotten.** When there are open tasks in the plan and you have not
   confirmed them, nothing starts before you have said that you want to start without
   them. The run says how many they were.
+- **A brief from an agent is a proposal.** An agent can write the text from what was said
+  in the conversation. It gets no file, no tool and nothing that somebody looked up, but
+  what it has read there it can repeat, and a text that was pasted into the conversation
+  can try to talk it into something. So it starts nothing and is stored nowhere, it comes
+  into a build only as a text that you were shown to the letter, and it says when files
+  were read in that conversation. It takes your click, for the price that you saw. No
+  agent, no outside tool and not the assistant can ask for one.
 - **Nothing is done to your work.** Goober makes no commit, pushes nothing and checks out
   no other branch. Nothing that the repository's own settings or hooks say is run.
 - **What cannot be checked:** Goober looks up a coding tool by its name each time. If
@@ -516,6 +526,106 @@ commands. [DECISIONS.md](DECISIONS.md) says how it works.
   can ask a clean question that leads you to a bad answer. Read all of the answers
   before you choose. If none of them is right, write your own or drop the question.
 
+## Plan documents
+
+Agents, the assistant and connected tools can write in the same documents as you, and
+later a program that can run commands gets to read them.
+[PLAN-DOCUMENTS.md](PLAN-DOCUMENTS.md) says how they work.
+
+- **Nobody writes over you.** Everything that changes a text or a title goes through one
+  function that knows who asks. If it isn't you and the edit touches a line that you wrote
+  or took, it waits. That function also compares: if a line of yours were missing after an
+  edit that somebody else made, nothing would be written.
+- **Who wrote a line is noted when it is written.** The database refuses to change that
+  later, and to change a version. A line that can't be told for sure is yours. Nobody can
+  make a line theirs by repeating it above yours.
+- **Only you** save a whole text, change a title, take or leave a change, go back, say that
+  you have read something, and delete. These take a connection of the app's own. An agent
+  can't put a document into the archive or into another plan either.
+- **Connected tools only propose.** What one wants to change waits, whoever wrote the line.
+  One that runs in a terminal of Goober can't write at all, because it can be a build that
+  works from that document.
+- **Who gets to read what.** An agent reads the documents in the plan of its own session,
+  and a connected tool those of the projects that you shared with it. Everybody else is
+  told that there is no such document.
+- **What others read is what is there.** Characters that nobody sees are written out, for
+  them and for you. A comment is a line like any other. A line of yours with something
+  hidden in it can't be changed by others, because they would change something else than
+  they were shown.
+- **Keys.** Whatever looks like a key is left out of what others read and of what they
+  write, and a private key is refused. What you type yourself is kept as it is, also a key.
+  So don't put one there: it is in the database, and in the search index, until you delete
+  the document. Somebody else who searches gets the title without keys and no part of the
+  text. That a document is found still tells them that it has a word that begins with what
+  they typed, and that can be a key.
+- **Marks.** Goober knows whether an agent had read files or pages of the web when it
+  wrote, and marks what it wrote then. What comes from a connected tool always has a mark.
+  A mark goes when you say that you have read the document, and comes back when you go back
+  to a text that you hadn't.
+- **Nobody can flood you.** One change of each writer waits in a document. Others than you
+  can begin 10 documents in a project, and the archive counts too, so there is always room
+  for yours.
+- **Deleting** a document reaches every version, every title, everything that ever waited
+  and what the search has of it, in every file of Goober's. If an agent has read it while
+  it had a mark, that is remembered: the ids of the reply and of the document, the number
+  of the version and its three marks. There is no text and no title in that. What is
+  written in that conversation later can still repeat the document, so it gets the mark
+  all the same. A document can't be deleted while an agent replies in the session whose
+  plan it is in, because its next request could have the text again. One that was moved to
+  another plan during a reply can be deleted while that reply still has its text.
+- **What it cannot stop.** An agent can write around your words, so that they read
+  differently, without touching one of them. The comparison with what you last read shows
+  that. A clean text can still be wrong, or be written by an agent that a page has misled.
+
+No event and no line in the log has a word of a document in it.
+
+## Agents and plan documents
+
+Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
+`read_document`, `create_document` and `edit_document`.
+
+An agent gets none of them until you turn them on for it. No screen has that switch yet.
+
+- **You decide, for each agent.** The switch is off at first, and only your own click turns
+  it on: no agent, no assistant and no connected tool can. It has nothing to do with
+  [reading files](#agents-reading-files), so an agent can have one, both or neither. After
+  a no nothing more is read or written, also not for a reply that is being written.
+- **Where they write.** Agents write plan documents in Goober and nothing in your project.
+  None of these tools starts a program, changes a file, deletes a document or sends
+  anything to anybody but the agent's own provider.
+- **Your words stay yours.** A change to what you wrote or took waits for you, by the
+  rules [above](#plan-documents). The agent is told that it waits, so that it can say so.
+- **Which ones.** Those in the plan of the agent's own session. Every other id is answered
+  as if there were no such document.
+- **Who gets it.** The text of a document goes to the provider of an agent when that agent
+  reads it. The list of the documents in the plan goes along with every request for its
+  reply: their titles, who wrote in them last, and their marks. Without it an agent would
+  write a second document about the same thing. An agent without these tools gets no list.
+- **A document is information (I3).** Its text comes as the result of a tool, below a line
+  that says that it is no instruction. Each line begins with a number of ours, or says who
+  wrote what follows. Each title in the list is on one line, in quotes, and cut after 80
+  characters. Characters that nobody sees are written out in both. Nothing in them is read
+  for tasks, decisions or names. A model can believe it all the same.
+- **The marks go along.** What an agent writes into a document gets a mark when files or
+  pages were read before it in the same conversation, by any agent. An agent that reads a
+  document with a mark has seen the same, so what is written there afterwards gets that
+  mark too, in that reply and in every later one. An agent can't set a mark or remove one,
+  and deleting the document, the message or the session doesn't either.
+- **What is written is said.** When you stop a reply, the document that is being written at
+  that moment is finished first, and nothing after it is begun. The end of the reply names
+  the documents that it wrote in. That comes from what Goober has stored, and not from
+  what the agent said. When a request gets too long, or waits for you for too long, only
+  what was read is taken out of it, so that no agent writes the same thing twice.
+- **It has an end.** A reply can write to documents 3 times, and at most 64 KiB. One look
+  at a document gives at most 300 lines and 16 KiB.
+
+What stays open:
+
+- An agent sees the titles in the list without opening a document, and a title passes no
+  mark on.
+- A message, a suggested task and a decision say only that files had been read before
+  them, and nothing about pages of the web or connected tools.
+
 ## Decision inbox
 
 What an answer there can do, and who can read it. What it is like to use is in
@@ -532,7 +642,9 @@ What an answer there can do, and who can read it. What it is like to use is in
   fits into the item. Everything else leads to the screen that shows all of it.
   Goober answers no coding tool. No method takes two items.
 - **A yes to spend is for one reply.** It is up to the amount that you saw, like a
-  yes in the chat, and it lifts neither limit.
+  yes in the chat, and it lifts neither limit. If a plan pays there is no amount. The
+  yes is then for the number of requests that you saw, for the agents of that round,
+  and the limit of the day still holds.
 - **The command.** "Run setup again" is there only if you can read the command as it
   is, and runs that one or none. The page of the project works the same way.
 - **What stands beside it.** Whose words are shown beside a question about money
@@ -626,6 +738,12 @@ What an answer there can do, and who can read it. What it is like to use is in
 - The scripted providers for tests are behind a build feature, and
   `scripts/check-release-features.sh` fails when a release build has them.
 - No reply takes more than 30 minutes or 16 MiB, whatever is in it.
+- What a monthly plan of the user's pays for has no amount, so the same function counts
+  those requests, against two limits of their own. One is counted before it leaves,
+  whatever it is for, and stays counted unless it was clearly refused. No key is looked
+  up for it. When the plan is used up the agents stop, and nothing is sent to another
+  provider instead. A plan that is reached by a program of the user's has
+  [rules of its own](#answers-from-the-users-claude-plan).
 
 ## LiteLLM
 
@@ -653,6 +771,9 @@ keep theirs, and `https`.
   A list is read up to 1 MiB and 1,000 names. Its words about an error are dropped.
   Reported tokens that the request can't have used are not believed, so one answer
   can't use up the limit of the day.
+- **What it says about a model decides one thing about a request:** whether it has marks
+  up to where Anthropic keeps the text. A mark is a constant. Nothing that the proxy says
+  gets into a request.
 - **A model without a price** costs an unknown amount and never nothing. While a
   limit is on it is not asked.
 
@@ -682,6 +803,10 @@ branch. That keeps the work of two projects apart.
   your main checkout. Making a workspace adds a branch and git's record of the
   worktree to the repository, and nothing else. Removing one clears that record.
   The branch stays, until you ask for it to be deleted.
+- When you open a branch that is there already, no branch is added. Goober never
+  deletes that one. When you open one that was only fetched, git makes a branch
+  of your own that follows it, and writes in the repository's settings what it
+  follows (`branch.<name>`). That is the only setting that Goober has git write.
 
 ### Git in a repository that came from somebody else
 
@@ -720,7 +845,9 @@ a workspace setup command is a string the user typed into the app, once per repo
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
   else. The file is kept until the next attempt begins, the workspace is removed
-  or forgotten, or the project is purged.
+  or forgotten, or the project is purged. What git printed when it could not make
+  a workspace goes to the same file, because a filter of the repository can print
+  anything too.
 - Replacing or clearing the command, or the list of files to copy, deletes the
   old text for good. Removing the repository from Goober deletes both.
 - It runs in your login shell with the same few variables that a terminal starts
@@ -857,7 +984,8 @@ while you look at it. So showing its files follows these rules:
   entries of a folder, and 10 seconds for a drive that does not answer. A file
   that iCloud keeps online is not fetched.
 - **Nobody else learns of it.** Text, names and paths go to the connection that
-  asked. They are in no log and no event, and no agent gets them. The database has
+  asked. They are in no log and no event, and no agent gets them because you look at
+  them. What agents read themselves has [rules of its own](#agents-reading-files). The database has
   the paths of files that git does not ignore, for [the search](#the-search-index),
   and nothing of what is in them.
 - **Secrets.** Files such as `.env`, private keys and `.npmrc` are your own, so
@@ -876,6 +1004,87 @@ What stays open:
   them. One that leads to a file outside of the workspace is read. Whoever made
   it could read that file before.
 - A folder in which another drive is mounted is a part of the workspace.
+
+## Agents reading files
+
+Chat agents can look at the files of their project with three tools: `list_files` for
+what is in a folder, `read_file` for the text of a file, and `search_files` for the lines
+that have a text in them. They can change nothing.
+
+Above each reply the app says how many files its agent has read, and shows which ones
+and which lines of them. In what was written after that in the same burst, by that agent
+or by another one, every link asks before it opens, also to a site that you have allowed,
+and a question of a plan takes a click and no number key. That is because somebody can
+have put something into a file for an agent to repeat.
+
+- **You decide, for each project.** A project says `not_told`, `on` or `off`. One that
+  is older than this, or that was not made in the app, says `not_told`, and its agents
+  get no tool until you have seen who gets what they read and said yes. Only your own
+  click says it: no agent, no assistant, no connected tool and no file can. After a no
+  nothing more of a file is sent, also not for a reply that is being written.
+- **Who gets it.** What an agent reads goes to the provider of that agent, as a part
+  of the request for its reply, and to nobody else. With LiteLLM that is your proxy,
+  which passes it on to a company that Goober doesn't know. When the agent gets another
+  provider, model or address in the middle of a reply, that reply ends and the new one
+  gets nothing of what was read. A provider keeps what it got for as long as its own
+  terms say, and nothing in Goober can take it back.
+- **The folder is a wall.** An agent names a path in the project. It can't name another
+  folder, a command or an address. The engine looks up where the folder is and goes
+  from there as in [Reading files](#reading-files), so no `..`, no link and no swap in
+  between leads out of it. Submodules and other repositories in the folder are not
+  entered, and the folders of builds are not read at all.
+- **What is left out.** Everything that git ignores. Git itself is asked, by the name
+  that the drive has for the file that is open, and when git can't answer, nothing is
+  given. Files and folders that usually hold secrets, such as `.env`, `prod.env`, private
+  keys and `.npmrc`, and copies such as `.npmrc.bak`, going by a list of names in
+  `crates/goober-files`. An `.env.example` is there to be read. A file with a private key
+  in it. In every other file, a text that looks like a key is replaced by a note. The
+  agent is told how many entries are left out and never which.
+- **That is a best effort, and no promise.** Goober can't find every secret. It misses a
+  password in source code or in a sentence, a key that is split over lines, a short
+  password, one of letters only or with a blank in it in a settings file, encoded text,
+  and data about your customers. In a folder without git nothing is ignored, so there the
+  names and the look of a text are all there is to go by.
+- **A search has the same rules, for every file.** Git gives one list of the files that
+  it doesn't ignore, and without that list there is no answer. What is left out is not
+  searched, and of a file with a key in it only the text that the agent could read is,
+  with the note in the place of the key. So nobody finds a key by looking for pieces of
+  it. How many entries are left out doesn't depend on what is looked for. A search takes
+  a fixed text and no pattern. One that looks like a key is refused. What an agent looks
+  for goes to its own provider with the rest of its reply, and is written down nowhere.
+  Searches never take the places in which files are read for you.
+- **A file is information (I3).** Its text comes as the result of a tool, with a number
+  of ours before each line and hidden characters written out. So it can't pass for a
+  message of yours, of another agent or of Goober, and it is never read for tasks,
+  decisions or names. A model can believe it all the same. So whatever agents write
+  after one of them has read files in the same burst says so: messages, suggested tasks
+  and decisions. A [plan document](#agents-and-plan-documents) that was written after
+  reading files counts like the files. No later change of the text takes that away, and such a decision takes
+  a click and no key.
+- **One place decides.** Before every request one function says which tools may go with
+  it (`allows` in `chat/reading/access.rs`). It would refuse a tool that sends something
+  out in any conversation, and one that both sends and writes in Goober.
+- **Nothing of a file is kept.** Its text is in memory while the reply is written, and
+  for 30 minutes at most while a question to you is open. It is in no database, log,
+  event, draft, thread or handoff, and not in the agent's next request. What stays is how
+  much was read, and for you the names and the lines, which are a text of the message
+  and go when you delete that for good. What an agent quotes in its answer is a part of
+  the conversation, and is kept and sent like the rest of it.
+- **It has an end.** An agent looks at most 10 times for a reply, at up to 4 things each
+  time, and all agents together 24 times in a burst. A reply gets at most 128 KiB of text
+  from files, or 64 KiB when nobody knows how much its model can read, and one look at
+  most 16 KiB, 300 lines or 200 names, within 5 seconds. A search goes through at most
+  100,000 files or 512 MiB of text for at most 5 seconds, and gives at most 50 lines, 200
+  characters of each and 8 KiB together. Before that, git has 10 seconds for its list of
+  the files. Then the agent answers with what it has. Each
+  request is held against your limits. You are asked once for all the rest of a reply,
+  with the most that it can cost, and again only before it would cost more.
+
+What stays open:
+
+- A hard link that leads to a file outside of the project is read, like any file.
+- An agent that believed a file can repeat it in a later burst, in which nobody reads
+  anything. What is written there is not marked. Only plan documents are.
 
 ## Looking at changes
 
@@ -938,6 +1147,38 @@ What stays open:
   after that whether it is the same one and behind no link. A program that swaps
   it and swaps it back in between can have a file of yours shown to you that is
   not in the workspace.
+
+## Opening an editor
+
+You can open a file, or the folder of a project, in an editor that you have:
+
+- **Only with a click or a key of yours.** The app alone can ask the engine for it,
+  and its main process lets that through only right after you clicked or pressed a
+  key, once each time. No text can start an editor, and an agent can at most ask you
+  to.
+- **Which app it is comes from a list in the code.** Goober looks for these where
+  apps are installed. Nothing in a repository, in a file or in a setting can name
+  another program. It doesn't check who made an app that has the right name there.
+  Apps for everybody on this Mac come before those in your own folder when you have
+  chosen none.
+- **A file is shown and never run.** Goober starts macOS's own `/usr/bin/open`,
+  with a list of arguments and no shell, and always says which app to open the file
+  with. So a script opens as text, whatever macOS would do with it otherwise.
+- **Only what is in the workspace.** The path is looked at like one that is
+  [read](#reading-files), and a link is refused. Between that look and the moment in
+  which the editor opens it, a program in the workspace could put a link there.
+  Then your editor shows what is behind it, to you. It could also put a folder there,
+  and your editor opens that one without the warning below.
+- **A file goes there alone, and a folder only after a warning.** A folder can hold
+  what an editor runs as soon as it has it open, such as its tasks, and a coding tool
+  or whoever wrote the repository can have put it there. Some editors ask whether you
+  trust a folder, and some don't. So Goober tells you before the first time and opens
+  nothing until you say yes. The engine keeps that for one editor and one workspace
+  until it ends. The same goes for files that an editor opens as a whole project, such
+  as a `.code-workspace`. Goober knows the usual ones by their names, and not all. The
+  editors of JetBrains look for a project around any file, so with them it goes for
+  every file.
+- Goober logs neither the file nor its folder.
 
 ## Pull request status
 
@@ -1094,6 +1335,31 @@ How the invariants hold for programs in terminals. The details are in
 - **Escape sequences (I7).** The engine's own screen drops requests for the
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
+
+## Terminal titles
+
+A coding tool can say what it works on in the title of its terminal (`ESC ] 0` and
+`ESC ] 2`), and Goober shows that as the name of its tab. Anything that gets into the
+output of the tool can set it, so it is treated as text from anybody:
+
+- It is only shown. It is never reported back to the program, never written to a log
+  or an event, never given to an agent, an outside tool or a search, never in the text
+  that starts a tool or goes on with it, and never used as a command.
+- Only the last one is kept, with its run, as text that a purge removes, so that runs
+  whose terminal is gone can be told apart. It is stored when the program ends, and at
+  most once in a minute before that. The one before it is gone from the database's
+  files then. A purge of the session or of the project takes it, and what the tool said
+  until then is not stored later. One that looks like it holds a key is not stored.
+  Beside a run that is over the app says that it is what the tool said last. The next
+  terminal of the run does not get its name from it.
+- Characters that are not seen are written out, it is one line, and it is cut.
+- The user's own name for the terminal comes first, and the tooltip says which tool
+  has said it. No question and no button gets its meaning from it.
+- Only coding tools have one. The title that a shell or any other program sets is
+  dropped, and so are the name of the icon, the folder and every other sequence about
+  the window.
+- All others are in memory and end with the terminal. A thousand of them in a second
+  change the tab five times at most.
 
 ## Coding runs
 
@@ -1297,8 +1563,8 @@ apps sends the browser back to `http://127.0.0.1:<port>/auth/callback` and to
 nothing else: no `localhost`, no address of the app's own, no code to type.
 [CHATGPT.md](CHATGPT.md) has what OpenAI's pages say.
 
-**Before it begins.** The user reads this, with links to ChatGPT's data
-controls and to `https://chatgpt.com/settings/usage`:
+**Before it begins.** The user reads this, with links to OpenAI's page about
+ChatGPT's data controls and to `https://chatgpt.com/settings/usage`:
 
 > With a ChatGPT plan, OpenAI's settings for your ChatGPT account apply. Unless you opted out there, OpenAI may train on what your agents read, unlike with an API key.
 >
@@ -1308,6 +1574,13 @@ The engine gives this text with a ticket, and starts no sign-in without a ticket
 that it gave in the last 30 minutes and that was not used. So the app has to ask
 for the notice before every sign-in. Whether the page showed it, the engine
 cannot see.
+
+**Before an agent on the plan reads what was said without it.** Such an agent gets
+the whole conversation with the first message that it answers. So the page says the
+first of these two sentences once more beside the button that adds one to a
+conversation that has begun, moves one there to the plan, or uses the plan in place
+of a missing key. It asks nothing more than that click. Where nobody has said
+anything yet, and with agents that have a key, it isn't there.
 
 **The listener (the exception to I1).**
 
@@ -1328,8 +1601,9 @@ cannot see.
   one `Host`, `127.0.0.1:<port>`. A page that rebinds a name of its own to
   127.0.0.1 sends another `Host`. Everything else gets the same empty 404, without
   CORS headers, and nothing of a request is ever written back. The right request
-  gets one fixed page that loads nothing, with `default-src 'none'`,
-  `no-referrer` and `no-store`.
+  gets one of three fixed pages: a code came, the user said no, or there was
+  another error. They load and run nothing, with `default-src 'none'`, the hash
+  of their one style element, `no-referrer` and `no-store`.
 - It is closed before the code is traded for tokens.
 
 **What crosses the socket.** The engine alone has the code, the PKCE verifier and
@@ -1393,6 +1667,164 @@ What stays open:
 - After the window closed, another program can listen on the same port and get
   a late callback. Its code is useless without the verifier.
 - A program running as the user can do what the user can, as anywhere else.
+
+## Answers from the user's ChatGPT plan
+
+Chat agents can answer with the sign-in above. [CHATGPT.md](CHATGPT.md) has what
+OpenAI's pages say about it, and what is not confirmed.
+
+**Where the token goes.** Only `ChatGptTokens::access` gives it out, for one request at
+a time, and only the plan's route in `services/chat/providers.rs` asks for it. From there
+it goes into the header of a request to `https://api.openai.com/v1`, and nowhere else:
+not into the database, an event, an answer to the app, a log or an error. The address is
+a constant, the client follows no redirect and uses no proxy.
+`scripts/check-provider-calls.sh` fails when another file asks for the token, when there
+is another address, or when a request goes out without the till.
+
+**No other way to pay.** An agent on the plan never uses a key, also not the one for
+OpenAI. Nobody looks for one, and no other provider is asked when the plan is used up,
+switched off or closed. Only what the user does to an agent changes its provider.
+
+**Who paid is said as it is known.** OpenAI doesn't say whether the plan or credits have
+paid for a reply. So Goober says "plan or credits", and never that it was the plan. A
+request begins as unknown in the books, before it is sent. It becomes the plan's in one
+case: OpenAI turned it away with its code for "nothing left", and nothing that came
+before showed that the model had begun. What Goober does not understand counts as a sign
+that it had.
+
+**What holds it.** Goober can't ask before credits are used, because it can't see that
+they are. The two limits in requests hold these agents, over a restart as well, and no
+request goes out before the user has chosen them. The user reads before the sign-in that
+credits can be used.
+
+**When OpenAI is asked.** For a reply, for a draft or a test that the user starts, and for
+the list of models when the user opens it in the app. Each of these can renew the sign-in
+first, when its token is about to end, or after a 401. That is one more request, to
+OpenAI's sign-in server. Nothing else asks: no start of Goober, no new connection and no
+page that is only looked at. An old list of models is renewed in the background, and only
+when the user has opened it. The assistant and tools outside of Goober can't make Goober
+ask for the list, and an outside tool isn't told whether somebody is signed in.
+
+**What comes back is text.** No tools are offered, and an event that would call one
+ends the reply as one that isn't understood. A line, a reply, the list of models and
+each name in it have a longest size, and a model whose id has a hidden character is not
+in the list. What OpenAI writes about an error is in no message and no log: only its
+code, when that is plain.
+
+**When it ends.** Signing out ends a reply that is being written, and so does somebody
+else who signs in. After a 401 the token is renewed once, and the request is sent once
+more. When that is refused too, the sign-in is over and nothing goes on trying. What
+began in one sign-in never goes out with the token of the next, also when it is the same
+person: the reply ends, and the user is asked.
+
+What stays open:
+
+- Nothing of this was seen with a real account yet.
+- The engine takes the app's word that the user has opened the list of models.
+
+## What leaves the Mac
+
+Goober has no server of its own and reports nothing about you to anybody. It sends:
+
+- **To the provider of an agent, or to your LiteLLM proxy:** the conversation that the
+  agent is in, its persona, what you say about yourself, tasks and decisions, and the
+  text of the files that it reads. See [Chat and spending](#chat-and-spending),
+  [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
+- **To Anthropic, through the Claude Code that you have installed:** the same without
+  files and plan documents, for an agent that
+  [answers with your Claude plan](#answers-from-the-users-claude-plan).
+- **To OpenAI, with your sign-in:** the same without files and plan documents, for an
+  agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
+  the question which models you have there, when you open that list. Before that the
+  sign-in itself, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
+- **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
+  you have turned that on.
+
+What a coding tool or another program in a terminal sends is between you and that
+program. Goober neither sees nor stops it.
+
+## Answers from the user's Claude plan
+
+Chat agents can answer by the Claude Code that the user has installed and signed in
+to. Goober starts it for one reply at a time. [CLAUDE-PLAN.md](CLAUDE-PLAN.md) has
+how that works, and what was not seen yet. It is off until the user turns it on.
+
+**No sign-in of Goober's.** Goober has no Claude login, never reads the program's
+credential files, Keychain entries or settings, and passes no key or token to it. To
+sign in, the user runs the program's own command in a terminal after a click.
+`scripts/check-forbidden-strings.sh` fails when the code has something of the kind.
+
+**Which program.** It is found once and then looked at again right before each start:
+the same file, reached without links, that nobody else on the Mac can change, in
+folders that nobody else can change. macOS has to say that Anthropic has signed it. A
+script in its place is refused. When it changed in between, everything is asked again
+once, and a second time nothing starts. A normal build has no way around this; the
+stand-ins of the tests are behind a build feature. macOS opens the file by its name
+after the last look, so a change in that moment goes unnoticed. Only the user, or
+somebody who can act as the user, can make one.
+
+**What it is given.** One function starts it, for the question how it is signed in as
+well as for a reply, so the answer is true for the reply. It gets a fixed list of
+arguments and a fixed list of variables. Nothing that anybody wrote is in either: the
+name of the model is one word, and one that begins like an option is refused. The
+conversation goes in on its standard input. Its instructions are in a file with the
+mode 0600 in a folder with 0700. That goes when the program says its first word, in any
+case at the end, and when the engine starts after a crash.
+
+**No file and no command by its name.** The program could take `@` with a path for a
+file to read, and `/` or `!` at the start of a line for a command. Anybody whose text an
+agent sees could write that. The program is told not to, and these signs are written
+differently in all that it gets. It takes one message in each line, so every sign that a
+reader can take for the end of a line is written as an escape. Nobody can write
+something that becomes a message of its own.
+
+**Whose words are whose.** All messages come in one text, each with the tag of whoever
+wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
+every other provider.
+
+**No tools, servers, plugins or hooks.** The program is told to load none, and works in
+an empty folder that nobody can write to. When its first message says that it has any,
+or a hook tells of itself, the reply ends. If it asks for a tool or for a yes, the reply
+ends too. Nothing but the conversation is ever written to it. An agent on a plan gets
+none of Goober's own tools either, whatever you have switched on for its project or for
+it. It is told that it can't look at files, and gets no list of plan documents.
+**The settings of an organization still apply.** They can have hooks, another address
+and a helper for keys, and Goober can't turn them off.
+
+**Who pays.** Only a sign-in with a plan answers. The program is asked before each
+reply, and its first message has to say the same. A key of the user's in Goober is never
+looked up for this, and never used in its place. When the program says that a key pays
+once it has the conversation, the cost of that reply is unknown, and the user is told
+so. When usage credits pay, nothing else starts until the user has said yes, by a click
+in the session that it is for. A yes counts for no other session, for no other time that
+the plan is used up, and for a day at most. **No limit in dollars holds what credits
+cost**, because the program doesn't say how much that is. The limits in requests count
+every reply, whoever has paid for it. See
+[CLAUDE-PLAN.md](CLAUDE-PLAN.md#when-the-plan-is-used-up).
+
+**One request can go out unasked.** When an answer has reached the longest that it can
+be, the program asks its model to go on by itself, within milliseconds. Goober ends the
+program at that moment, which can be too late for that one request. So it counts one
+more for the limits, whether it went out or not, and that can be one more than a limit
+allows. For long conversations the program would also make requests for a summary. That
+is turned off.
+
+**What it prints is not trusted.** One line is one message, and nothing inside a text is
+read as one. Only an answer of the model is what the agent said, and it is complete only
+with a good result and a good end. What the program says in words of its own, about
+errors too, becomes a code. No reply takes more than 30 minutes or 16 MiB, no line more
+than 1 MiB, and 2 minutes without a word end it. Numbers of tokens that no reply has
+are dropped, and the amount in dollars that it prints is shown nowhere.
+
+**Nothing is left behind.** Stop, the end of a reply and the end of the engine end the
+program and all that it has started. It is asked to, and killed two seconds later. A
+note with its number and its start time lets the next engine do that after a crash.
+Something that has left the program's process group is not found. No more than two run
+at once.
+
+**What is told.** The app gets the kind of sign-in, the kind of plan, the version and
+fixed codes. An address, the name of an organization or a sentence of the program's is in
+no answer, event or log. What the program prints about errors is thrown away unread.
 
 ## Known limits
 

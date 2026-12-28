@@ -12,7 +12,8 @@
 //! comments on its files, and the titles of the threads that reviews opened,
 //! which are made from a branch name. Texts that were replaced by newer ones
 //! count as well. Its list of tasks goes too, with everything that was ever on
-//! it, and so do its decisions with the messages that told agents of them.
+//! it, and so do its decisions with the messages that told agents of them, and its
+//! plan documents with every version.
 //!
 //! What people and agents wrote in its sessions stays. Somebody who wants to
 //! forget where a project was has not asked for that, it cannot be undone, and
@@ -31,9 +32,10 @@ use goober_store::{
 use serde_json::json;
 
 use super::rows::versioned;
-use super::{Rows, Workspace, WorkspaceError, projects};
+use super::{Rows, Workspace, WorkspaceError, projects, run_titles};
 use crate::services::chat::Chat;
 use crate::services::decisions::{self, Origin};
+use crate::services::plan_documents;
 
 impl Workspace {
     /// Only for a closed project. Doing it again is fine, and tells whether an
@@ -134,7 +136,10 @@ fn purge(
     let asked = decisions::concerned(tx, &Origin::Project(&project))?.all();
     chat.check_quiet(tx, &decisions::told_of(tx, &asked, None)?)?;
     let mut texts = own_texts(tx, &project)?;
+    texts.extend(run_titles::forget(tx, actor, &project)?);
     decisions::forget(tx, actor, &asked, &mut texts)?;
+    let documents = plan_documents::purge::of_project(tx, &project)?;
+    plan_documents::purge::forget(tx, actor, &documents, &mut texts)?;
     let trees = ids(
         tx,
         "SELECT id FROM build_worktree WHERE project_id = ?1",
@@ -147,7 +152,8 @@ fn purge(
     }
 
     let forgotten = WorkspaceState::Forgotten.as_str();
-    if !texts.is_empty() || now.workspace.state != forgotten {
+    if !texts.is_empty() || now.workspace.state != forgotten || run_titles::can_come(tx, &project)?
+    {
         let gone = || [("state", forgotten.into()), ("updated_seq", Value::SEQ)];
         let mut event = NewEvent::new(actor, "project.purged", "project", &project)
             .row(RowChange::update(
@@ -240,7 +246,7 @@ const SOURCES: [Source; 10] = [
                 SELECT path FROM workspace WHERE project_id = ?1
                 UNION ALL SELECT path FROM build_worktree WHERE project_id = ?1
               ) AS t WHERE r.cwd = t.path OR substr(r.cwd, 1, length(t.path) + 1) = t.path || '/')",
-        columns: &["cwd_content_id"],
+        columns: &["cwd_content_id", "title_content_id"],
     },
     Source {
         table: "terminal",
@@ -276,7 +282,12 @@ const SOURCES: [Source; 10] = [
     },
     Source {
         table: "review_send",
+        // A note was sent without any comment.
         of_project: "
+            SELECT id FROM review_send
+            WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)
+              OR build_worktree_id IN (SELECT id FROM build_worktree WHERE project_id = ?1)
+            UNION
             SELECT send_id FROM review_send_comment WHERE comment_id IN (
               SELECT id FROM review_comment
               WHERE workspace_id IN (SELECT id FROM workspace WHERE project_id = ?1)

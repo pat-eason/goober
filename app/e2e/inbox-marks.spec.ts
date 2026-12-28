@@ -3,7 +3,7 @@
 // for the coding tools.
 
 import type { Locator, Page } from "@playwright/test";
-import { type Run, startRun } from "./tools.ts";
+import { installTool, type Run, startRun } from "./tools.ts";
 import {
   askDecision,
   askToSpend,
@@ -15,6 +15,7 @@ import {
   headingOn as heading,
   inboxOf,
   itemOn,
+  linesOn,
   listOn,
   talkAway,
   waitsFor,
@@ -151,7 +152,7 @@ test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way th
   await expect.poll(() => openRuns(ws)).toEqual([byButton, byAddress, byOther]);
 
   await goHome(ws);
-  await expect(heading(page)).toHaveText("A build is finished");
+  await expect(heading(page)).toHaveText("Claude Code is finished");
   // To read of it is not to have seen it.
   expect(await openRuns(ws)).toEqual([byButton, byAddress, byOther]);
   await itemOn(page).getByRole("button", { name: "Open terminal" }).click();
@@ -232,4 +233,71 @@ test("inbox_untrusted_text: what somebody else wrote is text and nothing more", 
   // Goober's own ways are within the app.
   await expect(listOn(page).locator('a:not([href^="#/"])')).toHaveCount(0);
   expect(alerts).toBe(0);
+});
+
+test("inbox_together: what a restart ends is one line, and each has its own answer", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { project, session } = await talkAway(ws);
+  await installTool(ws);
+  const end = async (count: number) => {
+    for (let at = 0; at < count; at += 1) {
+      const run = await startRun(ws, project);
+      await run.works();
+      await run.ends();
+    }
+  };
+  const together = (words: string) =>
+    listOn(page).getByRole("button", {
+      name: new RegExp(`^${words} coding tools ended in the middle of their`),
+    });
+  const each = linesOn(page).filter({ hasText: "ended in the middle of its" });
+  const later = async () => {
+    await itemOn(page).getByRole("button", { name: "Later" }).click();
+    await page.getByRole("menuitem", { name: /^In an hour/ }).click();
+  };
+  // Two are read as fast as a line about them. The first one is open.
+  await end(2);
+  await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(2);
+  await goHome(ws);
+  await expect(each).toHaveCount(1);
+  await expect(itemOn(page)).toHaveCount(1);
+
+  await ws.open("agents");
+  await end(2);
+  await askDecision(ws, session, "Which color?");
+  await waitsFor(ws, "decision_open");
+  await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(5);
+  await goHome(ws);
+  // One is open, and below it is one line for the rest, with whose they were.
+  await expect(heading(page)).toContainText("ended in the middle of its work");
+  await expect(together("Three more")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(together("Three more")).toContainText("checkout");
+  await expect(each).toHaveCount(0);
+  await expect(countOn(page)).toHaveText("5 waiting");
+  expect(await violations(page)).toEqual([]);
+  // One answer is for one of them, and the next one is open then.
+  await later();
+  await expect(together("Two more")).toHaveAttribute("aria-expanded", "false");
+  await expect(heading(page)).toContainText("ended in the middle of its work");
+
+  // Each can be seen, and what was open stays where it was.
+  const at = async () => (await itemOn(page).boundingBox())?.y;
+  const before = await at();
+  await together("Two more").click();
+  await expect(each).toHaveCount(2);
+  expect(await at()).toBe(before);
+  await expect(together("Two more")).toHaveAttribute("aria-expanded", "true");
+  await expect(each.first()).toHaveText(/^checkout/);
+  await each.nth(1).click();
+  await expect(each).toHaveCount(2);
+  await expect(heading(page)).toContainText("ended in the middle of its work");
+  expect(await violations(page)).toEqual([]);
+  await later();
+  await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(3);
+  await expect(page.getByText("their work")).toHaveCount(0);
 });

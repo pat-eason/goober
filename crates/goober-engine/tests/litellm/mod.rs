@@ -108,6 +108,24 @@ pub fn says(text: &str, usage: Value) -> String {
     events + "data: [DONE]\n\n"
 }
 
+/// A reply that asks for these tools, each with its arguments.
+pub fn calls(calls: &[(&str, Value)]) -> String {
+    let calls = calls.iter().enumerate().map(|(at, (name, arguments))| {
+        json!({
+            "index": at, "id": format!("call_{at}"), "type": "function",
+            "function": {"name": name, "arguments": arguments.to_string()},
+        })
+    });
+    let calls: Vec<_> = calls.collect();
+    let events = [
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": calls}}]}),
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
+        json!({"choices": [], "usage": usual()}),
+    ];
+    let events: String = events.iter().map(|it| format!("data: {it}\n\n")).collect();
+    events + "data: [DONE]\n\n"
+}
+
 /// 100 tokens in and 10 out, like the scripted providers.
 pub fn usual() -> Value {
     json!({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110})
@@ -136,6 +154,9 @@ struct State {
     seen: Vec<Seen>,
     replies: VecDeque<Reply>,
     models: Option<(u16, String)>,
+    /// What it knows about them, and who asked for that.
+    about: Option<String>,
+    asked_about: Vec<Seen>,
     go: bool,
 }
 
@@ -205,6 +226,18 @@ impl Proxy {
         self.shared.lock().models = Some((status, body.to_string()));
     }
 
+    /// What it answers when it is asked about its models. Without this it refuses, as
+    /// most proxies do.
+    pub fn about(&self, body: &Value) {
+        self.shared.lock().about = Some(body.to_string());
+    }
+
+    /// The questions about its models. They are not among those that it has
+    /// [seen](Self::seen).
+    pub fn asked_about(&self) -> Vec<Seen> {
+        self.shared.lock().asked_about.clone()
+    }
+
     pub fn wait_for_requests(&self, count: usize) {
         wait_for("a request to the proxy", || {
             (self.shared.lock().seen.len() >= count).then_some(())
@@ -220,14 +253,26 @@ impl Proxy {
 fn serve(mut connection: TcpStream, shared: &Shared) {
     let mut bytes = Vec::new();
     while let Some(seen) = read(&mut connection, &mut bytes, shared) {
-        let is_list = seen.head.starts_with("GET /v1/models ");
-        let is_chat = seen.head.starts_with("POST /v1/chat/completions ");
+        let asks = |what: &str| seen.head.starts_with(what);
+        let is_list = asks("GET /v1/models ");
+        let is_about = asks("GET /v1/model/info ");
+        let is_chat = asks("POST /v1/chat/completions ");
         let reply = {
             let mut state = shared.lock();
-            state.seen.push(seen);
+            let state = &mut *state;
+            let seen_there = match is_about {
+                true => &mut state.asked_about,
+                false => &mut state.seen,
+            };
+            seen_there.push(seen);
             if is_list {
                 let (status, body) = state.models.clone().unwrap_or_default();
                 Reply::Status(status, body)
+            } else if is_about {
+                let about = state.about.clone();
+                about.map_or(Reply::Status(403, String::new()), |it| {
+                    Reply::Status(200, it)
+                })
             } else if is_chat {
                 let next = state.replies.pop_front();
                 next.unwrap_or_else(|| Reply::Whole(says("Hello.", usual())))

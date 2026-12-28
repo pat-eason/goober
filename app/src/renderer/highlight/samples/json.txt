@@ -1,0 +1,5 @@
+{
+  ⟦comment // allowed here⟧
+  ⟦tag "name"⟧: ⟦string "goober"⟧, ⟦tag "is\"open"⟧ : ⟦number true⟧,
+  ⟦tag "list"⟧: [⟦number 1⟧, -⟦number 2.5e10⟧, ⟦number null⟧, ⟦string "a: b"⟧]
+}

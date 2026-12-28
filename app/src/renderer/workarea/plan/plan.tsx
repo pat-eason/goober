@@ -13,7 +13,6 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { SessionName } from "../../identifiers/names.tsx";
 import { setSessionState } from "../../nav/data/workspace.ts";
 import { placeOf } from "../../nav/places.ts";
 import {
@@ -63,9 +62,8 @@ export function PlanTab({ session, project }: PlanProps) {
       {view === "page" && (
         <>
           <header className="plan-header">
-            <h2 tabIndex={-1}>
-              <SessionName of={session} /> plan
-            </h2>
+            {/* Whose it is stands in the tab and in the way here. */}
+            <h2 tabIndex={-1}>Plan</h2>
             <Coverage session={id} covers={covers} />
             {!isOpen && <Closed session={session} project={project} />}
             {step && isOpen && (
@@ -213,8 +211,8 @@ function Closed({ session, project }: PlanProps) {
   return (
     <div className="plan-closed">
       <p>
-        This session is closed. You can read its plan and move tasks to another
-        session.
+        This session is closed. You can read its plan and move what is in it to
+        another session.
       </p>
       <Button
         busy={busy}

@@ -15,8 +15,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWordsFor } from "../chat/bars.tsx";
+import { Out, useWordsFor } from "../chat/bars.tsx";
+import { isPlain, useNumbers } from "../decisions/answers.tsx";
 import {
+  isNamesake,
   marked,
   plainName,
   SessionName,
@@ -29,25 +31,27 @@ import {
   focusAfterOpening,
   toast,
 } from "../settings/parts/messages.ts";
-import {
-  Button,
-  ButtonLink,
-  Problem,
-  useAction,
-} from "../settings/parts/parts.tsx";
-import { nameOf } from "../tools/names.ts";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
+import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
-import { AskedBy, DecisionBody, isPlain, useNumbers } from "./decision.tsx";
+import { AskedBy, DecisionBody } from "./decision.tsx";
 import { backAt, type Choice } from "./later.ts";
 import { LATER_KEY, LaterButton } from "./later-button.tsx";
-import { ProjectOf } from "./line.tsx";
+import { ProjectOf, What } from "./line.tsx";
 import { wayTo, wayToQuestion } from "./places.ts";
 import { Words } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
-import { CHANGED, done, OVER, TOO_EARLY, UNDER_LATER } from "./words.ts";
+import {
+  CHANGED,
+  done,
+  OVER,
+  TOO_EARLY,
+  titleOf,
+  UNDER_LATER,
+} from "./words.ts";
 
 export function OpenItem({
   item,
@@ -121,7 +125,15 @@ export function OpenItem({
   };
   const answering: Answering = { busy, give, tooEarly };
   const shown = isOver ? { ...item, answers: [] } : item;
-  const numbers = useNumbers(block, shown, answering);
+  const numbers = useNumbers(block, {
+    what: `${id} ${version}`,
+    offered: shown.answers.filter(({ answer }) => typeof answer === "object")
+      .length,
+    decision: "decision" in detail ? detail.decision : undefined,
+    busy,
+    choose: (choose) => give({ choose }),
+    tooEarly,
+  });
   const onKeyDown = (event: KeyboardEvent) => {
     // In the menu on top of it the keys are the menu's.
     if (event.target instanceof Element && event.target.closest("[popover]"))
@@ -223,8 +235,11 @@ function Heading({
   isOver: boolean;
   time: number;
 }) {
-  const { detail, title } = item;
+  const { detail } = item;
+  const title = titleOf(item);
   const held = useHeld(item);
+  // Which of several it is, of one tool in one project.
+  const work = useTitleOfRun(item.about.run_id) ?? "";
   // What there is to answer says more than what kind of thing it is.
   const question =
     "decision" in detail ? (
@@ -236,12 +251,18 @@ function Heading({
     <header>
       <div className="waiting-kind">
         <State item={item} isOver={isOver} />
-        {question === undefined ? <h3 id={id}>{title}</h3> : <p>{title}</p>}
+        {question === undefined ? (
+          <h3 id={id}>
+            <What title={title} about={work} />
+          </h3>
+        ) : (
+          <p>{title}</p>
+        )}
         <Since since={item.since} time={time} />
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
-      {!isOver && <p className="soft">{item.waits}</p>}
+      {!isOver && <p className="soft">{held?.waits ?? item.waits}</p>}
     </header>
   );
 }
@@ -254,32 +275,39 @@ function From({ item }: { item: InboxItem }) {
   const { problem, run } = useAction();
   const isDecision = "decision" in detail;
   const toQuestion = wayToQuestion(item);
+  const project = useOne("projects", project_id ?? "");
+  // Then the name of the project leads there, and is not said twice.
+  const isItself = names.thread === null && isNamesake(session, project);
   const place =
     names.thread !== null ? (
       <bdi className="name">{marked(names.thread)}</bdi>
     ) : (
-      session && <SessionName of={session} quoted />
+      session && !isItself && <SessionName of={session} quoted />
     );
+  const wayThere = session_id !== null && {
+    href: placeOf.thread(session_id, thread_id ?? undefined),
+    onClick(event: MouseEvent) {
+      if (toQuestion === undefined) return;
+      event.preventDefault();
+      void run(toQuestion);
+    },
+  };
   return (
     <>
       <p className="soft waiting-from">
-        <ProjectOf id={project_id} />
+        {isItself && wayThere ? (
+          <a {...wayThere}>
+            <ProjectOf id={project_id} />
+          </a>
+        ) : (
+          <ProjectOf id={project_id} />
+        )}
         <span>
           {isDecision && <AskedBy decision={detail.decision} />}
-          {tool !== null && nameOf(tool)}
-          {place && session_id !== null ? (
+          {place && wayThere ? (
             <>
-              {(isDecision || tool !== null) && " in "}
-              <a
-                href={placeOf.thread(session_id, thread_id ?? undefined)}
-                onClick={(event: MouseEvent) => {
-                  if (toQuestion === undefined) return;
-                  event.preventDefault();
-                  void run(toQuestion);
-                }}
-              >
-                {place}
-              </a>
+              {isDecision ? " in " : tool !== null && "In "}
+              <a {...wayThere}>{place}</a>
             </>
           ) : (
             isDecision &&
@@ -312,7 +340,8 @@ function Actions({
   const held = useHeld(item);
   const way = wayTo(item);
   // Where the reason is dealt with, if that is somewhere else.
-  const link = item.kind === "burst_held" ? held?.link : undefined;
+  const isHeld = item.kind === "burst_held";
+  const link = isHeld || item.kind === "plan_used_up" ? held?.link : undefined;
   const isDecision = "decision" in detail;
   const isMain = answers.length === 0 && link === undefined;
   const go = way && (
@@ -325,16 +354,24 @@ function Actions({
     </Button>
   );
   // Each answer of a decision has its button beside it.
-  if (isDecision && way === undefined)
-    return <div className="buttons">{children}</div>;
+  if (isDecision)
+    return (
+      <>
+        <div className="buttons">
+          {way && (
+            <Button weight="quiet" busy={busy} onClick={() => void run(way.go)}>
+              {way.label}
+            </Button>
+          )}
+          {children}
+        </div>
+        {problem !== undefined && <Problem>{problem}</Problem>}
+      </>
+    );
   return (
     <>
       <Answers item={item} answering={answering}>
-        {link && (
-          <ButtonLink weight="main" href={link.href}>
-            {link.label}
-          </ButtonLink>
-        )}
+        {link && <Out way={link} weight={isHeld ? "main" : "second"} />}
         {go}
         {children}
       </Answers>

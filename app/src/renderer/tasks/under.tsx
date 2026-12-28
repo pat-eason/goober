@@ -16,6 +16,7 @@ import type {
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Markdown } from "../chat/text/markdown.ts";
 import { Plain, Text } from "../chat/text/text.tsx";
+import { Skeleton } from "../chat/thinking.tsx";
 import { plainName, written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
 import { DownIcon } from "../shell/icons.tsx";
@@ -23,7 +24,7 @@ import { KindIcon } from "../workarea/kinds/icon.tsx";
 import { openPlan } from "../workarea/plan/open.ts";
 import { part, useBlock, useNotTaken } from "./data/blocks.ts";
 import { useTask, useTasks } from "./data/lists.ts";
-import { setOpened, useOpened } from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
 import { SuggestionCard } from "./suggestion.tsx";
 import { Title } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
@@ -84,14 +85,17 @@ export function MessageWithTasks({
           session={session}
         />
       ) : (
-        <p className="under-line task-soft">{SUGGESTION.isComing(name)}</p>
+        <div className="under-coming task-soft">
+          <p>{SUGGESTION.isComing(name)}</p>
+          <Skeleton lines={2} />
+        </div>
       )}
     </>
   );
 }
 
 /** While it is being written, and until the engine has had the time to read it. */
-function useIsComing({ state, end }: Message): boolean {
+export function useIsComing({ state, end }: Message): boolean {
   const isStreaming = state === "streaming";
   const [isSettled, setSettled] = useState(!isStreaming);
   useEffect(() => {

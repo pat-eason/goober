@@ -63,6 +63,7 @@ came up. That is written down beside it and never changes.
 | `replaces_task_id`, `replaces_revision` | The task that a suggestion is about, and the version of it that the agent was shown |
 | `named_number` | The number of a task that the agent wanted to change and could not |
 | `accepted_seq`, `set_aside_seq`, `done_seq` | When that happened, as the number of the event |
+| `after_reading` | An agent suggested it after files of the project were read in the same burst, so it can repeat what is in one. An edit doesn't change that. See [SECURITY.md](SECURITY.md#agents-reading-files) |
 
 What it says is in its versions. One is never changed: an edit is a new one.
 
@@ -241,11 +242,35 @@ This is what the user wants done. The user has read it and started you with it.
 There is no separate task list.
 ```
 
+The background or the brief is what the user typed or picked, or what an agent of the
+session has [written from the conversation](#a-brief-from-an-agent). Nothing else of the
+conversation is in it.
+
 Before it comes one fixed line that stands before every text from Goober. Blocks
 begin and end with a row of backticks that is longer than any inside. So no text of
 a person, an agent or a model is outside of a block. Characters that nobody sees are
-written out, as `<U+202E>`, in the review and in what is sent. The background and the
-decisions are left out when there are none.
+written out, as `<U+202E>`, in the review and in what is sent. When anything is, the text
+begins with a sentence that says what this means. The background and the decisions are
+left out when there are none.
+
+### A brief from an agent
+
+A coding tool knows nothing of what was said before a build. An agent of the session can
+write down for it what the conversation has come to: the goal, the approach that was
+agreed on and what was turned down, what has to hold, what to leave alone, how to check it
+and what is still open. It costs a request, and the user sees the most that it can cost,
+or that their plan pays, before they click.
+
+It is a proposal. The user reads it, changes it or throws it away, and only what they
+start the build with is kept. The agent is told not to list the tasks or the decisions,
+because Goober puts those below the brief as they are in the plan. If it ends with such a
+list all the same, the list is taken off. When it did not get to its end, there is no
+brief: what is missing could be what must not be done.
+
+It is made from what was said and from no file. An answer that an agent gave after
+reading a file can still repeat what is in it, and Goober says when that can be so.
+
+### For one tool
 
 The tasks are confirmed for one coding tool. For another one they have to be
 confirmed again. Some tools take `@path` for a file to read, `$name` for a skill to use,

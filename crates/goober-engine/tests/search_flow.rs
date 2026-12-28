@@ -259,8 +259,10 @@ fn search_preview_local() {
 
     let shown = preview(&mut app, "agent", &room.agents[0]);
     assert_eq!(shown["agent"]["persona"]["text"], "Short and direct.");
-    let today = json!({"replies": 1, "cost_micro_usd": chat::REPLY_COST, "unpriced": 0});
-    assert_eq!(shown["today"], today);
+    let one_reply = json!({
+        "replies": 1, "cost_micro_usd": chat::REPLY_COST, "unpriced": 0, "plan_requests": 0,
+    });
+    assert_eq!(shown["today"], one_reply);
     assert_eq!(
         app.call("usage.today", json!({}))["spent_micro_usd"],
         chat::REPLY_COST
@@ -320,8 +322,7 @@ fn search_preview_local() {
     app.say(&room.session, "@ana good morning");
     app.until("burst.finished");
     let shown = after(&mut app, "agent", &room.agents[0]);
-    let today = json!({"replies": 1, "cost_micro_usd": chat::REPLY_COST, "unpriced": 0});
-    assert_eq!(shown["today"], today);
+    assert_eq!(shown["today"], one_reply);
 
     // There is none of something that cannot be found.
     app.call("test.private", json!({"workspace": workspace, "texts": {}}));
@@ -574,6 +575,9 @@ fn search_nothing_logged() {
         "search.preview",
         json!({"kind": "session", "id": room.session}),
     );
+    for of in [workspace.as_str(), word] {
+        ask(&mut app, "search.add_files", json!({ "workspace_id": of }));
+    }
     ask(&mut app, "search.rebuild", json!({}));
     ask(&mut app, "search.rebuild", json!({ word: word }));
     app.subscribe(0);

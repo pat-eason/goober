@@ -26,7 +26,8 @@ export type Checking =
   | { step: "asking"; preview: TaskCheckPreview; isDearer: boolean }
   | { step: "comparing"; agent: string }
   | { step: "over"; result: TaskCheck }
-  | { step: "failed"; error: unknown };
+  /** `agent` is null when nobody was asked yet. */
+  | { step: "failed"; agent: string | null; error: unknown };
 
 export class Checks {
   readonly #source: Source;
@@ -67,7 +68,7 @@ export class Checks {
       this.#set(session, { step: "asking", preview: value, isDearer });
     } catch (error) {
       if (this.of(session) !== looking) return;
-      this.#set(session, { step: "failed", error });
+      this.#set(session, { step: "failed", agent: null, error });
     }
   }
 
@@ -75,19 +76,20 @@ export class Checks {
   async go(session: string): Promise<void> {
     const now = this.of(session);
     if (now?.step !== "asking" || now.preview.agent_id === null) return;
-    const { agent_id: agent, micro_usd } = now.preview;
+    const { agent_id: agent, micro_usd, on_plan } = now.preview;
     this.#set(session, { step: "comparing", agent });
     try {
       const { value } = await this.#source.check({
         session_id: session,
         thread_id: null,
         shown_micro_usd: micro_usd,
+        shown_on_plan: on_plan,
       });
       this.#set(session, { step: "over", result: value });
     } catch (error) {
       if (this.#source.codeOf(error) === "price_changed")
         await this.look(session, true);
-      else this.#set(session, { step: "failed", error });
+      else this.#set(session, { step: "failed", agent, error });
     }
   }
 

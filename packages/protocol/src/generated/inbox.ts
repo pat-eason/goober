@@ -183,6 +183,7 @@ export type InboxKind =
   | "run_asks"
   | "burst_asks"
   | "burst_day_limit"
+  | "plan_used_up"
   | "burst_held"
   | "setup_failed"
   | "folder_missing"
@@ -283,6 +284,18 @@ export type InboxOpen = {
 
 export type InboxPlace =
   "run" | "chat" | "plan" | "decision" | "project" | "limits" | "request";
+
+export type InboxPlanToday = {
+  /**
+   * What all conversations have sent to plans today.
+   */
+  requests: number;
+  /**
+   * The limit of the day. Null when the user has turned it off or has not
+   * chosen one.
+   */
+  limit: number | null;
+};
 
 export type InboxQuestion = {
   /**
@@ -395,6 +408,11 @@ export type InboxSpending = {
    * chosen one.
    */
   day_limit_micro_usd: number | null;
+  /**
+   * The same in requests, when the question is about a plan. The two amounts
+   * above have nothing to do with it then.
+   */
+  plan_today: InboxPlanToday | null;
 };
 
 export type InboxTask = {
@@ -407,6 +425,10 @@ export type InboxTask = {
    * The name of the agent that suggests it.
    */
   agent: string | null;
+  /**
+   * As in `Task`.
+   */
+  after_reading?: boolean;
 };
 
 export type InboxTasks = {

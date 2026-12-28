@@ -103,8 +103,12 @@ pub(super) fn version_of_asks(asks: &Asks) -> InboxVersion {
 /// question. Each has a number of its own, and none is ever changed.
 pub(super) fn held_as(burst: &Id, code: Option<&str>, question: u64) -> (InboxKind, InboxVersion) {
     let kind = match code {
-        Some("ask_to_continue") => InboxKind::BurstAsks,
-        Some("daily_stop") => InboxKind::BurstDayLimit,
+        // The yes to usage credits is given in the chat only, but it is a yes.
+        Some("ask_to_continue" | "plan_ask_to_continue" | "plan_usage_credits") => {
+            InboxKind::BurstAsks
+        }
+        Some("daily_stop" | "plan_daily_stop") => InboxKind::BurstDayLimit,
+        Some("plan_used_up") => InboxKind::PlanUsedUp,
         _ => InboxKind::BurstHeld,
     };
     (kind, InboxVersion::default().number(question).id(burst))

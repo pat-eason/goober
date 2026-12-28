@@ -16,6 +16,8 @@ const keyIn = ({ authorization }: IncomingHttpHeaders) =>
 
 export class StubProxy {
   readonly asked: Asked[] = [];
+  /** How often it was asked what is behind the names. It says that it may not tell. */
+  askedAbout = 0;
   connections = 0;
   /** What `GET /v1/models` says. */
   models: string[] = ["coder-large", "writer-small", "team-finetune-v2"];
@@ -30,6 +32,11 @@ export class StubProxy {
       let text = "";
       for await (const piece of request) text += piece;
       const path = request.url ?? "";
+      if (path === "/v1/model/info") {
+        this.askedAbout += 1;
+        response.writeHead(403).end();
+        return;
+      }
       const key = keyIn(request.headers);
       this.asked.push({ path, key, body: text ? JSON.parse(text) : {} });
       const json = (status: number, body: object) =>

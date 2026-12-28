@@ -45,4 +45,5 @@ export const areRunsKnown = (): boolean => mirror.state().phase === "ready";
 const OVER: ReadonlySet<CodingRunState> = new Set(["parked", "ended", "lost"]);
 
 /** Its program is there, whatever it does. */
-export const goesOn = ({ state }: CodingRun): boolean => !OVER.has(state);
+export const goesOn = ({ state }: Pick<CodingRun, "state">): boolean =>
+  !OVER.has(state);

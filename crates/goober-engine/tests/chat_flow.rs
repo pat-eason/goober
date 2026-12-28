@@ -776,6 +776,7 @@ fn chat_nothing_logged() {
             json!({"id": room.session, "question": word}),
         ),
         ("limits.set", json!({"burst_ask": word})),
+        ("limits.set_plan", json!({"burst_ask": word})),
         ("price.get", json!({"provider": word, "model": word})),
         ("price.get", json!({"provider": "openai", "model": hidden})),
         (
@@ -839,12 +840,15 @@ fn chat_nothing_logged() {
         ),
         ("fake.more", json!({"text": [word]})),
         ("fake.today", json!({"day": word})),
+        ("fake.chatgpt", json!({"port": word})),
     ] {
         ask(&mut app, method, params);
     }
     // The same where it works: a reply with it that asks another agent, is
     // saved on the way, stopped, purged and listed.
-    ask(&mut app, "limits.get", json!({}));
+    for method in ["limits.get", "limits.get_plan"] {
+        ask(&mut app, method, json!({}));
+    }
     app.no_limits();
     let replies = json!([{"text": [format!("{word} @ben")]}, {"text": [word], "open": true}]);
     ask(

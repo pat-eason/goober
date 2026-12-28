@@ -3,17 +3,22 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use goober_secrets::Secret;
 use serde::Deserialize;
 
-use crate::context::{Block, DEFAULT_MAX_TOKENS};
+use crate::abilities;
+use crate::context::{Block, DEFAULT_MAX_TOKENS, Role};
+use crate::documents::{self, Listed};
 use crate::rounds::{Asked, Round};
+use crate::spend::Pays;
 use crate::tools::{Offer, Support, ToolSet};
 
 mod address;
 mod anthropic;
+mod chatgpt;
+mod claude_plan;
 mod compatible;
 #[cfg(any(test, feature = "fake-provider"))]
 mod fake;
@@ -27,6 +32,8 @@ mod stub;
 
 pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
+pub use chatgpt::{ChatGpt, ChatGptFault, ChatGptPlan, PlanModel, PlanModels, SignIn};
+pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Order, Talk};
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
 pub use fake::{FakeProvider, OpenReply, Seen};
@@ -34,7 +41,8 @@ pub use litellm::{LiteLlm, ModelList};
 #[cfg(test)]
 pub(crate) use stub::{Answer, Stub};
 
-/// Whom Goober can talk to: three companies, and a proxy of the user's own.
+/// Whom Goober can talk to: three companies, a proxy of the user's own, and two of
+/// the companies through a plan that the user pays for by the month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
@@ -42,10 +50,24 @@ pub enum ProviderId {
     OpenAi,
     Fireworks,
     LiteLlm,
+    #[serde(rename = "claude_plan")]
+    ClaudePlan,
+    /// OpenAI, with the user's sign-in. No key belongs to it.
+    ChatGpt,
 }
 
 impl ProviderId {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::Fireworks,
+        Self::LiteLlm,
+        Self::ClaudePlan,
+        Self::ChatGpt,
+    ];
+
+    /// Those that are asked over HTTP, with a key of the user's.
+    pub const WITH_KEY: [Self; 4] = [
         Self::Anthropic,
         Self::OpenAi,
         Self::Fireworks,
@@ -63,14 +85,36 @@ impl ProviderId {
             Self::OpenAi => "openai",
             Self::Fireworks => "fireworks",
             Self::LiteLlm => "litellm",
+            Self::ClaudePlan => "claude_plan",
+            Self::ChatGpt => "chatgpt",
         }
+    }
+
+    /// How its requests are paid for. Everything about limits goes by this, and
+    /// never by who it is.
+    pub fn pays(self) -> Pays {
+        match self {
+            Self::Anthropic | Self::OpenAi | Self::Fireworks | Self::LiteLlm => Pays::Money,
+            Self::ClaudePlan | Self::ChatGpt => Pays::Plan,
+        }
+    }
+
+    /// Whether the user has credits beside the plan that can pay as well, and nobody
+    /// says which of the two did. A key never pays for it.
+    pub fn plan_or_credits(self) -> bool {
+        self == Self::ChatGpt
     }
 
     /// Whether the tokens it reports are taken as they are. A proxy can report
     /// anything, and a number that no request could reach would use up the
-    /// limit of the day for every other provider too.
+    /// limit of the day for every other provider too. What a program on this
+    /// computer says is no better, and what a plan's answers say is not described
+    /// anywhere.
     pub(crate) fn counts_truly(self) -> bool {
-        self != Self::LiteLlm
+        match self {
+            Self::Anthropic | Self::OpenAi | Self::Fireworks => true,
+            Self::LiteLlm | Self::ClaudePlan | Self::ChatGpt => false,
+        }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -85,11 +129,18 @@ impl ProviderId {
 /// text.
 #[derive(Debug, Clone)]
 pub struct ProviderRequest {
+    /// The tag of the agent that is asked.
+    pub(crate) me: Option<String>,
     pub(crate) model: String,
     pub(crate) system: Vec<String>,
     pub(crate) blocks: Vec<Block>,
+    /// The last block is Goober's list of plan documents. It is no part of the
+    /// conversation, and another request has another one.
+    pub(crate) has_list: bool,
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
+    /// A proxy is told of them too, because the model behind it is Anthropic's.
+    pub(crate) marked: bool,
     pub(crate) max_tokens: u32,
     pub(crate) tools: Option<Offer>,
     /// What the agent did for this reply so far. It comes after the
@@ -101,7 +152,7 @@ pub struct ProviderRequest {
 const MOST_BREAKPOINTS: usize = 4;
 
 /// Up to where a request is cached: indexes of its blocks and of its rounds.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Default)]
 pub(crate) struct Marks {
     pub(crate) blocks: Vec<usize>,
     pub(crate) rounds: Vec<usize>,
@@ -115,10 +166,13 @@ impl ProviderRequest {
         breakpoints: Vec<usize>,
     ) -> Self {
         Self {
+            me: None,
             model,
             system,
             blocks,
+            has_list: false,
             breakpoints,
+            marked: false,
             max_tokens: DEFAULT_MAX_TOKENS,
             tools: None,
             rounds: Vec::new(),
@@ -138,11 +192,57 @@ impl ProviderRequest {
         self
     }
 
+    /// Puts the list of the plan documents that there are after the conversation.
+    /// Only for an agent that was [offered](Self::offering) the tools for them,
+    /// and nothing changes for another one, or when there are none.
+    ///
+    /// It stays the same for the whole reply. What the agent changes in the
+    /// meantime it is told by the answer to that.
+    #[must_use]
+    pub fn listing(mut self, documents: &[Listed]) -> Self {
+        let offered = self.tools.is_some_and(|offer| offer.set.has_documents());
+        if offered
+            && !self.has_list
+            && let Some(text) = documents::block(documents)
+        {
+            // After the places to cache up to were chosen, so none is behind it.
+            let role = Role::User;
+            self.blocks.push(Block { role, text });
+            self.has_list = true;
+        }
+        self
+    }
+
     /// The request that goes on after a round.
     #[must_use]
     pub fn after(mut self, round: Round) -> Self {
         self.rounds.push(round);
         self
+    }
+
+    /// The same without what the agent read last, for a request that is too
+    /// long. None when nothing is left of what it read. What it wrote stays, see
+    /// [`Round::without_read`].
+    #[must_use]
+    pub fn without_the_last_read(mut self) -> Option<Self> {
+        let at = self.rounds.iter().rposition(Round::has_read)?;
+        let rest = self.rounds.remove(at).without_read();
+        self.rounds.splice(at..at, rest);
+        Some(self)
+    }
+
+    /// The same without anything that the agent read, for a request that is kept
+    /// for a long time.
+    #[must_use]
+    pub fn without_all_read(mut self) -> Self {
+        let rounds = std::mem::take(&mut self.rounds);
+        self.rounds = rounds.into_iter().filter_map(Round::without_read).collect();
+        self
+    }
+
+    /// Whether the agent has written something for this reply.
+    pub fn has_written(&self) -> bool {
+        self.rounds.iter().any(Round::has_written)
     }
 
     /// Asks for the answer now: the agent has the same tools, may use none of
@@ -169,11 +269,37 @@ impl ProviderRequest {
     /// words of the refusal don't matter: each proxy has others. Only for the
     /// first request of a reply, because a later one refers to calls.
     ///
+    /// Also when the model is said to be missing: a router says so when nobody who
+    /// runs the model takes tools. If it is really missing, that shows the second
+    /// time, and neither try costs anything.
+    ///
     /// Also for a model that has used tools before. Some want something back
     /// with every later message that Goober does not keep, and refuse only then.
     pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        let refused = matches!(error, ProviderError::Rejected { status: 400 | 422 });
+        let refused = matches!(
+            error,
+            ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
+        );
         refused && self.tools.is_some() && self.rounds.is_empty()
+    }
+
+    /// Whether it is worth sending once more without marks after this error. Also
+    /// for a later request of a reply, because what an agent read is marked in
+    /// another way than what somebody said. Like for tools, the words of the refusal
+    /// don't matter.
+    pub(crate) fn can_do_without_marks(&self, error: ProviderError) -> bool {
+        self.marked && matches!(error, ProviderError::Rejected { status: 400 | 422 })
+    }
+
+    /// Makes it one that never had tools. What the agent is told matches what it
+    /// has, also then, and it gets no list of documents that it can't open.
+    pub(crate) fn take_back_tools(&mut self) {
+        self.tools = None;
+        abilities::take_back(&mut self.system);
+        if self.has_list {
+            self.blocks.pop();
+            self.has_list = false;
+        }
     }
 
     /// Where Anthropic is to cache up to: the end of the last round, for the next
@@ -185,10 +311,7 @@ impl ProviderRequest {
     /// that costs twice as much as reading it once.
     pub(crate) fn marks(&self) -> Marks {
         if self.is_last() {
-            return Marks {
-                blocks: Vec::new(),
-                rounds: Vec::new(),
-            };
+            return Marks::default();
         }
         let rounds = self.rounds.len();
         let of_rounds = rounds.saturating_sub(2)..rounds;
@@ -285,6 +408,13 @@ pub enum ProviderError {
     Auth,
     /// The account is out of credit or over a limit of its own.
     Billing,
+    /// The user's plan is used up, until then. None when the provider has not
+    /// said until when. Asking again before that is in vain, so nothing does.
+    PlanUsedUp { resets_at: Option<SystemTime> },
+    /// The program that answers for the user's plan did not do what it has to.
+    Plan(PlanFault),
+    /// The user's ChatGPT plan gave no reply, or no complete one.
+    ChatGpt(ChatGptFault),
     /// The conversation is longer than the model can read.
     ContextFull,
     /// The provider does not know the model, or not for this account.
@@ -307,6 +437,63 @@ pub enum ProviderError {
     BadKey,
 }
 
+/// What was wrong with the program that answers for a plan. The user can do
+/// something about each of them, and nobody can do anything else until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanFault {
+    /// It could not be started.
+    NotStarted,
+    /// It is another file each time that Goober looks.
+    KeepsChanging,
+    /// Its sign-in is not there any more, or is not accepted.
+    SignedOut,
+    /// A key pays and not the plan. It had read nothing by then.
+    PaysByKey,
+    /// The same, and it had the conversation. So a key may have paid for it.
+    PaidByKey,
+    /// It had tools, servers or hooks, though it was told to have none.
+    NotClean,
+    /// It ended before it read anything, and the settings of the user's organization
+    /// don't allow how Goober starts it.
+    NotAllowed,
+    /// It ended before it read anything. So it does not take what Goober passes to
+    /// it.
+    Unfit,
+}
+
+impl PlanFault {
+    pub const ALL: [Self; 8] = [
+        Self::NotStarted,
+        Self::KeepsChanging,
+        Self::SignedOut,
+        Self::PaysByKey,
+        Self::PaidByKey,
+        Self::NotClean,
+        Self::NotAllowed,
+        Self::Unfit,
+    ];
+
+    /// Stable machine-readable code. A question to the user has the same one.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotStarted => "plan_tool_silent",
+            Self::KeepsChanging => "plan_tool_not_safe",
+            Self::SignedOut => "plan_signed_out",
+            Self::PaysByKey => "plan_pays_by_key",
+            Self::PaidByKey => "plan_paid_by_key",
+            Self::NotClean => "plan_tool_not_clean",
+            Self::NotAllowed => "plan_tool_not_allowed",
+            Self::Unfit => "plan_tool_unfit",
+        }
+    }
+
+    /// Whether it says that the program had not read the conversation, also when it
+    /// comes after that was sent.
+    pub(crate) fn is_unread(self) -> bool {
+        matches!(self, Self::NotAllowed | Self::Unfit)
+    }
+}
+
 /// What an error says about money.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Billed {
@@ -323,6 +510,9 @@ impl ProviderError {
             Self::Overloaded { .. } => "overloaded",
             Self::Auth => "auth",
             Self::Billing => "billing",
+            Self::PlanUsedUp { .. } => "plan_used_up",
+            Self::Plan(fault) => fault.code(),
+            Self::ChatGpt(fault) => fault.code(),
             Self::ContextFull => "context_full",
             Self::ModelNotFound => "model_not_found",
             Self::Rejected { .. } => "rejected",
@@ -339,10 +529,19 @@ impl ProviderError {
     /// Only a clear refusal, or a request that never left, is free for sure.
     pub(crate) fn billed(&self) -> Billed {
         match self {
+            Self::Plan(PlanFault::PaidByKey) => Billed::Maybe,
+            // Those that come once the reply has begun count all the same.
+            Self::Plan(_) => Billed::No,
+            // Those say that the request was with OpenAI by then.
+            Self::ChatGpt(
+                ChatGptFault::Ended(_) | ChatGptFault::Failed | ChatGptFault::Incomplete,
+            ) => Billed::Maybe,
+            Self::ChatGpt(_) => Billed::No,
             Self::RateLimited { .. }
             | Self::Overloaded { .. }
             | Self::Auth
             | Self::Billing
+            | Self::PlanUsedUp { .. }
             | Self::ContextFull
             | Self::ModelNotFound
             | Self::Rejected { .. }
@@ -402,6 +601,8 @@ pub struct ChatStream(Source);
 
 enum Source {
     Http(Box<http::HttpStream>),
+    Program(Box<claude_plan::PlanStream>),
+    SignedIn(Box<chatgpt::PlanStream>),
     #[cfg(any(test, feature = "fake-provider"))]
     Fake(fake::FakeStream),
 }
@@ -412,8 +613,32 @@ impl ChatStream {
     pub async fn next(&mut self) -> Option<Chunk> {
         match &mut self.0 {
             Source::Http(stream) => stream.next().await,
+            Source::Program(stream) => stream.next().await,
+            Source::SignedIn(stream) => stream.next().await,
             #[cfg(any(test, feature = "fake-provider"))]
             Source::Fake(stream) => stream.next().await,
+        }
+    }
+
+    /// For a provider that a plan pays for: whether it is known that the plan has
+    /// paid for this one. Asked when nobody wants more of it, at its end or before.
+    pub(crate) fn on_plan(&mut self) -> bool {
+        match &mut self.0 {
+            // None of those that answer like this has a plan.
+            Source::Http(_) => false,
+            Source::Program(stream) => stream.on_plan(),
+            Source::SignedIn(stream) => stream.on_plan(),
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(stream) => stream.on_plan,
+        }
+    }
+
+    /// Requests that whoever answers can have made by itself, beyond this one. Asked
+    /// after [`on_plan`](Self::on_plan), which takes in what is left.
+    pub(crate) fn further(&self) -> u64 {
+        match &self.0 {
+            Source::Program(stream) => stream.further(),
+            _ => 0,
         }
     }
 }

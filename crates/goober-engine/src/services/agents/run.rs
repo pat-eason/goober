@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use goober_agents::status::{Busy, Details, Reason, Signs, State, Status};
 use goober_agents::{Report, Step, is_session_id};
+use goober_files::looks_like_key;
 use goober_protocol::agents::{
     CodingQuestion, CodingQuestionChanged, CodingRunLive, CodingStep, CodingStepDone,
 };
@@ -185,6 +186,65 @@ struct Bound {
     changed: bool,
 }
 
+/// What a tool says that it works on, on its way to the database.
+///
+/// It can say something else many times in a second, and each time what was there
+/// before is purged, which is work for the whole database. So that is done once in
+/// a while, and at the end.
+#[derive(Debug)]
+struct Said {
+    /// The last one that says anything, until it is on its way.
+    new: Option<String>,
+    /// The last event before the tool said that.
+    heard: i64,
+    /// The last one that was on its way. It does not go there again, also when it
+    /// was not stored: then the user has deleted what was said until then.
+    last: Option<String>,
+    /// When that was.
+    at: Option<Instant>,
+    /// The last event when this was looked at last.
+    looked: i64,
+}
+
+impl Said {
+    fn since(looked: i64) -> Self {
+        Self {
+            new: None,
+            heard: looked,
+            last: None,
+            at: None,
+            looked,
+        }
+    }
+
+    /// Look at what it says now, with the last event that there is.
+    fn hear(&mut self, title: Option<String>, adapter: Adapter, event: i64) {
+        let looked = std::mem::replace(&mut self.looked, event);
+        // Many say nothing at the end. What they said before is what tells them apart.
+        let Some(title) = title.filter(|it| it != adapter.title()) else {
+            return;
+        };
+        if self.new.as_ref().or(self.last.as_ref()) == Some(&title) || looks_like_key(&title) {
+            return;
+        }
+        self.heard = looked;
+        // It says the same again as before this one.
+        self.new = Some(title).filter(|it| self.last.as_ref() != Some(it));
+    }
+
+    /// Whether there is something new, and the last time is this long ago.
+    fn is_due(&self, pause: Duration) -> bool {
+        self.new.is_some() && self.at.is_none_or(|at| at.elapsed() >= pause)
+    }
+
+    fn take(&mut self) -> Option<(String, i64)> {
+        let title = self.new.take()?;
+        self.last = Some(title.clone());
+        self.at = Some(Instant::now());
+        Some((title, self.heard))
+    }
+}
+
 impl Agents {
     /// Look after a run until its program has ended. `known` is the conversation
     /// that is in the database.
@@ -207,6 +267,8 @@ impl Agents {
         let mut stored = stored(&status, &session);
         let mut parking = false;
         let mut told_step = None;
+        let events = self.inner.database.watch();
+        let mut said = Said::since(*events.borrow());
 
         let terminals = &self.inner.terminals;
         let terminal = live.terminal.as_str();
@@ -263,6 +325,10 @@ impl Agents {
                         self.tell_step(&live, step);
                     }
                     told_step = last;
+                    said.hear(terminals.title(terminal), live.adapter, *events.borrow());
+                    if said.is_due(limits.title) {
+                        self.keep_title(&live, &mut said).await;
+                    }
                 }
             }
             self.show(&live, &status.details());
@@ -270,6 +336,9 @@ impl Agents {
             self.store(&live, &status, &session, &mut stored).await;
         }
 
+        // Before its end is told, so that whoever hears of that finds it.
+        said.hear(terminals.title(terminal), live.adapter, *events.borrow());
+        self.keep_title(&live, &mut said).await;
         // Nobody can reach it any more, and what it asked is gone.
         self.show(&live, &Details::default());
         let end = if parking { "parked" } else { "ended" };
@@ -361,6 +430,20 @@ impl Agents {
         };
         self.write_change(live, change).await;
         *stored_now = next;
+    }
+
+    /// Store what the tool said last, if that is something new.
+    async fn keep_title(&self, live: &Live, said: &mut Said) {
+        let Some((title, heard)) = said.take() else {
+            return;
+        };
+        let id = live.run.clone();
+        let job = move |store: &goober_store::Store| {
+            store.write(move |tx| rows::keep_title(tx, &id, &title, heard))
+        };
+        if let Err(err) = self.inner.database.run(job).await {
+            tracing::error!(run = %live.run, %err, "could not store what a coding run is about");
+        }
     }
 
     async fn write_change(&self, live: &Live, change: Change) {

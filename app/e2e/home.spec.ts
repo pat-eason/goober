@@ -24,10 +24,9 @@ const agent = (page: Page, name: string) =>
 const need = (page: Page) => page.locator("[data-need]");
 const picture = (page: Page) => page.locator(".home-picture");
 const greeting = (page: Page) => page.locator("main h1");
-const recent = (page: Page) =>
-  page
-    .getByRole("region", { name: "Pick up where you left off" })
-    .getByRole("listitem");
+/** The projects with work in them. */
+const work = (page: Page) =>
+  page.getByRole("region", { name: "Your work" }).getByRole("listitem");
 const hash = (page: Page) => page.evaluate(() => location.hash);
 
 /** The app starts there. What a test has made since is asked for once more. */
@@ -41,6 +40,9 @@ async function openNew(ws: Workspace): Promise<void> {
   await ws.open("agents");
   await ws.open("projects", "new-session");
 }
+
+/** What waits when a reply can cost more than the user has allowed. */
+const SPENDS = "Agents wait for your yes to go on";
 
 const ON = { pressed: true } as const;
 
@@ -62,6 +64,7 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
   const { page } = ws;
   const { channel_id } = await ws.call("project.get", { id: checkout });
   const { id: billing } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "billing",
     workspace: { kind: "folder", path: await ws.folder("billing") },
@@ -98,17 +101,14 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
   expect(await ws.requests()).toHaveLength(1);
   await expect(page.locator("main")).toContainText("It is the tax.");
 
-  // It is the first in the list, and the next one begins like it.
+  // Its project is the first in the list, and the next one begins like it.
   await openHome(ws);
-  await expect(recent(page)).toHaveText([
-    /^Why is the total wrong\? in ⁨?billing/,
-    /^Payment step in ⁨?checkout/,
-  ]);
+  await expect(work(page)).toHaveText([/^billing/, /^checkout/]);
   await expect(box(page)).toHaveValue("");
   await expect(project(page)).toHaveValue(billing);
   await expect(agent(page, "Margo")).toHaveAttribute("aria-pressed", "false");
-  await recent(page).nth(1).getByRole("link").click();
-  expect(await hash(page)).toBe(`#/projects/session/${session}`);
+  await work(page).nth(1).getByRole("link").click();
+  await expect.poll(() => hash(page)).toBe(`#/projects/session/${session}`);
   await expect(page.locator("main textarea")).toBeFocused();
   expect((await ws.call("session.get", { id: session })).agents).toEqual([
     margo,
@@ -144,6 +144,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await leads("no_project", "There is no project yet.", "New project");
   expect(await hash(page)).toContain(channel_id);
   const { id: checkout } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id,
     name: "checkout",
     workspace: { kind: "folder", path: await ws.folder("shop") },
@@ -161,7 +162,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await openNew(ws);
   await expect(need(page)).toHaveAttribute("data-need", "limits_not_set");
   await box(page).press("Enter");
-  await expect(greeting(page)).toHaveText("Spending limits");
+  await expect(greeting(page)).toHaveText("Limits");
   await page.getByRole("button", { name: "Use these limits" }).click();
   await expect(box(page)).toHaveValue(text);
   await leads("no_key", /Finch\S? has no key/, "Models and keys");
@@ -202,7 +203,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
   await openHome(ws);
   await box(page).fill(text);
-  await leads("daily_stop", "Your limit for today", "Spending limits");
+  await leads("daily_stop", "Your limit for today", "Limits");
   expect(await ws.requests()).toHaveLength(1);
 });
 
@@ -319,43 +320,38 @@ test("new_session_keys: Command and N, the menu, and the button lead to the mess
 
 // What there is to go on with ------------------------------------------------------
 
-test("recent_sessions: they are named by what is in them, and one that asks says so", async ({
+test("work_on_home: one that asks says so where it is, and nobody goes on with what is closed", async ({
   ws,
 }) => {
-  const { project: checkout, session } = await ws.talk();
+  const { margo, project: checkout, session } = await ws.talk();
   const { page } = ws;
-  const { id: strange } = await ws.call("session.create", {
-    project_id: checkout,
+  const { project: billing } = await ws.project([margo], {
+    channel: "Money",
+    project: "billing",
+    folder: "billing",
   });
-  await ws.script([{ text: ["No."] }, { text: ["Yes."] }]);
-  const say = async (session_id: string, text: string) => {
-    await ws.call("session.send_message", { session_id, text });
-  };
-  await say(strange, "Open invoice\u202efdp.exe\nfor me");
-  await ws.quiet(strange);
   await openHome(ws);
-  await expect(recent(page)).toHaveText([
-    /^Open invoice<U\+202E>fdp\.exe for me in/,
-    /^Payment step in/,
-  ]);
+  await expect(work(page)).toHaveText([/^billing/, /^checkout/]);
   await expect(page.locator("main [data-waiting]")).toHaveCount(0);
-  // From here on every row has its place.
-  await expect(page.locator(".home-recent [aria-busy='false']")).toBeVisible();
+  // From here on every line has its place.
+  await expect(page.locator(".home-work [aria-busy='false']")).toBeVisible();
 
-  // Before something expensive the engine asks. No row moves away for that.
+  // Before something expensive the engine asks. No line moves away for that.
   await ws.call("limits.set", { burst_ask: { micro_usd: 1 } });
-  await say(session, "And the payment step?");
-  await expect(recent(page).nth(1)).toContainText("waits for your answer");
-  await expect(page.locator(".home-recent [data-waiting]")).toHaveCount(1);
-  await expect(recent(page).nth(1).locator("[data-waiting]")).toHaveCount(1);
+  await ws.call("session.send_message", {
+    session_id: session,
+    text: "And the payment step?",
+  });
+  await expect(work(page).nth(1)).toContainText(SPENDS);
+  await expect(page.locator(".home-work [data-waiting]")).toHaveCount(1);
+  await expect(work(page).nth(1).locator("[data-waiting]")).toHaveCount(1);
   await openHome(ws);
-  await expect(recent(page).first()).toContainText("Payment step");
+  await expect(work(page).first()).toContainText("checkout");
 
-  // Nobody goes on with what they put away.
-  await ws.call("session.close", { id: strange });
-  await expect(recent(page)).toHaveCount(1);
+  await ws.call("project.close", { id: billing });
+  await expect(work(page)).toHaveCount(1);
   await ws.call("project.close", { id: checkout });
-  await expect(recent(page)).toHaveCount(0);
+  await expect(work(page)).toHaveCount(0);
 });
 
 test("session_names: one without a title is called by how it began, wherever it is shown", async ({
@@ -410,21 +406,17 @@ test("session_names: one without a title is called by how it began, wherever it 
   );
   await page.keyboard.press("Escape");
 
-  // The list follows when somebody gives it a title elsewhere, or takes it.
+  // The sidebar follows when somebody gives it a title elsewhere, or takes it.
   await openHome(ws);
-  await expect(recent(page)).toContainText([words]);
   await ws.call("session.rename", { id, title: "The cart" });
-  for (const place of [recent(page), side])
-    await expect(place).toContainText(["The cart"]);
+  await expect(side).toContainText(["The cart"]);
   expect(await page.content()).not.toContain(words);
   await ws.call("session.rename", { id, title: "" });
-  for (const place of [recent(page), side])
-    await expect(place).toContainText([words]);
+  await expect(side).toContainText([words]);
 
   // And nothing of it is left on any screen once the message is gone.
   await ws.call("message.purge", { id: said });
-  for (const place of [recent(page), side])
-    await expect(place).toContainText(["Untitled session"]);
+  await expect(side).toContainText(["Untitled session"]);
   expect(await page.content()).not.toContain(words);
 });
 
@@ -448,7 +440,7 @@ test("banner_clock_boundaries: the picture and the greeting are of the hour in w
   ] as const;
   const night = [
     "valley-night",
-    "Hi, Robin. It is quiet now. What are you thinking about?",
+    "Hi, Robin. What are you thinking about?",
   ] as const;
   // That night still belongs to the day before.
   const before = [
@@ -526,7 +518,8 @@ async function counted(ws: Workspace): Promise<void> {
     const frame = window.requestAnimationFrame.bind(window);
     window.setInterval = ((job: TimerHandler, wait = 0) => {
       const id = begin(job, wait);
-      motion.timers.set(id, wait);
+      // One of half a minute keeps the times and the work new, and rests between.
+      if (wait < 1000) motion.timers.set(id, wait);
       return id;
     }) as typeof window.setInterval;
     window.clearInterval = ((id: number) => {
@@ -637,9 +630,16 @@ test("banner_stops: when the Mac asks for less motion, and when it is out of vie
   ws,
 }) => {
   const { page } = ws;
-  const { project: checkout } = await ws.talk();
-  for (let made = 0; made < 5; made++)
-    await ws.call("session.create", { project_id: checkout });
+  await ws.talk();
+  // One more than there are lines for.
+  const [channel] = (await ws.call("channel.list", {})).items;
+  for (let made = 0; made < 8; made++)
+    await ws.call("project.create", {
+      agent_reading: false,
+      channel_id: channel?.id as string,
+      name: `Project ${made}`,
+      workspace: { kind: "folder", path: await ws.folder(`folder-${made}`) },
+    });
   await toSize(ws, 860, 600);
   await put(ws, { "look.size": 18, "look.space": "roomy" });
   await counted(ws);
@@ -650,8 +650,8 @@ test("banner_stops: when the Mac asks for less motion, and when it is out of vie
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expectMoving(page);
 
-  await expect(recent(page)).toHaveCount(5);
-  await page.getByRole("link", { name: "All projects" }).focus();
+  await expect(work(page)).toHaveCount(8);
+  await page.getByRole("link", { name: "All 9 projects" }).focus();
   const outOfView = () =>
     page.evaluate(() => {
       const edge = (part: string, side: "top" | "bottom") =>
@@ -715,7 +715,7 @@ test("home_layout: the message box is in view in every layout, and each pixel is
   await ws.talk();
   await openHome(ws);
   await expect(picture(page).locator("canvas")).toBeVisible();
-  await expect(recent(page)).toHaveCount(1);
+  await expect(work(page)).toHaveCount(1);
   for (const [width, height] of [
     [860, 600],
     [1200, 800],
@@ -816,7 +816,7 @@ for (const palette of ["paper", "high_contrast"] as const)
     await put(ws, { "look.palette": palette });
     await page.clock.setFixedTime(at("08:00:00"));
     await openHome(ws);
-    await expect(recent(page)).toHaveCount(1);
+    await expect(work(page)).toHaveCount(1);
     await expect(
       page.getByRole("textbox", {
         name: "Morning, Robin. Where should we start?",
@@ -832,7 +832,7 @@ for (const palette of ["paper", "high_contrast"] as const)
       session_id: session,
       text: "And then?",
     });
-    await expect(recent(page)).toContainText("waits for your answer");
+    await expect(work(page)).toContainText(SPENDS);
     await ws.call("secrets.delete", { provider: "anthropic" });
     await openHome(ws);
     await expect(need(page)).toBeVisible();

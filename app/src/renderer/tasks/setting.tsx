@@ -1,11 +1,13 @@
-// In the settings of a project: whether its agents suggest tasks. It is part of
-// what each of them is told first, so a change makes all of them read again what
-// they had read. What that costs is said before anybody changes it.
+// In the settings of a project: whether its agents suggest tasks, and whether they
+// ask for decisions. Each is part of what all of them are told first, so a change
+// makes them read again what they had read. What that costs is said before anybody
+// changes it.
 
 import type { Project, TasksSuggestPrice } from "@goober/protocol";
 import { useMemo, useSyncExternalStore } from "react";
+import { DECISIONS } from "../decisions/words.ts";
 import { Asked } from "../nav/data/asked.ts";
-import { setTasksSuggest } from "../nav/data/workspace.ts";
+import { setDecisionsSuggest, setTasksSuggest } from "../nav/data/workspace.ts";
 import { roundDollars } from "../settings/money.ts";
 import { Toggle } from "../settings/parts/saved.tsx";
 import { call } from "../shell/engine.ts";
@@ -13,51 +15,88 @@ import { SETTING } from "./words.ts";
 
 const TOGETHER_MS = 300;
 
+type Price = "project.tasks_suggest_price" | "project.decisions_suggest_price";
+
 /** It grows with every reply, also while somebody looks at it. */
-function usePrice(id: string): TasksSuggestPrice | undefined {
+function usePrice(id: string, price: Price): TasksSuggestPrice | undefined {
   const { watch, now } = useMemo(
     () =>
       new Asked(
-        async () => (await call("project.tasks_suggest_price", { id })).value,
+        async () => (await call(price, { id })).value,
         (message) =>
           message.push === "event" &&
           /^(burst\.finished|agent\.|session\.|thread\.)/.test(message.kind),
         TOGETHER_MS,
       ),
-    [id],
+    [id, price],
   );
   return useSyncExternalStore(watch, now);
 }
 
 function costOf(price: TasksSuggestPrice | undefined): string {
   if (price === undefined) return SETTING.looking;
-  const { sessions, micro_usd } = price;
+  const { sessions, micro_usd, on_plan } = price;
   if (sessions === 0) return SETTING.nothing;
-  return micro_usd === null
-    ? SETTING.unknown
-    : SETTING.about(roundDollars(micro_usd));
+  if (micro_usd === null) return SETTING.unknown;
+  const dollars = roundDollars(micro_usd);
+  if (on_plan) return SETTING.onPlan(micro_usd > 0 ? dollars : undefined);
+  return SETTING.about(dollars);
 }
 
-export function SuggestSetting({
-  project: { id, tasks_suggest },
-  disabled,
-}: {
+interface SettingProps {
   project: Project;
   disabled: boolean;
+}
+
+export const SuggestSetting = ({ project, disabled }: SettingProps) => (
+  <Told
+    name={SETTING.name}
+    what={SETTING.what}
+    on={project.tasks_suggest}
+    price={usePrice(project.id, "project.tasks_suggest_price")}
+    disabled={disabled}
+    save={(on) => setTasksSuggest(project.id, on)}
+  />
+);
+
+export const DecisionsSetting = ({ project, disabled }: SettingProps) => (
+  <Told
+    name={DECISIONS.setting}
+    what={DECISIONS.what}
+    on={project.decisions_suggest}
+    price={usePrice(project.id, "project.decisions_suggest_price")}
+    disabled={disabled}
+    save={(on) => setDecisionsSuggest(project.id, on)}
+  />
+);
+
+function Told({
+  name,
+  what,
+  on,
+  price,
+  disabled,
+  save,
+}: {
+  name: string;
+  what: string;
+  on: boolean;
+  price: TasksSuggestPrice | undefined;
+  disabled: boolean;
+  save: (on: boolean) => Promise<void>;
 }) {
-  const price = usePrice(id);
   return (
     <Toggle
-      name={SETTING.name}
+      name={name}
       note={
         <>
-          {SETTING.what} {!disabled && costOf(price)}
+          {what} {!disabled && costOf(price)}
         </>
       }
-      on={tasks_suggest}
+      on={on}
       // Nobody changes it before they could have seen what that costs.
       disabled={disabled || price === undefined}
-      save={(on) => setTasksSuggest(id, on)}
+      save={save}
     />
   );
 }

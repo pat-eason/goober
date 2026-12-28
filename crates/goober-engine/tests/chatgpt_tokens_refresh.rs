@@ -9,7 +9,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::thread;
 use std::time::Duration;
 
-use chatgpt_tokens::{Goober, Patience, TOKEN, each_was_sent_once};
+use chatgpt_tokens::{Goober, Patience, SWITCH, TOKEN, each_was_sent_once};
 use common::wait_for;
 use goober_protocol::chatgpt_tokens::{ChatGptWords, SignInOver};
 use serde_json::{Value, json};
@@ -391,6 +391,51 @@ fn chatgpt_signed_out_paths_client_gone() {
     assert_eq!(entry["client_id"], "oaiapp_stub0002");
 }
 
+/// What was asked for in one sign-in never goes out with the next. When it is another
+/// person's, what still runs ends as well.
+#[test]
+fn a_request_stays_with_its_sign_in() {
+    for (subject, is_another) in [("user-stub-0001", false), ("user-stub-0002", true)] {
+        let mut goober = Goober::signed_in(3600);
+        let ask = |goober: &mut Goober| {
+            let access = goober.access().expect("a token");
+            json!({"id": access["id"]})
+        };
+        let (runs, refused) = (ask(&mut goober), ask(&mut goober));
+        // OpenAI has forgotten Goober, which is the only way for somebody else to
+        // sign in without a sign-out before.
+        let gone = json!({"error": "invalid_client"}).to_string();
+        goober.stub.script(|it| it.token_answer = Some((401, gone)));
+        let over = goober.ask("test.refused", refused.clone());
+        assert_eq!(over.expect_err("no token").0, "chatgpt_sign_in_again");
+        goober.stub.script(|it| {
+            it.token_answer = None;
+            it.subject = subject.to_owned();
+            it.issued_client = "oaiapp_stub0002".to_owned();
+            it.access_token = "token-of-the-next".to_owned();
+            it.refresh_token = "another".to_owned();
+        });
+        goober.sign_in();
+
+        for one in [&runs, &refused] {
+            let answer = goober.ask("test.refused", one.clone());
+            assert_eq!(answer.expect_err("no token").0, "chatgpt_signed_out");
+        }
+        if is_another {
+            wait_for("the request to stop", || {
+                (goober.call("test.stopped", runs.clone()) == true).then_some(())
+            });
+        } else {
+            assert_eq!(goober.call("test.stopped", runs.clone()), false);
+        }
+        // Whoever asks from now on gets the new one, and can have it renewed.
+        assert_eq!(goober.token(), "token-of-the-next");
+        let next = ask(&mut goober);
+        let renewed = goober.ask("test.refused", next).expect("a token");
+        assert_eq!(renewed["token"], "token-of-the-next-r1");
+    }
+}
+
 #[test]
 fn chatgpt_signed_out_paths_unexpected_401() {
     let mut goober = Goober::signed_in(3600);
@@ -442,13 +487,42 @@ fn a_token_that_ran_out_before_it_was_used_ends_nothing() {
     is_over(&mut goober, SignInOver::Disconnected);
 }
 
+/// The user alone turns it, and what runs goes on. Nobody is signed out, and OpenAI
+/// hears nothing.
+#[test]
+fn chatgpt_switch_ends_nothing() {
+    let mut goober = Goober::signed_in(3600);
+    let access = goober.access().expect("a token");
+    let (before, entry) = (goober.stub.token_requests(), goober.entry());
+    let of_key = |on: bool| json!({"key": SWITCH, "value": on});
+    let refused = goober.ask("settings.set", of_key(false));
+    assert_eq!(refused.expect_err("refused").0, "setting_user_only");
+    for wrong in [json!({}), json!({"enabled": "no"}), json!({"on": false})] {
+        assert!(goober.ask("chatgpt.set_enabled", wrong).is_err());
+    }
+    assert_eq!(goober.token(), "stub-access-token");
+
+    goober.switch(false);
+    goober.switch(false);
+    assert_eq!(goober.no_token().0, "chatgpt_off");
+    // A request with this token would be running now.
+    let stopped = goober.call("test.stopped", json!({"id": access["id"]}));
+    assert_eq!(stopped, json!(false));
+    assert_eq!(goober.state()["phase"], "signed_in");
+    assert_eq!(goober.entry(), entry);
+    goober.switch(true);
+    assert_eq!(goober.token(), access["token"]);
+    assert_eq!(goober.stub.token_requests(), before);
+    assert!(goober.stub.revocations().is_empty());
+}
+
 #[test]
 fn chatgpt_disabled_no_refresh() {
     let mut goober = Goober::signed_in(0);
     let access = goober.access().expect("a token");
     goober.stub.script(|it| it.expires_in = 0);
     let before = goober.stub.token_requests();
-    goober.call("test.switch", json!({"on": false}));
+    goober.switch(false);
     let off = ("chatgpt_off".to_owned(), ChatGptWords::OFF.to_owned());
     for _ in 0..3 {
         assert_eq!(goober.no_token(), off);
@@ -463,7 +537,7 @@ fn chatgpt_disabled_no_refresh() {
     assert_eq!(goober.state()["phase"], "signed_in");
 
     // On again, everything goes on where it was, also with the same ticket.
-    goober.call("test.switch", json!({"on": true}));
+    goober.switch(true);
     let renewed = goober.ask("test.refused", json!({"id": access["id"]}));
     assert_eq!(renewed.expect("a token")["token"], "stub-access-token-r2");
     goober.call("chatgpt.sign_in_start", ticket);

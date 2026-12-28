@@ -13,17 +13,21 @@
 //! The score is SQLite's `bm25`, with a word in the title worth five elsewhere.
 //! Where it is the same, the newer thing comes first. The order never depends on
 //! when something was put into the index.
+//!
+//! Every copy of a repository has the same files. So within a class the files of
+//! the project that the user is in come first, whatever their score is.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::slice;
 
 use goober_protocol::search::{SearchGroup, SearchHit, SearchKind, SearchLimits};
 use goober_store::{Id, Row, Store, StoreError};
 use serde_json::json;
 
 use crate::Rows;
-use crate::catalog::MESSAGE_CHARS;
 use crate::docs::first;
+use crate::files::path_in;
 use crate::hits::{self, Raw};
 use crate::lens::{Lens, Term};
 use crate::marks;
@@ -50,6 +54,8 @@ pub struct Query {
     pub scope: Scope,
     /// The most results of each kind.
     pub limit: usize,
+    /// The project that the user is in. One that does not exist is near nothing.
+    pub near: Option<Id>,
 }
 
 /// What was found.
@@ -87,26 +93,49 @@ enum Class {
     Somewhere,
 }
 
+/// How good a document that matches is.
+#[derive(Debug, Clone, Copy)]
+struct Rank<'a> {
+    class: Class,
+    /// A file of the project that the user is in.
+    is_near: bool,
+    /// Smaller is better.
+    score: f64,
+    id: &'a str,
+}
+
+impl Rank<'_> {
+    fn order(&self, kind: SearchKind, other: &Rank<'_>) -> Ordering {
+        let by_id = match kind {
+            SearchKind::File => self.id.cmp(other.id),
+            // Ids of everything else begin with the time.
+            _ => other.id.cmp(self.id),
+        };
+        self.class
+            .cmp(&other.class)
+            .then(other.is_near.cmp(&self.is_near))
+            .then(self.score.total_cmp(&other.score))
+            .then(by_id)
+    }
+}
+
 /// A document that matches.
 #[derive(Debug, Clone, PartialEq)]
 struct Match {
     class: Class,
-    /// Smaller is better.
+    is_near: bool,
     score: f64,
     id: String,
 }
 
 impl Match {
-    fn order(&self, kind: SearchKind, class: Class, score: f64, id: &str) -> Ordering {
-        let by_id = match kind {
-            SearchKind::File => self.id.as_str().cmp(id),
-            // Ids of everything else begin with the time.
-            _ => id.cmp(&self.id),
-        };
-        self.class
-            .cmp(&class)
-            .then(self.score.total_cmp(&score))
-            .then(by_id)
+    fn rank(&self) -> Rank<'_> {
+        Rank {
+            class: self.class,
+            is_near: self.is_near,
+            score: self.score,
+            id: &self.id,
+        }
     }
 }
 
@@ -120,15 +149,20 @@ struct Best {
 impl Best {
     /// Nearly all documents that match are not among the best ones, so nothing
     /// is copied before that is known.
-    fn add(&mut self, kind: SearchKind, limit: usize, class: Class, score: f64, id: &str) {
+    fn add(&mut self, kind: SearchKind, limit: usize, rank: Rank<'_>) {
         self.total += 1;
         let place = self
             .matches
-            .partition_point(|it| it.order(kind, class, score, id) == Ordering::Less);
+            .partition_point(|it| it.rank().order(kind, &rank) == Ordering::Less);
         if place < limit {
             self.matches.truncate(limit - 1);
-            let id = id.to_owned();
-            self.matches.insert(place, Match { class, score, id });
+            let new = Match {
+                class: rank.class,
+                is_near: rank.is_near,
+                score: rank.score,
+                id: rank.id.to_owned(),
+            };
+            self.matches.insert(place, new);
         }
     }
 }
@@ -155,12 +189,17 @@ pub fn search(store: &Store, query: &Query) -> Result<Found, SearchError> {
         let newest = r.one("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
             row.get::<_, i64>(0)
         })?;
+        let near = match &query.near {
+            Some(project) => trees(r, slice::from_ref(project))?,
+            None => Vec::new(),
+        };
         let mut found = Vec::new();
         if !terms.is_empty() {
             let search = Search {
                 kinds: &query.kinds,
                 scopes: scopes.as_deref(),
                 limit,
+                near: &near,
             };
             for (kind, best) in search.run(r, &terms, typed)? {
                 let ids: Vec<_> = best.matches.iter().map(|it| it.id.clone()).collect();
@@ -190,7 +229,7 @@ pub fn search(store: &Store, query: &Query) -> Result<Found, SearchError> {
 
 /// The scopes that documents may be in, or None for any.
 fn scopes(db: &impl Rows, scope: &Scope) -> Result<Option<String>, SearchError> {
-    let projects: Vec<String> = match scope {
+    let projects: Vec<Id> = match scope {
         Scope::Everything => return Ok(None),
         Scope::Channel(channel) => {
             let there = db.one(
@@ -199,11 +238,12 @@ fn scopes(db: &impl Rows, scope: &Scope) -> Result<Option<String>, SearchError> 
                 |_| Ok(()),
             )?;
             there.ok_or(SearchError::NoSuchChannel)?;
-            db.rows(
+            let ids = db.rows(
                 "SELECT id FROM project WHERE channel_id = ?1",
                 [channel.as_str()],
-                |row| row.get(0),
-            )?
+                |row| row.get::<_, String>(0),
+            )?;
+            ids.iter().filter_map(|it| Id::parse(it).ok()).collect()
         }
         Scope::Projects(projects) => {
             for project in projects {
@@ -214,21 +254,27 @@ fn scopes(db: &impl Rows, scope: &Scope) -> Result<Option<String>, SearchError> 
                 )?;
                 there.ok_or(SearchError::NoSuchProject)?;
             }
-            projects.iter().map(Id::to_string).collect()
+            projects.clone()
         }
     };
-    let mut scopes = db.rows(
-        "SELECT id FROM workspace WHERE project_id IN (SELECT value FROM json_each(?1))
-         UNION ALL
-         SELECT id FROM build_worktree WHERE project_id IN (SELECT value FROM json_each(?1))",
-        [json!(projects).to_string()],
-        |row| row.get::<_, String>(0),
-    )?;
-    scopes.extend(projects);
+    let mut scopes = trees(db, &projects)?;
+    scopes.extend(projects.iter().map(Id::to_string));
     if let Scope::Channel(channel) = scope {
         scopes.push(channel.to_string());
     }
     Ok(Some(json!(scopes).to_string()))
+}
+
+/// The folders of these projects.
+fn trees(db: &impl Rows, projects: &[Id]) -> Result<Vec<String>, StoreError> {
+    let projects: Vec<&str> = projects.iter().map(Id::as_str).collect();
+    db.rows(
+        "SELECT id FROM workspace WHERE project_id IN (SELECT value FROM json_each(?1))
+         UNION ALL
+         SELECT id FROM build_worktree WHERE project_id IN (SELECT value FROM json_each(?1))",
+        [json!(projects).to_string()],
+        |row| row.get(0),
+    )
 }
 
 struct Search<'a> {
@@ -236,6 +282,8 @@ struct Search<'a> {
     /// A JSON array of ids.
     scopes: Option<&'a str>,
     limit: usize,
+    /// The folders of the project that the user is in.
+    near: &'a [String],
 }
 
 impl Search<'_> {
@@ -262,13 +310,8 @@ impl Search<'_> {
         self.each(db, &titled, &format!("{IN_TITLE}{expression}"), "", |row| {
             if exact.binary_search(&row.number).is_err() {
                 in_title.push(row.number);
-                best.entry(row.kind).or_default().add(
-                    row.kind,
-                    self.limit,
-                    Class::InTitle,
-                    row.score,
-                    row.id,
-                );
+                let group = best.entry(row.kind).or_default();
+                group.add(row.kind, self.limit, row.rank(Class::InTitle));
             }
         })?;
         in_title.sort_unstable();
@@ -287,7 +330,7 @@ impl Search<'_> {
                 _ => Class::Somewhere,
             };
             let group = best.entry(row.kind).or_default();
-            group.add(row.kind, self.limit, class, row.score, row.id);
+            group.add(row.kind, self.limit, row.rank(class));
         })?;
         Ok(best)
     }
@@ -314,9 +357,14 @@ impl Search<'_> {
             )?;
             if let Some((number, id)) = found {
                 let group = best.entry(SearchKind::Agent).or_default();
-                // Better than any name, because nothing else can have it.
-                let score = f64::NEG_INFINITY;
-                group.add(SearchKind::Agent, self.limit, Class::Exact, score, &id);
+                let rank = Rank {
+                    class: Class::Exact,
+                    is_near: false,
+                    // Better than any name, because nothing else can have it.
+                    score: f64::NEG_INFINITY,
+                    id: &id,
+                };
+                group.add(SearchKind::Agent, self.limit, rank);
                 numbers.push(number);
                 with_handle = Some(number);
             }
@@ -338,7 +386,7 @@ impl Search<'_> {
             |row| {
                 if with_handle != Some(row.number) {
                     let group = best.entry(row.kind).or_default();
-                    group.add(row.kind, self.limit, Class::Exact, row.score, row.id);
+                    group.add(row.kind, self.limit, row.rank(Class::Exact));
                     numbers.push(row.number);
                 }
             },
@@ -375,7 +423,9 @@ impl Search<'_> {
             kinds.join("', '")
         );
         db.rows(&sql, (expression, self.scopes), |row| {
-            if let Some(matched) = Matched::read(row)? {
+            if let Some(mut matched) = Matched::read(row)? {
+                matched.is_near = matched.kind == SearchKind::File
+                    && self.near.iter().any(|it| path_in(matched.id, it).is_some());
                 each(&matched);
             }
             Ok(())
@@ -391,9 +441,19 @@ struct Matched<'a> {
     kind: SearchKind,
     id: &'a str,
     score: f64,
+    is_near: bool,
 }
 
 impl<'a> Matched<'a> {
+    fn rank(&self, class: Class) -> Rank<'a> {
+        Rank {
+            class,
+            is_near: self.is_near,
+            score: self.score,
+            id: self.id,
+        }
+    }
+
     fn read(row: &'a Row<'_>) -> rusqlite::Result<Option<Self>> {
         let Some(kind) = SearchKind::from_name(row.get_ref(1)?.as_str()?) else {
             return Ok(None);
@@ -403,6 +463,7 @@ impl<'a> Matched<'a> {
             kind,
             id: row.get_ref(2)?.as_str()?,
             score: row.get(3)?,
+            is_near: false,
         }))
     }
 }
@@ -423,11 +484,7 @@ fn mark(
             SearchKind::File => Spread::words(body),
             _ => Spread::letters(""),
         };
-        [
-            Spread::letters(title),
-            Spread::letters(first(body, MESSAGE_CHARS)),
-            apart,
-        ]
+        [Spread::letters(title), Spread::letters(body), apart]
     });
     let texts: Vec<_> = texts.collect();
     let found = lens.matches(&texts, terms)?;
@@ -449,7 +506,11 @@ fn mark(
             marks::tidy(&mut in_title);
         }
         let excerpt = body.and_then(|body| match kind {
-            SearchKind::Project | SearchKind::Channel if in_body.is_empty() => None,
+            SearchKind::Project | SearchKind::Channel | SearchKind::PlanDocument
+                if in_body.is_empty() =>
+            {
+                None
+            }
             SearchKind::Agent | SearchKind::File => Some(marks::whole(&body, &in_body)),
             _ => Some(marks::excerpt(&body, &in_body)),
         });
@@ -470,6 +531,12 @@ mod tests {
     fn the_best_come_first_and_the_rest_is_counted() {
         let mut best = Best::default();
         let kind = SearchKind::Session;
+        let rank = |class, is_near, score, id| Rank {
+            class,
+            is_near,
+            score,
+            id,
+        };
         for (class, score, id) in [
             (Class::Somewhere, -9.0, "a"),
             (Class::InTitle, -1.0, "b"),
@@ -478,11 +545,25 @@ mod tests {
             (Class::Exact, -0.5, "e"),
             (Class::InTitle, -0.1, "f"),
         ] {
-            best.add(kind, 4, class, score, id);
+            best.add(kind, 4, rank(class, false, score, id));
         }
         let ids: Vec<_> = best.matches.iter().map(|it| it.id.as_str()).collect();
         // Of two that are as good, the newer one.
         assert_eq!(ids, ["e", "d", "c", "b"]);
         assert_eq!(best.total, 6);
+
+        // A file of this project before a better one of another, but not before one
+        // whose name is what was typed.
+        let mut best = Best::default();
+        for (class, is_near, score, id) in [
+            (Class::InTitle, false, -9.0, "there"),
+            (Class::InTitle, true, -1.0, "here"),
+            (Class::Somewhere, true, -9.0, "folder"),
+            (Class::Exact, false, -0.5, "exact"),
+        ] {
+            best.add(SearchKind::File, 4, rank(class, is_near, score, id));
+        }
+        let ids: Vec<_> = best.matches.iter().map(|it| it.id.as_str()).collect();
+        assert_eq!(ids, ["exact", "here", "there", "folder"]);
     }
 }

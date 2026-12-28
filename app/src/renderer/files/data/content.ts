@@ -23,6 +23,12 @@ export interface Content {
   lines: LineCount | null;
   /** It is another kind of file now, such as a link or a program. */
   isOtherKind: boolean;
+  /** Of a change: these are all lines of the file, not only those around it. */
+  isAll: boolean;
+  /** Of a change: the file is on both sides, so lines can be left out of `rows`. */
+  hasMore: boolean;
+  /** It may contain secrets, so what its lines say is kept nowhere. */
+  isSecret: boolean;
 }
 
 const content = (
@@ -35,6 +41,9 @@ const content = (
   of: undefined,
   lines: null,
   isOtherKind: false,
+  isAll: false,
+  hasMore: false,
+  isSecret: false,
   ...more,
 });
 
@@ -71,7 +80,12 @@ export function whole({ ref, folder, path }: Asked): () => Promise<Content> {
     const rows = rowsOfText(text.text);
     last = {
       text: text.text,
-      content: content(state, { rows, width: widthOf(rows), of }),
+      content: content(state, {
+        rows,
+        width: widthOf(rows),
+        of,
+        isSecret: secrets_hint,
+      }),
     };
     return last.content;
   };
@@ -86,6 +100,8 @@ export function changed(
     before: () => string | null;
     /** Although there is a lot. */
     anyway: boolean;
+    /** Every line of the file. */
+    all: boolean;
   },
 ): () => Promise<Content> {
   return async () => {
@@ -97,15 +113,23 @@ export function changed(
         path,
         compare,
         ...(old_path !== null && { old_path }),
-        ...(how.anyway && { show_anyway: true }),
+        ...((how.anyway || how.all) && { show_anyway: true }),
+        ...(how.all && { all_lines: true }),
       },
     );
     const isOtherKind =
       old !== null && diff.new !== null && old.kind !== diff.new.kind;
-    if (state !== "ok") return content(state, { lines, isOtherKind });
+    const about = {
+      lines,
+      isOtherKind,
+      isAll: how.all,
+      hasMore: old !== null && diff.new !== null,
+      isSecret: secrets_hint,
+    };
+    if (state !== "ok") return content(state, about);
     // Nothing of it goes any further than this.
     if (secrets_hint && !agreed.has(ref)) return content("asks");
     const rows = rowsOfHunks(hunks);
-    return content(state, { rows, width: widthOf(rows), lines, isOtherKind });
+    return content(state, { ...about, rows, width: widthOf(rows) });
   };
 }

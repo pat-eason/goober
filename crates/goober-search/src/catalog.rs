@@ -21,7 +21,7 @@ pub enum Use {
     Never(&'static str),
 }
 
-use SearchKind::{Agent, Channel, Message, Project, Session, Thread};
+use SearchKind::{Agent, Channel, Message, PlanDocument, Project, Session, Thread};
 use Use::{Body, Never, Title};
 
 /// Why the places of folders and repositories are left out.
@@ -54,12 +54,18 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("channel", "purpose_content_id", Body(Channel)),
     ("coding_run", "brief_content_id", Never("a run cannot be found, and its brief repeats a session")),
     ("coding_run", "cwd_content_id", Never(PLACE)),
+    ("coding_run", "title_content_id", Never("whatever gets into the output of a tool can set it")),
     ("decision_option", "text_content_id", Never(DECISION)),
     ("decision_version", "question_content_id", Never(DECISION)),
     ("decision_version", "why_content_id", Never(DECISION)),
     ("mcp_attempt", "name_content_id", Never("another program chose it")),
     ("mcp_pairing", "name_content_id", Never("another program chose it")),
     ("message", "body_content_id", Body(Message)),
+    ("message_read", "what_content_id", Never("it names files, and the message shows them")),
+    ("plan_document_proposal", "edits_content_id", Never("changes that nobody took are among them")),
+    // Of the newest version. An older one is in the history of its document.
+    ("plan_document_version", "body_content_id", Body(PlanDocument)),
+    ("plan_document_version", "title_content_id", Title(PlanDocument)),
     ("profile", "about_content_id", Never("the profile is a setting")),
     ("profile", "call_me_content_id", Never("the profile is a setting")),
     ("profile", "name_content_id", Never("the profile is a setting")),

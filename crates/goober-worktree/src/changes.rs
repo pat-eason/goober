@@ -83,6 +83,14 @@ pub struct Changes {
     /// neither knows nor ignores. In the order of their bytes. None when these
     /// are not all of them: of half a list nobody can say which files are gone.
     pub paths: Option<Vec<String>>,
+    /// The branch that is checked out, without `refs/heads/`. None when there is
+    /// none, and when its name is not text.
+    pub branch: Option<String>,
+    /// The last commit. None when there is none yet.
+    pub commit: Option<String>,
+    /// How many files are not as in the last commit, whatever the others were
+    /// compared with. One with a new name counts twice.
+    pub uncommitted: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +178,24 @@ struct Status {
     changed: Vec<(Vec<u8>, u8, bool)>,
     conflicted: Vec<Vec<u8>>,
     untracked: Vec<Vec<u8>>,
+    branch: Option<String>,
+    commit: Option<String>,
+    /// How many files it names, also those that differ only in the index.
+    count: usize,
+}
+
+impl Status {
+    /// What `--branch` adds. Lines with other names can come with a later git.
+    fn about_head(&mut self, record: &[u8]) {
+        let Ok(line) = std::str::from_utf8(record) else {
+            return;
+        };
+        if let Some(name) = line.strip_prefix("# branch.head ") {
+            self.branch = (name != "(detached)").then(|| name.to_owned());
+        } else if let Some(id) = line.strip_prefix("# branch.oid ") {
+            self.commit = is_id(id).then(|| id.to_owned());
+        }
+    }
 }
 
 /// The parts of an answer between zeros. One that was cut off in the middle is
@@ -189,9 +215,13 @@ fn status(answer: &Answer) -> Option<Status> {
             b'1' => 9,
             b'u' => 11,
             b'?' | b'!' => 2,
-            b'#' => continue,
+            b'#' => {
+                status.about_head(record);
+                continue;
+            }
             _ => return None,
         };
+        status.count += usize::from(record[0] != b'!');
         let parts: Vec<_> = record.splitn(count, |byte| *byte == b' ').collect();
         let path = parts.get(count - 1)?.to_vec();
         match record[0] {
@@ -643,6 +673,9 @@ impl Look<'_> {
                 "--ignored=no",
                 "--no-renames",
                 "--ignore-submodules=dirty",
+                "--branch",
+                // Nobody asks for these numbers, and they can take long.
+                "--no-ahead-behind",
             ];
             question.extend(self.within());
             self.read_files(time, self.output(), settings, &question)
@@ -708,7 +741,9 @@ impl Git {
         let point = look.point(compare, base).await?;
         let (staged, staged_whole) = look.staged(&point.tree).await?;
         let known = look.known().await?;
-        let looked = look.status().await?;
+        let mut looked = look.status().await?;
+        let (branch, commit) = (looked.status.branch.take(), looked.status.commit.take());
+        let uncommitted = looked.status.count;
         let whole = staged_whole && looked.whole && !looked.untracked_unknown;
         let said = Said {
             entries: entries(staged, looked.status),
@@ -741,6 +776,9 @@ impl Git {
             untracked_unknown: looked.untracked_unknown,
             filters_off: looked.filters_off,
             paths: whole.then_some(listed.paths),
+            branch,
+            commit,
+            uncommitted,
         })
     }
 }

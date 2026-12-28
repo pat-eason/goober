@@ -18,9 +18,10 @@ import {
 import { AGENTS, MODEL, placeOf } from "../nav/places.ts";
 import { Ready } from "../nav/ready.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
-import { HowItPays } from "../providers/agent.tsx";
-import { useKnownModels } from "../providers/model-list.tsx";
+import { HowItPays, PlanPays } from "../providers/agent.tsx";
 import { type KnownModels, modelName } from "../providers/model-names.ts";
+import { useKnownModels } from "../providers/offer.ts";
+import { CantReadCard } from "../reading/agent.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
@@ -41,7 +42,7 @@ import {
 } from "./parts/parts.tsx";
 import { SavedText, Toggle } from "./parts/saved.tsx";
 import { PriceCard } from "./price.tsx";
-import { LITELLM, providerName } from "./providers.ts";
+import { isPlan, LITELLM, providerName } from "./providers.ts";
 import "./settings.css";
 
 type AgentMap = ReadonlyMap<string, AgentEntry>;
@@ -209,19 +210,32 @@ function AgentPage({
           }
         />
       </div>
-      <AgentModel agent={agent} changing={changing} from={from} />
-      {agent.provider === LITELLM ? (
-        <HowItPays name={plainName(name)} model={agent.model} />
-      ) : (
-        <>
-          <KeyCard place={[AGENTS, id, ...from]} provider={agent.provider} />
-          <PriceCard
-            key={`${agent.provider}/${agent.model}`}
-            provider={agent.provider}
-            model={agent.model}
+      {/* One subject: the model, where it comes from, and what it costs. */}
+      <div className="joined">
+        <AgentModel agent={agent} changing={changing} from={from} />
+        {isPlan(agent.provider) ? (
+          <PlanPays
+            name={plainName(name)}
+            plan={agent.provider}
+            back={[AGENTS, id, ...from]}
           />
-        </>
-      )}
+        ) : agent.provider === LITELLM ? (
+          <HowItPays name={plainName(name)} model={agent.model} />
+        ) : (
+          <>
+            <KeyCard place={[AGENTS, id, ...from]} provider={agent.provider} />
+            <PriceCard
+              key={`${agent.provider}/${agent.model}`}
+              provider={agent.provider}
+              model={agent.model}
+            />
+          </>
+        )}
+        {/* On a plan the card about that says it. */}
+        {!isPlan(agent.provider) && (
+          <CantReadCard id={id} name={plainName(name)} />
+        )}
+      </div>
       <div className="stack">
         <SavedText
           label="Personality"

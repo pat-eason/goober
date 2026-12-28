@@ -2,7 +2,23 @@
 // elements below, so it cannot become markup, and nothing here has an address
 // that is loaded. All of it can come from somebody who wants to mislead.
 
-import { createContext, memo, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { findPaths, type PrintedPath } from "../../files/paths.ts";
+import {
+  type Language,
+  languageOf,
+  pieces,
+  type Span,
+} from "../../highlight/highlight.ts";
+import { Painter } from "../../highlight/painter.ts";
 import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
 import { type Code, copiedCode } from "./copied.ts";
@@ -19,6 +35,20 @@ export const Members = createContext<ReadonlySet<string>>(new Set());
  */
 export const Links = createContext(true);
 
+/** Finds the file that somebody has named, if there is one that can be opened. */
+export type FindNamed = (
+  named: Pick<PrintedPath, "path" | "line">,
+) => Promise<NamedFile | undefined>;
+
+export interface NamedFile {
+  /** All of its path. Less than that can have been written. */
+  path: string;
+  open: () => void;
+}
+
+/** Undefined where no file can be opened. */
+export const Files = createContext<FindNamed | undefined>(undefined);
+
 /** A text with its hidden characters shown as what they are. */
 export const Plain = ({ children }: { children: string }): ReactNode => {
   const all = parts(children);
@@ -27,17 +57,20 @@ export const Plain = ({ children }: { children: string }): ReactNode => {
     typeof part === "string" ? (
       part
     ) : (
-      <span
-        // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
-        key={at}
-        className="hidden-character"
-        title="A character that can't be seen, or that reorders text"
-      >
-        {part.hidden}
-      </span>
+      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+      <HiddenCharacter key={at} name={part.hidden} />
     ),
   );
 };
+
+const HiddenCharacter = ({ name }: { name: string }) => (
+  <span
+    className="hidden-character"
+    title="A character that can't be seen, or that reorders text"
+  >
+    {name}
+  </span>
+);
 
 /** A whole text. What has not changed since the last time is not drawn again. */
 export const Text = ({ blocks }: { blocks: readonly Block[] }) => (
@@ -83,10 +116,7 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
           )}
           <pre className="code">
             <code>
-              {block.pieces.map((piece, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: as above.
-                <Piece key={at} text={piece} />
-              ))}
+              <Pieces of={block} language={languageOf(block.language)} />
             </code>
           </pre>
         </figure>
@@ -137,8 +167,41 @@ function CopyCode({ code }: { code: Code }) {
   );
 }
 
-const Piece = memo(function Piece({ text }: { text: string }) {
-  return <Plain>{text}</Plain>;
+/** What was drawn stays as it is while the code still grows at its end. */
+function Pieces({
+  of,
+  language,
+}: {
+  of: Code;
+  language: Language | undefined;
+}) {
+  const [painter] = useState(() => new Painter());
+  const spans = painter.paint(of.pieces, language);
+  return of.pieces.map((piece, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+    <Piece key={at} text={piece} spans={spans[at]} />
+  ));
+}
+
+const Piece = memo(function Piece({
+  text,
+  spans,
+}: {
+  text: string;
+  spans: readonly Span[] | undefined;
+}) {
+  if (!spans?.length) return <Plain>{text}</Plain>;
+  return pieces(text, spans).map(({ text, kind, isHidden }, at) => {
+    // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+    if (isHidden) return <HiddenCharacter key={at} name={text} />;
+    if (kind === undefined) return text;
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+      <span key={at} className={`code-${kind}`}>
+        {text}
+      </span>
+    );
+  });
 });
 
 function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
@@ -181,11 +244,7 @@ function Piecewise({ of }: { of: Inline }): ReactNode {
     case "break":
       return <br />;
     case "code":
-      return (
-        <code className="code">
-          <Plain>{of.text}</Plain>
-        </code>
-      );
+      return <CodeView text={of.text} />;
     case "mention":
       return <Mention name={of.name} />;
     case "link":
@@ -202,6 +261,70 @@ function Piecewise({ of }: { of: Inline }): ReactNode {
       );
     }
   }
+}
+
+/** What an agent puts between backticks. A file of the project can be opened. */
+function CodeView({ text }: { text: string }) {
+  const code = (
+    <code className="code">
+      <Plain>{text}</Plain>
+    </code>
+  );
+  const find = useContext(Files);
+  const [named, more] = findPaths(text);
+  // All of it, so that what is pressed is what opens.
+  const isPath = more === undefined && named?.length === text.length;
+  if (find === undefined || !isPath) return code;
+  return (
+    <FileName path={named.path} line={named.line} find={find}>
+      {code}
+    </FileName>
+  );
+}
+
+/**
+ * It is looked for when it comes into sight, and again each time: a file can be
+ * written after somebody has named it.
+ */
+export function FileName({
+  path,
+  line,
+  find,
+  children,
+}: {
+  path: string;
+  line: number | undefined;
+  find: FindNamed;
+  children: ReactNode;
+}) {
+  const place = useRef<HTMLSpanElement>(null);
+  const [file, setFile] = useState<NamedFile>();
+  useEffect(() => {
+    let wanted = true;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+      find({ path, line }).then(
+        (file) => wanted && setFile(file),
+        () => {},
+      );
+    });
+    if (place.current) seen.observe(place.current);
+    return () => {
+      wanted = false;
+      seen.disconnect();
+    };
+  }, [find, path, line]);
+  return (
+    <span className="named-file" ref={place}>
+      {file ? (
+        <button type="button" title={`Open ${file.path}`} onClick={file.open}>
+          {children}
+        </button>
+      ) : (
+        children
+      )}
+    </span>
+  );
 }
 
 function Mention({ name }: { name: string }) {

@@ -10,7 +10,7 @@ import { paper } from "./paper.ts";
 
 /** Tokens that text can have, besides those that are given. */
 const WRITTEN = ["added", "removed", "error"] as const;
-/** The same for text on the ground of a terminal. */
+/** The same for text on the ground of a terminal, and in a change to a file. */
 const PRINTED = [
   "code-plain",
   "code-keyword",
@@ -48,9 +48,27 @@ export function fill(
   // the softer text could not be read there, it stands out less.
   const raised =
     under(ink_soft, (less) => mix(given.raised, card, less)) ?? card;
-  const grounds = [ground, panel, card, raised];
+  // Links and the softer text are on it too, and the engine knows nothing of it.
+  const own =
+    under(ink_soft, (less) => mix(card, track, 0.2 * (1 - less))) ?? card;
+  const grounds = [ground, panel, card, raised, own];
   const more = (share: number) => mix(panel, ink, share);
-  const printed = legible(like.colors["code-plain"], [ground], TEXT, ink);
+  const lines = {
+    "added-line": mix(ground, like.colors.added, 0.14),
+    "removed-line": mix(ground, like.colors.removed, 0.14),
+  };
+  const word = (of: "added" | "removed") => {
+    const line = lines[`${of}-line`];
+    return (
+      under(ink, (less) => mix(line, like.colors[of], 0.2 * (1 - less))) ?? line
+    );
+  };
+  const words = {
+    "added-word": word("added"),
+    "removed-word": word("removed"),
+  };
+  const printedOn = [ground, ...Object.values(lines)];
+  const printed = legible(like.colors["code-plain"], printedOn, TEXT, ink);
   // Text that is selected in a terminal is on this one.
   const selected =
     under(printed, (less) => mix(panel, track, 0.45 * (1 - less))) ?? panel;
@@ -80,6 +98,8 @@ export function fill(
       raised,
       well: ground,
       "well-edge": more(0.22),
+      own,
+      "own-edge": mix(own, track, 0.2),
       ink,
       "ink-soft": ink_soft,
       action: like.colors.action,
@@ -92,14 +112,16 @@ export function fill(
       meter: more(0.7),
       "meter-rest": edge,
       ...each(WRITTEN, TEXT, grounds),
-      "added-line": mix(ground, like.colors.added, 0.14),
-      "removed-line": mix(ground, like.colors.removed, 0.14),
+      ...lines,
+      ...words,
       "activity-1": more(0.06),
       "activity-2": mix(panel, selected, 0.55),
       "activity-3": selected,
       "activity-4": mix(panel, track, 0.7),
       "activity-5": track,
-      ...each(PRINTED, TEXT, [ground]),
+      ...each(PRINTED, TEXT, [...printedOn, ...Object.values(words)]),
+      // files.css has another colour for it where the words have changed.
+      ...each(["code-comment"], TEXT, printedOn),
       ...each(IDENTITIES, SHAPE, grounds),
       "identity-ink": like.colors["identity-ink"],
     },

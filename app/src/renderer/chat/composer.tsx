@@ -1,7 +1,7 @@
 // The field in which the user writes. What is in it is a draft that outlives the
 // field: see data/outbox.ts.
 
-import { CHAT_LIMITS } from "@goober/protocol";
+import { CHAT_LIMITS, type Project } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -12,14 +12,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Avatar } from "../identifiers/marks.tsx";
-import { Name, plainName, written } from "../identifiers/names.tsx";
+import { plainName } from "../identifiers/names.tsx";
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { Button, Problem } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Member, mentions, stillToAnswer } from "./data/mentions.ts";
 import { outbox, useDraft, useHasWritten } from "./data/talk.ts";
+import { useMentionList } from "./mention-list.tsx";
 
 /** Somebody who can be asked here. */
 export interface Participant extends Member {
@@ -38,11 +38,17 @@ const names = new Intl.ListFormat("en");
 export const whoIsAsked = (lead: string): string =>
   `Mention somebody with @, and only they are asked. Without a mention, ${lead} answers.`;
 
+const AGENT = "Mention an agent";
+const AGENT_OR_FILE = "Mention an agent or a file";
+const NOBODY: readonly Participant[] = [];
+
 export function Composer({
   line,
   label,
   hint,
   participants,
+  others = NOBODY,
+  project,
   lead,
   send,
   busy,
@@ -51,6 +57,8 @@ export function Composer({
   buttons,
   action,
   nobody = "Nobody here can answer.",
+  after,
+  isHeld = false,
   ref,
 }: {
   line: Line;
@@ -59,6 +67,10 @@ export function Composer({
   /** In the empty field, instead of the label. */
   hint?: string | undefined;
   participants: readonly Participant[];
+  /** Who can be mentioned too, and is offered a place here then. */
+  others?: readonly Participant[];
+  /** Whose files can be named, if any can. */
+  project?: Project | undefined;
   lead: Participant | undefined;
   /** False when nothing was taken, and the text stays. */
   send: (text: string) => boolean;
@@ -74,6 +86,10 @@ export function Composer({
   action?: { name: string; busy: boolean; ready: boolean };
   /** Said when there is nobody to answer. */
   nobody?: string;
+  /** More about the answers, after who gives them. */
+  after?: ReactNode;
+  /** Above the field it says why no answer can come, so nobody is promised here. */
+  isHeld?: boolean;
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
@@ -81,9 +97,8 @@ export function Composer({
   const named = typeof label === "string";
   const field = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState<string>();
-  const menu = useMentions(field, text, participants, lead, (text) =>
-    write(text),
-  );
+  const who = { participants, others, lead, project };
+  const menu = useMentionList(field, text, who, (text) => write(text));
   const note = useId();
   const length = [...text].length;
   const tooLong = length > CHAT_LIMITS.message;
@@ -143,7 +158,9 @@ export function Composer({
           aria-describedby={note}
           aria-invalid={tooLong || undefined}
           placeholder={
-            named ? `${hint ?? label}. Use @ to ask somebody.` : hint
+            named
+              ? `${hint ?? label}. Use @ to ask somebody${project ? " or name a file" : ""}.`
+              : hint
           }
           value={text}
           onChange={({ target }) => write(target.value)}
@@ -156,8 +173,8 @@ export function Composer({
           {named && (
             <Button
               weight="quiet"
-              aria-label="Mention an agent"
-              title="Mention an agent"
+              aria-label={project ? AGENT_OR_FILE : AGENT}
+              title={project ? AGENT_OR_FILE : AGENT}
               onClick={menu.open}
             >
               <AtIcon />
@@ -166,15 +183,18 @@ export function Composer({
           {buttons}
           <div className="composer-end">
             <p className="note composer-note" id={note}>
-              <WhoAnswers
-                text={text}
-                participants={participants}
-                lead={lead}
-                busy={busy}
-                nobody={nobody}
-              />
+              {(!isHeld || participants.length === 0) && (
+                <WhoAnswers
+                  text={text}
+                  participants={participants}
+                  lead={lead}
+                  busy={busy}
+                  nobody={nobody}
+                />
+              )}
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
+              {!isHeld && after}
             </p>
             <Button
               type="submit"
@@ -213,150 +233,6 @@ function WhoAnswers({
   const all = names.format(due.map(({ agent }) => plainName(agent.name)));
   const order = due.length > 1 ? ", in this order" : "";
   return `${all} ${due.length === 1 ? "answers" : "answer"}${order}${busy ? ", once this is over" : ""}.`;
-}
-
-// Mentioning ----------------------------------------------------------------------
-
-/** What is being written right before the caret, if it can be a mention. */
-function partAt(
-  text: string,
-  caret: number,
-): { from: number; part: string } | undefined {
-  const found = /(?:^|[^\p{L}\p{N}_\-.+/\\@])@([A-Za-z0-9_-]*)$/u.exec(
-    text.slice(Math.max(0, caret - 40), caret),
-  );
-  const part = found?.[1];
-  return part === undefined
-    ? undefined
-    : { from: caret - part.length - 1, part };
-}
-
-/**
- * A list of who can be mentioned, for as long as an `@` is being written. The
- * keyboard stays in the field.
- */
-function useMentions(
-  field: React.RefObject<HTMLTextAreaElement | null>,
-  text: string,
-  participants: readonly Participant[],
-  lead: Participant | undefined,
-  write: (text: string) => void,
-) {
-  const [caret, setCaret] = useState<number>();
-  const [at, setAt] = useState(0);
-  const id = useId();
-  /** Where the caret goes once the text is there. */
-  const wanted = useRef<number>(undefined);
-  useLayoutEffect(() => {
-    if (wanted.current === undefined) return;
-    field.current?.setSelectionRange(wanted.current, wanted.current);
-    setCaret(wanted.current);
-    wanted.current = undefined;
-  });
-
-  const found = caret === undefined ? undefined : partAt(text, caret);
-  const part = found?.part.toLowerCase() ?? "";
-  const fits = ({ handle, agent }: Participant) =>
-    handle !== "" &&
-    (handle.toLowerCase().startsWith(part) ||
-      written(agent.name).toLowerCase().startsWith(part));
-  const options = found ? participants.filter(fits) : [];
-  // Once it is written out there is nothing to choose, and Enter sends.
-  const isDone =
-    options.length === 1 && options[0]?.handle.toLowerCase() === part;
-  const isOpen = options.length > 0 && !isDone;
-  // With one agent it is all the same.
-  const hasHelp = lead !== undefined && participants.length > 1;
-  const chosen = Math.min(at, options.length - 1);
-  const close = () => setCaret(undefined);
-
-  const choose = (participant: Participant | undefined) => {
-    if (!found || !participant || caret === undefined) return;
-    const rest = text.slice(caret);
-    const mention = `@${participant.handle}${/^\s/.test(rest) ? "" : " "}`;
-    wanted.current = found.from + mention.length;
-    write(text.slice(0, found.from) + mention + rest);
-    // It is written out now, and nothing of it is left to choose.
-    setAt(0);
-    field.current?.focus();
-  };
-  const follow = () => {
-    const { current } = field;
-    const isAt = current?.selectionStart === current?.selectionEnd;
-    setCaret(isAt ? current?.selectionStart : undefined);
-  };
-
-  return {
-    open: () => {
-      const { current } = field;
-      if (!current) return;
-      const { selectionStart: start, selectionEnd: end } = current;
-      const before = text.slice(0, start);
-      const mark = /(^|\s)$/.test(before) ? "@" : " @";
-      wanted.current = start + mark.length;
-      write(before + mark + text.slice(end));
-      setAt(0);
-      current.focus();
-    },
-    /** True when the key was for the list. */
-    keyDown: (event: KeyboardEvent): boolean => {
-      if (!isOpen) return false;
-      const { key, shiftKey } = event;
-      if (key === "ArrowDown") setAt((chosen + 1) % options.length);
-      else if (key === "ArrowUp")
-        setAt((chosen + options.length - 1) % options.length);
-      else if ((key === "Enter" || key === "Tab") && !shiftKey)
-        choose(options[chosen]);
-      else if (key === "Escape") close();
-      else return false;
-      event.preventDefault();
-      event.stopPropagation();
-      return true;
-    },
-    field: {
-      onSelect: follow,
-      onBlur: close,
-      "aria-autocomplete": "list",
-      "aria-controls": isOpen ? id : undefined,
-      "aria-activedescendant": isOpen ? `${id}-${chosen}` : undefined,
-    } as const,
-    list: isOpen && (
-      <div className="mentions">
-        <div
-          role="listbox"
-          id={id}
-          aria-label="Agents"
-          aria-describedby={hasHelp ? `${id}-help` : undefined}
-        >
-          {options.map((each, index) => (
-            // The keyboard is in the field, which names the one that is chosen.
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the field has the keys.
-            // biome-ignore lint/a11y/useFocusableInteractive: the same.
-            <div
-              key={each.id}
-              id={`${id}-${index}`}
-              className="mention-option"
-              role="option"
-              aria-selected={index === chosen}
-              // Or the field would lose the keyboard, and the list would close.
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => choose(each)}
-            >
-              <Avatar name={written(each.agent.name)} place={each.place} />
-              <Name of={each.agent.name} />
-              <span className="note">@{each.handle}</span>
-            </div>
-          ))}
-        </div>
-        {hasHelp && (
-          <p className="note mentions-help" id={`${id}-help`}>
-            Only whoever you mention is asked. Without a mention,{" "}
-            {plainName(lead.agent.name)} answers.
-          </p>
-        )}
-      </div>
-    ),
-  };
 }
 
 const AtIcon = () => (

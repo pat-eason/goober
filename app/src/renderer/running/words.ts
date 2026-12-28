@@ -34,14 +34,30 @@ export function runWords(
   return since === "now" ? does : `${does}, ${since}`;
 }
 
-/** "Claude Code, yesterday". */
-export function stoppedWords(tool: string, at: number, now: number): string {
+/**
+ * "At work, 6 min, Claude Code", for one whose name doesn't say which it is. The
+ * end can be cut, so what it does is first.
+ */
+export const withTool = (words: string, tool: string | undefined): string =>
+  tool === undefined ? words : `${words}, ${tool}`;
+
+/** "just now", "6 min", "yesterday". */
+export function sinceWords(at: number, now: number): string {
   const since = ago(at, now);
-  return since === "now" ? `${tool}, just now` : `${tool}, ${since}`;
+  return since === "now" ? "just now" : since;
 }
 
+/** With a capital at its beginning, as every row has. */
+export const startOf = (words: string): string =>
+  words.charAt(0).toUpperCase() + words.slice(1);
+
 const ASKS: readonly string[] = ["needs_you"];
-const WORKS: readonly string[] = ["starting", "working", "working_background"];
+/** It is at work, and can change files. */
+export const WORKS: readonly string[] = [
+  "starting",
+  "working",
+  "working_background",
+];
 const IS_DONE: readonly string[] = ["done", "errored"];
 
 /** A line can break between two of these, and not in one. */

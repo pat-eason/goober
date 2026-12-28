@@ -13,6 +13,8 @@ import {
 } from "../workarea/layout/tree.ts";
 import { openTab } from "../workarea/open-tab.ts";
 import { fileBy, learn, pathOf } from "./data/known.ts";
+import type { LineAt } from "./data/picked.ts";
+import { wantLine } from "./data/wanted.ts";
 
 export interface FileAt {
   session: string;
@@ -22,20 +24,29 @@ export interface FileAt {
   path: string;
 }
 
+interface Opening {
+  keep?: boolean;
+  keyboard?: boolean;
+  /** The id of a tab. */
+  beside?: string | undefined;
+  line?: number | LineAt | undefined;
+}
+
 /** Counts what the user wanted to open. The last one is what they want to see. */
 let wishes = 0;
 
 /**
  * Show it, by itself or by what has changed in it. It takes the place of the
- * last one that was only looked at, unless the user wants to `keep` it. The
- * keyboard stays where it is without `keyboard`. Resolves to the id of the file,
- * or to nothing when the user has gone on to another one meanwhile.
+ * last one that was only looked at, unless the user wants to `keep` it. Without
+ * one it opens in the pane in use, or `beside` a tab. The keyboard stays where it
+ * is without `keyboard`. With a `line` it goes to that one. Resolves to the id of
+ * the file, or to nothing when the user has gone on to another one meanwhile.
  */
 export async function openFile(
   area: Area,
   { session, folder, path }: FileAt,
   view: FileView,
-  { keep = false, keyboard = false } = {},
+  { keep = false, keyboard = false, beside, line }: Opening = {},
 ): Promise<string | undefined> {
   const wish = ++wishes;
   const file = await call("work_layout.file_ref", {
@@ -46,9 +57,12 @@ export async function openFile(
   if (wish !== wishes) return undefined;
   learn([file]);
   const { ref, folder_id } = file;
+  // Before it is on display: the next key can already be for that line.
+  if (line !== undefined) wantLine(ref, line, view);
   await area.together(() => {
     const flags = { folder: folder_id, preview: !keep, view };
-    const stored = openTab("file", ref, "pane_in_use", {
+    const where = beside === undefined ? "pane_in_use" : { beside };
+    const stored = openTab("file", ref, where, {
       area,
       keyboard,
       flags,

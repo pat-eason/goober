@@ -22,6 +22,10 @@
 //! One that the user has decided is listed with every message that told agents of
 //! it, wherever that is, and all of these go with the copies.
 //!
+//! And with plan documents: one that was written in what is gone is listed. It
+//! stays, also with the copies, because it is the work of more than one reply.
+//! Those in the plan of a session that is deleted are in no plan then.
+//!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
 //! the purge of a message is refused while there is a burst or a draft in a
@@ -30,6 +34,11 @@
 //! does not matter, because the text is no part of that. For the same reason a
 //! message that waits for its turn can always be taken back. Nothing else of
 //! this service holds any text.
+//!
+//! The same holds when a program answers for a plan: it is given the conversation in
+//! the course of a reply and is gone after it, and a reply that waits for its turn is
+//! one that is being written. What an agent has looked at and written into documents
+//! stays as marks on its message, which are ids and numbers.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -43,11 +52,12 @@ use super::history::{self, A_MESSAGE, A_SESSION, Place, reach};
 use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
 use crate::services::decisions;
+use crate::services::plan_documents::follow::{self, DOCUMENT_COPIES};
 use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
 use crate::services::work_layout::forget_session;
-use crate::services::workspace::Rows;
+use crate::services::workspace::{Rows, run_titles};
 
 /// The text of messages, also in parts. What the user says about themselves is
 /// left out: a note shows the profile's own text, which other sessions use too.
@@ -226,6 +236,7 @@ impl Chat {
     ) -> Result<Versioned<ChatPurge>, ChatError> {
         // Copies can be in any session.
         let session = gone.session().clone();
+        let is_all_of_it = matches!(gone, Gone::Session(_));
         let _purging = Counted::purge(self, (!with_copies).then(|| session.clone()));
         let chat = self.clone();
         let done = self
@@ -242,6 +253,9 @@ impl Chat {
         } = left;
         // Fingerprints of prompts that will not come again.
         lock(&self.inner.known).retain(|(of, _), _| !with_copies && *of != session);
+        if is_all_of_it {
+            self.inner.claude_plan.forget(&session);
+        }
         let blocked_by = match done.purge {
             Some(PurgeOutcome::Finished) => None,
             Some(PurgeOutcome::NotFinished(why)) => {
@@ -333,7 +347,12 @@ fn purge(
     check_quiet(tx, chat, [(seed, of, with_copies)].into_iter().chain(told))?;
 
     let mut texts = gone.texts(tx)?;
-    if !texts.is_empty() {
+    let mut is_said = false;
+    if let Gone::Session(session) = gone {
+        texts.extend(run_titles::forget(tx, actor, session)?);
+        is_said = run_titles::can_come(tx, session)?;
+    }
+    if !texts.is_empty() || is_said {
         tx.append(gone.event(actor))?;
     }
     if with_copies {
@@ -366,6 +385,7 @@ fn purge(
     };
     // The files that were open beside it say what it was about.
     if let Gone::Session(session) = gone {
+        follow::plan_is_gone(tx, actor, session)?;
         texts.extend(forget_session(tx, actor, session)?);
     }
     tx.purge(actor, &texts)?;
@@ -379,6 +399,7 @@ fn purge(
         left_without_plan,
     };
     left.extend(kept);
+    left.extend(unplaced(tx, &reach(seed, DOCUMENT_COPIES), of)?);
     let its_own = match gone {
         Gone::Session(session) => Some(session),
         Gone::Message { .. } => None,

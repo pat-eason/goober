@@ -49,6 +49,10 @@
   margin-inline: auto;
 }
 
+.page[data-wide] {
+  max-width: 1040px;
+}
+
 .page-title {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -70,12 +74,22 @@
   flex: 1 1 200px;
 }
 
-/* Above the heading, for somebody who was sent here. */
-.way-back {
-  align-self: start;
+/* Above the heading, for somebody who was sent here or takes several steps. */
+.way-back-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
   margin-block-end: calc(-1 * var(--space-4));
   color: var(--color-ink-soft);
   font-size: var(--text-interface);
+}
+
+.way-back-line:empty {
+  display: none;
+}
+
+.way-back {
+  color: inherit;
   text-underline-offset: 3px;
 }
 
@@ -404,6 +418,27 @@ a.row > .icon {
 .card > .problem,
 .card > .wide {
   flex-basis: 100%;
+}
+
+/* Several about one subject are one box, with a line between them. */
+.joined {
+  display: flex;
+  flex-direction: column;
+}
+
+.joined > * + .card {
+  margin-top: var(--space-5);
+}
+
+.joined > .card + .card {
+  margin-top: calc(-1 * var(--edge));
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.joined > .card:has(+ .card) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 /* Over everything else. */

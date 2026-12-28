@@ -12,10 +12,18 @@ import {
 import { isLoopback } from "../../../preload/address.ts";
 import { explainUndone } from "../../nav/data/problems.ts";
 import { setSiteAllowed, useSetting } from "../../nav/data/workspace.ts";
+import { LINK_AFTER_READING } from "../../reading/words.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { OpenLinks } from "../../settings/parts/open-links.tsx";
 
-const Ask = createContext<(href: string) => void>(() => {});
+const Ask = createContext<(href: string, always: boolean) => void>(() => {});
+
+/**
+ * Around what was written after an agent had read files. Somebody can have put into
+ * one what an agent should repeat, so there every link asks, whichever sites the
+ * user has allowed.
+ */
+export const AlwaysAsk = createContext(false);
 
 /** `href` is one that `externalAddress` gave. Without words it stands alone. */
 export function Address({
@@ -26,15 +34,16 @@ export function Address({
   children?: ReactNode;
 }) {
   const ask = useContext(Ask);
+  const always = useContext(AlwaysAsk);
   const allowed = useSetting("links.allowed_sites");
   const open = (event: MouseEvent) => {
     // The right button asks for a menu, and nothing opens.
     if (event.button === 2) return;
     const { hostname } = new URL(href);
     // What runs on this Mac asks each time, whatever the list says.
-    if (allowed?.includes(hostname) && !isLoopback(hostname)) return;
+    if (!always && allowed?.includes(hostname) && !isLoopback(hostname)) return;
     event.preventDefault();
-    ask(href);
+    ask(href, always);
   };
   return (
     <a className="link" href={href} onClick={open} onAuxClick={open}>
@@ -47,10 +56,18 @@ export function Address({
 
 /** Around everything that can have such a link in it. */
 export function LinkQuestion({ children }: { children: ReactNode }) {
-  const [asked, setAsked] = useState<{ href: string; number: number }>();
+  const [asked, setAsked] = useState<{
+    href: string;
+    always: boolean;
+    number: number;
+  }>();
   const ask = useCallback(
-    (href: string) =>
-      setAsked((before) => ({ href, number: (before?.number ?? 0) + 1 })),
+    (href: string, always: boolean) =>
+      setAsked((before) => ({
+        href,
+        always,
+        number: (before?.number ?? 0) + 1,
+      })),
     [],
   );
   const close = (number: number) =>
@@ -62,6 +79,7 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
         <Question
           key={asked.number}
           href={asked.href}
+          isAfterReading={asked.always}
           close={() => close(asked.number)}
         />
       )}
@@ -69,7 +87,15 @@ export function LinkQuestion({ children }: { children: ReactNode }) {
   );
 }
 
-function Question({ href, close }: { href: string; close: () => void }) {
+function Question({
+  href,
+  isAfterReading,
+  close,
+}: {
+  href: string;
+  isAfterReading: boolean;
+  close: () => void;
+}) {
   const [always, setAlways] = useState(false);
   const { host, hostname } = new URL(href);
   const opened = () => {
@@ -85,10 +111,11 @@ function Question({ href, close }: { href: string; close: () => void }) {
       close={close}
     >
       <p className="soft">
-        The site learns everything that is in this address. An agent can have
-        put something from your conversation into it.
+        {isAfterReading
+          ? LINK_AFTER_READING
+          : "The site learns everything that is in this address. An agent can have put something from your conversation into it."}
       </p>
-      {!isLoopback(hostname) && (
+      {!isAfterReading && !isLoopback(hostname) && (
         <label className="always">
           <input
             type="checkbox"

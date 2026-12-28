@@ -9,11 +9,14 @@ use goober_worktree::{changes, diff};
 use ts_rs::Config;
 
 use crate::chat::ChatLimits;
+use crate::claude_plan::SIGN_IN;
 use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
 use crate::inbox::InboxLimits;
+use crate::plan_documents::PlanDocumentLimits;
 use crate::project_workspace::WorkspaceLimits;
+use crate::review::ReviewLimits;
 use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
 use crate::threads::ThreadLimits;
@@ -26,6 +29,7 @@ fn export_bindings_constants() {
     let quoted = |names: Vec<&str>| format!("{names:?}");
     let colors = quoted(Color::ALL.iter().map(|it| it.as_str()).collect());
     let icons = quoted(Icon::ALL.iter().map(|it| it.as_str()).collect());
+    let sign_in = quoted(SIGN_IN.into());
     let limits = [
         ("name", Limits::NAME),
         ("title", Limits::TITLE),
@@ -43,6 +47,7 @@ fn export_bindings_constants() {
     let chat_limits = [
         ("message", ChatLimits::MESSAGE as u64),
         ("microUsd", ChatLimits::MICRO_USD),
+        ("planRequests", ChatLimits::PLAN_REQUESTS),
         ("rate", ChatLimits::RATE),
         ("page", u64::from(ChatLimits::PAGE)),
         ("clientId", ChatLimits::CLIENT_ID as u64),
@@ -68,6 +73,7 @@ fn export_bindings_constants() {
         ("variables", TerminalLimits::VARIABLES),
         ("variablesBytes", TerminalLimits::VARIABLES_BYTES),
         ("inputBytes", TerminalLimits::INPUT_BYTES),
+        ("title", TerminalLimits::TITLE),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
@@ -106,6 +112,13 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let decisions = [
+        ("question", goober_tasks::limits::QUESTION),
+        ("answer", goober_tasks::limits::ANSWER),
+        ("answers", goober_tasks::limits::ANSWERS),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let layouts = [
         ("depth", LayoutLimits::DEPTH),
         ("tabs", LayoutLimits::TABS),
@@ -125,6 +138,24 @@ fn export_bindings_constants() {
         ("tasks", InboxLimits::TASKS.into()),
         ("decision", InboxLimits::DECISION as u64),
         ("news", InboxLimits::NEWS.into()),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let documents = [
+        ("bytes", PlanDocumentLimits::BYTES),
+        ("lines", PlanDocumentLimits::LINES),
+        ("title", PlanDocumentLimits::TITLE),
+        ("documents", PlanDocumentLimits::DOCUMENTS),
+        ("byOthers", PlanDocumentLimits::BY_OTHERS),
+        ("edits", PlanDocumentLimits::EDITS),
+        ("editsBytes", PlanDocumentLimits::EDITS_BYTES),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let review = [
+        ("body", ReviewLimits::BODY),
+        ("lines", ReviewLimits::LINES as usize),
+        ("comments", ReviewLimits::COMMENTS),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
@@ -155,8 +186,10 @@ fn export_bindings_constants() {
          export const ICONS: readonly Icon[] = {icons};\n\n\
          /** The most a client may send. Lengths count code points, as `[...text].length` does. */\n\
          export const LIMITS = {{ {limits} }} as const;\n\n\
-         /** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */\n\
+         /** The same for the chat. `microUsd` and `planRequests` are the largest limits, `rate` the highest price. */\n\
          export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
+         /** What signs the user's Claude program in, for `terminal.spawn`. Nothing reads what it prints. */\n\
+         export const CLAUDE_SIGN_IN: readonly string[] = {sign_in};\n\n\
          /** The same for repositories. `setup` is the length of the command. */\n\
          export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\
@@ -169,10 +202,16 @@ fn export_bindings_constants() {
          export const CHANGE_LIMITS = {{ {changes} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\
          export const TASK_LIMITS = {{ {tasks} }} as const;\n\n\
+         /** The same for decisions. `answers` is how many a question can have at most. */\n\
+         export const DECISION_LIMITS = {{ {decisions} }} as const;\n\n\
          /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */\n\
          export const LAYOUT_LIMITS = {{ {layouts} }} as const;\n\n\
          /** What the decision inbox gives at once. `laterDays` is how far ahead something can be put off. */\n\
          export const INBOX_LIMITS = {{ {inbox} }} as const;\n\n\
+         /** The most that a plan document has, and a project of them. `byOthers` is how many of those anybody but the user can make. `edits` are for one call. */\n\
+         export const PLAN_DOCUMENT_LIMITS = {{ {documents} }} as const;\n\n\
+         /** The same for the comments on a file. `lines` is how many one of them is about, `comments` how many of a folder are not done. */\n\
+         export const REVIEW_LIMITS = {{ {review} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\
          export type CharacterRange = readonly [first: number, last: number];\n\n\
          /**\n\

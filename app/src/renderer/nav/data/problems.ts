@@ -1,12 +1,50 @@
 // What went wrong, in words for the person who just did something. The engine's
 // own messages are for whoever writes a client.
 
-import { LAYOUT_LIMITS } from "@goober/protocol";
+import { type ChatGptTrouble, LAYOUT_LIMITS } from "@goober/protocol";
+import { COMPANIES, yourPlan } from "../../settings/providers.ts";
 import { EngineError } from "../../shell/engine.ts";
+import { nameOf, PLAN_TOOLS } from "../../tools/names.ts";
 import { DRAG_IT_BACK, FOLDER } from "../../workspaces/words.ts";
+
+const TOOL = nameOf(PLAN_TOOLS.claude_plan);
+const PLAN = yourPlan("claude_plan");
 
 const KEYCHAIN =
   "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
+
+/**
+ * Agents on a ChatGPT plan. Those of Goober's own reasons are the words of
+ * docs/CHATGPT.md. Where another model would help, a button beside the sentence says
+ * so, because it isn't always there.
+ */
+const CHATGPT: Readonly<Record<ChatGptTrouble, string>> = {
+  chatgpt_off:
+    "Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them.",
+  chatgpt_signed_out:
+    "You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan.",
+  chatgpt_sign_in_again:
+    "Your sign-in with ChatGPT is over. Sign in again to use agents on your ChatGPT plan.",
+  chatgpt_unreachable:
+    "Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again.",
+  chatgpt_keychain:
+    "The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again.",
+  chatgpt_setting_unread:
+    "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.",
+  chatgpt_usage_unknown:
+    "OpenAI can't check your ChatGPT plan right now. Nothing is wrong with your sign-in. Try again in a moment.",
+  chatgpt_not_eligible:
+    "OpenAI doesn't let this ChatGPT account answer in other apps. You can sign in with another account.",
+  chatgpt_not_allowed:
+    "OpenAI doesn't let Goober use your ChatGPT plan for this. Sign out and in again once, and try again.",
+  chatgpt_unsupported:
+    "OpenAI didn't take what was sent. A newer Goober may help.",
+  chatgpt_unavailable:
+    "OpenAI said no, for a reason that Goober doesn't know. Try again later.",
+  // Only at the end of a reply that had begun.
+  chatgpt_failed: "OpenAI broke this reply off.",
+  chatgpt_incomplete: "OpenAI ended this reply early.",
+};
 
 /** By the codes of docs/PROTOCOL.md and those that the app adds. */
 const SENTENCES: Record<string, string> = {
@@ -42,6 +80,8 @@ const SENTENCES: Record<string, string> = {
   nobody_to_answer:
     "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
   question_answered: "This question has been answered already.",
+  answer_not_offered:
+    "An answer with what was read so far isn't possible any more. The agent can go on, or stop.",
   session_busy:
     "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
   profile_text:
@@ -104,6 +144,23 @@ const SENTENCES: Record<string, string> = {
   task_text_deleted:
     "The words of one of these were deleted for good. Leave it out, or write it again.",
 
+  // Decisions. A card says most of this itself, right where the click was.
+  decision_not_found: "This question isn't there any more.",
+  decision_stale:
+    "This isn't what you saw any more, so nothing was decided. Look at it again.",
+  decision_moved:
+    "This question is in another plan by now, so it wasn't moved. Look at it again.",
+  decision_wrong_state:
+    "Something was done to this question in the meantime, so this can't be done to it now.",
+  decision_limit:
+    "There is no room for another question in this project. Answer some, or drop what you don't need.",
+  answer_not_found: "This answer isn't there any more. Look at them again.",
+  answer_unclear: "Goober's engine couldn't tell which answer you meant.",
+  answer_repeated:
+    "There is an answer like this already. Choose that one, or write another.",
+  answer_count: "A question needs two to four answers.",
+  question_repeated: "This project has a question like this already.",
+
   // On the way from a session to a coding tool.
   handoff_empty: "There is nothing to hand off yet.",
   handoff_too_large:
@@ -111,7 +168,7 @@ const SENTENCES: Record<string, string> = {
   brief_source_unknown:
     "Goober's engine doesn't know where this text comes from, so it is older than this window. Quit Goober and open it again.",
   placement_not_available:
-    "This build can't get a folder of its own. It can work in the folder of the project.",
+    "It can't get a folder of its own. It can work in the folder of the project.",
   project_has_no_folder:
     "This project has no folder, and a coding tool needs one to work in.",
   folder_needed:
@@ -124,7 +181,7 @@ const SENTENCES: Record<string, string> = {
     "This was on the page for too long, so Goober has looked at everything once more.",
   preview_stale: "Something keeps changing while Goober looks at it.",
   workspace_has_run:
-    "Another build works in this folder, and only one can at a time.",
+    "A coding agent is at work in this folder already, and only one can be at a time.",
 
   // Terminals, coding agents and the tabs that they are in. The engine says the
   // same about the tabs, with other punctuation.
@@ -288,6 +345,8 @@ const SENTENCES: Record<string, string> = {
   branch_blocked:
     "A branch with a similar name is in the way, so git can't make this one.",
   branch_not_made: "Git couldn't make the branch.",
+  branch_not_followed:
+    "Git can't tell which remote this branch is from. Make a new branch, and start it from this one.",
   workspace_name_invalid:
     "A folder gets this name, so it needs a letter or a number in it, and can't start with a dash.",
   path_exists:
@@ -330,6 +389,22 @@ const SENTENCES: Record<string, string> = {
   watch_limit: "Goober follows the changes in other folders right now.",
   watch_failed: "Goober isn't told yet what changes in this folder.",
   not_subscribed: "Goober isn't told yet what changes in this folder.",
+
+  // Comments on what is in a file.
+  comment_not_found: "This comment isn't there any more.",
+  comment_empty: "There is nothing in it yet.",
+  comment_changed:
+    "This comment was changed in another window. Look at it again first.",
+  comment_queued: "This comment waits to be sent. Cancel that first.",
+  comment_sent:
+    "This comment was sent, so it can't be changed. Write another one.",
+  comment_done:
+    "This comment is done, so it can't be changed. Write another one.",
+  review_full:
+    "This folder has 500 comments, and that's as many as it can have. Mark some as done first.",
+  lines_out_of_range: "A comment can be about 200 lines at most.",
+  quote_has_other_lines:
+    "Goober couldn't tell which lines this is about. Choose them again.",
 
   // What has changed there.
   diff_unavailable: "This folder isn't in a git repository.",
@@ -404,9 +479,8 @@ const SENTENCES: Record<string, string> = {
   record_not_cleared:
     "Git still has a record of the old folder, and couldn't let go of it.",
 
-  // The branch of a workspace that is gone.
-  branch_not_found:
-    "The branch of this workspace isn't in the repository any more.",
+  // The branch of a workspace that is gone, or one to open.
+  branch_not_found: "This branch isn't in the repository any more.",
   branch_checked_out:
     "The branch is checked out somewhere else. Switch to another one there first.",
   branch_not_merged:
@@ -468,8 +542,10 @@ const SENTENCES: Record<string, string> = {
   secret_not_text:
     "What the Keychain has under this name isn't a key. Add the key again.",
 
+  ...CHATGPT,
+
   // Money.
-  limits_not_set: "Choose both spending limits first. Either can be off.",
+  limits_not_set: "Choose both limits in dollars first. Either can be off.",
   amount_too_large: "That's too much. The most is a million dollars.",
   price_unknown:
     "Goober doesn't know what this model costs, and can't keep to your limits without that.",
@@ -477,6 +553,37 @@ const SENTENCES: Record<string, string> = {
     "This could pass your limit for today, so nothing was sent. Raise the limit or try again tomorrow.",
   ask_to_continue:
     "This could cost more than the amount you want to be asked about, so nothing was sent.",
+
+  // What a monthly plan pays for.
+  plan_limits_not_set:
+    "Choose both limits for your plans first. Either can be off.",
+  number_too_large: "That's too many. The most is 100,000 requests.",
+  plan_daily_stop:
+    "Your plans have had as many requests today as you allow, so nothing was sent. Raise the limit or try again tomorrow.",
+  plan_ask_to_continue:
+    "This takes more requests than the number you want to be asked about, so nothing was sent.",
+  plan_used_up:
+    // Also when something was written before that, and for a plan of either kind.
+    "Your plan has no usage left for this right now. Try again later.",
+  paid_by_plan: "Your plan pays for this model, so it has no price.",
+
+  // The program that answers for a Claude plan, and how it is signed in.
+  plan_off:
+    "You don't use that plan in Goober now. Use it again under Models and keys.",
+  plan_tool_missing: `Agents on ${PLAN} answer through ${TOOL}, and it isn't on this Mac. Install it and try again.`,
+  plan_tool_too_old: `The ${TOOL} on this Mac is too old for agents on ${PLAN}. Update it and try again.`,
+  plan_tool_not_original: `Goober only starts a ${TOOL} that is signed by ${COMPANIES.anthropic}, and this one isn't. A script that starts it isn't either. Install the original and try again.`,
+  plan_tool_not_safe: `Somebody else on this Mac can change your ${TOOL}, or it is being changed right now, so Goober doesn't start it. Install it where only you can change it, and try again.`,
+  plan_tool_silent: `${TOOL} didn't start or didn't answer, so nothing was sent. Try again in a moment.`,
+  plan_signed_out: `${TOOL} isn't signed in now. Sign in with your plan and try again.`,
+  plan_other_sign_in: `${TOOL} isn't signed in with a plan now, so nothing was sent. Sign in with your plan and try again.`,
+  plan_usage_credits:
+    "Your plan is used up. Going on uses your usage credits, which cost money, so nothing was sent.",
+  plan_pays_by_key: `${TOOL} would have paid with an API key and not with your plan. Goober stopped it before it had read anything. Sign in with your plan and try again.`,
+  plan_paid_by_key: `${TOOL} used an API key and not your plan, so this reply may have been paid with that key. Goober stopped it. Sign in with your plan and try again.`,
+  plan_tool_not_clean: `${TOOL} came with tools of its own, although Goober had asked for none, so Goober stopped it. Another version may help. Update it and try again.`,
+  plan_tool_not_allowed: `Your organization's settings for ${TOOL} don't allow what Goober needs. Ask whoever looks after them, or use another model.`,
+  plan_tool_unfit: `The ${TOOL} on this Mac doesn't take what Goober says to it. Another version may help. Update it and try again.`,
 
   // Settings.
   setting_unknown: "Goober's engine doesn't know this setting.",
@@ -501,7 +608,7 @@ const SENTENCES: Record<string, string> = {
     "The provider wants fewer requests for now. Try again in a while.",
   overloaded: "The provider is overloaded. Try again in a while.",
   model_not_found:
-    "The provider doesn't know this model, or your key can't use it.",
+    "There is no such model, or your key or your plan doesn't include it.",
   rejected: "The provider didn't accept the request.",
   provider_failed: "Something went wrong at the provider. Try again later.",
   redirected:
@@ -548,10 +655,14 @@ export function fieldOf(error: unknown): string | undefined {
  * The same, after the words for what has not happened, such as "Not saved.".
  * When the connection was lost nobody knows whether it has.
  */
-export const explainUndone = (undone: string, error: unknown): string =>
+export const explainUndone = (
+  undone: string,
+  error: unknown,
+  why: (error: unknown) => string = explain,
+): string =>
   undone === "" || hasCode(error, "connection_lost")
-    ? explain(error)
-    : `${undone} ${explain(error)}`;
+    ? why(error)
+    : `${undone} ${why(error)}`;
 
 /** One or two sentences about an error of `call`. Never empty. */
 export function explain(error: unknown): string {
@@ -571,6 +682,20 @@ export function explainCode(code: string): string {
     `That didn't work, and Goober can't explain why. The reason is called "${code.slice(0, 64)}".`
   );
 }
+
+/**
+ * About what an agent was to write in a session beside its replies. Nobody is asked
+ * about usage credits there, but a yes to a message in that session is good for it.
+ * `orElse` is the other way that the screen offers.
+ */
+export const explainAside = (
+  error: unknown,
+  agent: string,
+  orElse: string,
+): string =>
+  hasCode(error, "plan_usage_credits")
+    ? `Your plan is used up, so nothing was sent. Send ${agent} a message in this session to use your usage credits, which cost money, or ${orElse}.`
+    : explain(error);
 
 /** The end of "Not finished yet, because ...". */
 export const explainBlock = (code: string | null): string =>

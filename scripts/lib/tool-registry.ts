@@ -45,6 +45,7 @@ export const STILL_OPEN: readonly string[] = [
  * never added here, however hard it is to make a tool of it.
  */
 export const ONLY_THE_APP: readonly string[] = [
+  "docs.seen",
   "engine.ping",
   "events.subscribe",
   "events.unsubscribe",
@@ -70,7 +71,11 @@ const ONLY_THE_USER: readonly RegExp[] = [
   /^chatgpt\.sign_/,
   /^price\.set$/,
   // It spends past what the user allowed. The inbox has a card of its own.
-  /^burst\.continue$/,
+  /^burst\.(continue|answer_now)$/,
+  // Whether files of the user are sent to a provider.
+  /^project\.set_agent_reading$/,
+  // Whether an agent writes plan documents by itself.
+  /^agent\.set_plan_documents$/,
   // Whether GitHub is asked about a project, with the user's sign-in.
   /^project\.set_pr_status$/,
   /^repository\.remove$/,

@@ -150,7 +150,7 @@ export function NewMenu({
         {
           title: "Go on with",
           items: ended.map((run): MenuItem => {
-            const name = nameOfRun(run);
+            const { name } = nameOfRun(run);
             const when = ago(run.changed_at, Date.now());
             return {
               id: `go on ${run.id}`,

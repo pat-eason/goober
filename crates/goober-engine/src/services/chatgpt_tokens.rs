@@ -38,10 +38,13 @@ use goober_chatgpt_auth::{
     ACCOUNT, Account, AuthError, Ended, Endpoints, Entry, Known, NotRenewed, Over, Renewed, now,
 };
 use goober_protocol::chatgpt_tokens::{
-    ChatGptWords, Revocation, SignInAgain, SignInOver, SignedOut,
+    ChatGptPlanEnabled, ChatGptTrouble, ChatGptWords, Revocation, SetChatGptPlan, SignInAgain,
+    SignInOver, SignedOut,
 };
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_secrets::{Secret, SecretError};
+use goober_store::Actor;
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -104,7 +107,8 @@ struct State {
     /// wrote can still be there for a moment.
     ending: Option<Attempt>,
 
-    /// Whoever was given a token before the last sign-out has to stop.
+    /// Whoever was given a token before this grew last has to stop: the user has signed
+    /// out, or somebody else is signed in now.
     sign_outs: u64,
     /// A sign-out that is still being told to OpenAI.
     leaving: Option<Slot<SignedOut>>,
@@ -213,6 +217,7 @@ pub(super) struct View {
 /// A token for requests on the user's plan.
 pub struct Access {
     token: Secret,
+    generation: u64,
     set: u64,
     sign_outs: u64,
     tokens: ChatGptTokens,
@@ -224,8 +229,13 @@ impl Access {
         &self.token
     }
 
-    /// Returns when the user signs out. A request that is still running then
-    /// has to stop.
+    /// The number of the sign-in that this is from, see [`ChatGptTokens::sign_in`].
+    pub(super) fn sign_in(&self) -> u64 {
+        self.generation
+    }
+
+    /// Returns when the user signs out, or when somebody else signs in. A request that
+    /// is still running then has to stop.
     pub async fn signed_out(&self) {
         let gone = |state: &State| (state.sign_outs != self.sign_outs).then_some(());
         self.tokens.until(gone).await;
@@ -253,16 +263,21 @@ pub enum NoAccess {
 }
 
 impl NoAccess {
+    /// What an agent is held back with then.
+    pub fn trouble(self) -> ChatGptTrouble {
+        match self {
+            Self::Off => ChatGptTrouble::ChatgptOff,
+            Self::SignedOut => ChatGptTrouble::ChatgptSignedOut,
+            Self::SignInAgain(_) => ChatGptTrouble::ChatgptSignInAgain,
+            Self::Unreachable => ChatGptTrouble::ChatgptUnreachable,
+            Self::Keychain => ChatGptTrouble::ChatgptKeychain,
+            Self::Trouble => ChatGptTrouble::ChatgptSettingUnread,
+        }
+    }
+
     /// Stable machine-readable code.
     pub fn code(self) -> &'static str {
-        match self {
-            Self::Off => "chatgpt_off",
-            Self::SignedOut => "chatgpt_signed_out",
-            Self::SignInAgain(_) => "chatgpt_sign_in_again",
-            Self::Unreachable => "chatgpt_unreachable",
-            Self::Keychain => "chatgpt_keychain",
-            Self::Trouble => "chatgpt_setting_unread",
-        }
+        self.trouble().as_str()
     }
 
     /// What the user reads.
@@ -307,6 +322,24 @@ impl State {
         self.written == Some(self.revision)
     }
 
+    /// Whether nobody has signed in again since this token was given out. That a
+    /// sign-in is over is for [`Self::access`] to say.
+    fn is_still(&self, access: &Access) -> Result<(), NoAccess> {
+        match self.account {
+            Held::SignedIn(_) if self.generation != access.generation => Err(NoAccess::SignedOut),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whose account this is. None when nobody is or was signed in.
+    fn subject(&self) -> Option<&str> {
+        match &self.account {
+            Held::SignedIn(account) => Some(&account.subject),
+            Held::Ended(ended) => Some(&ended.subject),
+            Held::Unread | Held::Nobody => None,
+        }
+    }
+
     /// The token there is now, or why there is none. `sign_outs` is from when
     /// the caller asked: what came after a sign-out is not for them.
     fn access(
@@ -325,6 +358,7 @@ impl State {
                 Err(no) if now() >= account.expires_at => Err(no),
                 _ => Ok(Access {
                     token: Secret::new(account.access_token.expose().to_owned()),
+                    generation: self.generation,
                     set: self.set,
                     sign_outs,
                     tokens: tokens.clone(),
@@ -542,6 +576,17 @@ impl ChatGptTokens {
         })
     }
 
+    /// The number of the sign-in that agents can use, which is another one for whoever
+    /// signs in next, or why there is none. Asks nobody outside of this Mac, so whether
+    /// OpenAI would still take it is not known.
+    pub(super) async fn sign_in(&self) -> Result<u64, NoAccess> {
+        let sign_outs = self.state().sign_outs;
+        self.check_on().await?;
+        self.load().await.map_err(|_| NoAccess::Keychain)?;
+        let access = self.state().access(self, sign_outs, Ok(()))?;
+        Ok(access.generation)
+    }
+
     pub(super) async fn view(&self) -> Result<View, SecretError> {
         self.load().await?;
         let state = self.state();
@@ -586,6 +631,19 @@ impl ChatGptTokens {
         }
     }
 
+    /// Whether agents may use the plan. Only the user can say so. What runs goes
+    /// on to its end, and whoever is signed in stays so.
+    async fn set_enabled(&self, params: SetChatGptPlan) -> Result<ChatGptPlanEnabled, ErrorBody> {
+        let SetChatGptPlan { enabled } = params;
+        let set = self.inner.database.run(move |store| {
+            store.write(move |tx| {
+                settings::set_own(tx, Actor::User, CHATGPT_ENABLED, &json!(enabled))
+            })
+        });
+        set.await.map_err(ErrorBody::from)?;
+        Ok(ChatGptPlanEnabled { enabled })
+    }
+
     /// A token for a request, renewed first if it is about to end.
     pub async fn access(&self) -> Result<Access, NoAccess> {
         let sign_outs = self.state().sign_outs;
@@ -609,10 +667,14 @@ impl ChatGptTokens {
     ///
     /// A token is renewed once for this. When OpenAI refuses the new one too while
     /// it should be good, the sign-in is over.
+    ///
+    /// It is always one of the same sign-in. After another one, also of the same
+    /// person, there is none: what was asked for in one is not sent with the next.
     pub async fn refused(&self, access: &Access) -> Result<Access, NoAccess> {
         self.check_on().await?;
         let renewal = {
             let mut state = self.state();
+            state.is_still(access)?;
             let is_mine = state.sign_outs == access.sign_outs && state.set == access.set;
             match &state.account {
                 Held::SignedIn(account) if is_mine => {
@@ -638,7 +700,9 @@ impl ChatGptTokens {
             return Err(NoAccess::SignInAgain(SignInOver::Disconnected));
         };
         self.filled(&renewal.result).await?;
-        self.state().access(self, access.sign_outs, Ok(()))
+        let state = self.state();
+        state.is_still(access)?;
+        state.access(self, access.sign_outs, Ok(()))
     }
 
     /// The renewal that is going on, or a new one. Only for an account that is
@@ -872,6 +936,11 @@ impl ChatGptTokens {
             if !state.is_open(attempt) {
                 return Some(account);
             }
+            // What still runs was for whoever was signed in before. OpenAI can have
+            // forgotten Goober, and then the next one can be anybody.
+            if state.subject().is_some_and(|it| it != account.subject) {
+                state.sign_outs += 1;
+            }
             state.turn(Held::SignedIn(account));
             state.set = set;
             state.attempt = None;
@@ -1088,6 +1157,14 @@ pub(super) fn register(registry: &mut Registry, context: &Context) {
         let it = it.clone();
         async move { Ok::<_, ErrorBody>(it.sign_out().await) }
     });
+    let it = context.chatgpt.clone();
+    registry.method(
+        "chatgpt.set_enabled",
+        move |_: AppOrigin, params: SetChatGptPlan| {
+            let it = it.clone();
+            async move { it.set_enabled(params).await }
+        },
+    );
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

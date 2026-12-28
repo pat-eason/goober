@@ -224,6 +224,15 @@ export type TerminalScreen = {
    * program has ended, and for a coding run, which says itself what it does.
    */
   activity: TerminalActivity | null;
+  /**
+   * What a coding tool says that it works on, with the title that it asks for.
+   * Null when it says nothing, and for every other program. It is one line of
+   * at most [`TerminalLimits::TITLE`] characters, and signs that are not seen
+   * are written out. The program can say anything, so it is text to be shown
+   * and nothing else. No event and no log has it, and the last one stays with its run: `terminal.titled` tells
+   * that it is another one.
+   */
+  title: string | null;
 };
 
 /**
@@ -232,3 +241,10 @@ export type TerminalScreen = {
  * terminal and holds nothing else, so nothing of what it shows.
  */
 export type TerminalScreenReady = { id: string };
+
+/**
+ * The payload of the live message `terminal.titled`: the `title` in the
+ * [`TerminalScreen`] is another one now. It names the terminal and holds nothing
+ * else, so nothing of what a program says. At most five in a second for each.
+ */
+export type TerminalTitled = { id: string };

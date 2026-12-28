@@ -11,6 +11,11 @@ export type RecoverWorkspace = {
    * copied into it and nothing runs. With `skip`, files are copied.
    */
   setup?: Setup;
+  /**
+   * The name of a new branch in place of the one that was asked for. Only for
+   * a workspace that is `unmade` in its `SetupLog`.
+   */
+  branch?: string;
 };
 
 /**
@@ -104,7 +109,8 @@ export type WorkspaceRecovery =
        * The branch that was made for commits on no branch.
        */
       rescued: string | null;
-    };
+    }
+  | { outcome: "made" };
 
 /**
  * The answer of `workspace.remove` and `worktree.remove`.

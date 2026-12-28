@@ -17,6 +17,12 @@ const NO_WORK_TREE: Refused = Refused::new(
     "main_path: is not the top folder of a git checkout",
 );
 
+pub(crate) const HEADS: &str = "refs/heads/";
+pub(crate) const REMOTES: &str = "refs/remotes/";
+
+/// Leads to the branch that the remote repository calls its own.
+pub const ORIGINS_OWN: &str = "refs/remotes/origin/HEAD";
+
 /// The most refs of one kind in a list.
 const REFS: usize = 1000;
 
@@ -59,6 +65,23 @@ pub struct Refs {
     /// The branch that the remote repository calls its own, or else the current
     /// one.
     pub suggested: Option<String>,
+    /// The names of the remotes that the settings have. First is the one that the
+    /// current branch follows, then `origin`.
+    pub remotes: Vec<String>,
+    /// The branches that have a worktree, and the folder of that as git has it.
+    pub checked_out: Vec<(String, String)>,
+}
+
+/// A branch to open: one that is there, or one of a remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Existing {
+    /// Without `refs/heads/`.
+    pub branch: String,
+    /// The branch itself, or the one of the remote, and the commit it is at.
+    pub from: Base,
+    /// There is none with this name yet, so one has to be made that follows the
+    /// one of the remote.
+    pub is_fetched: bool,
 }
 
 impl Repository {
@@ -185,10 +208,11 @@ impl Git {
         let mut refs = Refs::default();
         let count = format!("--count={}", REFS + 1);
         for kind in ["refs/heads", "refs/remotes", "refs/tags"] {
+            // A folder can have a line break in its name, and nothing has a zero.
             let question = [
                 "for-each-ref",
                 &count,
-                "--format=%(refname) %(symref)",
+                "--format=%(refname)%00%(symref)%00%(worktreepath)%00",
                 kind,
             ];
             let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
@@ -196,15 +220,25 @@ impl Git {
             if !answer.worked() {
                 return Err(answer.failure(UNREADABLE));
             }
-            let lines: Vec<_> = answer.output.split(|byte| *byte == b'\n').collect();
-            // The last one is what comes after the last line break: nothing.
-            refs.truncated |= lines.len() > REFS + 1;
-            let names = lines.iter().take(REFS).filter_map(|line| {
-                let (name, target) = std::str::from_utf8(line).ok()?.split_once(' ')?;
+            let parts: Vec<_> = answer.output.split(|byte| *byte == 0).collect();
+            // What comes after the last one is a line break.
+            let all = parts.chunks_exact(3);
+            refs.truncated |= all.len() > REFS;
+            for each in all.take(REFS) {
+                let text = |at: usize| std::str::from_utf8(each[at]).ok();
+                let (Some(name), Some(target)) = (text(0), text(1)) else {
+                    continue;
+                };
                 // `origin/HEAD` is another name for one that is listed itself.
-                target.is_empty().then(|| name.to_owned())
-            });
-            refs.names.extend(names);
+                if !target.is_empty() {
+                    continue;
+                }
+                let name = name.trim_start_matches('\n');
+                refs.names.push(name.to_owned());
+                if let Some(folder) = text(2).filter(|it| !it.is_empty()) {
+                    refs.checked_out.push((name.to_owned(), folder.to_owned()));
+                }
+            }
         }
         // A name can be a thousand letters long.
         let mut room = REFS_BYTES;
@@ -216,11 +250,141 @@ impl Git {
         let fit = fit.count();
         refs.truncated |= fit < refs.names.len();
         refs.names.truncate(fit);
+        refs.checked_out.truncate(REFS);
+        refs.remotes = self.remotes(repository).await?;
         refs.current = self.current_branch(repository).await?;
-        let remote = self.symbolic_ref(repository, "refs/remotes/origin/HEAD");
+        let followed = self.followed(repository, refs.current.as_deref()).await?;
+        let place = |name: &String| (*name != followed, name != "origin");
+        refs.remotes.sort_by_key(place);
+        let remote = self.symbolic_ref(repository, ORIGINS_OWN);
         let remote = remote.await?.filter(|name| refs.names.contains(name));
         refs.suggested = remote.or_else(|| refs.current.clone());
         Ok(refs)
+    }
+
+    /// The remote of the branch that this one follows. Empty when there is none.
+    async fn followed(
+        &self,
+        repository: &Repository,
+        branch: Option<&str>,
+    ) -> Result<String, Refused> {
+        let Some(branch) = branch else {
+            return Ok(String::new());
+        };
+        let question = ["for-each-ref", "--format=%(upstream:remotename)", branch];
+        let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
+        let answer = asked.await?;
+        let name = answer
+            .lines()
+            .and_then(|it| it.first().map(|it| (*it).to_owned()));
+        Ok(name.unwrap_or_default())
+    }
+
+    async fn remotes(&self, repository: &Repository) -> Result<Vec<String>, Refused> {
+        let mut remotes: Vec<String> = Vec::new();
+        for setting in self.settings(repository.about()).await? {
+            let name = setting.strip_prefix("remote.");
+            let name = name.and_then(|it| it.rsplit_once('.')).map(|it| it.0);
+            if let Some(name) = name.filter(|name| !remotes.iter().any(|it| it == name)) {
+                remotes.push(name.to_owned());
+            }
+        }
+        remotes.truncate(REFS);
+        Ok(remotes)
+    }
+
+    /// Settle which branch is meant by the name of one, short or in full. One
+    /// that is here goes before one of a remote. Refused when it can't have a
+    /// worktree.
+    pub async fn existing(&self, repository: &Repository, name: &str) -> Result<Existing, Refused> {
+        let none = Refused::new(
+            "branch_not_found",
+            "existing_branch: this repository has no such branch, and nobody has fetched one",
+        );
+        check_ref_name(name).map_err(|_| none)?;
+        let names = if name.starts_with(HEADS) || name.starts_with(REMOTES) {
+            vec![name.to_owned()]
+        } else {
+            vec![format!("{HEADS}{name}"), format!("{REMOTES}{name}")]
+        };
+        let full = self.first_of(repository, &names).await?.ok_or(none)?;
+        let from = self.base(repository, Some(&full)).await?;
+        if let Some(branch) = full.strip_prefix(HEADS) {
+            let there = self.branch(repository, branch).await?;
+            if there.is_some_and(|it| it.checked_out) {
+                return Err(Refused::new(
+                    "branch_checked_out",
+                    "existing_branch: this branch is checked out in another folder; switch that \
+                     one to another branch first",
+                ));
+            }
+            return Ok(Existing {
+                branch: branch.to_owned(),
+                from,
+                is_fetched: false,
+            });
+        }
+        let below = full.strip_prefix(REMOTES).ok_or(none)?;
+        let remotes = self.remotes(repository).await?;
+        // The name of a remote can be the beginning of that of another one.
+        let branch = remotes
+            .iter()
+            .filter_map(|remote| below.strip_prefix(remote.as_str())?.strip_prefix('/'))
+            .min_by_key(|branch| branch.len())
+            .ok_or(Refused::new(
+                "branch_not_followed",
+                "existing_branch: the remote of this branch is not in the git settings any more, \
+                 so no branch can follow it; start a new branch from it",
+            ))?;
+        self.check_branch(repository, branch)
+            .await
+            .map_err(|why| match why.code {
+                "branch_exists" => Refused::new(
+                    why.code,
+                    "existing_branch: this repository has a branch with this name already; open \
+                     that one",
+                ),
+                "branch_blocked" => Refused::new(
+                    why.code,
+                    "existing_branch: another branch is in the way, because its name begins the \
+                     same way or has the same letters in another case",
+                ),
+                _ => why,
+            })?;
+        Ok(Existing {
+            branch: branch.to_owned(),
+            from,
+            is_fetched: true,
+        })
+    }
+
+    /// Where the branch at `commit` left the one that work here usually starts
+    /// from: `usual`, or the branch that the remote repository calls its own.
+    /// The commit itself when there is no such place.
+    pub async fn left_at(
+        &self,
+        repository: &Repository,
+        commit: &str,
+        usual: Option<&str>,
+    ) -> Result<String, Refused> {
+        let usual = match usual {
+            Some(usual) => Some(usual.to_owned()),
+            None => match self.symbolic_ref(repository, ORIGINS_OWN).await? {
+                None => self.current_branch(repository).await?,
+                own => own,
+            },
+        };
+        let Some(usual) = usual else {
+            return Ok(commit.to_owned());
+        };
+        let question = ["merge-base", "--end-of-options", &usual, commit];
+        let asked = self.ask(repository.about(), Takes::Work, &question, Vec::new());
+        let answer = asked.await?;
+        // Whoever has deleted that branch meanwhile gets no worse than this.
+        Ok(match answer.lines().as_deref() {
+            Some([id, ..]) if answer.worked() && is_id(id) => (*id).to_owned(),
+            _ => commit.to_owned(),
+        })
     }
 
     /// Settle what to start from. Without a name it is the branch that is
@@ -261,20 +425,32 @@ impl Git {
             let kinds = ["refs/heads", "refs/remotes", "refs/tags"];
             kinds.map(|kind| format!("{kind}/{name}")).to_vec()
         };
-        let mut question = vec!["for-each-ref", "--format=%(refname)"];
-        question.extend(names.iter().map(String::as_str));
-        let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
-        let answer = asked.await?;
-        let found: Vec<_> = answer.output.split(|byte| *byte == b'\n').collect();
-        let known = names.iter().find(|it| found.contains(&it.as_bytes()));
-        if let Some(known) = known.filter(|_| answer.worked()) {
-            return Ok(known.clone());
+        if let Some(known) = self.first_of(repository, &names).await? {
+            return Ok(known);
         }
         let hex = |it: u8| it.is_ascii_hexdigit();
         if (7..=64).contains(&name.len()) && name.bytes().all(hex) {
             return Ok(name.to_ascii_lowercase());
         }
         Err(NO_BASE)
+    }
+
+    /// The first of these full names that there is.
+    async fn first_of(
+        &self,
+        repository: &Repository,
+        names: &[String],
+    ) -> Result<Option<String>, Refused> {
+        let mut question = vec!["for-each-ref", "--format=%(refname)"];
+        question.extend(names.iter().map(String::as_str));
+        let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
+        let answer = asked.await?;
+        if !answer.worked() {
+            return Ok(None);
+        }
+        let found: Vec<_> = answer.output.split(|byte| *byte == b'\n').collect();
+        let known = names.iter().find(|it| found.contains(&it.as_bytes()));
+        Ok(known.cloned())
     }
 
     /// Whether a worktree can be made from this commit.

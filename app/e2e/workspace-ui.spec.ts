@@ -17,6 +17,7 @@ import {
 import { join } from "node:path";
 import type { Project } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { SlowGit } from "./slow-git.ts";
 import {
   checkout,
   expect,
@@ -51,6 +52,16 @@ const openSetup = (page: Page) => page.getByText("Setup (optional)").click();
 
 const projectIn = (page: Page): Promise<string> =>
   page.evaluate(() => decodeURIComponent(location.hash.split("/")[3] ?? ""));
+
+/** What is said above the tabs while the folder is on its way. */
+const line = (page: Page) => page.locator(".copy-line");
+
+/** Where somebody with agents and no coding tool is after "Create project". */
+async function landed(page: Page): Promise<string> {
+  await expect(page.locator("main h1")).toHaveText("New session");
+  await expect(page.getByLabel("Message for a new session")).toBeVisible();
+  return projectIn(page);
+}
 
 const stateOf = async (ws: Workspace, id: string) =>
   (await ws.call("project.get", { id })).workspace.state;
@@ -97,6 +108,7 @@ async function make(
   until = "ready",
 ): Promise<Project> {
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name,
     workspace: { kind: "worktree", repository_id: repository, setup: "run" },
@@ -137,7 +149,9 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await expect(page.getByLabel("Start from")).toHaveValue("refs/heads/main");
   await page.getByLabel("Start from").selectOption("refs/heads/release");
   await nameIt(page, "Gift cards");
-  await expect(page.getByText("Branch goober/gift-cards")).toBeVisible();
+  await expect(page.getByLabel("Branch", { exact: true })).toHaveValue(
+    "goober/gift-cards",
+  );
   await expect(made).toContainText("release");
   await expect(made).toContainText("goober/gift-cards");
   await expect(made).toContainText(
@@ -147,16 +161,14 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await command(page).fill("echo ok");
   await button(page, "Create project").click();
 
-  // It was fast, and the output of it is there to read all the same.
+  // The user is at work, and nothing is left of the line about the copy.
+  const id = await landed(page);
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
+  await expect(line(page)).toHaveCount(0);
+  await ws.open("projects", "project", id, "page");
   await expect(heading(page)).toHaveText("Gift cards");
-  await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
-  await expect(panel(page)).toContainText("The workspace is ready");
-  await expect(log(page)).toContainText("ok");
-  // There was nothing to copy, so it doesn't say that it did.
-  await expect(panel(page).locator('[data-stop="done"]')).toHaveCount(2);
-  await expect(page.locator(".facts")).toContainText("goober/gift-cards");
+  await expect(page.locator(".fact-branch")).toHaveText("goober/gift-cards");
 
-  const id = await projectIn(page);
   const project = await ws.call("project.get", { id });
   expect(project.workspace).toMatchObject({
     kind: "worktree",
@@ -166,9 +178,7 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   expect(await git(pathOf(project), "branch", "--show-current")).toBe(
     "goober/gift-cards",
   );
-  // It is not in the way when the user comes back.
-  await ws.open("projects");
-  await ws.open("projects", "project", id, "page");
+  // It was fast, and the output of it is there to read all the same.
   await expect(panel(page)).toHaveCount(0);
   await button(page, "Show the log").click();
   await expect(log(page)).toContainText("ok");
@@ -189,8 +199,32 @@ test("project_from_repository: from a folder on the drive to a workspace that is
   await ws.open("projects", "new-project");
   await nameIt(page, "Taxes");
   await expect(page.getByRole("alert")).toContainText(
-    "already has a branch goober/taxes",
+    "There is a branch goober/taxes already.",
   );
+});
+
+test("project_from_repository: its page shows how it goes on, and stays when it is ready", async ({
+  ws,
+}) => {
+  const go = join(ws.folders, "go");
+  const made = await ready(ws, {
+    setup_command: `echo begun; while [ ! -e '${go}' ]; do sleep 0.05; done; echo ok`,
+  });
+  const { page } = ws;
+  await ws.open("projects", "new-project", made.channel);
+  await nameIt(page, "Gift cards");
+  await expect(command(page)).toHaveValue(/echo begun/);
+  await button(page, "Create project").click();
+  await landed(page);
+  await expect(line(page)).toContainText("Setup is running.");
+  await line(page).getByRole("link", { name: "See the log" }).click();
+  await expect(panel(page)).toHaveAttribute("data-workspace", "setup_running");
+  await writeFile(go, "");
+  await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
+  await expect(panel(page)).toContainText("The workspace is ready");
+  await expect(log(page)).toContainText("ok");
+  // There was nothing to copy, so it doesn't say that it did.
+  await expect(panel(page).locator('[data-stop="done"]')).toHaveCount(2);
 });
 
 test("project_from_repository: whoever leaves while it is made stays where they go", async ({
@@ -219,11 +253,12 @@ test("setup_cancel_retry_failed: stopped, failed with its log, and then with ano
   await nameIt(page, "Gift cards");
   await known(page, "echo begun; sleep 60");
   await button(page, "Create project").click();
+  const id = await landed(page);
+  await line(page).getByRole("link", { name: "See the log" }).click();
   await expect(panel(page)).toHaveAttribute("data-workspace", "setup_running");
   await expect(log(page)).toContainText("begun");
   await expect(page.locator('[data-stop="now"]')).toContainText("sleep 60");
   await expect(panel(page)).toContainText("You can leave this page");
-  const id = await projectIn(page);
   // It goes on without anybody looking.
   await ws.open("projects");
   expect(await stateOf(ws, id)).toBe("setup_running");
@@ -278,9 +313,13 @@ test("setup_fails_twice: two failures without anything seen in between are told 
   await nameIt(page, "Gift cards");
   await known(page, "echo first; (exit 3)");
   await button(page, "Create project").click();
+  const made_id = await landed(page);
+  // Where the user is it says so as well, with the way to what happened.
+  await expect(line(page)).toContainText("Setup didn't finish.");
+  await line(page).getByRole("link", { name: "See what happened" }).click();
   const reason = panel(page).getByRole("alert");
   await expect(reason).toContainText("It ended with code 3.");
-  const project = await ws.call("project.get", { id: await projectIn(page) });
+  const project = await ws.call("project.get", { id: made_id });
   const { id, repository_id } = project.workspace;
   const { details } = await ws.call("repository.set_setup", {
     id: repository_id ?? "",
@@ -870,7 +909,12 @@ test("project_page_replaced: a project goes on in its session, and its page is t
   ]);
   expect(await actions()).toEqual(["Rebuild", "Check again", "Forget it"]);
   await rename(`${pathOf(project)}-away`, pathOf(project));
-  await button(page, "Check again").click();
+  // Goober can notice by itself while the pointer is on its way.
+  await button(page, "Check again")
+    .click({ timeout: 5000 })
+    .catch(async (error) => {
+      if ((await panel(page).count()) > 0) throw error;
+    });
   await expect(panel(page)).toHaveCount(0);
 
   await button(page, "Move workspace to the Trash").click();
@@ -990,6 +1034,10 @@ test("setup_text_user_entered: what runs is what is on the screen", async ({
     setup_command: "echo theirs",
   });
   await button(page, "Create project").click();
+  const mine = await landed(page);
+  await expect.poll(() => stateOf(ws, mine)).toBe("ready");
+  await ws.open("projects", "project", mine, "page");
+  await button(page, "Show the log").click();
   await expect(log(page)).toContainText("mine");
   await expect(log(page)).not.toContainText("theirs");
 
@@ -1004,8 +1052,12 @@ test("setup_text_user_entered: what runs is what is on the screen", async ({
   await known(page, "touch ran");
   await openSetup(page);
   await page.getByRole("radio", { name: "Skip" }).check();
+  const slow = await SlowGit.hold(ws, made.checkout);
   await button(page, "Create project").click();
+  await landed(page);
+  await line(page).getByRole("link", { name: "Details" }).click();
   await expect(heading(page)).toHaveText("Taxes");
+  await slow.works();
   await expect(panel(page)).toHaveAttribute("data-workspace", "ready");
   await expect(panel(page).locator(".stops")).toContainText("You left it out");
   const path = pathOf(

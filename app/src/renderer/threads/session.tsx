@@ -13,8 +13,10 @@ import {
   useState,
 } from "react";
 import { SessionScreen } from "../chat/session.tsx";
+import { MessageWithDecision } from "../decisions/under.tsx";
 import { placeOf } from "../nav/places.ts";
-import { useLimitsFirst } from "../settings/limits-first.ts";
+import { AskAgents } from "../session/ask.tsx";
+import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { ToPlan } from "../tasks/to-plan.tsx";
@@ -41,13 +43,16 @@ const actions = (message: Message) => (
   </>
 );
 const says = (message: Message, text: string, whole: ReactNode) => (
-  <MessageWithTasks message={message} text={text}>
-    {whole}
-  </MessageWithTasks>
+  <MessageWithDecision message={message} text={text}>
+    <MessageWithTasks message={message} text={text}>
+      {whole}
+    </MessageWithTasks>
+  </MessageWithDecision>
 );
 const below = (message: Message) => <Branches message={message} />;
 
 const NONE: Threads = new Map();
+const NOBODY: readonly string[] = [];
 
 interface TabProps {
   session: Session;
@@ -70,6 +75,7 @@ export function MainLine(props: TabProps) {
       actions={isOpenIn(props) ? actions : undefined}
       says={says}
       below={below}
+      alone={<AskAgents {...props} />}
       buttons={<StartThread line={line} />}
       tools={
         <>
@@ -94,7 +100,7 @@ export function OneThread({
   const isOpen = isOpenIn(props);
   const thread = threads.get(id);
   // Whoever opens it wants to talk to somebody. A closed one is only to read.
-  useLimitsFirst(isOpen);
+  useLimitsFirst(useUnits(isOpen ? session.agents : NOBODY));
   useEffect(() => noteShown(session.id, id), [session.id, id]);
   const tab = useRef<HTMLDivElement>(null);
   const isLow = useIsLow(tab);

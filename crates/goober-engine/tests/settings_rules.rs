@@ -43,7 +43,7 @@ const CARD: [&str; 5] = [
     "tools.warn_above",
 ];
 
-const USER_ONLY: [&str; 17] = [
+const USER_ONLY: [&str; 20] = [
     "tools.claude.path",
     "tools.codex.path",
     "assistant.tier.look",
@@ -59,8 +59,11 @@ const USER_ONLY: [&str; 17] = [
     "litellm.auth",
     "litellm.models",
     "providers.chatgpt.enabled",
+    "providers.claude_plan.enabled",
     "limits.burst_ask",
     "limits.daily_stop",
+    "limits.plan.burst_requests",
+    "limits.plan.daily_requests",
 ];
 
 fn set(app: &mut Follower, key: &str, value: Value) -> Value {
@@ -83,6 +86,9 @@ fn rows(app: &mut Follower) -> Vec<Vec<String>> {
     rows
 }
 
+/// The id of one that nobody has added. Only its shape counts here.
+const REPOSITORY: &str = "01J0000000000000000000000A";
+
 /// Something the key takes that is not its default.
 fn another(key: &str) -> Value {
     match key {
@@ -100,6 +106,7 @@ fn another(key: &str) -> Value {
         "look.home_scene" => json!("lake"),
         "tools.build_with" => json!("codex"),
         "tools.warn_above" => json!(9),
+        "tools.editor" => json!("zed"),
         "assistant.name" => json!("Peanut"),
         "assistant.character" => json!("robot"),
         "assistant.color" => json!("mint"),
@@ -112,11 +119,17 @@ fn another(key: &str) -> Value {
         "assistant.shortcut.app" | "assistant.shortcut.global" => json!("Cmd+K"),
         "workspaces_root" | "tools.claude.path" | "tools.codex.path" => json!("/somewhere"),
         "workspaces.setup_minutes" => json!(45),
+        "workspaces.last_choices" => {
+            json!({ REPOSITORY: {"opens": "terminal", "prefix": "feature/"} })
+        }
         "links.allowed_sites" => json!(["example.com"]),
         "litellm.address" => json!("http://localhost:4000"),
         "litellm.auth" => json!("not_needed"),
         "litellm.models" => json!(["coder-large"]),
-        "limits.burst_ask" | "limits.daily_stop" => json!(5),
+        "limits.burst_ask"
+        | "limits.daily_stop"
+        | "limits.plan.burst_requests"
+        | "limits.plan.daily_requests" => json!(5),
         "look.home_animate"
         | "notify.need"
         | "notify.done"
@@ -125,6 +138,7 @@ fn another(key: &str) -> Value {
         "look.waiting_still"
         | "notify.sound"
         | "mcp.enabled"
+        | "providers.claude_plan.enabled"
         | "onboarding.done"
         | "onboarding.tour_seen" => json!(true),
         "ui.last_place" => json!("settings"),
@@ -225,6 +239,11 @@ fn registry_validation() {
     let written = [
         ["assistant.manner", "1", "Long.\n\nAnd winding."],
         ["assistant.name", "1", "Engine 9"],
+        [
+            "workspaces.last_choices",
+            "1",
+            r#"{"01J0000000000000000000000A":{"opens":"terminal","prefix":"feature/"}}"#,
+        ],
     ];
     assert_eq!(stored, written);
 
@@ -244,6 +263,53 @@ fn registry_validation() {
         app.query("SELECT key FROM setting WHERE key IN ('assistant.name', 'assistant.model')");
     assert_eq!(left, [[""; 0]; 0]);
     assert_eq!(app.call("test.rebuild", json!({})), true);
+}
+
+#[test]
+fn last_choices_are_what_the_form_can_show() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let key = "workspaces.last_choices";
+    for good in [
+        json!({}),
+        json!({ REPOSITORY: {} }),
+        json!({ REPOSITORY: {"opens": "talk"} }),
+        json!({ REPOSITORY: {"prefix": ""} }),
+        json!({ REPOSITORY: {"prefix": "größe/team-1/ABC-"} }),
+        json!({ REPOSITORY: {"base": "refs/remotes/origin/main", "prefix": "pat/"} }),
+    ] {
+        assert_eq!(set(&mut app, key, good.clone())["values"][key], good);
+    }
+    let prefix = |prefix: &str| json!({ REPOSITORY: {"prefix": prefix} });
+    let base = |base: &str| json!({ REPOSITORY: {"base": base} });
+    let many: serde_json::Map<_, _> = (0..201)
+        .map(|at| (format!("01J0000000000000000000{at:04}"), json!({})))
+        .collect();
+    for (bad, code) in [
+        (json!([]), "setting_wrong_type"),
+        (json!("feature/"), "setting_wrong_type"),
+        (json!({ REPOSITORY: "feature/" }), "setting_wrong_type"),
+        (json!({ REPOSITORY: {"run": "x"} }), "setting_wrong_type"),
+        (json!({ REPOSITORY: {"opens": 1} }), "setting_wrong_type"),
+        (
+            json!({ REPOSITORY: {"opens": "/bin/sh"} }),
+            "setting_out_of_range",
+        ),
+        (json!({ "billing": {} }), "setting_out_of_range"),
+        (Value::Object(many), "setting_out_of_range"),
+        (prefix("-"), "setting_out_of_range"),
+        (prefix("a//"), "setting_out_of_range"),
+        (prefix(" "), "setting_out_of_range"),
+        (prefix("a..b"), "setting_out_of_range"),
+        (prefix("team\n"), "setting_out_of_range"),
+        (prefix("team\u{202e}/"), "setting_out_of_range"),
+        (prefix(&"a".repeat(1000)), "setting_out_of_range"),
+        (base("main"), "setting_out_of_range"),
+        (base("--upload-pack=x"), "setting_out_of_range"),
+        (base("refs/heads/a..b"), "setting_out_of_range"),
+    ] {
+        assert_eq!(refused(&mut app, key, bad.clone()), code, "{bad}");
+    }
 }
 
 #[test]
@@ -305,8 +371,11 @@ fn user_only_keys() {
         app.call("test.set_own", own("user", &value));
         assert_eq!(get(&mut app, key), value);
     }
-    // The spending limits are not even read here.
-    for key in ["limits.burst_ask", "limits.daily_stop"] {
+    // The limits are not even read here.
+    for key in USER_ONLY
+        .into_iter()
+        .filter(|key| key.starts_with("limits."))
+    {
         let code = app.code("settings.get", json!({"keys": [key]}));
         assert_eq!(code, "setting_elsewhere");
         assert_eq!(app.value("settings.get", json!({})).get(key), None);
@@ -317,6 +386,14 @@ fn user_only_keys() {
     assert_eq!(code, "setting_not_undoable");
     let limits = app.call("limits.get", json!({}));
     assert_eq!(limits["daily_stop"], json!({"micro_usd": 5}));
+
+    app.call("limits.set_plan", json!({"daily_stop": {"requests": 5}}));
+    let change = "SELECT id FROM setting_change WHERE key = 'limits.plan.daily_requests'";
+    let change = app.query(change)[0][0].clone();
+    let code = app.code("settings.undo", json!({"change_id": change}));
+    assert_eq!(code, "setting_not_undoable");
+    let limits = app.call("limits.get_plan", json!({}));
+    assert_eq!(limits["daily_stop"], json!({"requests": 5}));
 }
 
 /// The list that the app and the assistant are built with has every key that

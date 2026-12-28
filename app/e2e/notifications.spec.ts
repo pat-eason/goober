@@ -18,6 +18,7 @@ import {
 import { checkout, expect, test, type Workspace } from "./workspace.ts";
 
 const CANARY = "curl canary-host/canary-path";
+const WAITS = `${TOOL} waits for your answer`;
 
 interface Shown {
   title: string;
@@ -97,7 +98,7 @@ test("notify_once: a tool that asks, without a word of what it asks, and a click
   await expect.poll(() => shown(ws)).toHaveLength(1);
   expect(await shown(ws)).toEqual([
     {
-      title: "A build waits for an answer",
+      title: WAITS,
       body: "checkout",
       silent: true,
       isClosed: false,
@@ -146,7 +147,7 @@ test("notify_coalesce: what comes within five seconds is in one, and a switch le
   await expect.poll(() => shown(ws)).toHaveLength(2);
   expect((await shown(ws)).map(({ title, silent }) => [title, silent])).toEqual(
     [
-      ["A build waits for an answer", false],
+      [WAITS, false],
       ["2 things wait for you", false],
     ],
   );
@@ -171,7 +172,7 @@ test("notify_not_in_front: in front of Goober nothing comes, and what was there 
   await run.asks(CANARY);
   await expect.poll(() => shown(ws)).toHaveLength(2);
   // Only the last one, and not what the user has seen the number of.
-  expect((await shown(ws))[1]?.title).toBe("A build waits for an answer");
+  expect((await shown(ws))[1]?.title).toBe(WAITS);
 });
 
 test("notify_without_window: it comes with no window open, and the click opens one there", async ({
@@ -212,6 +213,7 @@ test("next_without_tab: a tool that has no tab gets one, also in a project witho
   const main_path = await checkout(ws, "shop");
   const { repository } = await ws.call("repository.add", { main_path });
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel.id,
     name: "Refunds",
     workspace: {

@@ -31,7 +31,9 @@ vi.mock(import("../nav/data/workspace.ts"), async (original) => {
     useOne: (() => undefined) as never,
   };
 });
+const { learnRun } = await import("../workarea/data/runs.ts");
 const { OpenItem } = await import("./item.tsx");
+const { gistOf } = await import("./line.tsx");
 const { isQuiet } = await import("./state.tsx");
 
 const list = { turn: 0, now: undefined, goOn() {} } as unknown as List;
@@ -158,7 +160,7 @@ describe("a decision", () => {
   });
 
   test("it says that nobody goes on by itself, where somebody could", () => {
-    const says = "If you want them to go on, write to them there.";
+    const says = "They go on when you write to them.";
     expect(textOf(show(decided(TWO)))).toContain(says);
     const alone = decided(TWO, { session_id: null });
     expect(textOf(show(alone))).not.toContain(says);
@@ -212,7 +214,7 @@ test("a coding tool's question has a way to its terminal and no answer", () => {
   const item = made({
     kind: "run_asks",
     class: 1,
-    title: "A build waits for an answer",
+    title: "A coding agent waits for your answer",
     about: { ...NOTHING, run_id: "a-run", tool: "claude" },
     project_id: "a-project",
     detail: {
@@ -230,6 +232,38 @@ test("a coding tool's question has a way to its terminal and no answer", () => {
   expect(read).toContain("Open terminal");
   expect(read).toContain("Goober never answers this for you.");
   expect(read).toMatch(/wants to run this command:\s+rm -rf build/);
+});
+
+test("a tool that is over is told apart from others by what it said last", () => {
+  let seq = 0;
+  const over = (id: string, last_title: string | null) => {
+    const value = { id, tool: "claude", state: "ended", terminal_id: null };
+    learnRun({ value: { ...value, last_title }, seq: ++seq } as never);
+    return made({
+      kind: "run_finished",
+      class: 3,
+      title: "A coding agent is finished",
+      about: { ...NOTHING, run_id: id, tool: "claude" },
+      project_id: "a-project",
+      detail: {} as InboxItem["detail"],
+      open: { place: "run", label: "Open terminal" },
+    });
+  };
+  const heading = (item: InboxItem) =>
+    textOf(show({ ...item, can_wait: null }))
+      .trim()
+      .split("\n")[0];
+  // It comes from the output of a program, so nothing in it is hidden.
+  expect(heading(over("one", "Round \u202efees"))).toContain(
+    "is finished: Round <U+202E>fees",
+  );
+  for (const nothing of [null, "", "  "])
+    expect(heading(over("one", nothing))).not.toContain(":");
+  // The line in the list says it too, before the session that it runs in.
+  const item = over("three", "Page 2");
+  item.names.session = "Fees";
+  expect(gistOf(item, "Page 2")).toBe("Page 2");
+  expect(gistOf(item, undefined)).toBe("Fees");
 });
 
 test("one answer alone is the main button, and it says what it runs", () => {

@@ -72,9 +72,12 @@ pub struct MergePreview {
 pub struct DraftPrices {
     /// Who would write it: the agent that spoke last.
     pub agent_id: String,
-    /// The most each can cost. Null for a model without a price.
+    /// The most each can cost. Null for a model without a price, or when a plan
+    /// pays.
     pub recap_micro_usd: Option<u64>,
     pub handoff_micro_usd: Option<u64>,
+    /// A plan of the user's pays: each is one request and has no amount.
+    pub on_plan: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +99,10 @@ pub struct DraftMerge {
     /// The amount the user was shown, or null if the price was not known. If it
     /// could cost more by now, nothing is sent.
     pub shown_micro_usd: Option<u64>,
+    /// What `on_plan` was. Left out, it is false.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub shown_on_plan: Option<bool>,
 }
 
 /// A proposal. It is stored nowhere and no agent is shown it.

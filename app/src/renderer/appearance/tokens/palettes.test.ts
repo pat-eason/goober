@@ -47,6 +47,7 @@ const GROUNDS = [
   "control",
   "raised",
   "well",
+  "own",
 ] as const;
 
 test("palette_contrast: the numbers are those of WCAG", () => {
@@ -118,9 +119,19 @@ describe.each(Object.entries(ALL))("%s", (_name, { colors }) => {
 
   test("palette_contrast: code can be read, also where it has changed", () => {
     const code = COLORS.filter((token) => token.startsWith("code-"));
-    expectAll(at(code, ["well"]), TEXT);
-    expectAll(at(["code-plain"], ["added-line", "removed-line"]), TEXT);
+    expectAll(at(code, ["well", "added-line", "removed-line"]), TEXT);
+    const words = code.filter((token) => token !== "code-comment");
+    expectAll(at(words, ["added-word", "removed-word"]), TEXT);
   });
+});
+
+test("the words that have changed stand out from the rest of their line", () => {
+  for (const [name, { colors }] of Object.entries(PALETTES))
+    for (const of of ["added", "removed"] as const)
+      expect(
+        difference(colors[`${of}-word`], colors[`${of}-line`]),
+        `${of} in ${name}`,
+      ).toBeGreaterThan(0.05);
 });
 
 test("what has the focus can be seen when the user's tracks can't", () => {

@@ -4,13 +4,16 @@ mod chat;
 mod common;
 mod delivery;
 mod drafts;
+mod projws;
+mod reading;
 mod workspace;
 
 use chat::{MODEL, REPLY_COST, Room, Talk, blocks, start};
 use delivery::Follower;
 use drafts::{ASKED, ask, click, draft, from, last_request, look, look_for, offer};
+use reading::{Desk, answers, asks_after, read, says, tools};
 use serde_json::{Value, json};
-use workspace::{App, id};
+use workspace::{App, Canary, id};
 
 const BRIEF: &str = "Goal\nThe beans get water when nobody is there.";
 
@@ -118,8 +121,10 @@ fn handoff_draft_costs() {
     let done = app.value("handoff.draft", click(&here, &shown));
     let expected = json!({
         "outcome": "draft", "agent_id": room.agents[0], "text": BRIEF,
-        "messages": 2, "left_out": 0, "cost_micro_usd": REPLY_COST,
+        "messages": 2, "left_out": 0, "after_reading": false,
+        "cost": {"micro_usd": REPLY_COST, "basis": "measured"},
     });
+    assert_eq!(shown["on_plan"], false);
     assert_eq!(done, expected);
     assert_eq!(spent(&mut app), before + REPLY_COST);
     let books = app.query(
@@ -140,7 +145,8 @@ fn handoff_draft_costs() {
     let shown = offer(&mut app, &here);
     assert_eq!(shown["micro_usd"], Value::Null);
     let done = draft(&mut app, &here, BRIEF);
-    assert_eq!(done["cost_micro_usd"], Value::Null);
+    let unknown = json!({"micro_usd": null, "basis": "unknown"});
+    assert_eq!(done["cost"], unknown);
     // And with a limit on, nothing of that kind is sent.
     app.limits(json!("off"), json!(1_000_000));
     assert_eq!(
@@ -314,12 +320,50 @@ fn handoff_draft_has_no_list() {
             (&done["outcome"], &done["why"]),
             (&json!("unfinished"), &json!("empty"))
         );
-        assert_eq!(done["cost_micro_usd"], REPLY_COST, "it was paid for");
+        assert_eq!(done["cost"]["micro_usd"], REPLY_COST, "it was paid for");
     }
     // Nothing of it went into the plan.
     for table in ["task", "decision"] {
         assert_eq!(app.number(&format!("SELECT count(*) FROM {table}")), 0);
     }
+}
+
+/// An agent has read a file for its answer. The brief is made from the answer and not
+/// from the file, whoever writes it can't look anything up, and it says that it can
+/// repeat what was read.
+#[test]
+fn handoff_draft_after_reading() {
+    let mut desk = Desk::new(&["sage"]);
+    let here = from(&desk.session, None);
+    let [inside, quoted] = [(); 2].map(|()| Canary::new());
+    let path = "src/pond.txt";
+    desk.write(path, &format!("one\n{}\n", inside.0));
+    desk.talk("Hello.", json!([says("Hello.")]));
+    let before = draft(desk.app(), &here, BRIEF);
+    assert_eq!(before["after_reading"], false);
+
+    let look = asks_after("Let me look.", &[read(path)]);
+    let answer = says(&format!("There is {} in it.", quoted.0));
+    desk.talk("What is in it?", json!([look, answer]));
+    let seen = answers(&desk.requests().pop().expect("a request")).concat();
+    assert!(inside.is_in(seen[0].as_bytes()), "it was read: {seen:?}");
+
+    // All that was said is there, and nothing was left out of that.
+    let shown = offer(desk.app(), &here);
+    let done = draft(desk.app(), &here, BRIEF);
+    for counts in [&shown, &done] {
+        assert_eq!(
+            (&counts["messages"], &counts["left_out"]),
+            (&json!(4), &json!(0))
+        );
+    }
+    assert_eq!(done["after_reading"], true);
+    let request = last_request(desk.app());
+    assert!(tools(&request).is_empty() && answers(&request).is_empty());
+    let whole = request.to_string();
+    assert!(quoted.is_in(whole.as_bytes()), "{whole}");
+    assert!(!inside.is_in(whole.as_bytes()), "{whole}");
+    assert!(!whole.contains("Let me look."), "{whole}");
 }
 
 /// What comes back from a thread is one message, whatever is in it.

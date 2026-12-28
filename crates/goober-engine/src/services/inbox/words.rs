@@ -7,6 +7,7 @@ use goober_protocol::inbox::{InboxAnswer, InboxKind, InboxOffer, InboxPlace, Inb
 pub(super) struct Words {
     /// 1 before 2 before 3. Within a class the oldest is first.
     pub(super) class: u8,
+    /// The app has the name of the tool where this begins with "A coding agent".
     pub(super) title: &'static str,
     /// What waits because of it.
     pub(super) waits: &'static str,
@@ -24,14 +25,14 @@ pub(super) fn of(kind: InboxKind) -> Words {
     let (class, title, waits, (place, open), wait) = match kind {
         RunAsks => (
             1,
-            "A build waits for an answer",
-            "The build has stopped until you answer in its terminal.",
+            "A coding agent waits for your answer",
+            "It has stopped until you answer in its terminal.",
             (InboxPlace::Run, "Open terminal"),
             Some(TimeOrChange),
         ),
         BurstAsks => (
             1,
-            "Agents wait for your yes to spend",
+            "Agents wait for your yes to go on",
             "The agents have stopped until you answer.",
             (InboxPlace::Chat, "Open chat"),
             Some(Time),
@@ -40,7 +41,14 @@ pub(super) fn of(kind: InboxKind) -> Words {
             1,
             "Your limit for today stops the agents",
             "The agents have stopped until you raise the limit or a new day begins.",
-            (InboxPlace::Limits, "Open spending limits"),
+            (InboxPlace::Limits, "Open limits"),
+            Some(Time),
+        ),
+        PlanUsedUp => (
+            1,
+            "Out of usage on your plan",
+            "The agents have stopped until the plan has usage again.",
+            (InboxPlace::Chat, "Open chat"),
             Some(Time),
         ),
         BurstHeld => (
@@ -53,14 +61,14 @@ pub(super) fn of(kind: InboxKind) -> Words {
         SetupFailed => (
             2,
             "The setup of a workspace failed",
-            "Terminals and builds in it wait until the setup works.",
+            "Terminals and coding agents wait until the setup works.",
             (InboxPlace::Project, "Open project"),
             Some(Time),
         ),
         FolderMissing => (
             2,
             "The folder of a workspace is gone",
-            "Nothing can be built in it until the folder is back.",
+            "Nothing can run in it until the folder is back.",
             (InboxPlace::Project, "Open project"),
             Some(Time),
         ),
@@ -74,7 +82,7 @@ pub(super) fn of(kind: InboxKind) -> Words {
         DecisionOpen => (
             3,
             "A decision waits for you",
-            "It stays open until you choose. A build that starts before is told that it is open.",
+            "It stays open until you choose.",
             (InboxPlace::Decision, "Open decision"),
             Some(Time),
         ),
@@ -87,21 +95,21 @@ pub(super) fn of(kind: InboxKind) -> Words {
         ),
         RunFailed => (
             3,
-            "A build stopped with an error",
+            "A coding agent stopped with an error",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
         ),
         RunCutOff => (
             3,
-            "A build ended in the middle of its work",
+            "A coding agent ended in the middle of its work",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
         ),
         RunFinished => (
             3,
-            "A build is finished",
+            "A coding agent is finished",
             "Nothing else waits for it.",
             (InboxPlace::Run, "Open terminal"),
             Some(Time),
@@ -155,9 +163,22 @@ pub(super) fn to_spend() -> Vec<InboxOffer> {
     vec![offer(InboxAnswer::GoOn, "Go on", does), to_stop()]
 }
 
+/// For agents that want to send more requests to a plan than the user is asked
+/// for.
+pub(super) fn to_send_more() -> Vec<InboxOffer> {
+    let does = "Lets the agents of this round send up to the number of requests shown.";
+    vec![offer(InboxAnswer::GoOn, "Go on", does), to_stop()]
+}
+
 /// For agents that have come to the limit of the day.
 pub(super) fn to_try_again() -> Vec<InboxOffer> {
     let does = "Asks once more whether the reply may be sent. Your limit stays as it is.";
+    vec![offer(InboxAnswer::GoOn, "Try again", does), to_stop()]
+}
+
+/// For agents on a plan that is used up.
+pub(super) fn to_ask_the_plan() -> Vec<InboxOffer> {
+    let does = "Asks for the reply that waits once more. Nothing is sent to anybody else.";
     vec![offer(InboxAnswer::GoOn, "Try again", does), to_stop()]
 }
 
@@ -184,9 +205,7 @@ pub(super) fn to_choose(
     hears: &Hears,
 ) -> Vec<InboxOffer> {
     let does = match hears {
-        Hears::Agents => {
-            "Makes this your decision and tells the agents there. None of them has to reply."
-        }
+        Hears::Agents => "Makes this your decision and tells the agents there.",
         Hears::NobodyAsked => {
             "Makes this your decision. No session asked for it, so no agent is told."
         }
@@ -228,6 +247,16 @@ mod tests {
             .0
     }
 
+    #[test]
+    fn a_title_of_a_coding_tool_begins_with_who_it_is() {
+        use InboxKind::*;
+        for kind in InboxKind::ALL {
+            let is_run = matches!(kind, RunAsks | RunFailed | RunCutOff | RunFinished);
+            let has = of(kind).title.starts_with("A coding agent ");
+            assert_eq!(has, is_run, "{kind:?}");
+        }
+    }
+
     /// The rules that a user can read are the ones that the code has.
     #[test]
     fn inbox_order_in_the_document() {
@@ -258,7 +287,17 @@ mod tests {
         let to_choose = [Hears::Agents, Hears::NobodyAsked, Hears::ThreadIsGone];
         let to_choose = to_choose.map(|hears| super::to_choose(1..=2, &hears));
         let to_choose = to_choose.concat();
-        for offer in [to_spend(), to_try_again(), to_set_up(true, true), to_choose].concat() {
+        let on_a_plan = [to_send_more(), to_ask_the_plan()].concat();
+        for offer in &on_a_plan {
+            // There is no amount for one request to a plan.
+            assert!(
+                !["cost", "spend", "$", "amount"]
+                    .iter()
+                    .any(|it| offer.does.contains(it))
+            );
+        }
+        let to_set_up = to_set_up(true, true);
+        for offer in [to_spend(), to_try_again(), on_a_plan, to_set_up, to_choose].concat() {
             assert!(offer.does.ends_with('.') && !offer.label.ends_with('.'));
         }
     }

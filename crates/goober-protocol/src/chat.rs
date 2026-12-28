@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::decisions::{DecisionNotice, DecisionsPurged};
+use crate::plan_documents::ReplyDocument;
+use crate::reading::{ReplyReading, ReplySoFar};
 use crate::thread_merge::MergeNotice;
 use crate::workspace::{Session, StoredText};
 
@@ -19,6 +21,8 @@ impl ChatLimits {
     pub const MESSAGE: usize = 100_000;
     /// The largest spending limit: a million dollars.
     pub const MICRO_USD: u64 = 1_000_000 * 1_000_000;
+    /// The largest limit for requests to plans.
+    pub const PLAN_REQUESTS: u64 = 100_000;
     /// The highest price for a million tokens: a million dollars.
     pub const RATE: u64 = 1_000_000 * 1_000_000;
     /// Messages in one answer of `message.list`. There can be fewer, because
@@ -100,6 +104,28 @@ pub struct Message {
     /// For the kind `decision`: what was decided. Null once that message was
     /// deleted.
     pub decision: Option<DecisionNotice>,
+    /// What the agent has read of the project's files for this reply. Left out
+    /// when it read nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reading: Option<ReplyReading>,
+    /// Files were read in the same burst before this was written, by this agent
+    /// or by one before it. So it can hold what somebody has put into a file, and
+    /// no link in it opens without a question. Left out when it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
+    /// The plan documents that the agent has written in for this reply, in the
+    /// order in which it began with them. That goes by what is stored, and not by
+    /// what the agent says about it. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<ReplyDocument>>", optional))]
+    pub documents: Vec<ReplyDocument>,
+    /// While it is streaming: which text of this reply `body` is, as in
+    /// `message.delta`. Left out for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub round: Option<u32>,
 }
 
 /// Why a reply ended early, or did not come.
@@ -107,8 +133,10 @@ pub struct Message {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
-    /// `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-    /// provider's error for an interrupted one.
+    /// `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
+    /// `documents_off`, `agent_changed` or the code of a provider's error for an
+    /// interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble).
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -131,10 +159,14 @@ pub struct ContextSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct Cost {
-    /// Null when the model has no price.
+    /// Null when the model has no price or it was for a plan.
     pub micro_usd: Option<u64>,
-    /// `measured`; `estimated`, when the amount is the most it can have been; or
-    /// `unknown`.
+    /// `measured`; `estimated`, when the amount is the most it can have been;
+    /// `unknown`, when the model has no price, or when it was for a plan and can have
+    /// been paid for in another way; `plan`, when a monthly plan of the user's has paid,
+    /// so that there is no amount for one reply; or `plan_or_credits`, when it was one
+    /// of the two and the provider doesn't say which, as with a ChatGPT plan. Nothing
+    /// is missing then, so it is not among the `unpriced`.
     pub basis: String,
 }
 
@@ -186,8 +218,13 @@ pub struct MessageDelta {
     /// Null in the main line of the session.
     pub thread_id: Option<String>,
     pub message_id: String,
-    /// Where the piece belongs: how much text comes before it, counted as
-    /// JavaScript counts the `length` of a string.
+    /// Which text of the reply it belongs to, from 0. An agent that reads files
+    /// can say something before it looks, and what it says after that is a new
+    /// text with a higher number. That one takes the place of the text before,
+    /// which was for the way there and is not kept.
+    pub round: u32,
+    /// Where the piece belongs: how much of the same text comes before it,
+    /// counted as JavaScript counts the `length` of a string.
     pub at: u64,
     pub text: String,
 }
@@ -241,6 +278,23 @@ pub struct Burst {
     /// How many replies agents asked each other for. Known once it has ended.
     pub hops: u32,
     pub question: Option<Question>,
+    /// The agent whose reply waits for its turn on a plan, where only a few are
+    /// written at once. Nobody has to do anything, and nothing is counted for it
+    /// yet. `burst.stop` ends this too.
+    pub waits_for_place: Option<String>,
+}
+
+/// The payload of the live message `burst.place`: a reply waits for its turn on a
+/// plan from now on, or not any more. It is in [`Burst`] as `waits_for_place`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct BurstPlace {
+    pub session_id: String,
+    /// Null in the main line of the session.
+    pub thread_id: Option<String>,
+    pub burst_id: String,
+    /// Whose reply waits. Null once none does.
+    pub agent_id: Option<String>,
 }
 
 /// A request that was not sent, and why. `burst.continue` tries it again,
@@ -250,30 +304,63 @@ pub struct Burst {
 pub struct Question {
     /// Names this question in `burst.continue`.
     pub id: u64,
-    /// `ask_to_continue` asks for permission to spend. With the others
+    /// `ask_to_continue` asks for permission to spend, and
+    /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
-    /// `limits_not_set`, `no_key` or a code of the Keychain.
+    /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
+    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble), a
+    /// [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble), or a code of the
+    /// Keychain. Of those `plan_usage_credits` asks for permission too.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
     /// more than expected, or `unpriced` when an earlier cost is not known.
     pub reason: Option<String>,
     /// Whose reply it is about.
     pub agent_id: Option<String>,
-    /// The most the request can cost.
+    /// The most that a yes allows: what the request can cost, or with `reply` all
+    /// the rest of that reply.
     pub reserve_micro_usd: Option<u64>,
     /// Spent so far, in this burst or for `daily_stop` today.
     pub spent_micro_usd: Option<u64>,
     pub limit_micro_usd: Option<u64>,
+    /// For a reply that can take several requests, because its agent reads files.
+    /// Left out for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub reply: Option<ReplySoFar>,
+    /// For `plan_ask_to_continue`, `plan_daily_stop`, `plan_used_up` and
+    /// `plan_usage_credits`. There is no amount of money then.
+    pub plan: Option<PlanQuestion>,
 }
 
-/// Parameters of `burst.continue`.
+/// What a question about a plan is about. A plan is counted in requests: a reply
+/// is one, and one more for each time that the agent looks something up on the
+/// way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct PlanQuestion {
+    /// Requests so far, in this burst or for `plan_daily_stop` today.
+    pub used: Option<u64>,
+    /// The limit that the user has chosen.
+    pub limit: Option<u64>,
+    /// For `plan_ask_to_continue`: how many more a yes allows, in this burst and
+    /// for all of its agents.
+    pub more: Option<u64>,
+    /// For `plan_used_up` and `plan_usage_credits`: when the plan can be used again,
+    /// in milliseconds since 1970, UTC. Null when nobody has said so.
+    pub resets_at: Option<i64>,
+}
+
+/// Parameters of `burst.continue` and `burst.answer_now`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ContinueBurst {
     pub id: String,
     /// The `id` of the question the user was shown. A yes is good for one
-    /// request and up to the amount in that question.
+    /// request, or with a `reply` in the question for the rest of that one, and
+    /// up to the amount in that question. With a `plan` it is good for as many
+    /// requests as that says, whichever agent of the burst makes them.
     pub question: u64,
 }
 
@@ -289,7 +376,8 @@ pub enum SpendLimit {
 }
 
 /// The answer of `limits.get` and `limits.set`. Null means that the user has
-/// never chosen, and nothing is sent until they have chosen both.
+/// never chosen, and nothing is sent that costs money until they have chosen
+/// both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct SpendLimits {
@@ -308,12 +396,43 @@ pub struct SetLimits {
     pub daily_stop: Option<SpendLimit>,
 }
 
+/// `"off"`, or a number of requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub enum PlanLimit {
+    Off,
+    Requests(u64),
+}
+
+/// The answer of `limits.get_plan` and `limits.set_plan`: the limits for what a
+/// monthly plan of the user's pays for. Null means that the user has never
+/// chosen, and nothing is sent to a plan until they have chosen both. They have
+/// nothing to do with the limits in dollars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct PlanLimits {
+    /// A burst that has sent this many asks before the next one.
+    pub burst_ask: Option<PlanLimit>,
+    /// Nothing is sent to a plan any more once the day has had this many.
+    pub daily_stop: Option<PlanLimit>,
+}
+
+/// Parameters of `limits.set_plan`. What is left out stays as it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts", optional_fields))]
+pub struct SetPlanLimits {
+    pub burst_ask: Option<PlanLimit>,
+    pub daily_stop: Option<PlanLimit>,
+}
+
 /// A model of a provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct ModelName {
-    /// `anthropic`, `openai` or `fireworks`.
+    /// `anthropic`, `openai`, `fireworks`, `litellm`, `claude_plan` or `chatgpt`.
     pub provider: String,
     pub model: String,
 }
@@ -370,8 +489,12 @@ pub struct UsageToday {
     pub spent_micro_usd: u64,
     /// Set aside for requests that are under way.
     pub reserved_micro_usd: u64,
-    /// Requests to models without a price. What they cost is in neither amount.
+    /// Requests whose cost nobody knows, so it is in neither amount: to a model
+    /// without a price, or to a plan that may not have paid for them. One to a plan
+    /// that is under way is not here yet.
     pub unpriced: u64,
+    /// All requests to plans. Some of them can be in `unpriced` as well.
+    pub plan_requests: u64,
 }
 
 /// The answer of `usage.session`.
@@ -380,8 +503,11 @@ pub struct UsageToday {
 pub struct UsageSession {
     /// Includes the most that requests under way can cost.
     pub cost_micro_usd: u64,
-    /// Requests to models without a price, which are not in the amount.
+    /// Requests whose cost nobody knows, so it is not in the amount.
     pub unpriced: u64,
+    /// All requests to plans. Some of them can be in `unpriced` as well. Their tokens
+    /// are below.
+    pub plan_requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
@@ -465,9 +591,11 @@ pub struct TextCopy {
     /// that the user accepted, or that an agent wrote that had read it.
     /// `decided` for a question that the user decided, `undecided` for one that
     /// has no answer that counts, and `decision` for a message that told agents
-    /// of either.
+    /// of either. `document` for a plan document that was written in it, which
+    /// stays also with the copies.
     pub kind: String,
-    /// The message, the coding run, the thread, the task or the decision.
+    /// The message, the coding run, the thread, the task, the decision or the
+    /// document.
     pub id: String,
     pub session_id: Option<String>,
 }

@@ -1,6 +1,7 @@
 //! The agents a user can talk to.
 
 use goober_chat::provider::ProviderId;
+use goober_protocol::plan_documents::SetAgentPlanDocuments;
 use goober_protocol::workspace::{
     Agent, AgentDetails, CreateAgent, Limits, ListAll, Page, TextPurge, UpdateAgent, Versioned,
 };
@@ -9,11 +10,12 @@ use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, Writ
 use super::error::not_found;
 use super::rows::{Window, id, same, some_text, text, versioned};
 use super::{Rows, Workspace, WorkspaceError, purge, words};
+use crate::connection::AppOrigin;
 
 /// The event that made it comes last.
 const AGENT: &str = "
     SELECT a.id, a.handle_content_id, h.body, a.name_content_id, n.body, a.provider, a.model,
-      a.archived, a.created_seq
+      a.archived, a.plan_documents, a.created_seq
     FROM agent AS a
       LEFT JOIN content AS h ON h.id = a.handle_content_id
       LEFT JOIN content AS n ON n.id = a.name_content_id";
@@ -26,6 +28,7 @@ fn agent(row: &Row<'_>) -> rusqlite::Result<Agent> {
         provider: row.get(5)?,
         model: row.get(6)?,
         archived: row.get(7)?,
+        plan_documents: row.get(8)?,
     })
 }
 
@@ -40,7 +43,7 @@ impl Workspace {
         self.read(move |r| {
             let sql = format!("{AGENT} WHERE a.created_seq > ?1 ORDER BY a.created_seq LIMIT ?2");
             let found = r.rows(&sql, (window.after(), window.rows()), |row| {
-                Ok((row.get(8)?, agent(row)?))
+                Ok((row.get(9)?, agent(row)?))
             })?;
             window.page(r, found)
         })
@@ -65,6 +68,30 @@ impl Workspace {
     ) -> Result<Versioned<AgentDetails>, WorkspaceError> {
         let done = self.write(move |tx| update(tx, actor, params)).await?;
         Ok(done.value)
+    }
+
+    /// The user's yes or no to an agent that reads and writes plan documents. It
+    /// takes an [`AppOrigin`], because nobody says that for the user.
+    pub async fn set_plan_documents(
+        &self,
+        _origin: &AppOrigin,
+        params: SetAgentPlanDocuments,
+    ) -> Result<Versioned<AgentDetails>, WorkspaceError> {
+        let done = self.write(move |tx| {
+            let (id, now) = details(tx, &params.id)?;
+            if now.agent.plan_documents != params.on {
+                let set = [
+                    ("plan_documents", params.on.into()),
+                    ("updated_seq", Value::SEQ),
+                ];
+                let row = RowChange::update("agent", [("id", (&id).into())], set);
+                let kind = "agent.plan_documents_set";
+                let event = NewEvent::new(Actor::User, kind, "agent", &id);
+                tx.append(event.data("on", params.on).row(row))?;
+            }
+            answer(tx, &id)
+        });
+        Ok(done.await?.value)
     }
 
     /// Nothing is deleted. The agent stays where it already takes part, and

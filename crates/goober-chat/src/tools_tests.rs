@@ -1,34 +1,60 @@
 use std::path::Path;
 
 use super::*;
-use crate::abilities::{WITH_FILES, WITH_FILES_IF_GIVEN, WITHOUT_FILES};
+use crate::abilities::{
+    WITH_DOCUMENTS, WITH_DOCUMENTS_IF_GIVEN, WITH_FILES, WITH_FILES_IF_GIVEN, WITHOUT_FILES,
+};
 use crate::rounds::Answer;
+
+const ALL_SETS: [fn() -> ToolSet; 3] = [ToolSet::files, ToolSet::plan, ToolSet::files_and_plan];
 
 /// All there is. A new set or a new tool changes this list, and with it
 /// somebody has to say again what its tools can do.
 #[test]
 fn tool_sets_by_constructor() {
-    let files = ToolSet::files();
-    let names: Vec<_> = files.tools().iter().map(|it| it.name()).collect();
-    assert_eq!(names, ["list_files", "read_file"]);
-    for tool in files.tools() {
+    let files = ["list_files", "read_file", "search_files"];
+    let plan = [
+        "list_documents",
+        "read_document",
+        "create_document",
+        "edit_document",
+    ];
+    let names = |set: ToolSet| set.tools().iter().map(|it| it.name()).collect::<Vec<_>>();
+    assert_eq!(names(ToolSet::files()), files);
+    assert_eq!(names(ToolSet::plan()), plan);
+    assert_eq!(
+        names(ToolSet::files_and_plan()),
+        [&files[..], &plan].concat()
+    );
+    let has = ALL_SETS.map(|set| (set().has_files(), set().has_documents()));
+    assert_eq!(has, [(true, false), (false, true), (true, true)]);
+    for tool in ToolSet::files_and_plan().tools() {
         // They look at what the user has. So nothing may come from strangers in
         // the same set, and nothing may leave.
-        assert!(tool.reads_private());
-        assert!(!tool.reads_strangers());
-        assert!(!tool.sends_out());
-        assert!(!tool.writes_in_goober());
-        assert_eq!(tool.argument_limit(), 2 * 1024);
+        assert!(!tool.reads_strangers() && !tool.sends_out(), "{tool:?}");
+        let writes = [Tool::CreateDocument, Tool::EditDocument].contains(tool);
+        assert_eq!(tool.writes_in_goober(), writes, "{tool:?}");
+        assert_eq!(tool.reads_private(), !writes, "{tool:?}");
+        let is_of_files = ToolSet::files().tools().contains(tool);
+        assert_eq!(tool.reads_files(), is_of_files, "{tool:?}");
+        assert_eq!(tool.is_of_documents(), !is_of_files, "{tool:?}");
+        let limit = if writes { 12 } else { 2 };
+        assert_eq!(tool.argument_limit(), limit * 1024, "{tool:?}");
     }
 
     let source = include_str!("tools.rs");
-    // The one way to get one.
+    // The only ways to get one.
     let body = source.split("impl ToolSet {").nth(1).expect("it is there");
     let body = body.split("\n}\n").next().expect("it ends");
     let makes = body.lines().filter(|line| line.contains("-> Self"));
     let makes: Vec<_> = makes.map(str::trim).collect();
-    assert_eq!(makes, ["pub fn files() -> Self {"]);
-    assert_eq!(body.matches("Self(").count(), 1);
+    let all = [
+        "pub fn files() -> Self {",
+        "pub fn plan() -> Self {",
+        "pub fn files_and_plan() -> Self {",
+    ];
+    assert_eq!(makes, all);
+    assert_eq!(body.matches("Self(").count(), ALL_SETS.len());
     // Each question has an answer for each tool, and none for the rest.
     let body = source.split("impl Tool {").nth(1).expect("it is there");
     let body = body.split("\n}\n").next().expect("it ends");
@@ -39,9 +65,13 @@ fn tool_sets_by_constructor() {
 /// makes a tool out of a text.
 #[test]
 fn a_tool_comes_only_from_its_exact_name() {
-    let files = ToolSet::files();
-    for tool in files.tools() {
-        assert_eq!(files.find(tool.name()), Some(*tool));
+    let all = ToolSet::files_and_plan();
+    for tool in all.tools() {
+        assert_eq!(all.find(tool.name()), Some(*tool));
+        for set in ALL_SETS.map(|set| set()) {
+            let is_in = set.tools().contains(tool);
+            assert_eq!(set.find(tool.name()).is_some(), is_in, "{tool:?}");
+        }
     }
     for name in [
         "",
@@ -59,8 +89,12 @@ fn a_tool_comes_only_from_its_exact_name() {
         "re\u{430}d_file",
         "bash",
         "web_search",
+        "save_document",
+        "take_document",
+        "edit_documents",
+        "delete_document",
     ] {
-        assert_eq!(files.find(name), None, "{name:?}");
+        assert_eq!(all.find(name), None, "{name:?}");
     }
     let mut found = Vec::new();
     for (name, text) in sources() {
@@ -68,7 +102,9 @@ fn a_tool_comes_only_from_its_exact_name() {
         let code = code.unwrap_or_default();
         // The names themselves, and where one is looked up.
         let has = |text: &str| code.contains(text);
-        if has("\"read_file\"") || has("set.find(") || has("it.name() == name") {
+        let names = all.tools().iter().map(|it| format!("\"{}\"", it.name()));
+        let names = names.filter(|name| has(name)).count();
+        if names > 0 || has("set.find(") || has("it.name() == name") {
             found.push(name);
         }
     }
@@ -148,8 +184,26 @@ fn arguments_are_what_the_description_says() {
         assert_eq!(read(text), None, "{text}");
     }
 
+    let search = |text: &str| Tool::SearchFiles.arguments(text);
+    let found = SearchFiles {
+        repository: None,
+        query: "a.*b".to_owned(),
+        path: None,
+    };
+    let null = r#"{"query":"a.*b","path":null,"repository":null}"#;
+    assert_eq!(search(null), Some(Arguments::SearchFiles(found)));
+    for text in [
+        "",
+        "{}",
+        r#"{"path":"a"}"#,
+        r#"{"query":7}"#,
+        r#"{"query":"a","regex":true}"#,
+    ] {
+        assert_eq!(search(text), None, "{text}");
+    }
+
     // The same names, the same that is needed, and nothing else.
-    for tool in ToolSet::files().tools() {
+    for tool in ToolSet::files_and_plan().tools() {
         let takes = tool.parameters();
         assert_eq!(takes["additionalProperties"], json!(false));
         let mut sample = json!({});
@@ -158,6 +212,13 @@ fn arguments_are_what_the_description_says() {
             sample[name] = match property["type"].as_str() {
                 Some("string") => json!("a"),
                 Some("integer") => json!(1),
+                Some("array") => {
+                    let edit = &property["items"];
+                    assert_eq!(edit["additionalProperties"], json!(false));
+                    let names = edit["properties"].as_object().expect("some").keys();
+                    assert_eq!(names.collect::<Vec<_>>(), ["append", "new", "old"]);
+                    json!([{"old": "a", "new": "b"}, {"append": "c"}])
+                }
                 other => panic!("{other:?}"),
             };
         }
@@ -174,6 +235,61 @@ fn arguments_are_what_the_description_says() {
     }
 }
 
+/// An edit is one of two things. Some models fill in every field, and that is
+/// understood as long as it can only mean one of them.
+#[test]
+fn an_edit_is_read_in_one_way() {
+    let read = |edit: &str| {
+        let text = format!(r#"{{"id":"a","base_version":2,"edits":[{edit}]}}"#);
+        match Tool::EditDocument.arguments(&text) {
+            Some(Arguments::EditDocument(mut asks)) => asks.edits.pop(),
+            None => None,
+            other => panic!("{other:?}"),
+        }
+    };
+    let replace = |old: &str, new: &str| {
+        let (old, new) = (old.to_owned(), new.to_owned());
+        Some(DocumentEdit::Replace { old, new })
+    };
+    let append = |append: &str| {
+        let append = append.to_owned();
+        Some(DocumentEdit::Append { append })
+    };
+    assert_eq!(read(r#"{"old":"a","new":"b"}"#), replace("a", "b"));
+    assert_eq!(read(r#"{"old":"a","new":""}"#), replace("a", ""));
+    assert_eq!(
+        read(r#"{"old":"a","new":"b","append":""}"#),
+        replace("a", "b")
+    );
+    assert_eq!(
+        read(r#"{"old":"a","new":"","append":null}"#),
+        replace("a", "")
+    );
+    assert_eq!(read(r#"{"append":"c"}"#), append("c"));
+    assert_eq!(read(r#"{"old":"","new":"","append":"c"}"#), append("c"));
+    assert_eq!(read(r#"{"old":null,"new":null,"append":"c"}"#), append("c"));
+    for neither in [
+        "{}",
+        r#"{"old":"a"}"#,
+        r#"{"old":"a","new":null}"#,
+        r#"{"new":"b"}"#,
+        r#"{"old":"","new":"b"}"#,
+        r#"{"old":"a","new":"b","append":"c"}"#,
+        r#"{"new":"b","append":"c"}"#,
+        r#"{"append":""}"#,
+        r#"{"append":"c","at":1}"#,
+        r#"{"append":7}"#,
+        r#""c""#,
+    ] {
+        assert_eq!(read(neither), None, "{neither}");
+    }
+    // One that makes no sense takes the others of its call with it.
+    let both = r#"{"id":"a","base_version":2,"edits":[{"append":"c"},{"old":"a"}]}"#;
+    assert_eq!(Tool::EditDocument.arguments(both), None);
+    let written = [replace("aaaa", "bb"), append("ccc")].map(|it| it.expect("one").written());
+    assert_eq!(written, [2, 3]);
+}
+
 /// An agent is told of the tools that it has, by their names and no others, and
 /// never how many there are.
 #[test]
@@ -183,15 +299,22 @@ fn texts_name_the_tools_of_the_set() {
         let words = words.filter(|word| word.contains('_'));
         words.map(str::to_owned).collect()
     };
-    let names: Vec<_> = ToolSet::files()
-        .tools()
-        .iter()
-        .map(|it| it.name())
-        .collect();
-    assert_eq!(named(WITH_FILES), names);
-    assert_eq!(named(WITH_FILES_IF_GIVEN), names);
+    let names = |set: ToolSet| set.tools().iter().map(|it| it.name()).collect::<Vec<_>>();
+    for text in [WITH_FILES, WITH_FILES_IF_GIVEN] {
+        assert_eq!(named(text), names(ToolSet::files()));
+    }
+    for text in [WITH_DOCUMENTS, WITH_DOCUMENTS_IF_GIVEN] {
+        assert_eq!(named(text), names(ToolSet::plan()));
+    }
     assert!(named(WITHOUT_FILES).is_empty() && named(LAST).is_empty());
-    for text in [WITH_FILES, WITH_FILES_IF_GIVEN, WITHOUT_FILES, LAST] {
+    for text in [
+        WITH_FILES,
+        WITH_FILES_IF_GIVEN,
+        WITHOUT_FILES,
+        WITH_DOCUMENTS,
+        WITH_DOCUMENTS_IF_GIVEN,
+        LAST,
+    ] {
         for number in ["one tool", "two tools", "three tools", "both tools"] {
             assert!(!text.contains(number), "{number}");
         }
@@ -215,14 +338,16 @@ fn documents_say_what_tools_can_do() {
     let litellm = words(include_str!("../../../docs/LITELLM.md"));
     let header = words(include_str!("lib.rs"));
     for promise in [
-        "chat agents having no tools that start a program or change anything",
+        "chat agents having no tools that start a program or change a file",
+        "They look at [files of the project](#agents-reading-files), or read and write [plan \
+         documents](#agents-and-plan-documents), which Goober keeps.",
         "no chat agent having a tool that sends anything to anybody but the agent's own provider",
         "A change of that needs a security review first",
         "never in the text of a reply",
     ] {
         assert!(security.contains(promise), "{promise}");
     }
-    assert!(architecture.contains("Agents have no tools that start a program or change anything"));
+    assert!(architecture.contains("Agents have no tools that start a program or change a file"));
     assert!(header.contains(
         "none of them starts a program, changes a file or sends anything to anybody but the \
          agent's own provider"
@@ -236,7 +361,7 @@ fn documents_say_what_tools_can_do() {
     ] {
         for (at, found) in text.match_indices("no tools") {
             let rest = &text[at + found.len()..];
-            let meant = rest.starts_with(" that start a program or change anything");
+            let meant = rest.starts_with(" that start a program or change a file");
             assert!(meant, "{name}: no tools{rest:.40}");
         }
     }
@@ -308,4 +433,14 @@ fn a_reply_has_room_for_so_much() {
         text: LEAST_PER_CALL,
     };
     assert_eq!(tight.per_call(&ask(1)), None, "not worth a request");
+
+    // That is known before the request, and not only once the agent has asked.
+    assert!(tight.is_used_up());
+    assert!(Room { rounds: 0, ..new }.is_used_up());
+    let enough = Room {
+        rounds: 1,
+        text: LEAST_PER_CALL + ids(1),
+    };
+    assert_eq!(enough.per_call(&ask(1)), Some(LEAST_PER_CALL));
+    assert!(!enough.is_used_up());
 }

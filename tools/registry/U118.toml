@@ -1,0 +1,37 @@
+# What a tool may do with agents that answer with the user's plan at Anthropic, by a
+# program of the user's. schema.md explains the fields. The texts in `does` are shown
+# to people.
+
+[[entry]]
+method = "claude_plan.set_enabled"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Lets your agents answer with your plan at Anthropic, or takes that back."
+screen = "settings/keys"
+field = "providers.claude_plan.enabled"
+reason = "spend_lever"
+withheld = "It decides what your plan is used for, for all of Goober and not for a project."
+
+[[entry]]
+method = "claude_plan.state"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows whether your agents can answer with your plan at Anthropic, and what is missing if they can't."
+screen = "settings/keys"
+field = "providers.claude_plan.enabled"
+reason = "secret"
+withheld = "How you are signed in is yours to know. An outside tool learns nothing about it."
+note = "It starts the program of the user's each time, to ask how it is signed in."
+
+[[entry]]
+method = "claude_plan.used_up"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows whether your plan at Anthropic is used up, and whether you said yes to usage credits in a session."
+screen = "settings/keys"
+field = "providers.claude_plan.enabled"
+reason = "spend_lever"
+withheld = "What you have left and what you agreed to pay for is yours to know. An outside tool learns nothing about it."

@@ -818,7 +818,8 @@ test("narrow: a small window and large text leave nothing out", async ({
   await expect(heading(page)).toHaveText("Models and keys");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("main").getByRole("link", { name: "checkout" }).click();
-  await expect(heading(page)).toHaveText("checkout");
+  // To where the work in it goes on.
+  await expect(heading(page)).toHaveText("Payment step");
 });
 
 test("mirror: what another client does shows up, also after the engine was gone", async ({
@@ -936,6 +937,7 @@ class SmallEngine {
       case "settings.get":
         return { seq, value: {} };
       case "limits.get":
+      case "limits.get_plan":
         return { burst_ask: "off", daily_stop: "off" };
       case "agent.list":
       case "session.list":
@@ -1031,13 +1033,13 @@ test("worktree: each state is one line, and follows the engine", async ({
     trashed: "is in the Trash",
     forgotten: "doesn't know",
   };
-  for (const settings of ["", "/settings"]) {
+  for (const at of ["page", "settings"]) {
     // The page of the project has a heading for it, and other pages a line.
-    if (settings === "") said.missing = "folder is gone";
+    if (at === "page") said.missing = "folder is gone";
     else said.missing = "isn't where it was";
-    await page.evaluate((settings) => {
-      location.hash = `#/projects/project/p${settings}`;
-    }, settings);
+    await page.evaluate((at) => {
+      location.hash = `#/projects/project/p/${at}`;
+    }, at);
     for (const [state, words] of Object.entries(said)) {
       engine.workspace = state as WorkspaceState;
       engine.seq++;
@@ -1218,6 +1220,7 @@ test("sidebar: it scrolls only when there is more than fits, and the search stay
   // More than there is room for.
   for (const name of ["second", "third"]) {
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel,
       name,
       workspace: { kind: "folder", path: await ws.folder(name) },

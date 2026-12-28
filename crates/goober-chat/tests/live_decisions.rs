@@ -8,14 +8,14 @@
 //! cargo test -p goober-chat -- --ignored --nocapture decisions_format_live
 //! ```
 
-use goober_chat::abilities::FileAccess;
+use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::call::{Call, Terms};
 use goober_chat::context::{Body, Entry, Speaker, Viewer, render};
 use goober_chat::decision::{self, Decision, Said, Writer};
 use goober_chat::money::MicroUsd;
 use goober_chat::prices::Prices;
 use goober_chat::provider::{Anthropic, Chunk, StopReason};
-use goober_chat::spend::{Ledger, Limit, Limits};
+use goober_chat::spend::{Ledger, Limit, Limits, PlanLimits};
 use goober_chat::{AgentId, Handle};
 use goober_secrets::Secret;
 use goober_tasks::decisions::{Block, Found, read};
@@ -77,6 +77,7 @@ impl Agents {
             user: handle("pat"),
             about_user: String::new(),
             files: FileAccess::Off,
+            documents: DocumentAccess::Off,
             // As a project has it when nobody has changed anything.
             suggest_tasks: true,
             raise_decisions: true,
@@ -84,6 +85,7 @@ impl Agents {
         let limits = Limits {
             burst_ask: Limit::Off,
             daily_stop: Limit::Amount(MicroUsd::new(BUDGET)),
+            plan: PlanLimits::UNSET,
         };
         let prices = Prices::built_in();
         let terms = Terms {

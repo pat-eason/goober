@@ -11,12 +11,14 @@ import type {
   WorkLayout,
 } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
-import { expect, type Goober } from "./goober.ts";
+import { expect, type Goober, PROGRAMS } from "./goober.ts";
 
 /** Nobody's own start-up files are run. The prompt is short and always there. */
 export async function quietShell(goober: Goober): Promise<void> {
-  for (const name of [".zshenv", ".zprofile", ".zlogin"])
+  for (const name of [".zshenv", ".zlogin"])
     await writeFile(join(goober.dir, "home", name), "");
+  // Never empty: the Mac's own files would lead to what somebody has installed.
+  await writeFile(join(goober.dir, "home/.zprofile"), PROGRAMS);
   await writeFile(join(goober.dir, "home/.zshrc"), "PS1='ready> '\n");
 }
 

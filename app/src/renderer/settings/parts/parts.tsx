@@ -31,7 +31,7 @@ export const GoIcon = () => (
  * - `second`: everything else.
  * - `quiet`: beside another one, and less likely.
  */
-type Weight = "main" | "second" | "quiet";
+export type Weight = "main" | "second" | "quiet";
 
 const look = (weight: Weight) => `button button-${weight}`;
 
@@ -342,6 +342,7 @@ export function Page({
   title,
   lead,
   end,
+  isWide = false,
   children,
 }: {
   /** Above the heading, such as the way back. */
@@ -350,6 +351,8 @@ export function Page({
   title: ReactNode;
   lead?: ReactNode;
   end?: ReactNode;
+  /** For lines with several columns. */
+  isWide?: boolean;
   children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -364,7 +367,7 @@ export function Page({
       );
   }, []);
   return (
-    <div className="page">
+    <div className="page" data-wide={isWide || undefined}>
       {before}
       <header className="page-header">
         {mark}

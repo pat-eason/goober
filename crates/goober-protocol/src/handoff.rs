@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::CodingRun;
-use crate::chat::ProviderProblem;
+use crate::chat::{Cost, ProviderProblem};
 use crate::decisions::HandoffDecisions;
 use crate::project_workspace::SetupFailure;
 use crate::tasks::OutsideScope;
@@ -443,8 +443,10 @@ pub struct HandoffDraftPrice {
 pub struct HandoffDraftOffer {
     /// Who would write it.
     pub agent_id: String,
-    /// The most it can cost. Null when the price is not known.
+    /// The most it can cost. Null when the price is not known or a plan pays.
     pub micro_usd: Option<u64>,
+    /// A plan of the user's pays: it is one request and has no amount.
+    pub on_plan: bool,
     /// So many messages it would be made from: what people and agents have said and
     /// what came back from threads. What was deleted does not count.
     pub messages: u32,
@@ -465,8 +467,13 @@ pub struct DraftHandoff {
     /// Who writes it: the agent of the offer that the user has seen. No other one
     /// takes its place.
     pub agent_id: String,
-    /// The amount of that offer. If it could cost more by now, nothing is sent.
+    /// The amount of that offer. If it could cost more by now, or is paid for in
+    /// another way, nothing is sent.
     pub shown_micro_usd: Option<u64>,
+    /// What `on_plan` of the offer was. Left out, it is false.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub shown_on_plan: Option<bool>,
 }
 
 /// The answer of `handoff.draft`, once it is over. Half a brief is never given
@@ -491,8 +498,11 @@ pub struct HandoffDraft {
     /// As in [`HandoffDraftOffer`].
     pub messages: u32,
     pub left_out: u32,
-    /// What it has cost. Null when the price is not known.
-    pub cost_micro_usd: Option<u64>,
+    /// An agent has read files for something in the conversation, so the text can
+    /// repeat what is in one. What was read itself is not there to write from.
+    pub after_reading: bool,
+    /// As with a reply.
+    pub cost: Option<Cost>,
 }
 
 /// There is no brief. What the user had stays as it was.
@@ -503,10 +513,10 @@ pub struct UnfinishedHandoffDraft {
     pub why: WhyUnfinished,
     /// Only with `failed`, and null there too when nobody can say.
     pub problem: Option<ProviderProblem>,
-    /// What it counts as all the same. When the provider has not said how much it
-    /// was, which is so after most stops, that is the most it can have cost. So
-    /// call it "up to". Null when the price is not known.
-    pub cost_micro_usd: Option<u64>,
+    /// What it counts as all the same. After most stops the provider has not said
+    /// how much it was. Then it is `estimated`, the most it can have cost, so call
+    /// it "up to". Null when it was free: nothing was sent, or the provider refused.
+    pub cost: Option<Cost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +557,7 @@ pub struct HandoffDraftRunning {
     pub agent_id: String,
     /// The most it can cost, as the user was shown it.
     pub shown_micro_usd: Option<u64>,
+    pub on_plan: bool,
 }
 
 /// The payload of the live message `handoff.drafting`. It is sent when a draft

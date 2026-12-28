@@ -164,8 +164,8 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   // Each kind says how it can wait, and the menu offers no more than that.
   const last = /When it changes/;
   for (const [title, count] of [
-    ["A build waits for an answer", 4],
-    ["Agents wait for your yes to spend", 3],
+    ["Claude Code waits for your answer", 4],
+    ["Agents wait for your yes to go on", 3],
     ["The setup of a workspace failed", 3],
   ] as const) {
     const line = linesOn(page).filter({ hasText: title });
@@ -180,7 +180,7 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   }
 
   await linesOn(page)
-    .filter({ hasText: "A build waits for an answer" })
+    .filter({ hasText: "Claude Code waits for your answer" })
     .click();
   await laterButton(page).click();
   await choices(page).filter({ hasText: last }).click();
@@ -226,20 +226,21 @@ test("inbox_later_no_mark: agents that are put off wait nowhere, and can go on i
   await ws.open("agents");
   await askToSpend(ws, session);
   const inSidebar = page.locator(".tree-session", { hasText: "Payment step" });
-  const onHome = page.locator(".home-recent li", { hasText: "Payment step" });
+  const onHome = page.locator(".home-work .work-line", { hasText: "checkout" });
+  const spends = "Agents wait for your yes to go on";
   const words = "waits for your answer";
   await expect(inSidebar).toContainText(words);
   await goHome(ws);
-  await expect(onHome).toContainText(words);
+  await expect(onHome).toContainText(spends);
   await expect(page.locator(".home [data-waiting]")).not.toHaveCount(0);
 
   await laterButton(page).click();
   await choices(page).first().click();
-  await expect(later(page)).toContainText("Agents wait for your yes to spend");
+  await expect(later(page)).toContainText("Agents wait for your yes to go on");
   await expect(inSidebar).toBeVisible();
   await expect(inSidebar).not.toContainText(words);
   await expect(onHome).toBeVisible();
-  await expect(onHome).not.toContainText(words);
+  await expect(onHome).not.toContainText(spends);
   await expect(countOn(page)).toHaveCount(0);
   await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
   await expect(page.locator("[data-waiting]")).toHaveCount(0);
@@ -264,11 +265,11 @@ test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   const { page } = ws;
   const { session, project } = await talkAway(ws);
   await ws.open("home");
-  await expect(page.locator(".home-recent")).toBeVisible();
+  await expect(page.locator(".home-work")).toBeVisible();
   await expect(news(page)).toHaveCount(0);
   const id = await mergeThread(ws, session, "Refunds");
   await expect(news(page).getByRole("listitem")).toHaveText([
-    /^A thread was merged Refunds/,
+    /^A thread was merged: Refunds/,
   ]);
   await expect(countOn(page)).toHaveCount(0);
   await expect(listOn(page)).toHaveCount(0);
@@ -282,7 +283,7 @@ test("inbox_news:it is good to know, leads there, and doesn't count", async ({
   await expect(news(page).getByRole("listitem")).toHaveCount(1);
   await ws.call("coding_run.seen", { id: run.id });
   await expect(news(page).getByRole("listitem")).toHaveText([
-    /^A build is finished/,
+    /^Claude Code is finished/,
     /^A thread was merged/,
   ]);
   await expect(news(page).locator("[data-waiting]")).toHaveCount(0);

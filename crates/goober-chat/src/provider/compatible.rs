@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use super::http::{Decoder, Http, HttpStream, SetupError, in_stream, in_stream_of_a_proxy};
 use super::{
-    BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
-    StopReason, Usage,
+    BoxFuture, ChatProvider, ChatStream, Chunk, Marks, ProviderError, ProviderId, ProviderRequest,
+    Source, StopReason, Usage,
 };
 use crate::context::Role;
 use crate::rounds::{Gathering, Refused, Round, Step, Thinking};
@@ -149,6 +149,11 @@ enum Message<'a> {
         role: &'static str,
         content: &'a str,
     },
+    /// The same with a mark, which only a part of a message can have.
+    Marked {
+        role: &'static str,
+        content: [Part<'a>; 1],
+    },
     /// What an agent wrote before it waited for a tool.
     Asks {
         role: &'static str,
@@ -165,8 +170,30 @@ enum Message<'a> {
         role: &'static str,
         tool_call_id: &'a str,
         content: &'a str,
+        /// Here LiteLLM looks for it beside the text, and gives it to the result.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<CacheControl>,
     },
 }
+
+#[derive(Serialize)]
+struct Part<'a> {
+    r#type: &'static str,
+    text: &'a str,
+    cache_control: CacheControl,
+}
+
+/// A mark: cache up to here. Without a time it is five minutes for Anthropic, and
+/// each use begins them again. Not every place where a proxy finds these models
+/// takes another time.
+#[derive(Serialize)]
+struct CacheControl {
+    r#type: &'static str,
+}
+
+const FIVE_MINUTES: CacheControl = CacheControl {
+    r#type: "ephemeral",
+};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -200,7 +227,8 @@ struct Called {
 /// a request with one that the company behind the model does not know. So the
 /// longest reply has its old name, and there is nothing about tiers or storing.
 /// `docs.litellm.ai/docs/completion/input` has the list. Tools are the exception,
-/// and a request that is refused for them goes out once more without.
+/// and marks for a model that is known to be Anthropic's. A request that is refused
+/// for them goes out once more without.
 #[derive(Serialize)]
 struct ProxyBody<'a> {
     model: &'a str,
@@ -282,22 +310,47 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
             content: &system,
         });
     }
-    // Both cache by the longest common beginning without being told where, so
-    // the breakpoints are not used.
-    messages.extend(request.blocks.iter().map(|block| Message::Text {
-        role: match block.role {
+    // Both companies cache by the longest common beginning without being told
+    // where, and so do most of those behind a proxy. Anthropic has to be told.
+    let marks = if id == ProviderId::LiteLlm && request.marked {
+        request.marks()
+    } else {
+        Marks::default()
+    };
+    for (index, block) in request.blocks.iter().enumerate() {
+        let role = match block.role {
             Role::User => "user",
             Role::Assistant => "assistant",
-        },
-        content: &block.text,
-    }));
-    for round in &request.rounds {
+        };
+        messages.push(if marks.blocks.contains(&index) {
+            let part = Part {
+                r#type: "text",
+                text: &block.text,
+                cache_control: FIVE_MINUTES,
+            };
+            Message::Marked {
+                role,
+                content: [part],
+            }
+        } else {
+            Message::Text {
+                role,
+                content: &block.text,
+            }
+        });
+    }
+    for (index, round) in request.rounds.iter().enumerate() {
         messages.push(Message::asks(round));
-        messages.extend(round.calls().map(|(call, answer)| Message::Answer {
-            role: "tool",
-            tool_call_id: &call.id,
-            content: &answer.text,
-        }));
+        let mut answers = round.calls().peekable();
+        while let Some((call, answer)) = answers.next() {
+            let cached = answers.peek().is_none() && marks.rounds.contains(&index);
+            messages.push(Message::Answer {
+                role: "tool",
+                tool_call_id: &call.id,
+                content: &answer.text,
+                cache_control: cached.then_some(FIVE_MINUTES),
+            });
+        }
     }
     let last = request.is_last().then(tools::last);
     messages.extend(last.as_deref().map(|content| Message::Text {

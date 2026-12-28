@@ -58,7 +58,13 @@ function belongs(text: string, each: string, at: number): boolean {
 }
 
 /** A text in parts: what can be shown as it is, and what has to be named. */
-export type Part = string | { hidden: string };
+export type Part =
+  | string
+  | {
+      hidden: string;
+      /** How much of the text it is. */
+      length: number;
+    };
 
 /** `keep` are the ones that the place knows how to show. */
 export function parts(text: string, keep = "\n\t"): Part[] {
@@ -67,7 +73,7 @@ export function parts(text: string, keep = "\n\t"): Part[] {
   for (const { 0: each, index } of text.matchAll(HIDDEN)) {
     if (keep.includes(each) || belongs(text, each, index)) continue;
     if (index > from) found.push(text.slice(from, index));
-    found.push({ hidden: nameOf(each) });
+    found.push({ hidden: nameOf(each), length: each.length });
     from = index + each.length;
   }
   if (from < text.length) found.push(text.slice(from));

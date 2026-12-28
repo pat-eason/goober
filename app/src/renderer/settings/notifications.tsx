@@ -11,13 +11,13 @@ const NOTIFICATIONS = [
   },
   {
     id: "notify.done",
-    label: "A build finishes",
+    label: "A coding agent finishes",
     note: "Says which one, and in which project.",
     synonyms: ["alert", "done", "ready", "complete"],
   },
   {
     id: "notify.limit",
-    label: "A spending limit is reached",
+    label: "A limit is reached",
     note: "Chat agents pause until you answer.",
     // Whoever types only the money wants the limits themselves.
     synonyms: ["alert", "money alert", "budget alert", "cost alert"],

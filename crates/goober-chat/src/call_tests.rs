@@ -3,7 +3,7 @@ use crate::context::render;
 use crate::money::Rate;
 use crate::prices::Rates;
 use crate::provider::{Answer, Anthropic, FakeProvider, ProviderId, StopReason, Stub};
-use crate::spend::{AskReason, Limit};
+use crate::spend::{AskReason, Limit, PlanLimits};
 use crate::testing::{says, user, viewer};
 
 const MODEL: &str = "a-model";
@@ -96,6 +96,18 @@ fn limits(burst_ask: Limit, daily_stop: Limit) -> Limits {
     Limits {
         burst_ask,
         daily_stop,
+        plan: PlanLimits::UNSET,
+    }
+}
+
+/// Only for a plan. Nobody was asked for dollars.
+fn plan_limits(burst_ask: Limit<u64>, daily_stop: Limit<u64>) -> Limits {
+    Limits {
+        plan: PlanLimits {
+            burst_ask,
+            daily_stop,
+        },
+        ..limits(Limit::Unset, Limit::Unset)
     }
 }
 
@@ -106,6 +118,7 @@ fn amount(micro: u64) -> Limit {
 const OFF: Limits = Limits {
     burst_ask: Limit::Off,
     daily_stop: Limit::Off,
+    plan: PlanLimits::UNSET,
 };
 
 fn fake(replies: usize) -> FakeProvider {
@@ -523,6 +536,161 @@ async fn refused_requests_are_free() {
         assert_eq!(books.day.spent(), MicroUsd::new(cost));
         assert_eq!(books.day.reserved(), MicroUsd::ZERO);
     }
+}
+
+fn plan(replies: usize) -> FakeProvider {
+    let provider = FakeProvider::passing_for(ProviderId::ClaudePlan);
+    for _ in 0..replies {
+        provider.reply("Hello.");
+    }
+    provider
+}
+
+/// Without both of its limits nothing goes to a plan, and those in dollars make
+/// no difference. Neither does it help a company to have limits for a plan.
+#[tokio::test]
+async fn plan_limits_not_set() {
+    let books = Books::new();
+    let provider = plan(1);
+    let some = Limit::Amount(9);
+    for limits in [
+        OFF,
+        plan_limits(Limit::Unset, some),
+        plan_limits(some, Limit::Unset),
+        plan_limits(Limit::Off, Limit::Unset),
+    ] {
+        let refusal = books.go(&provider, &limits).await.expect_err("not set");
+        assert_eq!(refusal, Refusal::PlanLimitsNotSet);
+        assert_eq!(refusal.code(), "plan_limits_not_set");
+    }
+    assert!(provider.requests().is_empty());
+
+    let only_plan = plan_limits(Limit::Off, Limit::Off);
+    books.go(&provider, &only_plan).await.expect("sent");
+    assert_eq!(provider.requests().len(), 1);
+    let company = fake(1);
+    let refusal = books.go(&company, &only_plan).await.expect_err("not set");
+    assert_eq!(refusal, Refusal::LimitsNotSet);
+    assert!(company.requests().is_empty());
+}
+
+/// It has no price, also where the table or the user has one for the model, and
+/// what it used is written down all the same.
+#[tokio::test]
+async fn a_plan_has_no_amount() {
+    let books = Books::of(ProviderId::ClaudePlan);
+    let provider = plan(1);
+    let limits = plan_limits(Limit::Amount(1), Limit::Amount(5));
+    let call = books.admit(&provider, &limits).expect("one is left");
+    assert_eq!(call.reserve(), None);
+    let quoted = quote(ProviderId::ClaudePlan, &request(), &books.prices, None);
+    assert_eq!(quoted.reserve, None);
+    assert!(quoted.context.tokens > 0);
+    let room = Room { rounds: 3, text: 9 };
+    let ceiling = reply_ceiling(
+        ProviderId::ClaudePlan,
+        &request(),
+        &books.prices,
+        None,
+        room,
+    );
+    assert_eq!(ceiling, None);
+
+    let (_, settlement) = read(call.start(&books.key)).await;
+    assert!(settlement.billed);
+    assert_eq!(settlement.cost, None);
+    assert_eq!(settlement.basis, CostBasis::Plan);
+    assert_eq!(settlement.basis.as_str(), "plan");
+    assert_eq!(settlement.usage, FakeProvider::USAGE);
+    assert!(settlement.known.is_some());
+    assert_eq!((books.day.requests(), books.burst.requests()), (1, 1));
+    assert_eq!(books.day.spent(), MicroUsd::ZERO);
+
+    let refusal = books.go(&provider, &limits).await.expect_err("used up");
+    assert_eq!(refusal.code(), "plan_ask_to_continue");
+    let Refusal::PlanAsk(ask) = refusal else {
+        panic!("asks")
+    };
+    ask.approve();
+    provider.reply("And more.");
+    books.go(&provider, &limits).await.expect("said yes");
+    let day = plan_limits(Limit::Off, Limit::Amount(2));
+    let refusal = books
+        .go(&provider, &day)
+        .await
+        .expect_err("the day is full");
+    assert_eq!(refusal, Refusal::PlanDailyStop { used: 2, limit: 2 });
+    assert_eq!(refusal.code(), "plan_daily_stop");
+    assert_eq!(provider.requests().len(), 2);
+}
+
+/// Somebody who only wants to know hears the same as one who sends, and takes
+/// nothing away from them.
+#[tokio::test]
+async fn a_look_at_the_limits_of_a_plan_counts_nothing() {
+    let some = Limit::Amount;
+    for (limits, sent) in [
+        (plan_limits(Limit::Unset, some(9)), 0),
+        (plan_limits(some(0), Limit::Off), 0),
+        (plan_limits(some(2), some(9)), 2),
+        (plan_limits(some(9), some(2)), 2),
+        (plan_limits(some(3), some(3)), 3),
+    ] {
+        let books = Books::unpriced();
+        let provider = plan(4);
+        let look = || check_plan(&limits, &books.day, Some(&books.burst));
+        for _ in 0..sent {
+            assert_eq!((look(), look()), (Ok(()), Ok(())));
+            books.go(&provider, &limits).await.expect("sent");
+        }
+        let refusal = look().expect_err("no more");
+        let same = books.go(&provider, &limits).await;
+        assert_eq!(same.expect_err("no more"), refusal);
+        assert_eq!(books.day.requests(), sent);
+        // A yes counts for both.
+        if let Refusal::PlanAsk(ask) = refusal {
+            ask.approve();
+            assert_eq!(look(), Ok(()));
+        }
+    }
+}
+
+/// Only a clear refusal gives a request back. A plan that is used up is one, and
+/// it is asked once: whoever asks again gets the same answer until it resets.
+#[tokio::test]
+async fn a_request_to_a_plan_stays_counted() {
+    let resets_at = Some(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(9));
+    let off = plan_limits(Limit::Off, Limit::Off);
+    for (error, counted) in [
+        (ProviderError::PlanUsedUp { resets_at }, 0),
+        (ProviderError::PlanUsedUp { resets_at: None }, 0),
+        (ProviderError::Auth, 0),
+        (ProviderError::Interrupted, 1),
+        (ProviderError::TimedOut, 1),
+    ] {
+        let books = Books::unpriced();
+        let provider = plan(0);
+        provider.refuse(error);
+        let (chunks, settlement) = books.go(&provider, &off).await.expect("sent");
+        assert_eq!(chunks, [Chunk::Error(error)]);
+        assert_eq!(settlement.billed, counted == 1, "{error}");
+        assert_eq!(books.day.requests(), counted, "{error}");
+        assert_eq!(books.burst.requests(), counted, "{error}");
+        assert_eq!(provider.requests().len(), 1, "{error}");
+    }
+
+    let books = Books::unpriced();
+    let provider = plan(2);
+    drop(books.admit(&provider, &off).expect("no limits"));
+    assert_eq!(books.day.requests(), 0, "it was never sent");
+    let mut reply = books
+        .admit(&provider, &off)
+        .expect("no limits")
+        .start(&books.key);
+    assert_eq!(books.day.requests(), 1, "counted before it is sent");
+    reply.next().await;
+    drop(reply);
+    assert_eq!(books.day.requests(), 1, "nobody knows what became of it");
 }
 
 #[tokio::test]

@@ -65,15 +65,19 @@ export const LIMITS = {
   page: 500,
 } as const;
 
-/** The same for the chat. `microUsd` is the largest limit, `rate` the highest price. */
+/** The same for the chat. `microUsd` and `planRequests` are the largest limits, `rate` the highest price. */
 export const CHAT_LIMITS = {
   message: 100000,
   microUsd: 1000000000000,
+  planRequests: 100000,
   rate: 1000000000000,
   page: 200,
   clientId: 64,
   threadDepth: 16,
 } as const;
+
+/** What signs the user's Claude program in, for `terminal.spawn`. Nothing reads what it prints. */
+export const CLAUDE_SIGN_IN: readonly string[] = ["claude", "auth", "login"];
 
 /** The same for repositories. `setup` is the length of the command. */
 export const WORKSPACE_LIMITS = {
@@ -94,6 +98,7 @@ export const TERMINAL_LIMITS = {
   variables: 100,
   variablesBytes: 131072,
   inputBytes: 1048576,
+  title: 200,
 } as const;
 
 /** What a search looks at and gives. `hits` is for each kind. */
@@ -131,6 +136,13 @@ export const TASK_LIMITS = {
   waiting: 30,
 } as const;
 
+/** The same for decisions. `answers` is how many a question can have at most. */
+export const DECISION_LIMITS = {
+  question: 200,
+  answer: 200,
+  answers: 4,
+} as const;
+
 /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */
 export const LAYOUT_LIMITS = {
   depth: 6,
@@ -150,6 +162,24 @@ export const INBOX_LIMITS = {
   tasks: 3,
   decision: 1500,
   news: 50,
+} as const;
+
+/** The most that a plan document has, and a project of them. `byOthers` is how many of those anybody but the user can make. `edits` are for one call. */
+export const PLAN_DOCUMENT_LIMITS = {
+  bytes: 65536,
+  lines: 4000,
+  title: 120,
+  documents: 20,
+  byOthers: 10,
+  edits: 20,
+  editsBytes: 24576,
+} as const;
+
+/** The same for the comments on a file. `lines` is how many one of them is about, `comments` how many of a folder are not done. */
+export const REVIEW_LIMITS = {
+  body: 10000,
+  lines: 200,
+  comments: 500,
 } as const;
 
 /** From the first character to the second, with both, as code points. */

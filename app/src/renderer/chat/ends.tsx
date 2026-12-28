@@ -2,13 +2,17 @@
 
 import type { Message } from "@goober/protocol";
 import { type ReactNode, useEffect, useState } from "react";
+import { plainName } from "../identifiers/names.tsx";
 import { explainCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { explainLiteLlm } from "../providers/data.ts";
+import { isUsedUpWords } from "../providers/place-words.ts";
 import { Button, ButtonLink } from "../settings/parts/parts.tsx";
 import { LITELLM } from "../settings/providers.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
+import { Out } from "./bars.tsx";
+import { usePlanWay } from "./plan-questions.ts";
 
 /** What can be done about it, as far as the app can do something. */
 type Way = "go on" | "again" | "key" | "agent" | "new session";
@@ -24,16 +28,18 @@ const BUSY: Partial<Record<string, string>> = {
 };
 
 /**
- * `name` is who was writing. `some` is whether there is any of it. `proxied` is
- * for one whose model comes from the user's own LiteLLM.
+ * `name` is who was writing, and `provider` where their model comes from. `some` is
+ * whether there is any of it.
  */
 function wordsFor(
   { end, short_reason }: Message,
   name: string,
   some: boolean,
-  proxied: boolean,
+  provider: string | undefined,
 ): Words | undefined {
   const { code, status } = end ?? {};
+  const proxied = provider === LITELLM;
+  const what = some ? "The reply broke off." : `${name} could not answer.`;
   switch (code) {
     case undefined:
       return undefined;
@@ -51,8 +57,9 @@ function wordsFor(
         ways: ["new session"],
       };
     case "context_full":
+      // Goober can have seen that before it sent anything, or the provider said it.
       return {
-        text: `This conversation is longer than ${name} can read. Nothing was sent.`,
+        text: `This conversation is longer than ${name} can read, so there is no answer.`,
         ways: ["new session"],
       };
     case "refusal":
@@ -74,8 +81,40 @@ function wordsFor(
         text: "The reply got longer than Goober keeps, so it was cut off here.",
         ways: ["go on"],
       };
+    case "chatgpt_failed":
+      return { text: explainCode(code), ways: ["again"] };
+    case "chatgpt_incomplete":
+      return { text: explainCode(code), ways: some ? ["go on"] : ["again"] };
+    case "reading_off":
+      return {
+        text: `You turned off reading files while ${name} was at it, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "documents_off":
+      return {
+        text: `You turned off plan documents for ${name} while it was at it, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "agent_changed":
+      return {
+        text: `The model of ${name} was changed while it was looking things up, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "no_answer":
+      return {
+        text: `${name} looked things up and then stopped without an answer.`,
+        ways: ["again"],
+      };
+    case "plan_used_up":
+      // The question above the field says when there is more, and tries again.
+      return {
+        text:
+          provider === "chatgpt"
+            ? `${what} ${isUsedUpWords(provider, null)}`
+            : `${some ? "The reply broke off" : `${name} could not answer`}, because your plan is used up for now.`,
+        ways: ["again"],
+      };
   }
-  const what = some ? "The reply broke off." : `${name} could not answer.`;
   const number = status === null || status === undefined ? "" : ` (${status})`;
   // With a time, it says when instead of "in a while".
   const when = end?.retry_at !== null && BUSY[code];
@@ -94,6 +133,34 @@ function wordsFor(
   return { text: `${what} ${said}${number}`, ways: [...way, "again"] };
 }
 
+const list = new Intl.ListFormat("en");
+
+/**
+ * What is there although the reply isn't: the documents that it had written by
+ * then. The engine says so, and not the agent. Empty when there are none.
+ */
+export function wroteBefore(
+  { state, documents = [] }: Pick<Message, "state" | "documents">,
+  name: string,
+): string {
+  if (state !== "interrupted") return "";
+  const [written = [], waiting = []] = [false, true].map((waits) =>
+    documents
+      .filter(({ version }) => (version === null) === waits)
+      .map(({ title }) =>
+        title === "purged"
+          ? "a document that you deleted"
+          : `"${plainName(title)}"`,
+      ),
+  );
+  const did: string[] = [];
+  if (written.length > 0) did.push(`wrote in ${list.format(written)}`);
+  if (waiting.length > 0)
+    did.push(`suggested a change to ${list.format(waiting)}`);
+  if (did.length === 0) return "";
+  return ` Before that, ${name} ${did.join(" and ")}.`;
+}
+
 export function EndNote({
   message,
   name,
@@ -110,9 +177,15 @@ export function EndNote({
 }) {
   const agent = useOne("agents", message.agent_id ?? "");
   const proxied = agent?.provider === LITELLM;
-  const words = wordsFor(message, name, some, proxied);
+  const words = wordsFor(message, name, some, agent?.provider);
+  const way = usePlanWay(
+    message.end?.code,
+    agent && { id: agent.id, name, provider: agent.provider },
+  );
   if (words === undefined) return null;
-  const retryAt = message.end?.retry_at ?? null;
+  // A plan can take days, and nobody counts those in seconds.
+  const isPlan = message.end?.code === "plan_used_up";
+  const retryAt = isPlan ? null : (message.end?.retry_at ?? null);
   const shown: ReactNode[] = words.ways.map((way) => {
     switch (way) {
       case "go on":
@@ -169,10 +242,14 @@ export function EndNote({
         <StoppedIcon />
         <span>
           {words.text}
+          {wroteBefore(message, name)}
           {retryAt !== null && <Countdown to={retryAt} />}
         </span>
       </p>
-      <div className="buttons">{shown}</div>
+      <div className="buttons">
+        {way && <Out way={way} weight="second" />}
+        {shown}
+      </div>
     </div>
   );
 }

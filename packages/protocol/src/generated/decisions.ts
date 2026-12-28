@@ -127,6 +127,13 @@ export type Decision = {
    * Milliseconds since 1970, UTC.
    */
   created_at: number;
+  /**
+   * An agent asked it after it or another one had read files in the same
+   * burst, so it can hold what somebody has put into a file. Choosing takes a
+   * click then and no key. No change of the texts takes that away. Left out
+   * when it is false.
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -339,6 +346,10 @@ export type HandoffDecided = {
    * Its position, for the record of the build.
    */
   position: number;
+  /**
+   * As in [`Decision`].
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -367,6 +378,10 @@ export type HandoffOpen = {
   revision: number;
   question: string;
   asked_by: DecisionWriter;
+  /**
+   * As in [`Decision`].
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -424,6 +439,38 @@ export type MoveDecision = {
 };
 
 export type PastDecisionState = "decided" | "dropped";
+
+/**
+ * Parameters of `decisions.reply_price`.
+ */
+export type PriceReply = {
+  decision_id: string;
+  /**
+   * Who would go on, as in `go_on_with`.
+   */
+  agent_id: string;
+};
+
+/**
+ * What it costs when an agent goes on with an answer: all requests of that one
+ * reply together, however much it reads for it.
+ */
+export type ReplyPrice = {
+  /**
+   * A monthly plan of the user's pays for it, so there is no amount.
+   */
+  on_plan: boolean;
+  /**
+   * Millionths of a dollar. Null on a plan, and when nobody knows the price of
+   * the model.
+   */
+  most_micro_usd: number | null;
+  /**
+   * The user is asked again before more than this is spent. Null when the reply
+   * can't come to that, or without such a limit.
+   */
+  asks_at_micro_usd: number | null;
+};
 
 export type RunDecision = {
   id: string;

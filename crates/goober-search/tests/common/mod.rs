@@ -209,6 +209,78 @@ impl Desk {
         )
     }
 
+    pub fn plan_document(&self, project: &Id, title: &str, text: &str) -> Id {
+        let document = Id::new();
+        let id = document.clone();
+        let project = project.clone();
+        self.version_of(document.clone(), 1, title, text, move |event| {
+            let set: Vec<Set> = vec![
+                ("project_id", (&project).into()),
+                ("state", "active".into()),
+                ("current_version", 1i64.into()),
+                ("created_seq", Value::SEQ),
+                ("updated_seq", Value::SEQ),
+            ];
+            event.row(RowChange::insert(
+                "plan_document",
+                [("id", (&id).into())],
+                set,
+            ))
+        });
+        document
+    }
+
+    /// It says something else now.
+    pub fn plan_version(&self, document: &Id, title: &str, text: &str) {
+        let next: i64 = raw(self.path())
+            .query_row(
+                "SELECT current_version + 1 FROM plan_document WHERE id = ?1",
+                [document.as_str()],
+                |row| row.get(0),
+            )
+            .expect("reads");
+        let id = document.clone();
+        self.version_of(document.clone(), next, title, text, move |event| {
+            let set: Vec<Set> = vec![
+                ("current_version", next.into()),
+                ("updated_seq", Value::SEQ),
+            ];
+            event.row(RowChange::update(
+                "plan_document",
+                [("id", (&id).into())],
+                set,
+            ))
+        });
+    }
+
+    fn version_of(
+        &self,
+        document: Id,
+        version: i64,
+        title: &str,
+        text: &str,
+        and: impl FnOnce(NewEvent) -> NewEvent + Send + 'static,
+    ) {
+        let (title, text) = (title.to_owned(), text.to_owned());
+        let done = self.store.write(move |tx| {
+            let title = tx.text(ContentKind("plan_document_title"), &title);
+            let text = tx.text(ContentKind("plan_document"), &text);
+            let set: Vec<Set> = vec![
+                ("document_id", (&document).into()),
+                ("version", version.into()),
+                ("title_content_id", (&title).into()),
+                ("body_content_id", (&text).into()),
+                ("written_by", "user".into()),
+                ("created_seq", Value::SEQ),
+            ];
+            let row =
+                RowChange::insert("plan_document_version", [("id", (&Id::new()).into())], set);
+            let event = NewEvent::new(Actor::User, "test.wrote", "plan_document", &document);
+            tx.append(and(event).row(row))
+        });
+        done.expect("writes");
+    }
+
     /// Delete what one column of one row says.
     pub fn purge(&self, table: &str, column: &str, id: &Id) {
         let sql = format!("SELECT {column} FROM {table} WHERE id = ?1");
@@ -237,6 +309,7 @@ impl Desk {
             kinds: kinds.to_vec(),
             scope,
             limit: 20,
+            near: None,
         };
         search(&self.store, &query).expect("searches")
     }
@@ -386,6 +459,12 @@ pub fn expected(dir: &Path) -> BTreeSet<Posting> {
             "SELECT 'message', id, {project}, NULL, substr({text}, 1, 4096) FROM message
              WHERE session_id IN ({chats})
                AND kind IN ('chat', 'merge', 'recap', 'handoff', 'review')"
+        ),
+        format!(
+            "SELECT 'plan_document', d.id, d.project_id, {title}, {text} FROM plan_document AS d
+               JOIN plan_document_version AS v ON v.document_id = d.id
+             WHERE d.state <> 'purged' AND NOT EXISTS (SELECT 1 FROM plan_document_version
+               WHERE document_id = d.id AND version > v.version)"
         ),
     ] {
         let sql = format!("INSERT INTO other.doc (kind, ref_id, scope, title, body) {select}");

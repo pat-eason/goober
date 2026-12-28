@@ -1,5 +1,6 @@
-/* A conversation. The track beside it is the session, and each message is a stop
-   on it. The stop of one that waits or is on its way is only drawn in dots. */
+/* A conversation, as in any app to write to each other: a picture of whoever it
+   is, the name and the time, and below that what was said. What the user has said
+   has a ground of its own, and what the agents say has none. */
 
 /* It fills its tab, and only what was said scrolls. */
 .session,
@@ -57,6 +58,13 @@
   align-self: center;
 }
 
+/* Below the field that it is about, and before the buttons. */
+.session-join > .goes-to-plan {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding-inline-end: max(0px, 100% - 72ch);
+}
+
 .session-end {
   display: flex;
   flex: none;
@@ -65,8 +73,12 @@
   margin-inline-start: auto;
 }
 
-.session-cost,
-.today .code {
+.session-cost {
+  margin-inline-end: var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+:is(.session-cost, .today) .code {
   color: var(--color-ink-soft);
   font-family: var(--font-code);
   font-size: var(--text-small);
@@ -94,16 +106,17 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
-/* All of it is one column in the middle. Where that begins, where the track is in
-   it, and where the text beside it begins. What is above a thread goes by the
-   same. */
+/* All of it is one column in the middle. Where that begins, where the middle of
+   the pictures is in it, and where the text beside them begins. The lines of the
+   threads are in the middle of the pictures too. */
 .log-content,
 .thread-map,
 .thread-header {
   /* By the pane and not by its own width, which a scroll bar can take from. */
   --log-side: max(0px, (100cqi - var(--size-talk)) / 2);
   --log-inset: 66px;
-  --log-track: 32.5px;
+  --log-track: 34px;
+  --log-mark: min(calc(36px * var(--text-scale)), 46px);
   --log-reach: calc(var(--log-inset) - var(--log-track));
 }
 
@@ -117,20 +130,7 @@
     calc(var(--log-side) + var(--log-end));
 }
 
-.log-content::before {
-  position: absolute;
-  inset-block: 34px 0;
-  inset-inline-start: calc(var(--log-side) + var(--log-track) - 1.5px);
-  width: 3px;
-  background: var(--color-track);
-  content: "";
-}
-
-.log-content:not(:has(.chunk))::before {
-  display: none;
-}
-
-/* What came out of a thread leaves the track and comes back to it. */
+/* What came out of a thread. */
 .merge {
   position: relative;
   display: flex;
@@ -141,18 +141,6 @@
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge);
   border-radius: var(--radius-card);
-}
-
-.merge::before {
-  position: absolute;
-  inset-block: 8px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 1.25px);
-  width: 22px;
-  border: 2.5px solid var(--color-branch);
-  border-inline-start: 0;
-  border-start-end-radius: 16px;
-  border-end-end-radius: 16px;
-  content: "";
 }
 
 .merge-title {
@@ -197,64 +185,91 @@
   padding-block: var(--space-3) var(--space-5);
 }
 
+/* Beside the text where there is room, and else over the end of one line at the
+   most. In the middle it would lie on what somebody reads. */
 .to-end {
+  --size-to-end: 36px;
   position: absolute;
   inset-block-end: var(--space-3);
-  inset-inline: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
+  inset-inline-end: max(
+    var(--space-4),
+    (100cqi - var(--size-talk)) /
+    2 -
+    var(--size-to-end)
+  );
 }
 
 .to-end .button {
-  pointer-events: auto;
+  width: var(--size-to-end);
+  height: var(--size-to-end);
+  padding: 0;
+  border-radius: 50%;
 }
 
 .message {
+  --log-gap: calc(var(--space-5) - 2px);
   position: relative;
-  padding-block-end: calc(var(--space-5) - 2px);
+  isolation: isolate;
+  padding-block-end: var(--log-gap);
   overflow-wrap: anywhere;
 }
 
-/* The stop on the track. */
+.message > header > .avatar {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: calc(-1 * var(--log-reach) - var(--log-mark) / 2);
+  width: var(--log-mark);
+  height: var(--log-mark);
+  font-size: calc(var(--log-mark) * 0.45);
+}
+
+/* Which message the buttons belong to. */
 .message::before {
   position: absolute;
-  inset-block-start: 5px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 6.5px);
-  width: 13px;
-  height: 13px;
-  box-sizing: border-box;
-  background: var(--color-panel);
-  border: 3px solid var(--color-track);
-  border-radius: 50%;
+  z-index: -1;
+  inset-block: -8px calc(var(--log-gap) - 8px);
+  inset-inline: calc(-1 * var(--log-reach) - var(--log-mark) / 2 - 8px) -10px;
+  border-radius: var(--radius-card);
   content: "";
 }
 
-/* An agent stops there with its own mark, the one that it has in the header. The
-   name beside it says the same, and a ring is left for everybody else. */
-.message > header > .avatar {
-  --size: min(calc(22px * var(--text-scale)), 30px);
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: calc(-1 * var(--log-reach) - var(--size) / 2);
-  width: var(--size);
-  height: var(--size);
-  margin-block: auto;
-  font-size: calc(var(--size) * 0.55);
+.message:is(:hover, :focus-within)::before {
+  background: var(--color-card);
 }
 
-.message:has(> :where(header) > .avatar)::before {
-  display: none;
+/* Between two days. */
+.day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-block: var(--space-2) var(--space-5);
+  margin-inline-start: calc(-1 * var(--log-reach) - var(--log-mark) / 2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
 }
 
-/* Pointed at from elsewhere, also for somebody who uses the mouse. */
-.message[data-pointed] {
-  outline: var(--edge-focus) solid var(--color-focus);
+.day::before,
+.day::after {
+  flex: 1;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+  content: "";
 }
 
+/* The placeholder is taller than a short reply, and nothing should jump when the
+   first words take its place. */
+.message[data-state="streaming"] {
+  min-height: calc(82px * var(--text-scale));
+}
+
+/* The frame goes around the picture too. Pointed at from elsewhere it is there
+   also for somebody who uses the mouse. */
 .message:is(:focus-visible, [data-pointed]) {
-  outline-offset: 6px;
-  border-radius: var(--radius-inner);
+  outline: none;
+}
+
+.message:is(:focus-visible, [data-pointed])::before {
+  outline: var(--edge-focus) solid var(--color-focus);
 }
 
 .message > header {
@@ -272,6 +287,22 @@
   font-weight: var(--weight-strong);
 }
 
+/* A name gives way first, or "Agent" would break in two. */
+.message > header > :is(.message-kind, .note) {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A word and not only a colour. */
+.message-kind {
+  padding: 1px 5px;
+  background: var(--color-raised);
+  border-radius: 4px;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  line-height: var(--line-tight);
+}
+
 .message .note {
   color: var(--color-ink-soft);
   font-size: var(--text-small);
@@ -287,12 +318,11 @@
 
 /* There for whoever points at the message or is in it with the keyboard. Until
    then it cannot be reached, or Tab would stop at each of them. */
-.message :is(.message-actions, .message-time, .code-actions) {
+.message :is(.message-actions, .code-actions) {
   visibility: hidden;
 }
 
-.message:is(:hover, :focus-within)
-  :is(.message-actions, .message-time, .code-actions),
+.message:is(:hover, :focus-within) :is(.message-actions, .code-actions),
 .message-waiting .message-actions {
   /* And not `visible`: all of the conversation can be hidden behind a tab. */
   visibility: inherit;
@@ -309,7 +339,6 @@
 }
 
 .message-cost {
-  margin-block-start: var(--space-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -327,23 +356,14 @@
   margin-block-start: var(--space-3);
 }
 
-/* The app says something in between. It is no stop. */
+/* The app says something in between. */
 .message-note {
   color: var(--color-ink-soft);
   font-size: var(--text-interface);
 }
 
-.message-note::before {
-  inset-block-start: 4px;
-  inset-inline-start: calc(-1 * var(--log-reach) - 2.5px);
-  width: 5px;
-  height: 5px;
-  background: var(--color-track);
-  border: 0;
-}
-
-.message:is(.message-waiting, .message-unsent)::before {
-  border-style: dotted;
+.message:is(.message-waiting, .message-unsent) > header > .avatar {
+  opacity: 0.6;
 }
 
 .as-written {
@@ -391,6 +411,25 @@
   gap: var(--space-3);
   font-size: var(--text-reading);
   line-height: 1.55;
+}
+
+/* What the user has said. */
+.message[data-author="user"] > .text,
+.message:is(.message-waiting, .message-unsent) > .as-written {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-block-start: var(--space-1);
+  padding: 8px 14px;
+  background: var(--color-own);
+  border: var(--edge) solid var(--color-own-edge);
+  border-radius: 4px 12px 12px;
+}
+
+/* It isn't said yet. */
+.message:is(.message-waiting, .message-unsent) > .as-written {
+  background: none;
+  border-style: dashed;
 }
 
 .text :is(h3, h4, h5, h6, ul, ol, blockquote, figure, hr) {
@@ -466,6 +505,29 @@
   background: var(--color-well);
   border: var(--edge) solid var(--color-panel-edge);
   border-radius: 4px;
+}
+
+/* It looks like the code that it is, with a line for what can be opened. */
+.named-file > button {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  user-select: text;
+  cursor: pointer;
+}
+
+.named-file > button > code {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+.named-file > button:hover > code {
+  text-decoration: underline;
 }
 
 .code-block {
@@ -591,6 +653,11 @@
   border-radius: var(--radius-panel);
 }
 
+/* Nothing goes on until it is answered, and all of it has to be read for that. */
+.talk-end:where(:has(> [data-bar="question"])) {
+  max-height: 72%;
+}
+
 .talk-end:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
@@ -610,7 +677,8 @@
 
 .bar > p,
 .bar-text {
-  flex: 1 1 260px;
+  /* With large text the buttons go below it sooner. */
+  flex: 1 1 20em;
   min-width: 0;
 }
 
@@ -631,6 +699,19 @@
 
 .bar .problem {
   flex-basis: 100%;
+}
+
+/* It is read before the buttons, so they come after it: beside it if there is room. */
+.bar > .goes-to-plan {
+  display: block;
+  flex: 1 0 100%;
+  max-width: 72ch;
+}
+
+.bar-text .goes-to-plan {
+  max-width: 72ch;
+  margin-block-start: var(--space-1);
+  padding-inline-start: 20px;
 }
 
 .bar-track {
@@ -707,6 +788,20 @@
   overflow-wrap: anywhere;
 }
 
+/* It goes on as a whole in the next line. */
+.using-plan {
+  display: inline-block;
+}
+
+.using-plan a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.using-plan a:hover {
+  color: var(--color-ink);
+}
+
 .composer-row .button {
   min-width: var(--size-control);
   padding-inline: 9px;
@@ -729,16 +824,23 @@
   border-radius: var(--radius-card);
 }
 
-.mentions > [role="listbox"] {
+.mentions :is([role="listbox"], [role="group"]) {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.mentions > [role="listbox"] {
   min-height: 0;
   overflow-y: auto;
 }
 
 .mentions-help {
   padding: var(--space-1) 8px;
+}
+
+.mentions-group {
+  padding: var(--space-1) 8px 2px;
 }
 
 .mention-option {
@@ -758,6 +860,22 @@
   white-space: nowrap;
 }
 
+/* As wide as the picture of an agent, so that all names begin at one place. */
+.mention-file {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  color: var(--color-ink-soft);
+}
+
+.mention-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mention-option:is([aria-selected="true"], :hover) {
   background: var(--color-raised);
 }
@@ -769,6 +887,11 @@
   gap: 8px;
   border-radius: 4px;
   text-decoration: none;
+}
+
+/* Without a limit there is no meter in between to keep the two apart. */
+.today .code + .code {
+  margin-inline-start: 8px;
 }
 
 .today:hover .soft {
@@ -798,7 +921,8 @@
 
 /* Two agents with their numbers stay beside each other, and "Hand off" keeps its
    word. Another agent is a rarer thing to want. */
-@container session (width < 760px) {
+@container session (width < 800px) {
+  .session-cost > .word,
   .session-header > .button > .word {
     position: absolute;
     width: 1px;
@@ -812,8 +936,9 @@
   .log-content,
   .thread-map,
   .thread-header {
-    --log-inset: 44px;
-    --log-track: 19.5px;
+    --log-inset: 48px;
+    --log-track: 24px;
+    --log-mark: min(calc(28px * var(--text-scale)), 32px);
   }
 
   .log-content {
@@ -838,14 +963,40 @@
     width: calc(100% - 16px);
     margin-block-end: 8px;
   }
+
+  /* No room is kept for buttons that nobody sees. They lie over the end of the
+     line, for as long as somebody points at the message. */
+  .message > header {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .message-actions {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0;
+    margin: 0;
+    background: var(--color-raised);
+    border: var(--edge) solid var(--color-card-edge-strong);
+    border-radius: var(--radius-control);
+    translate: 0 -50%;
+  }
+
+  /* Who answers and who pays stands beside it, and has only what is left. */
+  .composer-row > .button > .word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
-/* Two conversations side by side in a small window. Buttons that have a picture
-   leave their word, and the agents their names, to the tooltip and to a screen
-   reader, so that each header and each field keeps to one row. A header that
-   can't goes on in a second one, or it would cut off who takes part. */
+/* Two conversations side by side in a small window. The agents leave their names,
+   as the buttons do, to the tooltip and to a screen reader, so that each header
+   keeps to one row. A header that can't goes on in a second one, or it would cut
+   off who takes part. */
 @container session (width < 520px) {
-  .composer-row > .button > .word,
   .session-header [data-level="calm"] > .name,
   .session-header .context-chip:not([data-level]) > .name {
     position: absolute;
@@ -875,4 +1026,52 @@
   .talk-end {
     max-height: calc(100% - var(--text-reading) * 3);
   }
+}
+
+/* What was read for a reply, before what was said because of it. */
+.read-line {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.read-line > :is(button, p) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.read-line > button {
+  min-height: 24px;
+  margin-inline-start: -6px;
+  padding: 1px 6px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.read-line > button:hover {
+  background: var(--color-raised);
+}
+
+.read-turn {
+  display: inline-flex;
+  transition: rotate var(--time-hover);
+}
+
+.read-line > [aria-expanded="true"] .read-turn {
+  rotate: 90deg;
+}
+
+.read-line ul {
+  margin: 2px 0 var(--space-2);
+  padding-inline-start: 22px;
+  list-style: none;
+}
+
+.read-line li {
+  overflow-wrap: anywhere;
 }

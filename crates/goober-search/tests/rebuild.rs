@@ -300,6 +300,7 @@ fn a_damaged_index_is_made_again() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     let corrupt = |err: SearchError| matches!(err, SearchError::Store(StoreError::Corrupt));
     assert!(search(&desk.store, &query).is_err_and(corrupt));
@@ -363,6 +364,7 @@ fn an_index_that_was_given_up_is_not_searched() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
     desk.store.give_up_index().expect("writes it down");
@@ -399,6 +401,35 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             ALTER TABLE coding_run DROP COLUMN title_content_id;
+             DROP INDEX review_comment_client;
+             ALTER TABLE review_comment DROP COLUMN client_id;
+             ALTER TABLE review_comment DROP COLUMN updated_seq;
+             ALTER TABLE review_comment DROP COLUMN before_done;
+             DROP INDEX review_send_workspace;
+             DROP INDEX review_send_build_worktree;
+             DROP INDEX review_send_run;
+             ALTER TABLE review_send DROP COLUMN workspace_id;
+             ALTER TABLE review_send DROP COLUMN build_worktree_id;
+             ALTER TABLE review_send DROP COLUMN reason;
+             ALTER TABLE review_send DROP COLUMN updated_seq;
+             DROP TABLE message_read_document;
+             ALTER TABLE agent DROP COLUMN plan_documents;
+             DROP TABLE message_read;
+             DROP TABLE model_tools;
+             ALTER TABLE burst DROP COLUMN question_message_id;
+             ALTER TABLE burst DROP COLUMN question_files;
+             ALTER TABLE burst DROP COLUMN question_answer;
+             ALTER TABLE project DROP COLUMN agent_reading;
+             ALTER TABLE burst DROP COLUMN question_requests;
+             ALTER TABLE burst DROP COLUMN question_requests_limit;
+             ALTER TABLE burst DROP COLUMN question_requests_more;
+             ALTER TABLE burst DROP COLUMN question_resets_at;
+             DROP TABLE plan_document_seen;
+             DROP TABLE plan_document_run;
+             DROP TABLE plan_document_proposal;
+             DROP TABLE plan_document_version;
+             DROP TABLE plan_document;
              DROP TABLE decision_asked;
              DROP TABLE decision_told;
              DROP TABLE decision_block;

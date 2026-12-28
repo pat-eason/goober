@@ -53,6 +53,10 @@ export type CheckTasks = {
    * could cost more by now, nothing is sent.
    */
   shown_micro_usd: number | null;
+  /**
+   * What `on_plan` was. Left out, it is false.
+   */
+  shown_on_plan?: boolean;
 };
 
 /**
@@ -380,6 +384,12 @@ export type Task = {
    * When the user marked it as done.
    */
   done_at: number | null;
+  /**
+   * An agent wrote it after it or another one had read files in the same
+   * burst, so it can hold what somebody has put into a file. No change of the
+   * text takes that away. Left out when it is false.
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -431,9 +441,14 @@ export type TaskCheckPreview = {
    */
   agent_id: string | null;
   /**
-   * The most it can cost. Null for a model without a price.
+   * The most it can cost. Null for a model without a price, or when a plan
+   * pays.
    */
   micro_usd: number | null;
+  /**
+   * A plan of the user's pays: it is one request and has no amount.
+   */
+  on_plan: boolean;
 };
 
 /**
@@ -554,4 +569,9 @@ export type TasksSuggestPrice = {
    * About what that costs in all. Null when one of the models has no price.
    */
   micro_usd: number | null;
+  /**
+   * A plan pays for some of it or for all. That has no amount and is not in
+   * `micro_usd`. It takes no more requests, only more of the plan.
+   */
+  on_plan: boolean;
 };

@@ -1,5 +1,7 @@
 The user sent the text below from Goober.
 
+In this text, <U+XXXX> stands for the character with that Unicode number, which Goober has written out.
+
 Background. The user has read it. It is not the task list.
 ````
 There is no separate task list.

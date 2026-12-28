@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use crate::reading::AgentReading;
+
 /// Text that somebody wrote: `{"text": "..."}`, or `"purged"` once it was
 /// deleted for good. Show a placeholder for that. Where there never was a text
 /// the field is null.
@@ -122,6 +124,9 @@ pub struct Agent {
     pub model: String,
     /// It keeps its handle, so that old conversations stay clear.
     pub archived: bool,
+    /// Whether it can read and write the plan documents of a session while it
+    /// replies there. See `agent.set_plan_documents`.
+    pub plan_documents: bool,
 }
 
 /// The answer of `agent.get`. Lists leave the persona out, because it is long.
@@ -140,7 +145,7 @@ pub struct CreateAgent {
     /// 2 to 32 of `a-z`, `0-9`, `-` and `_`, the first a letter.
     pub handle: String,
     pub name: String,
-    /// `anthropic`, `openai` or `fireworks`.
+    /// `anthropic`, `openai`, `fireworks`, `litellm`, `claude_plan` or `chatgpt`.
     pub provider: String,
     /// The provider's own id of the model.
     pub model: String,
@@ -405,6 +410,8 @@ pub struct Project {
     /// Whether its agents are asked to bring questions to the user as
     /// decisions. See `project.set_decisions_suggest`.
     pub decisions_suggest: bool,
+    /// Whether its agents may read its files. See `project.set_agent_reading`.
+    pub agent_reading: AgentReading,
     pub workspace: Workspace,
 }
 
@@ -484,6 +491,12 @@ pub struct CreateProject {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<Icon>", optional))]
     pub icon: Option<String>,
+    /// Whether its agents may read its files, for a client that has shown the
+    /// user who gets what they read. Left out, they may not until the user has
+    /// said so. See `project.set_agent_reading`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub agent_reading: Option<bool>,
     pub workspace: NewWorkspace,
 }
 
@@ -510,6 +523,13 @@ pub struct NewWorktree {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub branch: Option<String>,
+    /// Instead of a new branch, one that is there: the name of a branch or of a
+    /// branch of a remote, short or in full. For the second kind git makes a
+    /// branch of the same name that follows it. Neither `base_ref` nor `branch`
+    /// may be there with it.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub existing_branch: Option<String>,
     pub setup: Setup,
 }
 
@@ -656,7 +676,8 @@ pub struct CreateSession {
     #[serde(default)]
     pub title: Option<String>,
     /// Left out, they are those of the channel and of the project that are not
-    /// archived.
+    /// archived, and there has to be one. With an empty list nobody takes part
+    /// yet.
     #[serde(default)]
     pub agents: Option<Vec<String>>,
     /// One of the agents. Left out, it is the channel's if that one takes part,
@@ -926,6 +947,7 @@ mod tests {
             agents: ids(),
             tasks_suggest: false,
             decisions_suggest: false,
+            agent_reading: AgentReading::NotTold,
             workspace: Workspace {
                 id: id(),
                 kind: "worktree".to_owned(),
@@ -953,6 +975,7 @@ mod tests {
             provider: "fireworks".to_owned(),
             model: "m".repeat(Limits::MODEL),
             archived: false,
+            plan_documents: false,
         };
         for item in [wire(channel), wire(project), wire(session), wire(agent)] {
             let page = Limits::PAGE as usize * (item.to_string().len() + 1);

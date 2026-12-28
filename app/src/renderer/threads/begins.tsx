@@ -3,6 +3,7 @@
 
 import type { Message, Session, Thread } from "@goober/protocol";
 import type { MouseEvent, ReactNode } from "react";
+import { inline, textOf } from "../chat/text/inline.ts";
 import { Plain } from "../chat/text/text.tsx";
 import { plainName, SessionName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
@@ -106,8 +107,11 @@ function Excerpt({ of: { body, merge } }: { of: Message }) {
   const text = written(body).trim();
   if (text === "" && merge)
     return <i>What came back from {plainName(merge.title, "a thread")}</i>;
-  // In one line nothing is left for the marks around code to do.
-  const words = text.replace(/^[ >]*(?:`{3,}|~{3,}).*$/gm, "").trim() || text;
-  const short = words.slice(0, EXCERPT).replace(/\s+/g, " ");
-  return <Plain>{short}</Plain>;
+  // In a few lines of plain text the marks have nothing to do.
+  const words = text
+    .slice(0, 2 * EXCERPT)
+    .replace(/^[ >]*(?:`{3,}|~{3,}).*$/gm, "")
+    .replace(/^#{1,6} +/gm, "");
+  const short = textOf(inline(words)).replace(/\s+/g, " ").trim();
+  return <Plain>{(short || text).slice(0, EXCERPT)}</Plain>;
 }

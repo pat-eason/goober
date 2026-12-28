@@ -22,7 +22,7 @@ const model = (id: string, name: string, usual = false): ListedModel => ({
   } as unknown as ListedModel["rates"],
 });
 
-const known: KnownModels = {
+const known = {
   anthropic: [
     model("claude-opus-5-5", "Claude Opus 5.5"),
     model("claude-opus-5", "Claude Opus 5"),
@@ -38,8 +38,9 @@ const known: KnownModels = {
     model("accounts/fireworks/models/glm-5p3", "GLM 5.3", true),
     model("accounts/fireworks/models/glm-5p3-flash", "GLM 5.3 Flash"),
   ],
-};
-const meant = (typed: string) => meantModel(typed, known)?.model.id;
+} satisfies KnownModels;
+const COMPANIES = ["anthropic", "openai", "fireworks"] as const;
+const meant = (typed: string) => meantModel(typed, known, COMPANIES)?.model.id;
 
 test("what a model is called leads to its id", () => {
   for (const [typed, id] of [
@@ -75,6 +76,24 @@ test("nothing is guessed at where nothing fits", () => {
   expect(meant(" claude-opus-5 ")).toBeUndefined();
 });
 
+test("a name leads to the first place that has it, and to none that isn't used", () => {
+  const all = { ...known, claude_plan: [model("opus", "Newest Claude Opus")] };
+  const from = (...sources: Parameters<typeof meantModel>[2]) => {
+    const found = meantModel("Claude Opus", all, sources);
+    return found && [found.provider, found.model.id];
+  };
+  expect(from(...COMPANIES)).toEqual(["anthropic", "claude-opus-5-5"]);
+  expect(from("claude_plan", ...COMPANIES)).toEqual(["claude_plan", "opus"]);
+  expect(from("anthropic", "claude_plan")).toEqual([
+    "anthropic",
+    "claude-opus-5-5",
+  ]);
+  expect(from("openai")).toBeUndefined();
+  // What is an id only in a plan that isn't used is a name.
+  expect(meantModel("opus", all, COMPANIES)?.model.id).toBe("claude-opus-5-5");
+  expect(meantModel("opus", all, ["claude_plan"])).toBeUndefined();
+});
+
 test("a model that Goober doesn't know is called by its id", () => {
   expect(modelName(known, "openai", "gpt-6.2-sol")).toBe("GPT-6.2 Sol");
   expect(modelName(known, "anthropic", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
@@ -82,8 +101,17 @@ test("a model that Goober doesn't know is called by its id", () => {
   expect(modelName(undefined, "openai", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
 });
 
+test("a plan has names of its own, and those of its company", () => {
+  const all = { ...known, claude_plan: [model("opus", "Claude Opus")] };
+  expect(modelName(all, "claude_plan", "opus")).toBe("Claude Opus");
+  expect(modelName(all, "claude_plan", "claude-opus-5")).toBe("Claude Opus 5");
+  expect(modelName(all, "claude_plan", "gpt-6-sol")).toBe("gpt-6-sol");
+  expect(modelName(all, "anthropic", "opus")).toBe("opus");
+  expect(modelName(all, "chatgpt", "gpt-6-sol")).toBe("GPT-6 Sol");
+});
+
 test("the usual one comes first, and then one of each line", () => {
-  const names = (company: keyof KnownModels) =>
+  const names = (company: keyof typeof known) =>
     firstModels(known[company]).map(({ name }) => name);
   expect(names("anthropic")).toEqual([
     "Claude Sonnet 5.5",

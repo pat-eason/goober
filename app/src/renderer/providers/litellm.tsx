@@ -7,30 +7,19 @@
 import type { LiteLlmModels, LiteLlmSetup } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useSetting } from "../nav/data/workspace.ts";
-import { placeOf } from "../nav/places.ts";
 import { Confirm } from "../settings/parts/confirm.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
-  About,
   Button,
-  ButtonLink,
   Field,
   Problem,
-  Row,
   TextField,
   useAction,
 } from "../settings/parts/parts.tsx";
 import type { SubPage } from "../settings/section.ts";
 import { call } from "../shell/engine.ts";
 import { useAsking } from "./asking.ts";
-import {
-  type Checked,
-  explainLiteLlm,
-  useChecked,
-  useModels,
-  usePlace,
-  useSetup,
-} from "./data.ts";
+import { type Checked, explainLiteLlm, useChecked, useSetup } from "./data.ts";
 import { Models } from "./models.tsx";
 import "./providers.css";
 
@@ -40,31 +29,6 @@ const count = (models: number) =>
 /** With http nobody proves who answers. docs/SECURITY.md has the same words. */
 const ANYBODY =
   "Any program on this Mac that answers at this address gets your key and messages.";
-
-/** In the list of where models come from. `from` is the way back from there. */
-export function LiteLlmRow({ from }: { from: readonly string[] }) {
-  const place = usePlace();
-  const models = useModels();
-  return (
-    <Row
-      end={
-        <>
-          <span className="soft">
-            {place ? count(models.length) : "Not set up"}
-          </span>
-          <ButtonLink href={placeOf.litellmFor(from)} aria-label="Open LiteLLM">
-            Open
-          </ButtonLink>
-        </>
-      }
-    >
-      <About
-        name="LiteLLM"
-        note={`Models through a LiteLLM you run yourself.${place ? ` Set up at ${place}.` : ""}`}
-      />
-    </Row>
-  );
-}
 
 function LiteLlm() {
   const { setup, problem, put } = useSetup();

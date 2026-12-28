@@ -42,15 +42,12 @@ impl Tasks {
         let asked = self.read(move |r| versioned(r, question(r, &here)?));
         let Versioned { seq, value: asked } = asked.await?;
         let price = self.chat.draft_prices(place, [asked.instruction]).await?;
-        let (agent, micro_usd) = match price {
-            Some((agent, [micro_usd])) => (Some(agent.to_string()), micro_usd),
-            None => (None, None),
-        };
         Ok(Versioned {
             seq,
             value: TaskCheckPreview {
-                agent_id: agent,
-                micro_usd,
+                agent_id: price.as_ref().map(|it| it.agent.to_string()),
+                micro_usd: price.as_ref().and_then(|it| it.micro_usd[0]),
+                on_plan: price.is_some_and(|it| it.on_plan),
             },
         })
     }
@@ -70,7 +67,7 @@ impl Tasks {
                 purpose: DraftPurpose::Tasks,
                 agent: None,
                 instruction: asked.instruction,
-                shown: Shown(params.shown_micro_usd),
+                shown: Shown::of(params.shown_micro_usd, params.shown_on_plan),
             })
             .await?;
         // Half an answer can say the opposite of the whole.

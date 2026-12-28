@@ -18,14 +18,15 @@ export interface Answering {
 
 /** A button that counts once it has been in view for a moment. */
 export function AnswerButton({
-  item,
+  what,
   answer,
   weight = "second",
   describedBy,
   answering: { busy, give, tooEarly },
   children,
 }: {
-  item: InboxItem;
+  /** Another one when the button is for something else by now. */
+  what: string;
   answer: InboxAnswer;
   weight?: "main" | "second";
   describedBy?: string | undefined;
@@ -33,7 +34,6 @@ export function AnswerButton({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const what = `${item.id} ${item.version}`;
   const { isReady, check } = useTimeToLook(ref, what, TO_PRESS_MS);
   return (
     <Button
@@ -72,10 +72,12 @@ export function Answers({
 }) {
   const id = useId();
   const { answers, detail } = item;
-  const most =
+  const asked =
     "spending" in detail && item.kind === "burst_asks"
-      ? detail.spending.question.reserve_micro_usd
+      ? detail.spending.question
       : undefined;
+  // What a plan pays for has no amount. The text beside it has the number.
+  const most = asked?.plan ? undefined : asked?.reserve_micro_usd;
   return (
     <>
       {answers.length > 0 && (
@@ -91,7 +93,7 @@ export function Answers({
         {answers.map(({ answer, label }, at) => (
           <AnswerButton
             key={label}
-            item={item}
+            what={`${item.id} ${item.version}`}
             answer={answer}
             // No answer looks better than another one.
             weight={answers.length === 1 ? "main" : "second"}

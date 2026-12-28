@@ -1,7 +1,12 @@
 // What the tab of a file says where there is no text to show.
 
 import { FILE_LIMITS } from "@goober/protocol";
+import { unhidden } from "../shell/hidden.ts";
 import type { Content } from "./data/content.ts";
+import type { Row } from "./data/lines.ts";
+
+/** Characters of a line that are read out. */
+const SAID = 300;
 
 export interface Saying {
   title: string;
@@ -70,8 +75,31 @@ export const SAYINGS: Readonly<
 export const OTHER_KIND =
   "It is another kind of file than before, such as a link, or a program that can be run.";
 
+/** The button above a change. */
+export const VIEWED = {
+  next: "Viewed, next file",
+  last: "Mark as viewed",
+  done: "Viewed",
+  back: "Viewed. Click, or press V, to take that back.",
+};
+export const ALL_VIEWED = "All files are viewed";
+export const WHOLE_FILE = "Whole file";
+export const ONLY_CHANGES = "Only the changes";
+
 export const SHOW_SECRETS = "Show file";
 export const SHOW_ANYWAY = "Show it anyway";
+
+/** For a screen reader, which says it after the name of the text. */
+export const COMMENT_HINT =
+  "The up and down arrows go from line to line. C writes a comment on the line.";
+
+const KINDS = { line: "", added: ", added", removed: ", removed" } as const;
+
+/** The line that the arrows have come to. */
+export const wordsOfRow = (row: Row | undefined): string =>
+  row === undefined || row.kind === "part"
+    ? ""
+    : `Line ${row.number}${KINDS[row.kind]}: ${row.text.trim() === "" ? "empty" : unhidden(row.text.slice(0, SAID), "\t")}`;
 
 export const leftOut = (characters: number): string =>
   `… ${characters.toLocaleString("en")} more ${characters === 1 ? "character" : "characters"}`;

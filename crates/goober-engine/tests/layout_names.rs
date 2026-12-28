@@ -304,6 +304,8 @@ fn few_places_write_a_layout() {
     };
     let expected = [
         engine("work_layout.rs"),
+        // Takes it away together with a project whose folder could not be made.
+        engine("workspace/projects.rs"),
         // Takes the layout away that a purged project has for its next session.
         engine("workspace/purge.rs"),
         // Only says of the tables that the search has nothing of them.

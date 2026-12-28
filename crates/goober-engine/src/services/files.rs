@@ -11,11 +11,12 @@
 //! - `viewed` remembers which files the user has seen, and with which contents.
 //! - `watch` tells a client that something changed, while somebody looks.
 
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use goober_files::{Content, Entry, Kind, Refused, Text, may_hold_secrets};
+use goober_files::{Content, Entry, Kind, Refused, Text, There, may_hold_secrets};
 use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed};
 use goober_protocol::files::{
     FileContent, FileEntry, FileKind, FileList, FileMark, FileMarks, FileState, FileText,
@@ -38,11 +39,17 @@ mod find;
 mod viewed;
 mod watch;
 
-pub(super) use find::{Found, find_ready};
+pub(super) use find::{Found, can_be_read, find_ready};
 use watch::Watches;
 
 /// Why something was not read.
 pub type FilesError = WorkspaceError;
+
+/// Where something is on the drive, for a program that the user wants to have it.
+pub(super) enum Place {
+    File(PathBuf),
+    Folder(PathBuf),
+}
 
 /// How long a drive may take. One on a network can take for ever.
 const WAIT: Duration = Duration::from_secs(10);
@@ -78,6 +85,14 @@ struct Inner {
 /// See [`IgnoreProvider::ignored`].
 pub type Ignored<'a> = Pin<Box<dyn Future<Output = Result<Vec<bool>, FilesError>> + Send + 'a>>;
 
+/// See [`IgnoreProvider::surely_ignored`].
+pub type SurelyIgnored<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<bool>>, FilesError>> + Send + 'a>>;
+
+/// See [`IgnoreProvider::surely_listed`].
+pub type SurelyListed<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<String>>, FilesError>> + Send + 'a>>;
+
 /// See [`IgnoreProvider::marks`].
 pub type Marks<'a> =
     Pin<Box<dyn Future<Output = Result<Option<Vec<Option<FileMark>>>, FilesError>> + Send + 'a>>;
@@ -89,9 +104,33 @@ pub trait IgnoreProvider: Send + Sync {
     /// of the workspace, and need not exist.
     fn ignored(&self, workspace: &Id, paths: Vec<String>) -> Ignored<'_>;
 
+    /// The same for whoever must not get a file that is ignored. An error means
+    /// that nobody can tell, and then none of them may go anywhere. None for all
+    /// of them together is a folder that is in no repository, where nothing is
+    /// ignored. The paths are those that the drive has.
+    fn surely_ignored(&self, _workspace: &Id, _paths: Vec<String>) -> SurelyIgnored<'_> {
+        Box::pin(async { Err(nobody_can_say()) })
+    }
+
+    /// The other way around, for whoever wants to look through many files: all of
+    /// them in this folder that are not ignored. The path is that of a folder or
+    /// a file, as the drive has it, and empty for all of the workspace. What is
+    /// in the list may be gone, or be a repository. The rest is as for
+    /// [`surely_ignored`](Self::surely_ignored).
+    fn surely_listed(&self, _workspace: &Id, _path: String) -> SurelyListed<'_> {
+        Box::pin(async { Err(nobody_can_say()) })
+    }
+
     /// Say for each of these names in one folder of a workspace which mark it
     /// has. None for all of them together is a folder that is in no repository.
     fn marks(&self, workspace: &Id, folder: String, names: Vec<String>) -> Marks<'_>;
+}
+
+fn nobody_can_say() -> FilesError {
+    refused(
+        "ignored_unknown",
+        "nobody can say what git ignores in this folder",
+    )
 }
 
 impl Files {
@@ -134,6 +173,31 @@ impl Files {
             ignored,
             marks,
         })
+    }
+
+    /// Where the folder of a workspace is on the drive, and something in it. Only
+    /// for a program that the user wants to have it open. What is behind a link
+    /// can be anywhere, so nobody is sent there.
+    pub(super) async fn place(
+        &self,
+        workspace: &str,
+        path: Option<String>,
+    ) -> Result<Place, FilesError> {
+        let found = self.find(workspace).await?;
+        self.on_drive(move || {
+            let folder = PathBuf::from(&found.path);
+            let root = found.open()?;
+            let Some(path) = path else {
+                return Ok(Place::Folder(folder));
+            };
+            match root.find(&path)? {
+                There::File(_) => Ok(Place::File(folder.join(path))),
+                There::Folder { .. } => Ok(Place::Folder(folder.join(path))),
+                There::Link(_) => Err(Refused::Link),
+                There::Nothing => Err(Refused::NotFound),
+            }
+        })
+        .await
     }
 
     /// One file of a workspace, as text.

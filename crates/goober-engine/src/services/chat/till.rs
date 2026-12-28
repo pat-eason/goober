@@ -2,9 +2,8 @@
 //!
 //! Nothing outside this module can get hold of a provider, and [`Till::call`]
 //! is the one function in here that sends something. So every request, whatever
-//! it is for, is held against both spending limits and counted in the same
-//! day. `scripts/check-provider-calls.sh` fails when other code names a
-//! provider.
+//! it is for, is held against both limits and counted in the same day.
+//! `scripts/check-provider-calls.sh` fails when other code names a provider.
 //!
 //! What is written down, and when:
 //!
@@ -23,6 +22,33 @@
 //! between the row holds the most it can be. A row that was never settled stays
 //! `estimated`. Only a power cut can undo step 2 after step 3, because the
 //! database does not wait for the drive at each commit.
+//!
+//! An agent that looks at files makes one request for each time it does, and
+//! each goes through here like any other. What it is for stays in one place
+//! ([`Same`](super::reading::access::Same)), and that is checked here because
+//! here is where a request gets its address.
+//!
+//! # Plans
+//!
+//! What a request costs that a monthly plan pays for nobody can say. So such
+//! requests are counted instead, against two limits of their own, and their row
+//! has no amount. All the rest is the same: a request is counted before it leaves,
+//! whatever it is for, and only one that was clearly refused is taken back. Which of
+//! the two it is comes from [`ProviderId::pays`]; nothing here asks which provider
+//! it has.
+//!
+//! That a request was for a plan does not say that the plan has paid. So its row
+//! begins as `unknown` and becomes `plan` at its end, if that is known by then.
+//! Where the engine dies in between it stays `unknown`. The limits count it either
+//! way: they go by the provider of a row, see [`Counted`].
+//!
+//! With a ChatGPT plan it hardly ever is known, because OpenAI takes a request from
+//! the plan or from credits and does not say which. The row stays `unknown` then,
+//! and whoever reads it says that it was one of the two, see [`paid_by`].
+//!
+//! A plan can need more than a key: that somebody is signed in, or that not too
+//! many use it at once. That comes before the first of the four steps, see
+//! [`PlanRoute`]. A request that waits there or is held back is in no book.
 //!
 //! # Days
 //!
@@ -44,28 +70,36 @@
 //! That name is made from that address. Nothing is read a second time, so no key
 //! and no text can end up at an address that came in between.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms};
+use goober_chat::call::{
+    Call, ContextUse, CostBasis, Refusal, Settlement, Terms, check_plan, quote, reply_ceiling,
+};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
-    Address, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest, StopReason,
+    Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
+    StopReason, Usage,
 };
-use goober_chat::spend::{Approval, Ledger};
+use goober_chat::rounds::Asked;
+use goober_chat::spend::{Approval, Ask, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
-use goober_protocol::chat::UsageToday;
+use goober_protocol::chat::{Cost, UsageToday};
+use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
-use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
-use tokio::sync::{Mutex, watch};
+use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, watch};
 use tokio::time::Instant;
 
 use super::clock::Clock;
 use super::drafts::Shown;
 use super::providers::{Providers, Proxy};
-use super::{look_up, settings};
+use super::reading::access::{Changed, Leave};
+use super::{lock, look_up, settings};
 use crate::Secrets;
+use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::services::providers_litellm::{Auth, chosen};
 use crate::services::workspace::Rows;
@@ -81,9 +115,101 @@ const WRONG_CLOCK: i64 = 3;
 /// Part of a transaction. See [`Errand`].
 pub(super) type Job = Box<dyn FnOnce(&mut WriteTx<'_>) -> Result<(), StoreError> + Send>;
 
+/// The way to a plan that has more to it than a key. Everything about one provider
+/// is behind this, so that the till treats all plans the same.
+///
+/// `session` is where the request comes from, a thread or a draft as well. What the
+/// user agrees to can be for that one only.
+pub(super) trait PlanRoute: Send + Sync {
+    /// A place for one request, before anything else is asked. An error is for one
+    /// that could not go now even if nobody was before it.
+    fn place(&self, session: Option<Id>) -> BoxFuture<'_, Result<InLine, Held>>;
+
+    /// Look whether the plan can be used just now, and give what the request needs.
+    /// It is this one's turn, and it keeps its seat until it is all over.
+    fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
+
+    /// The models that this user has there, as far as that is known here. Only with
+    /// `may_ask` is the company asked, which takes nothing from the plan. `today` is the
+    /// day that a new list is from.
+    fn models(
+        &self,
+        _today: i64,
+        _may_ask: bool,
+    ) -> BoxFuture<'_, Result<Vec<ListedModel>, ModelsMissing>> {
+        Box::pin(async { Err(ModelsMissing::ChatgptFailed) })
+    }
+}
+
+pub(super) enum InLine {
+    Now(Seat),
+    /// Others are before it. Giving up is dropping this.
+    Later(BoxFuture<'static, Seat>),
+}
+
+/// Lets one request go on where only some may at once.
+pub(super) struct Seat {
+    _permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Seat {
+    pub(super) fn of(permit: OwnedSemaphorePermit) -> Self {
+        Self {
+            _permit: Some(permit),
+        }
+    }
+
+    /// Where any number may.
+    pub(super) fn free() -> Self {
+        Self { _permit: None }
+    }
+}
+
+/// For one request.
+pub(super) struct Pass {
+    pub provider: Arc<dyn ChatProvider>,
+    /// Empty where there is none.
+    pub key: Secret,
+}
+
+/// Why nothing goes to a plan just now.
+#[derive(Debug)]
+pub(super) struct PlanHeld {
+    /// Of the question to the user.
+    pub code: &'static str,
+    /// For somebody who can't be asked. Without the name of a program.
+    pub message: &'static str,
+    /// Milliseconds since 1970.
+    pub resets_at: Option<i64>,
+    /// What the user's yes changes. None when it is only to try again.
+    pub agreement: Option<Agreement>,
+}
+
+/// To be used once, after the user's own click.
+pub(super) struct Agreement(Box<dyn FnOnce() + Send>);
+
+impl Agreement {
+    pub(super) fn new(yes: impl FnOnce() + Send + 'static) -> Self {
+        Self(Box::new(yes))
+    }
+
+    pub(super) fn give(self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for Agreement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Agreement")
+    }
+}
+
 /// What a request is for: what is written beside its cost, and where the text
 /// goes.
 pub(super) trait Errand: Send {
+    /// It waits for its turn on a plan, or not any more. Nothing is written down.
+    fn waits(&mut self, _waits: bool) {}
+
     /// Written before the request leaves.
     fn started(&mut self, context: ContextUse) -> Job;
 
@@ -106,6 +232,8 @@ pub(super) trait Errand: Send {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum How {
     Done(StopReason),
+    /// The agent wants to look at something first. See [`Done::asked`].
+    Asked,
     Failed(ProviderError),
     /// By the user, or by the engine itself as it shuts down.
     Stopped(Actor),
@@ -127,11 +255,34 @@ pub(super) enum Held {
     Keys(&'static str),
     /// The engine could not set up its side of the connection.
     NoProvider,
-    /// It can cost more than the user was shown: this much, or nobody knows.
-    Dearer(Option<MicroUsd>),
+    /// It is for a plan that can't be used just now.
+    Plan(PlanHeld),
+    /// It can cost more than the user was shown, or is paid for in another way:
+    /// this much, or nobody knows.
+    Dearer(Pays, Option<MicroUsd>),
+    /// The user has to say yes first, and is asked once for all the rest of the
+    /// reply.
+    Rest(Rest),
+    /// With tools it would leave the model too little room for the answer.
+    Full,
+    /// What the agent has read is not for where this would go, or not any more.
+    Changed(Changed),
     Stopped,
     Store(StoreError),
 }
+
+/// What the rest of a reply can cost.
+#[derive(Debug)]
+pub(super) struct Rest {
+    pub ask: Ask,
+    /// The most for all of it.
+    pub most: MicroUsd,
+    /// The most for an answer without looking at anything more.
+    pub answer: MicroUsd,
+}
+
+/// What came out of a transaction before a request, if that was to leave.
+type Before = Option<Changed>;
 
 impl From<StoreError> for Held {
     fn from(err: StoreError) -> Self {
@@ -177,23 +328,33 @@ pub(super) struct Belongs {
 
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
-    pub request: ProviderRequest,
-    /// `reply`, `recap`, `handoff`, `brief`, `tasks` or `test`.
+    pub request: &'a ProviderRequest,
+    /// `reply`, `recap`, `handoff`, `brief`, `tasks` or `test`, and `reply_round`
+    /// for all but the first request of a reply.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
     pub known: Option<&'a KnownPrefix>,
-    pub approval: Option<Approval>,
+    /// Taken once the request is held against the limits.
+    pub approval: &'a mut Option<Approval>,
     /// For something the user was shown a price for and that is not asked about
-    /// again: the amount.
+    /// again: what they were shown.
     pub shown: Option<Shown>,
+    /// For a reply that began with tools. Without it an agent that asks for
+    /// something is a fault of the provider.
+    pub leave: Option<&'a Leave>,
 }
 
 pub(super) struct Done {
     pub how: How,
     pub known: Option<KnownPrefix>,
-    /// As it is in the books. None when the model has no price.
-    pub cost: Option<MicroUsd>,
+    /// As it is in the books. None when it is not in them, because the provider has
+    /// refused it.
+    pub cost: Option<Cost>,
+    /// What the agent wants to look at. There when it ended with [`How::Asked`].
+    pub asked: Option<Asked>,
+    /// What is left of the user's yes to all of the reply.
+    pub approval: Option<Approval>,
 }
 
 /// Where one request goes, and what it brings along. Made once and never looked
@@ -207,7 +368,7 @@ struct Route {
 enum KeyFor {
     /// What it is called where keys are kept.
     Named(String),
-    /// The user said that the proxy at this address needs none.
+    /// The user said that the proxy at this address needs none, or a plan pays.
     Nobody,
 }
 
@@ -220,10 +381,12 @@ impl Route {
         model: Option<&str>,
     ) -> Result<Result<Self, Held>, StoreError> {
         if id != ProviderId::LiteLlm {
-            return Ok(Ok(Self {
-                proxy: None,
-                key: KeyFor::Named(id.as_str().to_owned()),
-            }));
+            // No key is looked at for a plan, so none can be used by mistake.
+            let key = match id.pays() {
+                Pays::Money => KeyFor::Named(id.as_str().to_owned()),
+                Pays::Plan => KeyFor::Nobody,
+            };
+            return Ok(Ok(Self { proxy: None, key }));
         }
         let Some(chosen) = chosen(db)? else {
             return Ok(Err(Held::NoAddress));
@@ -252,6 +415,88 @@ pub(super) struct Till {
     /// None until it is first needed. Held while a day begins, so that two
     /// requests cannot begin it twice.
     day: Mutex<Option<Day>>,
+    under_way: UnderWay,
+}
+
+/// The rows of the requests to a plan that have not ended yet. Who pays for one of
+/// those is known at its end, and until then it is not told as a cost that nobody
+/// knows.
+#[derive(Debug, Clone, Default)]
+pub(super) struct UnderWay(Arc<std::sync::Mutex<HashSet<String>>>);
+
+impl UnderWay {
+    /// It is under way until what this gives is dropped.
+    fn add(&self, row: &Id) -> OneUnderWay {
+        let row = row.as_str().to_owned();
+        lock(&self.0).insert(row.clone());
+        OneUnderWay {
+            all: self.clone(),
+            row,
+        }
+    }
+
+    fn has(&self, row: &str) -> bool {
+        lock(&self.0).contains(row)
+    }
+}
+
+struct OneUnderWay {
+    all: UnderWay,
+    row: String,
+}
+
+impl Drop for OneUnderWay {
+    fn drop(&mut self) {
+        lock(&self.all.0).remove(&self.row);
+    }
+}
+
+/// What the user is told about who paid, for a row of the books. A request to a
+/// ChatGPT plan is in there as `unknown` unless the plan is known to have paid. That
+/// is no gap in the books: it was the plan or the user's credits, and OpenAI does not
+/// say which. So it is told like that, also when the reply was stopped or cut off.
+pub(super) fn paid_by(provider: Option<ProviderId>, basis: String) -> String {
+    if basis == CostBasis::Unknown.as_str() && provider.is_some_and(ProviderId::plan_or_credits) {
+        PLAN_OR_CREDITS.to_owned()
+    } else {
+        basis
+    }
+}
+
+/// Only for whoever reads the books. It is never stored.
+pub(super) const PLAN_OR_CREDITS: &str = "plan_or_credits";
+
+/// What rows without an amount are counted as. The same request can be both.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Counted {
+    /// For a plan, whoever has paid for it.
+    pub plan_requests: u64,
+    /// What it has cost nobody knows. Those that the plan or credits have paid for are
+    /// not among them: see [`paid_by`].
+    pub unpriced: u64,
+}
+
+impl Counted {
+    /// The columns that [`Self::add`] takes.
+    pub(super) const COLUMNS: &str = "id, provider, cost_basis = 'unknown'";
+
+    /// `at` is where those columns begin.
+    pub(super) fn add(
+        &mut self,
+        row: &Row<'_>,
+        at: usize,
+        under_way: &UnderWay,
+    ) -> rusqlite::Result<()> {
+        let provider = row.get::<_, Option<String>>(at + 1)?;
+        let provider = provider.and_then(|name| ProviderId::from_name(&name));
+        let is_for_plan = provider.is_some_and(|it| it.pays() == Pays::Plan);
+        let is_unknown = row.get(at + 2)?
+            && !provider.is_some_and(ProviderId::plan_or_credits)
+            && !under_way.has(&row.get::<_, String>(at)?);
+        self.plan_requests += u64::from(is_for_plan);
+        self.unpriced += u64::from(is_unknown);
+        Ok(())
+    }
 }
 
 struct Day {
@@ -268,6 +513,8 @@ pub(in crate::services) struct Today {
     pub(in crate::services) start: i64,
     /// Millionths of a dollar.
     pub(in crate::services) spent: u64,
+    /// Requests to plans, those that are on their way included.
+    pub(in crate::services) plan_requests: u64,
 }
 
 /// When the costs of a day came to `amount`. None as long as they have not.
@@ -290,15 +537,25 @@ pub(in crate::services) fn reached(
 }
 
 impl Till {
-    pub(super) fn new(database: Database, secrets: Secrets, clock: Arc<dyn Clock>) -> Self {
+    pub(super) fn new(
+        database: Database,
+        secrets: Secrets,
+        providers: Providers,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             database,
             secrets,
-            providers: Providers::default(),
+            providers,
             proxy: Proxy::default(),
             clock: std::sync::RwLock::new(clock),
             day: Mutex::new(None),
+            under_way: UnderWay::default(),
         }
+    }
+
+    pub(super) fn under_way(&self) -> UnderWay {
+        self.under_way.clone()
     }
 
     #[cfg(feature = "test-providers")]
@@ -330,26 +587,49 @@ impl Till {
             known,
             approval,
             shown,
+            leave,
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
-        let (limits, prices, route) = look_up(&self.database, move |r| {
+        // First, because it can take long. What is read below is newer then.
+        let pass = match self.providers.plan(id) {
+            Some(plan) => {
+                let session = belongs.session.clone();
+                Some(self.pass(&*plan, session, burst, errand, &mut stop).await?)
+            }
+            None => None,
+        };
+        let same = leave.map(|leave| leave.same.clone());
+        // In one go with where it is sent to: what an agent has read for one
+        // place is never sent to another.
+        let its = same.clone();
+        let (limits, prices, route, changed) = look_up(&self.database, move |r| {
             let prices = settings::prices(r, id, &model)?;
             let route = Route::read(r, id, Some(&model))?;
-            Ok((settings::limits(r)?, prices, route))
+            let changed = its.as_ref().map(|it| it.changed(r)).transpose()?.flatten();
+            Ok((settings::limits(r)?, prices, route, changed))
         })
         .await?;
+        if let Some(changed) = changed {
+            return Err(Held::Changed(changed));
+        }
         // Also refused by `admit`, but that is after a new day has begun, and
         // no day begins with a request that is not sent.
-        if !settings::chosen(&limits) {
-            return Err(Held::Refused(Refusal::LimitsNotSet));
+        if limits.unset(id.pays()) {
+            return Err(Held::Refused(Refusal::not_set(id.pays())));
         }
         let route = route?;
-        let provider: Option<Arc<dyn ChatProvider>> = match &route.proxy {
-            Some(address) => self.proxy.at(address).map(|it| it as _),
-            None => self.providers.get(id),
+        let proxy = route.proxy.as_ref().and_then(|it| self.proxy.at(it));
+        let (provider, own_key) = match (pass, &route.proxy) {
+            (Some(Pass { provider, key }), _) => (Some(provider), Some(key)),
+            (None, Some(_)) => (proxy.clone().map(|it| it as _), None),
+            (None, None) => (self.providers.get(id), None),
         };
-        let provider = provider.ok_or(Held::NoProvider)?;
+        let provider: Arc<dyn ChatProvider> = provider.ok_or(Held::NoProvider)?;
+        let may_ask = leave.filter(|_| request.has_tools());
+        if may_ask.is_some() && quote(id, request, &prices, known).context.nearly_full() {
+            return Err(Held::Full);
+        }
         let day = self.today().await?;
         let terms = Terms {
             prices: &prices,
@@ -357,29 +637,73 @@ impl Till {
             day: &day,
             burst,
             known,
-            approval,
+            approval: approval.take(),
         };
-        let call = Call::admit(&*provider, request, terms).map_err(Held::Refused)?;
-        if shown.is_some_and(|shown| !shown.covers(call.reserve())) {
-            return Err(Held::Dearer(call.reserve()));
+        let call = Call::admit(&*provider, request.clone(), terms).map_err(|refusal| {
+            let Some(leave) = may_ask else {
+                return Held::Refused(refusal);
+            };
+            let most = reply_ceiling(id, request, &prices, known, leave.room);
+            let answer = quote(id, &request.clone().last(), &prices, known).reserve;
+            match (refusal, most, answer) {
+                (Refusal::Ask(ask), Some(most), Some(answer)) => Held::Rest(Rest {
+                    most: ask.up_to(most),
+                    ask,
+                    answer,
+                }),
+                (refusal, ..) => Held::Refused(refusal),
+            }
+        })?;
+        if shown.is_some_and(|shown| !shown.covers(id.pays(), call.reserve())) {
+            return Err(Held::Dearer(id.pays(), call.reserve()));
         }
         // Not before: the Keychain may ask the user something.
+        let key = async {
+            match own_key {
+                Some(key) => Ok(key),
+                None => self.key(route.key).await,
+            }
+        };
         let key = tokio::select! {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
-            key = self.key(route.key) => key?,
+            key = key => key?,
+        };
+        let call = match &proxy {
+            Some(proxy) => tokio::select! {
+                biased;
+                _ = stop.asked() => return Err(Held::Stopped),
+                yes = proxy.is_marked(request.model(), &key) => match yes {
+                    true => call.marking(),
+                    false => call,
+                },
+            },
+            None => call,
         };
 
         let row = Id::new();
         let started = errand.started(call.context());
-        let books = opened(&row, id, token, purpose, &belongs, call.reserve());
-        self.write(move |tx| {
-            started(tx)?;
-            tx.append(books).map(drop)
-        })
-        .await?;
+        let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
+        let books = opened(&row, id, token.clone(), purpose, &belongs, call.reserve());
+        // The key can have taken a while, so this is looked at once more. After
+        // this it leaves.
+        let its = same.clone();
+        let before = self.database.run(move |store| {
+            store.write(move |tx| -> Result<Before, StoreError> {
+                if let Some(changed) = its.map(|it| it.changed(tx)).transpose()?.flatten() {
+                    return Ok(Some(changed));
+                }
+                started(tx)?;
+                tx.append(books)?;
+                Ok(None)
+            })
+        });
+        if let Some(changed) = before.await?.value {
+            return Err(Held::Changed(changed));
+        }
 
         let mut reply = call.start(&key);
+        let mut asked = None;
         let mut save_at = Instant::now() + SAVE_EVERY;
         let how = loop {
             let chunk = tokio::select! {
@@ -405,8 +729,11 @@ impl Till {
                     }
                 }
                 Some(Chunk::Usage(_)) => {}
-                // No agent is given a tool, so none can ask for one.
+                // The end comes right after this.
+                Some(Chunk::Asks(it)) if may_ask.is_some() => asked = Some(it),
+                // Nobody gave it a tool that it could use.
                 Some(Chunk::Asks(_)) => break How::Failed(ProviderError::BadResponse),
+                Some(Chunk::Done(StopReason::ToolUse)) if asked.is_some() => break How::Asked,
                 Some(Chunk::Done(reason)) => break How::Done(reason),
                 Some(Chunk::Error(err)) => break How::Failed(err),
                 None => break How::Failed(ProviderError::Interrupted),
@@ -414,15 +741,77 @@ impl Till {
         };
         // Before the text is written, so that a slow disk does not keep the
         // connection open.
-        let settlement = reply.finish();
-        let (known, cost) = (settlement.known.clone(), settlement.cost);
+        let mut settlement = reply.finish();
+        if let Some(proxy) = proxy.filter(|_| settlement.refused_marks) {
+            proxy.leave_unmarked(request.model()).await;
+        }
+        let (known, approval) = (settlement.known.clone(), settlement.approval.take());
+        let cost = settlement.billed.then(|| Cost {
+            micro_usd: settlement.cost.map(MicroUsd::get),
+            basis: paid_by(Some(id), settlement.basis.as_str().to_owned()),
+        });
+        let further = further(&settlement, id, &token, purpose, &belongs);
         let ended = errand.ended(how);
+        // Before anybody can be told of its end, and ask what it has cost.
+        drop(under_way);
         self.write(move |tx| {
             ended(tx)?;
-            tx.append(settled(&row, &settlement)).map(drop)
+            if let Some((same, takes)) = same.zip(settlement.takes_tools) {
+                same.learn(tx, takes)?;
+            }
+            tx.append(settled(&row, &settlement))?;
+            for event in further {
+                tx.append(event)?;
+            }
+            Ok(())
         })
         .await?;
-        Ok(Done { how, known, cost })
+        Ok(Done {
+            how,
+            known,
+            cost,
+            asked: asked.filter(|_| how == How::Asked),
+            approval,
+        })
+    }
+
+    /// Wait until a request to a plan may go, or find out why it may not. Nothing is
+    /// counted: that is for when it leaves.
+    async fn pass(
+        &self,
+        plan: &dyn PlanRoute,
+        session: Option<Id>,
+        burst: Option<&Ledger>,
+        errand: &mut impl Errand,
+        stop: &mut Stop,
+    ) -> Result<Pass, Held> {
+        // Nobody waits for something that the limits don't allow anyway.
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        let day = self.shown_day().await?.map(|(_, day)| day);
+        check_plan(&limits, &day.unwrap_or_default(), burst).map_err(Held::Refused)?;
+        let line = tokio::select! {
+            biased;
+            _ = stop.asked() => return Err(Held::Stopped),
+            line = plan.place(session.clone()) => line?,
+        };
+        let seat = match line {
+            InLine::Now(seat) => seat,
+            InLine::Later(turn) => {
+                errand.waits(true);
+                let seat = tokio::select! {
+                    biased;
+                    _ = stop.asked() => None,
+                    seat = turn => Some(seat),
+                };
+                errand.waits(false);
+                seat.ok_or(Held::Stopped)?
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = stop.asked() => Err(Held::Stopped),
+            pass = plan.pass(session, seat) => pass,
+        }
     }
 
     async fn write(
@@ -444,7 +833,7 @@ impl Till {
             Ok((settings::limits(r)?, route))
         })
         .await?;
-        if !settings::chosen(&limits) {
+        if limits.unset(Pays::Money) {
             return Err(Held::Refused(Refusal::LimitsNotSet));
         }
         let Route { proxy, key } = route?;
@@ -452,6 +841,24 @@ impl Till {
         let proxy = self.proxy.at(&address).ok_or(Held::NoProvider)?;
         let key = self.key(key).await?;
         Ok((address, proxy.models(&key).await))
+    }
+
+    /// Which models the user has on a plan. The company is asked only for a request of
+    /// the app's, which is `by`: nothing else here can make one. Like with the proxy that
+    /// costs nothing, is in no book, and is not sent before the limits are chosen.
+    pub(super) async fn plan_models(
+        &self,
+        id: ProviderId,
+        by: Option<AppOrigin>,
+    ) -> Result<Result<Vec<ListedModel>, ModelsMissing>, StoreError> {
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        if limits.unset(id.pays()) {
+            return Ok(Err(ModelsMissing::PlanLimitsNotSet));
+        }
+        match self.providers.plan(id) {
+            Some(plan) => Ok(plan.models(self.date(), by.is_some()).await),
+            None => Ok(Err(ModelsMissing::ChatgptFailed)),
+        }
     }
 
     /// The Keychain may ask the user something, so this can take any time.
@@ -541,7 +948,8 @@ impl Till {
 
     /// The day as the last engine left it.
     async fn load(&self) -> Result<Option<Day>, StoreError> {
-        look_up(&self.database, |r| {
+        let under_way = self.under_way();
+        look_up(&self.database, move |r| {
             let last = r.one(
                 "SELECT start_seq, day FROM spend_day ORDER BY start_seq DESC LIMIT 1",
                 [],
@@ -550,10 +958,12 @@ impl Till {
             let Some((start, day)) = last else {
                 return Ok(None);
             };
+            let spent = Ledger::new(MicroUsd::new(spent_since(r, start)?));
+            let counted = counted_since(r, start, &under_way)?;
             Ok(Some(Day {
                 day,
                 start,
-                ledger: Ledger::new(MicroUsd::new(spent_since(r, start)?)),
+                ledger: spent.with_requests(counted.plan_requests),
             }))
         })
         .await
@@ -576,6 +986,7 @@ impl Till {
         Ok(day.map(|(start, ledger)| Today {
             start,
             spent: ledger.spent().get(),
+            plan_requests: ledger.requests(),
         }))
     }
 
@@ -584,24 +995,22 @@ impl Till {
         let Some((start, _)) = self.shown_day().await? else {
             return Ok(AgentToday::default());
         };
+        let under_way = self.under_way();
         look_up(&self.database, move |r| {
-            let calls = r.rows(
-                "SELECT cost_micro_usd, purpose = 'reply' FROM usage_event
+            let (mut today, mut counted) = (AgentToday::default(), Counted::default());
+            let calls = format!(
+                "SELECT cost_micro_usd, purpose = 'reply', {} FROM usage_event
                  WHERE seq > ?1 AND source = 'chat' AND agent_id = ?2",
-                (start, agent.as_str()),
-                |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
-            )?;
-            let mut today = AgentToday::default();
-            for (cost, is_reply) in calls {
-                today.replies += u64::from(is_reply);
-                match cost {
-                    Some(cost) => {
-                        today.cost_micro_usd =
-                            today.cost_micro_usd.saturating_add(cost.unsigned_abs());
-                    }
-                    None => today.unpriced += 1,
-                }
-            }
+                Counted::COLUMNS
+            );
+            r.rows(&calls, (start, agent.as_str()), |row| {
+                let cost = row.get::<_, Option<i64>>(0)?.map_or(0, i64::unsigned_abs);
+                today.cost_micro_usd = today.cost_micro_usd.saturating_add(cost);
+                today.replies += u64::from(row.get::<_, bool>(1)?);
+                counted.add(row, 2, &under_way)
+            })?;
+            today.plan_requests = counted.plan_requests;
+            today.unpriced = counted.unpriced;
             Ok(today)
         })
         .await
@@ -614,28 +1023,29 @@ impl Till {
                 spent_micro_usd: 0,
                 reserved_micro_usd: 0,
                 unpriced: 0,
+                plan_requests: 0,
             });
         };
-        let unpriced = self
-            .database
-            .run(move |store| {
-                store.read(|r| {
-                    let count = r.one(
-                        "SELECT count(*) FROM usage_event
-                         WHERE seq > ?1 AND source = 'chat' AND cost_basis = 'unknown'",
-                        [start],
-                        |row| row.get::<_, i64>(0),
-                    )?;
-                    Ok::<_, StoreError>(count.unwrap_or(0).unsigned_abs())
-                })
-            })
-            .await?;
+        let under_way = self.under_way();
+        let counted = look_up(&self.database, move |r| counted_since(r, start, &under_way)).await?;
         Ok(UsageToday {
             spent_micro_usd: ledger.spent().get(),
             reserved_micro_usd: ledger.reserved().get(),
-            unpriced,
+            unpriced: counted.unpriced,
+            plan_requests: ledger.requests(),
         })
     }
+}
+
+fn counted_since(db: &impl Rows, start: i64, under_way: &UnderWay) -> Result<Counted, StoreError> {
+    let mut counted = Counted::default();
+    let rows = format!(
+        "SELECT {} FROM usage_event
+         WHERE seq > ?1 AND source = 'chat' AND cost_micro_usd IS NULL",
+        Counted::COLUMNS
+    );
+    db.rows(&rows, [start], |row| counted.add(row, 0, under_way))?;
+    Ok(counted)
 }
 
 /// Added up here: SQLite's `sum` fails on an amount that does not fit, and the
@@ -663,6 +1073,7 @@ fn opened(
 ) -> NewEvent {
     let basis = match reserve {
         Some(_) => CostBasis::Estimated,
+        // Also for a plan. Whether that pays is known at the end.
         None => CostBasis::Unknown,
     };
     NewEvent::new(Actor::System, "call.started", "usage_event", row)
@@ -715,6 +1126,45 @@ fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
                 ("cost_basis", settlement.basis.as_str().into()),
             ],
         ))
+}
+
+/// Those that whoever answers for a plan can have made by itself. Nothing is known of
+/// them but who would pay. No message names them, because each has one request that
+/// its text came with, and they are no replies.
+fn further(
+    of: &Settlement,
+    provider: ProviderId,
+    model: &Value,
+    purpose: &'static str,
+    belongs: &Belongs,
+) -> Vec<NewEvent> {
+    let purpose = match purpose {
+        "reply" => "reply_round",
+        other => other,
+    };
+    let belongs = Belongs {
+        message: None,
+        ..belongs.clone()
+    };
+    let all = (0..of.further).flat_map(|_| {
+        let row = Id::new();
+        let settlement = Settlement {
+            billed: true,
+            usage: Usage::default(),
+            cost: None,
+            basis: of.basis,
+            further: 0,
+            known: None,
+            takes_tools: None,
+            refused_marks: false,
+            approval: None,
+        };
+        [
+            opened(&row, provider, model.clone(), purpose, &belongs, None),
+            settled(&row, &settlement),
+        ]
+    });
+    all.collect()
 }
 
 fn amount(amount: Option<MicroUsd>) -> Value {

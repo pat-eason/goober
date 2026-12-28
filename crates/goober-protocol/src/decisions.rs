@@ -98,6 +98,13 @@ pub struct Decision {
     pub builds: Vec<DecisionBuild>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
+    /// An agent asked it after it or another one had read files in the same
+    /// burst, so it can hold what somebody has put into a file. Choosing takes a
+    /// click then and no key. No change of the texts takes that away. Left out
+    /// when it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 /// Who wrote something.
@@ -243,6 +250,31 @@ pub struct ListPastDecisions {
 pub enum PastDecisionState {
     Decided,
     Dropped,
+}
+
+/// Parameters of `decisions.reply_price`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub struct PriceReply {
+    pub decision_id: String,
+    /// Who would go on, as in `go_on_with`.
+    pub agent_id: String,
+}
+
+/// What it costs when an agent goes on with an answer: all requests of that one
+/// reply together, however much it reads for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub struct ReplyPrice {
+    /// A monthly plan of the user's pays for it, so there is no amount.
+    pub on_plan: bool,
+    /// Millionths of a dollar. Null on a plan, and when nobody knows the price of
+    /// the model.
+    pub most_micro_usd: Option<u64>,
+    /// The user is asked again before more than this is spent. Null when the reply
+    /// can't come to that, or without such a limit.
+    pub asks_at_micro_usd: Option<u64>,
 }
 
 /// Parameters of `decisions.answer`.
@@ -402,6 +434,10 @@ pub struct HandoffDecided {
     pub answer_by: DecisionWriter,
     /// Its position, for the record of the build.
     pub position: u32,
+    /// As in [`Decision`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,6 +448,10 @@ pub struct HandoffOpen {
     pub revision: u32,
     pub question: String,
     pub asked_by: DecisionWriter,
+    /// As in [`Decision`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 /// The answer of `decisions.of_run`: what a build was given, by number.

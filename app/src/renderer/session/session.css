@@ -3,6 +3,7 @@
 .screen:has(.workspace) {
   padding: 0;
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 .screen:has(.workspace) main {
@@ -49,6 +50,33 @@
 
 .new-session > .talk-end {
   max-height: none;
+}
+
+/* What needs no conversation, first. */
+.start-with {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.start-with > h3 {
+  margin: 0;
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-normal);
+}
+
+.start-with > .buttons {
+  margin: 0;
+}
+
+.start-with .button {
+  gap: var(--space-2);
+}
+
+/* The other way to begin, right above its field. */
+.start-with + p {
+  margin-block-start: var(--space-3);
 }
 
 /* What goes on in a session, at the end of its row in the sidebar. It stands

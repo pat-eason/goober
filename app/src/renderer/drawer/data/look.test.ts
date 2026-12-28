@@ -111,6 +111,121 @@ test("whoever waits for long is told, so that nothing old looks new", async () =
   expect(look.seen()).toMatchObject({ answer: 1, isSlow: false });
 });
 
+describe("making sure that no change got lost", () => {
+  const OLD = 20_000;
+
+  test("only of an answer that is old, and only while somebody looks", async () => {
+    const look = new Look(ask);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(asked).toBe(0);
+    const leave = look.watch(() => {});
+    await pass(50);
+    look.makeSure(OLD);
+    await pass(OLD - 100);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(asked).toBe(1);
+    await pass(100);
+    look.makeSure(OLD);
+    // Twice at once is once.
+    look.makeSure(OLD);
+    await pass(50);
+    expect(look.seen().answer).toBe(2);
+    leave();
+    await pass(OLD * 2);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(asked).toBe(2);
+  });
+
+  test("nobody hears that it takes long, or that it failed once", async () => {
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(50);
+    await pass(OLD);
+    takes = 3_000;
+    refuses = true;
+    look.makeSure(OLD);
+    await pass(2_000);
+    expect(look.seen().isSlow).toBe(false);
+    await pass(1_050);
+    expect(asked).toBe(2);
+    expect(look.seen()).toEqual({
+      answer: 1,
+      problem: undefined,
+      isSlow: false,
+    });
+    refuses = false;
+    takes = 10;
+    await pass(4_000);
+    expect(asked).toBe(3);
+    expect(look.seen()).toMatchObject({ answer: 3, problem: undefined });
+  });
+
+  test("what is wrong and stays wrong is said", async () => {
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(50 + OLD);
+    refuses = true;
+    look.makeSure(OLD);
+    await pass(1_000);
+    expect(asked).toBe(3);
+    expect(look.seen()).toMatchObject({
+      answer: 1,
+      problem: expect.any(Error),
+    });
+  });
+
+  test("what was gone can be back, without anybody saying so", async () => {
+    refuses = true;
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(50);
+    expect(look.seen().problem).toBeDefined();
+    await pass(OLD);
+    look.makeSure(OLD);
+    await pass(1_000);
+    // It isn't back, and that is known without asking twice.
+    expect(asked).toBe(2);
+    expect(look.seen().problem).toBeDefined();
+    refuses = false;
+    await pass(OLD);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(look.seen()).toEqual({
+      answer: 3,
+      problem: undefined,
+      isSlow: false,
+    });
+  });
+
+  test("an answer that takes long is asked for less often", async () => {
+    takes = 3_000;
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(3_000);
+    await pass(59_000);
+    look.makeSure(OLD);
+    await pass(500);
+    expect(asked).toBe(1);
+    await pass(1_000);
+    look.makeSure(OLD);
+    await pass(3_000);
+    expect(look.seen().answer).toBe(2);
+  });
+
+  test("less than what is there doesn't take its place", async () => {
+    const look = new Look(ask, (answer) => answer === 2);
+    look.watch(() => {});
+    await pass(50 + OLD);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(asked).toBe(2);
+    expect(look.seen().answer).toBe(1);
+  });
+});
+
 test("nobody looks any more, so nothing is asked", async () => {
   const look = new Look(ask);
   const leave = look.watch(() => {});

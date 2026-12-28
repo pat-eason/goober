@@ -2,9 +2,10 @@
 //!
 //! Every program and user on this Mac, and every web page in a browser, can send
 //! a request to the port. So this reads as little as it can and answers in two
-//! ways only: the one fixed page, for a request with the right `state`, and the
-//! same empty 404 for everything else, whatever was wrong with it. Nothing of a
-//! request is ever written back, logged or kept, and no HTTP library is used.
+//! ways only: one of three fixed pages, for a request with the right `state`,
+//! and the same empty 404 for everything else, whatever was wrong with it.
+//! Nothing of a request is ever written back, logged or kept, and no HTTP
+//! library is used.
 //!
 //! The order of the checks: one request line `GET <path>?<query> HTTP/1.x`, the
 //! exact path, exactly one `Host` equal to `127.0.0.1:<port>`, exactly one
@@ -28,19 +29,70 @@ Cache-Control: no-store\r\n\
 Connection: close\r\n\
 \r\n";
 
-/// The fixed page for the callback, whatever it carried. It has no script, no
-/// link and nothing from the request, and loads nothing.
-pub const PAGE: &[u8] = b"HTTP/1.1 200 OK\r\n\
-Content-Type: text/html; charset=utf-8\r\n\
-Content-Length: 137\r\n\
-Content-Security-Policy: default-src 'none'\r\n\
-Referrer-Policy: no-referrer\r\n\
-Cache-Control: no-store\r\n\
-X-Content-Type-Options: nosniff\r\n\
-Connection: close\r\n\
-\r\n\
-<!doctype html><meta charset=\"utf-8\"><title>Goober</title>\
-<p>Goober has the answer from ChatGPT. You can close this tab and go back.</p>\n";
+/// How the three pages look: the app's dark colours, and its light ones where
+/// the browser is light. A change here changes the hash in [`page`].
+macro_rules! style {
+    () => {
+        ":root{color-scheme:light dark;--ground:#e9ebef;--ink:#1b1d22;--soft:#555b67}\
+@media (prefers-color-scheme:dark){:root{--ground:#101011;--ink:#f0f0f2;--soft:#a6a6ae}}\
+body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;\
+box-sizing:border-box;background:var(--ground);color:var(--ink);\
+font:16px/1.5 system-ui,sans-serif}\
+main{max-width:26rem;text-align:center}\
+h1{margin:0;font-size:1.25rem;font-weight:600;line-height:1.35;text-wrap:balance}\
+p{margin:8px 0 0;color:var(--soft)}"
+    };
+}
+
+/// A fixed page: the length of its body, what happened, and what is next. It is
+/// put together when this is built, so nothing of a request can get into it.
+macro_rules! page {
+    ($length:literal, $what:literal) => {
+        concat!(
+            "HTTP/1.1 200 OK\r\n",
+            "Content-Type: text/html; charset=utf-8\r\n",
+            "Content-Length: ",
+            $length,
+            "\r\n",
+            "Content-Security-Policy: default-src 'none'; ",
+            "style-src 'sha256-U4mnb92OxKxHnPhY/kzRsSZ8xJrNuBejjEkgcq7JPOE='; ",
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n",
+            "Referrer-Policy: no-referrer\r\n",
+            "Cache-Control: no-store\r\n",
+            "X-Content-Type-Options: nosniff\r\n",
+            "Connection: close\r\n",
+            "\r\n",
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">",
+            "<meta name=\"viewport\" content=\"width=device-width\">",
+            "<title>Goober</title><style>",
+            style!(),
+            "</style><main><h1>",
+            $what,
+            "</h1> <p>You can close this tab and go back.</p></main></html>\n",
+        )
+        .as_bytes()
+    };
+}
+
+/// The page for a callback that brought a code. Whether the sign-in works out
+/// isn't known yet, so it says only that the answer came. Like the other two it
+/// has no script and no link, and loads nothing.
+pub const PAGE: &[u8] = page!("744", "Goober has the answer from ChatGPT.");
+
+/// The page after the user said no.
+pub const PAGE_DENIED: &[u8] = page!(
+    "761",
+    "You said no at ChatGPT, so Goober signed nothing in."
+);
+
+/// The page for any other error. Which one it was, the app says.
+pub const PAGE_FAILED: &[u8] = page!(
+    "765",
+    "ChatGPT sent back an error, so Goober signed nothing in."
+);
+
+/// What OpenAI calls it when the user says no.
+pub(crate) const ACCESS_DENIED: &str = "access_denied";
 
 /// What a callback with the right `state` carried. Each part at most once.
 #[derive(Default)]
@@ -59,6 +111,18 @@ impl std::fmt::Debug for Callback {
     }
 }
 
+impl Callback {
+    /// Which of the fixed pages the browser gets. What the error is called only
+    /// picks one of them.
+    pub fn page(&self) -> &'static [u8] {
+        match self.error.as_deref() {
+            None => PAGE,
+            Some(ACCESS_DENIED) if !self.malformed => PAGE_DENIED,
+            Some(_) => PAGE_FAILED,
+        }
+    }
+}
+
 /// What to do with a request.
 #[derive(Debug)]
 pub enum Verdict {
@@ -66,7 +130,7 @@ pub enum Verdict {
     More,
     /// Anything wrong: the 404, and the window stays open.
     NotFound,
-    /// The right `state`: the page, and the window closes.
+    /// The right `state`: its page, and the window closes.
     Callback(Callback),
 }
 
@@ -194,20 +258,68 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_fixed_and_its_length_is_right() {
-        let text = std::str::from_utf8(PAGE).expect("text");
-        let (head, body) = text.split_once("\r\n\r\n").expect("a head");
-        assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())));
-        for header in [
-            "Content-Security-Policy: default-src 'none'",
-            "Referrer-Policy: no-referrer",
-            "Cache-Control: no-store",
-            "Connection: close",
-        ] {
-            assert!(head.contains(header), "{header}");
+    fn callback_page_true_and_styled() {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+
+        let said = [
+            (PAGE, "Goober has the answer from ChatGPT."),
+            (
+                PAGE_DENIED,
+                "You said no at ChatGPT, so Goober signed nothing in.",
+            ),
+            (
+                PAGE_FAILED,
+                "ChatGPT sent back an error, so Goober signed nothing in.",
+            ),
+        ];
+        for (page, what) in said {
+            let text = std::str::from_utf8(page).expect("text");
+            let (head, body) = text.split_once("\r\n\r\n").expect("a head");
+            let (_, style) = body.split_once("<style>").expect("a style element");
+            let (style, _) = style.split_once("</style>").expect("its end");
+            let hash = base64::engine::general_purpose::STANDARD
+                .encode(sha2::Sha256::digest(style.as_bytes()));
+            for header in [
+                "Content-Type: text/html; charset=utf-8".to_owned(),
+                format!("Content-Length: {}", body.len()),
+                format!(
+                    "Content-Security-Policy: default-src 'none'; style-src 'sha256-{hash}'; \
+                     base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                ),
+                "Referrer-Policy: no-referrer".to_owned(),
+                "Cache-Control: no-store".to_owned(),
+                "Connection: close".to_owned(),
+            ] {
+                assert!(
+                    head.split("\r\n").any(|it| it == header),
+                    "no {header} in {head}"
+                );
+            }
+            // What a reader gets, without the marks.
+            assert!(body.contains(&format!(
+                "<h1>{what}</h1> <p>You can close this tab and go back.</p>"
+            )));
+            // One style element, light and dark, and nothing that loads or runs.
+            assert_eq!(body.matches("<style").count(), 1);
+            assert!(style.contains("prefers-color-scheme:dark"));
+            let small = text.to_ascii_lowercase();
+            for never in [
+                "<script",
+                "<link",
+                "<img",
+                "url(",
+                "@import",
+                "href",
+                "src=",
+                "style=",
+                "http:",
+                "https:",
+                "access-control",
+            ] {
+                assert!(!small.contains(never), "{never}");
+            }
         }
-        assert!(!text.to_ascii_lowercase().contains("access-control"));
-        assert!(!body.contains("<script") && !body.contains("href") && !body.contains("src="));
     }
 
     #[test]

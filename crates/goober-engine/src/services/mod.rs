@@ -14,13 +14,16 @@ use changes::Changes;
 use chat::Chat;
 use chatgpt_tokens::ChatGptTokens;
 use decisions::Decisions;
+use editors::Editors;
 use files::Files;
 use handoff::Handoffs;
 use inbox::Inbox;
+use plan_documents::PlanDocuments;
 use pr_status::PrStatuses;
 use project_workspace::ProjectWorkspaces;
 use project_workspace_removal::Removal;
 use providers_litellm::LiteLlmSettings;
+use review::Reviews;
 use search::Search;
 use settings::Settings;
 use tasks::Tasks;
@@ -29,6 +32,7 @@ use thread_merge::ThreadMerges;
 use threads::Threads;
 use waiting::Clock;
 use work_layout::WorkLayouts;
+use work_overview::WorkOverviews;
 use workspace::Workspace;
 
 pub mod agents;
@@ -37,17 +41,21 @@ pub mod chat;
 mod chatgpt_auth;
 pub mod chatgpt_tokens;
 pub mod decisions;
+pub mod editors;
 mod engine;
 mod events;
 pub mod files;
 pub mod handoff;
 pub mod inbox;
-mod models;
+pub mod models;
+pub mod plan_documents;
 pub mod pr_status;
 pub mod project_workspace;
 pub mod project_workspace_removal;
 pub mod project_workspace_runner;
+mod providers_chatgpt;
 pub mod providers_litellm;
+pub mod review;
 pub mod search;
 pub mod settings;
 pub mod tasks;
@@ -57,6 +65,7 @@ mod thread_restore;
 pub mod threads;
 mod waiting;
 pub mod work_layout;
+pub mod work_overview;
 pub mod workspace;
 
 /// What services are made of.
@@ -75,6 +84,7 @@ pub struct Context {
     pub chatgpt: ChatGptTokens,
     pub search: Search,
     pub files: Files,
+    pub editors: Editors,
     pub changes: Changes,
     pub project_workspaces: ProjectWorkspaces,
     pub removal: Removal,
@@ -86,7 +96,10 @@ pub struct Context {
     pub thread_merges: ThreadMerges,
     pub work_layouts: WorkLayouts,
     pub inbox: Inbox,
+    pub plan_documents: PlanDocuments,
     pub pr_statuses: PrStatuses,
+    pub reviews: Reviews,
+    pub work_overviews: WorkOverviews,
 }
 
 impl Context {
@@ -98,20 +111,30 @@ impl Context {
     ) -> Self {
         let subscriptions = Subscriptions::new(database.clone());
         let workspace = Workspace::new(database.clone(), data_dir);
-        let chat = Chat::new(database.clone(), subscriptions.clone(), secrets.clone());
+        let chatgpt = ChatGptTokens::new(database.clone(), secrets.clone());
+        let chat = Chat::new(
+            database.clone(),
+            subscriptions.clone(),
+            secrets.clone(),
+            chatgpt.clone(),
+            data_dir,
+        );
         let threads = Threads::new(database.clone());
         let project_workspaces = ProjectWorkspaces::new(database.clone(), data_dir);
         let previews = Previews::default();
         let terminals = Terminals::new(database.clone(), subscriptions.clone(), data_dir);
+        let plan_documents = PlanDocuments::new(database.clone());
         let search = Search::new(
             database.clone(),
             workspace.clone(),
             chat.clone(),
             threads.clone(),
+            plan_documents.clone(),
         );
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
         files.provide_ignored(Arc::new(changes.clone()));
+        chat.provide_ignored(Arc::new(changes.clone()));
         let agents = Agents::new(
             database.clone(),
             terminals.clone(),
@@ -145,6 +168,12 @@ impl Context {
             changes.clone(),
             data_dir,
         );
+        let work_overviews = WorkOverviews::new(
+            database.clone(),
+            subscriptions.clone(),
+            changes.clone(),
+            pr_statuses.clone(),
+        );
         let tasks = Tasks::new(database.clone(), chat.clone(), previews.clone());
         let handoffs = Handoffs::new(
             database.clone(),
@@ -156,7 +185,10 @@ impl Context {
             chat.clone(),
             subscriptions.clone(),
         );
+        let reviews = Reviews::new(database.clone(), files.clone(), changes.clone());
         Self {
+            reviews,
+            work_overviews,
             pr_statuses,
             decisions,
             agents,
@@ -170,9 +202,11 @@ impl Context {
             tasks,
             handoffs,
             previews,
+            plan_documents,
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
-            chatgpt: ChatGptTokens::new(database.clone(), secrets.clone()),
+            chatgpt,
             chat,
+            editors: Editors::new(files.clone(), data_dir),
             files,
             changes,
             removal: Removal::new(project_workspaces.clone(), trash),
@@ -200,18 +234,22 @@ pub(crate) fn all(context: &Context) -> Registry {
     thread_restore::register(&mut registry, &context.database);
     tasks::register(&mut registry, &context.tasks);
     decisions::register(&mut registry, &context.decisions);
+    plan_documents::register(&mut registry, &context.plan_documents);
     terminal::register(&mut registry, context);
     agents::register(&mut registry, &context.agents);
     handoff::register(&mut registry, &context.handoffs);
     settings::register(&mut registry, &context.settings);
     providers_litellm::register(&mut registry, &context.litellm);
-    models::register(&mut registry, &context.database);
+    models::register(&mut registry, &context.database, &context.chat);
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);
+    editors::register(&mut registry, &context.editors);
     changes::register(&mut registry, &context.changes);
+    review::register(&mut registry, &context.reviews);
     work_layout::register(&mut registry, context);
     inbox::register(&mut registry, context);
     pr_status::register(&mut registry, &context.pr_statuses);
+    work_overview::register(&mut registry, &context.work_overviews);
     registry
 }

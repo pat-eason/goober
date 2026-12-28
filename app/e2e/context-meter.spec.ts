@@ -90,7 +90,7 @@ test("meter_ui: a small meter for each agent, and what it is made of", async ({
   await expect(details(page)).toContainText("86% of what it can read");
   await expect(details(page)).toContainText("Nearly full");
   await expect(details(page)).toContainText(
-    "A new session answers better and costs less.",
+    "A new session answers better and reads less.",
   );
   await page.keyboard.press("Escape");
   await expect(number(header(page), "Margo")).toHaveText("86%");
@@ -100,7 +100,7 @@ test("meter_ui: a small meter for each agent, and what it is made of", async ({
   );
   // The bar over the field is where it was, and has the same number.
   await expect(bar(page)).toHaveText(
-    /^This conversation takes up 86% of what .*Margo.* can read\. A new session answers better and costs less\.New session$/,
+    /^This conversation takes up 86% of what .*Margo.* can read\. A new session answers better and reads less\.New session$/,
   );
 
   // A thread is another conversation, and has numbers of its own.

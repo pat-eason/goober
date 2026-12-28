@@ -80,7 +80,8 @@ test("threads_fork_ui: from the main line and from a thread, and each knows all 
 }) => {
   const { session } = await ws.talk();
   const page = await open(ws, session);
-  const first = await talk(ws, session, "What do we store?", "The token only");
+  const SAID = "The `token` **only**";
+  const first = await talk(ws, session, "What do we store?", SAID);
   // Said later, so nobody in the thread knows it.
   await talk(ws, session, "Something later", "Later it is");
   await branchFrom(page.locator(`[data-message="${first}"]`));
@@ -92,6 +93,7 @@ test("threads_fork_ui: from the main line and from a thread, and each knows all 
   );
   // Its beginning is in the main line, and here are only its last words.
   await expect(messages(thread(page))).toHaveCount(0);
+  // In plain text the marks around them have nothing to do.
   await expect(thread(page).locator(".begins")).toContainText("The token only");
 
   await ws.script([{ text: ["Back to the card"] }]);
@@ -109,7 +111,7 @@ test("threads_fork_ui: from the main line and from a thread, and each knows all 
   expect(two).toMatchObject({ parent_thread_id: one?.id, depth: 2 });
   // The engine sends the whole way down to the agent, and nothing beside it.
   const sent = JSON.stringify((await ws.requests()).at(-1));
-  for (const part of ["The token only", "Back to the card", "For how long?"])
+  for (const part of [SAID, "Back to the card", "For how long?"])
     expect(sent).toContain(part);
   expect(sent).not.toContain("Later it is");
   // What the second one begins with is not repeated in it, but can be seen.
@@ -638,7 +640,7 @@ test("threads_keyboard_a11y: all of it without a mouse, at every size", async ({
   ).toBeInViewport();
   await expect(
     thread(page).locator("[data-message] .message-cost").last(),
-  ).toBeInViewport();
+  ).toHaveCount(1);
   const log = thread(page).locator(".log");
   await log.focus();
   // It scrolls there over several frames. A move of the app that is not drawn

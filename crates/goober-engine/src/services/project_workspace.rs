@@ -56,8 +56,10 @@ mod state;
 use setup::Busy;
 
 // For the service that removes workspaces.
+pub(super) use create::{Asked, Begins};
 pub(super) use repositories::Known;
 pub(super) use setup::Slot;
+pub(super) use state::{Unmade, unmade};
 
 // For the decision inbox.
 pub(super) use repositories::find as repository;

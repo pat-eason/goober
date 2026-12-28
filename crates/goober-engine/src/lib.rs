@@ -44,9 +44,10 @@ pub use database::Database;
 pub use error::StartError;
 pub use registry::{MethodInfo, Registry};
 pub use services::{
-    Context, agents, changes, chat, chatgpt_tokens, decisions, files, handoff, inbox, pr_status,
-    project_workspace, project_workspace_removal, project_workspace_runner, providers_litellm,
-    search, settings, tasks, terminal, threads, workspace,
+    Context, agents, changes, chat, chatgpt_tokens, decisions, files, handoff, inbox, models,
+    plan_documents, pr_status, project_workspace, project_workspace_removal,
+    project_workspace_runner, providers_litellm, review, search, settings, tasks, terminal,
+    threads, workspace,
 };
 pub use settings_registry::Spec;
 pub use subscriptions::Subscriptions;
@@ -147,6 +148,7 @@ pub fn run_with(
         context.agents.recover().await;
         context.project_workspaces.recover().await?;
         context.tasks.recover().await?;
+        context.reviews.recover().await;
         context.search.check();
         context.removal.recover_all();
         context.inbox.start();

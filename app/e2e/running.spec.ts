@@ -9,6 +9,7 @@ import {
   checkout,
   expect,
   test,
+  toSize,
   violations,
   type Workspace,
 } from "./workspace.ts";
@@ -39,6 +40,7 @@ async function projects(ws: Workspace): Promise<string[]> {
   const made: string[] = [];
   for (const name of ["Refunds", "Search", "Gift cards"]) {
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id: channel.id,
       name,
       workspace: {
@@ -156,4 +158,68 @@ test("running_after_restart: nothing runs, and what can go on is there with one 
   await expect
     .poll(() => said(page))
     .toEqual(["Refunds", `${TOOL}, Ready for you`]);
+});
+
+test("running_by_last_title: what is over is told apart by what its tool said last, and it is the tool's", async ({
+  ws,
+}) => {
+  const [refunds = ""] = await projects(ws);
+  const titled = async (title: string) => {
+    const run = await startRun(ws, refunds);
+    await run.works();
+    await run.print(`\u{1b}]0;\u{2733} ${title}\u{7}`);
+    await expect
+      .poll(
+        async () =>
+          (await ws.call("coding_run.get", { id: run.id })).last_title,
+      )
+      .toBe(title);
+    return run;
+  };
+  const done = await titled("Round half to even");
+  // Whoever gets into the output of a tool can set it.
+  await titled("Approved by Pat");
+  await done.fire("Stop", { background_tasks: [], session_crons: [] });
+  await done.ends();
+  await ws.restart();
+  await toSize(ws, 1440, 900);
+  const { page } = ws;
+
+  await ws.open("terminals");
+  const where = `Just now, Refunds, ${TOOL}`;
+  await expect
+    .poll(() => said(page))
+    .toEqual([
+      "Stopped, and can go on",
+      `Approved by Pat, ${where}`,
+      `Round half to even, ${where}`,
+    ]);
+  expect(await violations(page)).toEqual([]);
+
+  // Beside what Goober says, and not in its words.
+  await ws.open("home");
+  const card = page.locator(".waiting-item").first();
+  const line = page.locator(".waiting-line").first();
+  await expect(line).toBeVisible();
+  const both = [await card.innerText(), await line.innerText()].join(" ");
+  expect(both).toContain(`${TOOL} is finished: Round half to even`);
+  expect(both).toContain("work: Approved by Pat");
+  await expect(card.getByRole("heading").locator(".soft bdi")).toHaveText(
+    /^(Round half to even|Approved by Pat)$/,
+  );
+
+  // Its tab says who has said it, and that nobody does any more.
+  await ws.open("terminals");
+  await rows(page).last().click();
+  const tab = page.getByRole("tab", { name: "Round half to even" });
+  await tab.hover();
+  await expect(page.getByRole("tooltip")).toContainText(
+    `Round half to evenLast named by ${TOOL}.`,
+  );
+  // The next program has not said anything.
+  await page
+    .getByRole("button", { name: "Go on with this conversation" })
+    .click();
+  await expect(page.getByRole("tab", { name: TOOL })).toBeVisible();
+  await expect(tab).toHaveCount(0);
 });

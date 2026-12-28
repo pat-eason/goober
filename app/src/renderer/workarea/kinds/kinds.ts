@@ -11,11 +11,20 @@ import { KIND_WORDS } from "./icon.tsx";
 /** What there is to say about one of its kind. */
 export interface TabFacts {
   /**
-   * From the user or from Goober, with hidden characters written out. Never from
-   * a program or an agent, which can call themselves anything. Only a file is
-   * called what it is called on the drive, by whoever made it.
+   * From the user or from Goober, with hidden characters written out. Only a
+   * file is called what it is called on the drive, by whoever made it, and a
+   * coding tool what it says that it works on, with `given` beside it.
    */
   name: string;
+  /** The name is from the program in it, which can say anything. */
+  given?: {
+    /** What the user knows that program by. */
+    by: string;
+    /** All of what it says. The name can be the beginning of it. */
+    all: string;
+    /** It is what it said last, and nobody says it any more. */
+    last?: true;
+  };
   /** The end of the name when it says the most, so it is never cut. */
   tail?: string;
   /** What ran in it doesn't any more. */

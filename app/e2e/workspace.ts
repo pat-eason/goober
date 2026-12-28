@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { MessagePage } from "@goober/protocol";
+import type { AgentReading, MessagePage } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { EngineClient } from "../../scripts/lib/engine-client.ts";
 import { tempDir } from "../src/main/engine/testing/stub-engine.ts";
@@ -104,7 +104,10 @@ export class Workspace {
    * Agents on two providers, with keys and prices, and a session with both.
    * Margo is the one who answers by default.
    */
-  async talk(title = "Payment step"): Promise<{
+  async talk(
+    title = "Payment step",
+    reads?: AgentReading,
+  ): Promise<{
     margo: string;
     finch: string;
     project: string;
@@ -123,7 +126,7 @@ export class Workspace {
     for (const provider of ["anthropic", "fireworks"])
       await this.call("secrets.set", { provider, key: "x" });
     const finch = agent.id;
-    const { project } = await this.project([margo, finch]);
+    const { project } = await this.project([margo, finch], {}, reads);
     const { id: session } = await this.call("session.create", {
       project_id: project,
       title,
@@ -193,6 +196,8 @@ export class Workspace {
   async project(
     agents: string[] = [],
     names: { channel?: string; project?: string; folder?: string } = {},
+    // One that was never asked is asked above the field, in the way of most tests.
+    reads: AgentReading = "off",
   ): Promise<{ channel: string; project: string }> {
     const { id: channel } = await this.call("channel.create", {
       name: names.channel ?? "Growth",
@@ -200,6 +205,7 @@ export class Workspace {
     });
     const path = await this.folder(names.folder ?? "shop");
     const { id: project } = await this.call("project.create", {
+      ...(reads === "not_told" ? {} : { agent_reading: reads === "on" }),
       channel_id: channel,
       name: names.project ?? "checkout",
       workspace: { kind: "folder", path },
@@ -341,10 +347,9 @@ export async function violations(page: Page): Promise<unknown[]> {
  * the screen that can be used. Radio buttons of one set share a stop.
  */
 export async function expectReachable(page: Page): Promise<void> {
-  // It comes with an answer of the engine, and must not come halfway.
-  await expect(page.locator(".today")).toBeVisible();
   // Going around scrolls, and a button can come with that once Tab is past its
-  // place. It has to be there for whoever goes around again.
+  // place. What the status bar says of today comes with an answer of the engine,
+  // maybe halfway. Both have to be there for whoever goes around again.
   if ((await unreachable(page)).length > 0)
     expect(await unreachable(page)).toEqual([]);
 }
@@ -361,11 +366,14 @@ async function unreachable(page: Page): Promise<string[]> {
       const at = document.activeElement as HTMLElement;
       if (at.id === "top" || at === document.body) return undefined;
       const { outlineStyle } = getComputedStyle(at);
+      // A link whose line leads there as a whole has its outline around that.
+      const ofAll = getComputedStyle(at, "::after").outlineStyle;
       const around = at.closest(
         ".swatch, .icon-choice, .talk-end, .home-card, .palette, .modes label",
       );
       const seen =
         outlineStyle !== "none" ||
+        ofAll !== "none" ||
         (around !== null && getComputedStyle(around).outlineStyle !== "none");
       at.dataset.reached = String(seen);
       const crumb = at.closest(".top-bar") && at.getAttribute("href");

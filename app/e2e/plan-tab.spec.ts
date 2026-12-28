@@ -9,7 +9,7 @@ import { chooseInMenu, countOn } from "./waiting.ts";
 import { expect, test, toSize, violations } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
-const PLAN = "Payment step plan";
+const PLAN = "Plan";
 
 const tasks = (desk: Desk) => desk.page.getByRole("link", { name: /^Plan: / });
 
@@ -34,7 +34,11 @@ test("plan_one_page: a session has one plan, and its parts are on one page", asy
   await expect(page.getByRole("tabpanel", { name: PLAN })).toBeFocused();
 
   const plan = new Plan(page);
-  await expect(plan.at.getByRole("heading")).toHaveText([PLAN, "Tasks 1"]);
+  await expect(plan.at.getByRole("heading")).toHaveText([
+    PLAN,
+    "Decisions",
+    "Tasks 1",
+  ]);
   // It is to be read, and has nothing to choose a view with.
   await expect(plan.at.getByRole("tab")).toHaveCount(0);
   await expect(plan.at.getByRole("tablist")).toHaveCount(0);
@@ -60,7 +64,11 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   const { page } = desk;
   await newTab(desk);
   const plan = new Plan(page);
-  await expect(plan.at.getByRole("heading")).toHaveText([PLAN, "Tasks 1"]);
+  await expect(plan.at.getByRole("heading")).toHaveText([
+    PLAN,
+    "Decisions",
+    "Tasks 1",
+  ]);
   type StandIns = { standIns: { addToPlan: () => void } };
   await page.evaluate(() =>
     (window as unknown as StandIns).standIns.addToPlan(),
@@ -68,6 +76,7 @@ test("plan_one_page: a part and a step that come later need nothing but to regis
   await expect(plan.at.getByRole("heading")).toHaveText([
     PLAN,
     "Notes 2",
+    "Decisions",
     "Tasks 1",
   ]);
   await expect(plan.at).toContainText(
@@ -247,14 +256,14 @@ test("plan_next: Command U leads from anywhere to the plan with suggestions, and
   await desk.shows(`${SESSION} [${PLAN}]`);
 });
 
-test("plan_name_safe: a name can't look like another kind of tab, or like a question", async ({
+test("plan_name_safe: it is called Plan, whatever its session is called", async ({
   ws,
 }) => {
   const desk = await Desk.open(ws, "Codex needs you");
   const { page } = desk;
   await newTab(desk);
-  await desk.shows("Codex needs you, Session [Codex needs you plan]");
-  const icon = desk.tab("Codex needs you plan").locator(".kind-icon");
+  await desk.shows("Codex needs you, Session [Plan]");
+  const icon = desk.tab(PLAN).locator(".kind-icon");
   const drawing = await icon.innerHTML();
   await expect(icon).toHaveAttribute("data-kind", "plan");
 
@@ -270,11 +279,11 @@ test("plan_name_safe: a name can't look like another kind of tab, or like a ques
   const other = new Desk(ws, desk.project, id);
   await other.show();
   await newTab(other);
-  await other.shows("Pay<U+202E>nalp eht, Session [Pay<U+202E>nalp eht plan]");
+  await other.shows("Pay<U+202E>nalp eht, Session [Plan]");
   expect(await other.tabs.last().locator(".kind-icon").innerHTML()).toBe(
     drawing,
   );
-  await expect(page.locator(".plan h2")).toHaveText("Pay<U+202E>nalp eht plan");
+  await expect(page.locator(".plan h2")).toHaveText("Plan");
 });
 
 test("a closed session's plan can be read, and opened again to change it", async ({

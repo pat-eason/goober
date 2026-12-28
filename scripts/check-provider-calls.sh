@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Every request to a provider costs the user's money, so there is one way to
-# send one: `Till::call` in crates/goober-engine/src/services/chat/till.rs, which
+# Every request to a provider costs the user's money or some of their plan, so
+# there is one way to send one: `Till::call` in crates/goober-engine/src/services/chat/till.rs, which
 # holds it against the spending limits and writes it down. Fails when other code
 # in crates/*/src gets hold of a provider, admits a request with books of its
 # own, or brings an HTTP client. goober-chat, which the providers are in, is
 # exempt: it has no limits, no keys and nothing that calls it but the engine.
-# It also looks at where a request can go: three constant addresses, one client
+# It also looks at where a request can go: four constant addresses, one client
 # for an address of the user's, and the two functions that make an HTTP client.
 # Usage: check-provider-calls.sh [repo-root]
 set -euo pipefail
@@ -20,7 +20,7 @@ exempt="^crates/(goober-chat/|goober-chatgpt-auth/|goober-engine/src/services/ch
 
 # The trait, the types that implement it under whatever path, everything of
 # their module at once, the first step of a request, and the HTTP client.
-providers='(ChatProvider|FakeProvider|(^|[^:A-Za-z0-9_])(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::(Anthropic|OpenAi|Fireworks|LiteLlm)([^A-Za-z0-9_]|$)|provider::\*|call::\*|Call::admit|call::Call([^A-Za-z0-9_]|$)|call::\{([^}]*[^A-Za-z0-9_])?Call[^A-Za-z0-9_]|reqwest|hyper(::|[ ="]))'
+providers='(ChatProvider|FakeProvider|(^|[^:A-Za-z0-9_])(Anthropic|OpenAi|Fireworks|LiteLlm|ClaudePlan|ChatGpt|ChatGptPlan)([^A-Za-z0-9_]|$)|provider::(Anthropic|OpenAi|Fireworks|LiteLlm|ClaudePlan|ChatGpt|ChatGptPlan)([^A-Za-z0-9_]|$)|provider::\*|call::\*|Call::admit|call::Call([^A-Za-z0-9_]|$)|call::\{([^}]*[^A-Za-z0-9_])?Call[^A-Za-z0-9_]|reqwest|hyper(::|[ ="]))'
 gate_fail_if_output "a provider is reached without the till; use Till::call" \
   "$(gate_grep -E "$providers" "$scope" "$exempt" | grep -Ev ':[0-9]+:[[:space:]]*//' || true)"
 
@@ -43,6 +43,30 @@ if [ -f "$till" ]; then
 elif [ -f Cargo.toml ]; then
   gate_fail "$till is missing"
 fi
+
+# The list of a ChatGPT plan's models costs nothing either, and has one place in the
+# plan's route. Only the till asks there, after it has looked for the limits.
+routes=crates/goober-engine/src/services/chat/providers.rs
+gate_fail_if_output "the models of a ChatGPT plan are asked for in more than one place" \
+  "$(gate_rust '^crates/goober-engine/src/.*\.rs$' "^$till\$" | grep -F '.models(&key)' |
+    awk -v routes="$routes:" 'index($0, routes) != 1 || seen++' || true)"
+
+# The token of a ChatGPT sign-in goes from the service that keeps it into the
+# plan's route and nowhere else. So what is not in these files can neither send with
+# it nor say who is signed in.
+signins=crates/goober-engine/src/services/providers_chatgpt.rs
+gate_fail_if_output "a token of the ChatGPT sign-in is used outside of $routes" \
+  "$(gate_rust '^crates/[^/]+/src/.*\.rs$' \
+    "^($routes|$signins|crates/goober-engine/src/services/chatgpt_tokens\.rs)\$" |
+    grep -E '\.access\(\)|RequestSignIn|providers_chatgpt::' || true)"
+
+# Which provider an agent has says who pays for it. It is in the agent's row, and
+# only what the user does to an agent writes that one: nothing puts an agent on
+# another provider because its own is used up or has no key.
+agents=crates/goober-engine/src/services/workspace/agents.rs
+gate_fail_if_output "an agent's row is written outside of $agents" \
+  "$(gate_rust '^crates/[^/]+/src/.*\.rs$' "^$agents\$" |
+    grep -E ':[0-9]+:("agent",$|.*RowChange::[a-z_]+\("agent")' || true)"
 
 # Two functions in all of Goober make an HTTP client: the one for the providers,
 # and the one for OpenAI's sign-in server. Each has a file of its own, and both
@@ -70,11 +94,12 @@ gate_fail_if_output "the sign-in has an address that is not OpenAI's sign-in ser
     grep -vE ':[0-9]+:pub const RESOURCE: &str = "https://api\.openai\.com/v1";$' |
     grep -vF 'let base = format!("http://{address}/{STUB_MARK}");' || true)"
 if [ -f "$http" ]; then
-  # The companies' addresses are constants and https.
+  # The companies' addresses are constants and https. OpenAI has two: the second is
+  # for a ChatGPT plan, and takes no key.
   fixed=$(grep -E '^const [A-Z]+: &str = "[a-z]+://' "$http" || true)
-  if [ "$(printf '%s\n' "$fixed" | grep -c '"https://' || true)" -ne 3 ] ||
-    [ "$(printf '%s\n' "$fixed" | grep -c . || true)" -ne 3 ]; then
-    gate_fail "$http has other fixed addresses than the three of the companies" "$fixed"
+  if [ "$(printf '%s\n' "$fixed" | grep -c '"https://' || true)" -ne 4 ] ||
+    [ "$(printf '%s\n' "$fixed" | grep -c . || true)" -ne 4 ]; then
+    gate_fail "$http has other fixed addresses than the four there should be" "$fixed"
   fi
 fi
 gate_fail_if_output "only LiteLLM's client goes to an address of the user's" \

@@ -25,6 +25,8 @@ export interface Kind<T> {
   one(id: string): Promise<{ seq: number; value: T | undefined }>;
   /** The id of the one that an event is about, if it is about one. */
   about(event: Event): string | undefined;
+  /** The same for what is said live, because it is in no event. */
+  told?(live: Extract<Delivery, { push: "live" }>): string | undefined;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: each kind has a type of its own.
@@ -231,6 +233,11 @@ export class Mirror<K extends Kinds> {
         if (id !== undefined) this.refresh(name, id);
       }
     }
+    if (message.push === "live")
+      for (const [name, kind] of Object.entries(this.#kinds)) {
+        const id = kind.told?.(message);
+        if (id !== undefined) this.refresh(name, id);
+      }
     if (message.push === "resync_required") {
       this.#unfollow = undefined;
       // After a power cut the numbers of the last events are given out again.
@@ -277,8 +284,16 @@ export class Mirror<K extends Kinds> {
   #store(name: string, id: string, seq: number, value: unknown): boolean {
     const stored = this.#stored.get(name) as Map<string, Stored>;
     if ((stored.get(id)?.seq ?? LONG_AGO) > seq) return false;
+    const last = [...stored.keys()].at(-1);
+    const isNew = !stored.has(id);
     if (value === undefined) stored.delete(id);
     else stored.set(id, { seq, value });
+    // An id begins with the moment it was made at, and lists have the oldest first.
+    // Two that were made together can be answered the other way round.
+    if (value !== undefined && isNew && last !== undefined && last > id) {
+      const all = [...stored].sort(([one], [other]) => (one < other ? -1 : 1));
+      this.#stored.set(name, new Map(all));
+    }
     return true;
   }
 
@@ -310,10 +325,16 @@ export class Mirror<K extends Kinds> {
 
   #show(place: Place): void {
     const { name, id } = place;
-    const stored = this.#stored.get(name)?.get(id);
-    const shown = new Map<string, unknown>(this.#state.things[name]);
-    if (stored === undefined) shown.delete(id);
-    else shown.set(id, this.#patched(place, stored.value));
+    const all = this.#stored.get(name) as Map<string, Stored>;
+    const before = new Map<string, unknown>(this.#state.things[name]);
+    const shown = new Map<string, unknown>();
+    for (const [each, { value }] of all)
+      shown.set(
+        each,
+        each !== id && before.has(each)
+          ? before.get(each)
+          : this.#patched({ name, id: each }, value),
+      );
     this.#state = {
       ...this.#state,
       things: { ...this.#state.things, [name]: shown },
