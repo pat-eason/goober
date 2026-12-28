@@ -26,7 +26,7 @@ use goober_protocol::claude_plan::{
 };
 use goober_store::{Actor, Id, StoreError};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 
 use super::till::{Agreement, Held, InLine, PlanHeld, Seat};
 use super::{Chat, ChatError, lock, look_up, now_ms};
@@ -67,6 +67,8 @@ struct Inner {
     usage: Mutex<Usage>,
     /// One for each program that may write a reply.
     seats: Arc<Semaphore>,
+    /// Changes each time that the user turns the plan off.
+    turned_off: watch::Sender<()>,
 }
 
 /// How many replies are written at once, in all of Goober. Each is a program of its
@@ -131,9 +133,10 @@ struct Limits {
     head_start: Duration,
     /// Between two things that it says.
     silence: Duration,
-    /// Between two requests, when it waits for Goober or for the user. It is a large
-    /// program and has a seat that others wait for, so it is not kept for as long as a
-    /// question can take. After that another one goes on with what there is.
+    /// Between two requests, when it waits for Goober or for the user, whatever it says
+    /// meanwhile. It is a large program and has a seat that others wait for, so it is
+    /// not kept for as long as a question can take. After that another one goes on with
+    /// what there is.
     waits: Duration,
     /// In all.
     whole: Duration,
@@ -154,7 +157,7 @@ impl Default for Limits {
             answer: Duration::from_secs(5),
             head_start: Duration::from_secs(1),
             silence: Duration::from_secs(2 * 60),
-            waits: Duration::from_secs(5 * 60),
+            waits: Duration::from_secs(20 * 60),
             whole: Duration::from_secs(30 * 60),
             ending: Duration::from_secs(10),
             linger: Duration::from_millis(500),
@@ -174,6 +177,7 @@ impl PlanProgram {
                 asking: tokio::sync::Mutex::default(),
                 usage: Mutex::default(),
                 seats: Arc::new(Semaphore::new(SEATS)),
+                turned_off: watch::Sender::new(()),
             }),
         }
     }
@@ -259,6 +263,12 @@ impl PlanProgram {
             session,
             seat: Mutex::new(Some(seat)),
         })
+    }
+
+    /// Whether a program that waits may go on with its reply. How it is signed in was
+    /// looked at right before it began, and its own word about that came after.
+    pub(super) async fn goes_on(&self, session: Option<Id>) -> Result<(), Held> {
+        self.may_begin(session.as_ref()).await
     }
 
     async fn may_begin(&self, session: Option<&Id>) -> Result<(), Held> {
@@ -382,8 +392,9 @@ impl Chat {
         Ok(self.inner.claude_plan.state().await?)
     }
 
-    /// Whether agents may use the plan. Only the user can say so. A reply that is
-    /// being written goes on to its end.
+    /// Whether agents may use the plan. Only the user can say so. A request that is out
+    /// goes on to its end. There is no further one for that reply, so a program that
+    /// waits for one is ended.
     pub(super) async fn set_claude_plan(
         &self,
         actor: Actor,
@@ -394,6 +405,9 @@ impl Chat {
             settings::set_own(tx, actor, CLAUDE_PLAN_ENABLED, &json!(enabled)).map(drop)
         })
         .await?;
+        if !enabled {
+            self.inner.claude_plan.inner.turned_off.send_replace(());
+        }
         Ok(ClaudePlanEnabled { enabled })
     }
 }
@@ -434,7 +448,7 @@ mod tests {
         assert_eq!(setup.signature, Signature::OfItsMaker);
         let limits = setup.limits;
         assert_eq!(limits.silence, Duration::from_secs(120));
-        assert_eq!(limits.waits, Duration::from_secs(300));
+        assert_eq!(limits.waits, Duration::from_secs(1_200));
         assert_eq!(limits.whole, Duration::from_secs(1_800));
         assert_eq!(limits.answer, Duration::from_secs(5));
     }

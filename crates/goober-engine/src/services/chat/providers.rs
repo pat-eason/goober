@@ -45,6 +45,10 @@ impl PlanRoute for ClaudeRoute {
             })
         })
     }
+
+    fn goes_on(&self, session: Option<Id>) -> BoxFuture<'_, Result<(), Held>> {
+        Box::pin(self.0.goes_on(session))
+    }
 }
 
 /// To the user's ChatGPT plan, with the sign-in that Goober keeps. There is no key on
@@ -113,6 +117,11 @@ impl PlanRoute for ChatGptRoute {
                 key,
             })
         })
+    }
+
+    /// Nothing waits there. Each request brings all of the conversation.
+    fn goes_on(&self, _session: Option<Id>) -> BoxFuture<'_, Result<(), Held>> {
+        Box::pin(async { Err(Held::NoProvider) })
     }
 
     fn models(&self, today: i64, may_ask: bool) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {

@@ -1702,9 +1702,10 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
   agent is in, its persona, what you say about yourself, tasks and decisions, and the
   text of the files that it reads. See [Chat and spending](#chat-and-spending),
   [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
-- **To Anthropic, through the Claude Code that you have installed:** the same without
-  files and plan documents, for an agent that
-  [answers with your Claude plan](#answers-from-the-users-claude-plan).
+- **To Anthropic, through the Claude Code that you have installed:** the same, for an
+  agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
+  program adds a few things about your Mac, among them the path of an empty folder with
+  the name of your account in it.
 - **To OpenAI, with your sign-in:** the same without files and plan documents, for an
   agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
   the question which models you have there, when you open that list. Before that the
@@ -1760,20 +1761,31 @@ has any, or a hook tells of itself, the reply ends. If it asks for a tool that i
 Goober's or for a yes, the reply ends too. Nothing but the conversation and what
 Goober's tools bring is ever written to it. **The settings of an organization still
 apply.** They can have hooks, another address and a helper for keys, and Goober can't
-turn them off.
+turn them off. Such a hook can see what an agent asks for and what a tool brings, so also
+the text of your files, and can put something else in its place.
 
 **Goober's tools go over its input and output.** There is no socket, no helper program and
 no token, so there is nothing that another process could use or steal. The program asks,
 and nothing is done because it does: what a tool does follows from the answer of the
 model alone, as with every other provider. What the program asks for has to be a call of
 the last answer, with the same id, tool and arguments, and it is answered once.
-Everything else gets no answer and ends the reply. Goober takes each further request from
-the limits before it answers, and a program that goes on without that answer is ended. No
-agent on a plan has tools yet. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md#goobers-tools).
+Everything else gets no answer and ends the reply. What an agent may do with them, and the
+yes that it needs, is the same as [with a key](#agents-reading-files). See
+[CLAUDE-PLAN.md](CLAUDE-PLAN.md#goobers-tools).
+
+**Each further request needs all that the first one did.** Before the program gets
+anything, Goober looks at your switches, at the agent and at whether usage credits pay by
+now, and takes one request from the limits. A no to one of these ends the program with
+nothing. While it waits for that, Goober reads what it says. A program that goes on
+without its answer is ended at once, what was being looked at for it is given up, and the
+request that it can have made counts. One program is for one reply, waits for 20 minutes
+at most, and is never tried again after an error.
 
 **What the program keeps about them.** It writes a log with the name of each tool and how
 long it took, in `~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. When it
-was tried there were no arguments and no results in it. Goober can't turn it off.
+was tried there were no arguments in it, and no results but those that were marked as an
+error. So Goober marks none, and says in the text what didn't work. It can't turn the log
+off.
 
 **Who pays.** Only a sign-in with a plan answers. The program is asked before each
 reply, and its first message has to say the same. A key of the user's in Goober is never

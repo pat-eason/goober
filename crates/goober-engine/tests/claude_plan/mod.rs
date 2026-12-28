@@ -19,6 +19,7 @@ use crate::common::{Engine, temp_dir, wait_for};
 use crate::delivery::Follower;
 
 pub mod says;
+pub mod tools;
 
 pub const STAND_IN: &str = include_str!("../fixtures/claude_plan/stand-in.sh");
 

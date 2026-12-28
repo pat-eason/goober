@@ -1293,6 +1293,7 @@ wait for each other, and neither do threads.
 | `burst.continued` | burst | The question was answered |
 | `burst.answering_now` | burst | It was answered with `burst.answer_now` |
 | `burst.let_go` | burst | Nobody has answered for 30 minutes, and what the agent had read is gone. The question is still open, without `answer_micro_usd` |
+| `burst.withdrawn` | burst | Nobody has answered, and nobody has to any more: the reply that it was about is over. The burst is `running` again. How that reply has ended comes next |
 | `burst.stopping` | burst | It was answered with a no, in the [inbox](#the-decision-inbox). The burst is `running` until `burst.stopped`, and sends nothing any more |
 | `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
 | `message.purged`, `session.purged` | message, session | Text was deleted |
@@ -1830,6 +1831,11 @@ one that begins with nothing.
 What the agent has read is kept for 30 minutes while the question is open. Then comes
 `burst.let_go`, and a yes begins the reply again, in the same message.
 
+On the Claude plan a program waits for the answer too. That takes 20 minutes at most, and
+the app isn't told when it is over: a yes starts another one, which goes on where the first
+one was. If the program does something by itself before that, the reply ends, and the
+question goes away with `burst.withdrawn`.
+
 ### Agents that read files
 
 An agent can look at the files of its project: it is given three tools, and one reply can
@@ -1863,10 +1869,11 @@ every model, least of all behind a proxy. An agent of whom it is not known is gi
 tools, and when they are refused it goes on without them, in the same reply and without an
 error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
 that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
-has no tools for this model on the way that Goober takes. Every agent on a
-[plan](#plans) has that for now. It is given no tools, neither for files nor for documents,
-whatever the user has said yes to, and is told that it can't look at files. What is known
-counts for one model at one address.
+has no tools for this model on the way that Goober takes. Every agent on the
+[ChatGPT plan](#plans) has that for now. It is given no tools, neither for files nor for
+documents, whatever the user has said yes to, and is told that it can't look at files. An
+agent on the Claude plan is always `yes`. What is known counts for one model at one
+address.
 
 **While it reads.** The message has `reading`, with how often the agent has looked and at
 how many files and folders. It is there from the first `agent.read` on. Get the message
@@ -1899,8 +1906,8 @@ documents](#plan-documents) of its session while it replies.
 [SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
 `agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
 and only the app's own connection can call it. It has nothing to do with files: an agent
-can have both, and then one reply uses both. An agent on a [plan](#plans) keeps the switch
-and gets no tools for now.
+can have both, and then one reply uses both. An agent on the [ChatGPT plan](#plans) keeps
+the switch and gets no tools for now.
 
 **What a reply wrote** is in `documents` of its message: each document once, in the order
 in which the agent began with it, with the title that it has now. `version` is the last one
@@ -2035,7 +2042,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
 | `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
-| `fake.reading` `{live, plans, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, and with `plans` those on a plan get theirs, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
+| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.chatgpt` `{port}` | From now on requests for `chatgpt` go to a server on this port of 127.0.0.1, which stands for OpenAI's, with the token of a sign-in. `fake_chatgpt.stub` does the same for the sign-in. Before that `chatgpt` is a fake like the others, needs no sign-in, and has no list of models |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |

@@ -126,8 +126,12 @@ impl Conversation {
         let (waits, its_turn) = watch::channel(false);
         let limits = launch.setup.limits;
         let organization = launch.setup.organization.clone();
+        let turns = Turns {
+            waits: its_turn,
+            turned_off: launch.program.inner.turned_off.subscribe(),
+        };
         tokio::spawn(async move {
-            attend(started, told, its_turn, tell, limits, &organization).await;
+            attend(started, told, turns, tell, limits, &organization).await;
             // The program and everything that it has started is gone.
             drop(seat);
         });
@@ -203,15 +207,27 @@ impl Talk for Conversation {
     }
 }
 
+/// Whose turn it is, and whether there can be another one.
+struct Turns {
+    /// The program waits for somebody, and not somebody for it.
+    waits: watch::Receiver<bool>,
+    /// The user has turned the plan off since the program began.
+    turned_off: watch::Receiver<()>,
+}
+
 /// Stay with the program until it is gone.
 async fn attend(
     started: Started,
     told: UnboundedReceiver<String>,
-    mut waits: watch::Receiver<bool>,
+    turns: Turns,
     tell: UnboundedSender<Heard>,
     limits: Limits,
     organization: &Path,
 ) {
+    let Turns {
+        mut waits,
+        mut turned_off,
+    } = turns;
     let Started {
         mut running,
         text,
@@ -246,6 +262,7 @@ async fn attend(
             }
             // Close to its end other limits count.
             let goes_on = !is_told && status.is_none() && output.is_some();
+            let it_waits = goes_on && *waits.borrow();
             let reading = async {
                 match &mut output {
                     Some(output) => output.read(&mut piece).await,
@@ -258,6 +275,7 @@ async fn attend(
                 Ok(()) = waits.changed(), if goes_on => {
                     deadline = silence(*waits.borrow_and_update());
                 }
+                Ok(()) = turned_off.changed(), if it_waits => break Last::Waited,
                 () = &mut writing, if !is_told => {
                     is_told = true;
                     // It has all that there is, so it can end now.
@@ -276,8 +294,10 @@ async fn attend(
                         if !is_fine {
                             break Last::Cut(Heard::TooMuch);
                         }
-                        if !is_told {
-                            deadline = silence(*waits.borrow());
+                        // One that waits says so again and again, and that takes it no
+                        // longer.
+                        if !is_told && !*waits.borrow() {
+                            deadline = silence(false);
                         }
                     }
                 },
@@ -287,6 +307,7 @@ async fn attend(
                     deadline = Instant::now() + limits.linger;
                 }
                 () = sleep_until(deadline) => match status {
+                    None if it_waits => break Last::Waited,
                     None => break Last::Cut(Heard::TooSlow),
                     Some(status) => break Last::Ended(status),
                 },
@@ -314,6 +335,10 @@ async fn attend(
             let _ = tell.send(Heard::Ended(ending));
         }
         Last::Left => tracing::debug!("nobody waits for the program of a plan any more"),
+        Last::Waited => {
+            tracing::debug!("the program of a plan does not wait any longer");
+            let _ = tell.send(Heard::TooSlow);
+        }
         Last::Cut(why) => {
             tracing::warn!(?why, "the program of a plan is ended");
             let _ = tell.send(why);
@@ -331,6 +356,9 @@ enum Last {
     Ended(Option<std::process::ExitStatus>),
     /// Nobody listens.
     Left,
+    /// For too long, or for something that does not come any more. That is no fault of
+    /// its own.
+    Waited,
     Cut(Heard),
 }
 

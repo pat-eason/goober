@@ -80,7 +80,7 @@ use goober_chat::call::{
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
-    StopReason, Usage,
+    StopReason, Strayed, Usage,
 };
 use goober_chat::rounds::Asked;
 use goober_chat::spend::{Approval, Ask, Ledger, Pays};
@@ -129,6 +129,11 @@ pub(super) trait PlanRoute: Send + Sync {
     /// It is this one's turn, and it keeps its seat until it is all over.
     fn pass(&self, session: Option<Id>, seat: Seat) -> BoxFuture<'_, Result<Pass, Held>>;
 
+    /// The same for a further request of a reply, to one that has waited for it and
+    /// has its seat. It was let in a while ago, and the user can have said something
+    /// since then.
+    fn goes_on(&self, session: Option<Id>) -> BoxFuture<'_, Result<(), Held>>;
+
     /// The models that this user has there, as far as that is known here. Only with
     /// `may_ask` is the company asked, which takes nothing from the plan. `today` is the
     /// day that a new list is from.
@@ -174,6 +179,76 @@ pub(super) struct Pass {
     pub provider: Arc<dyn ChatProvider>,
     /// Empty where there is none.
     pub key: Secret,
+}
+
+/// Who answers for a reply, between two of its requests. One that keeps the
+/// conversation waits for what its agent has asked for, and is a program that runs
+/// meanwhile. So somebody has to listen to it, and it is ended when this is dropped.
+///
+/// It belongs to one reply. The next request goes to it if it fits, see
+/// [`ChatProvider::waits_for`], and it never gets one for something else.
+#[derive(Default)]
+pub(super) struct Parked(Option<Waits>);
+
+struct Waits {
+    provider: Arc<dyn ChatProvider>,
+    /// As in the request before.
+    of: Entry,
+}
+
+/// What a request to a plan has in the books, beside its end.
+struct Entry {
+    provider: ProviderId,
+    model: Value,
+    belongs: Belongs,
+}
+
+/// One that was to wait and has gone on by itself.
+pub(super) struct Astray {
+    strayed: Strayed,
+    of: Entry,
+}
+
+impl Astray {
+    /// How the reply ends for that.
+    pub(super) fn error(&self) -> ProviderError {
+        self.strayed.error
+    }
+}
+
+impl Parked {
+    /// Returns when it has gone on by itself, and it is ended by then. Never, if
+    /// nothing waits. Can be given up and asked for again.
+    pub(super) async fn strays(&mut self) -> Astray {
+        if let Some(waits) = &self.0 {
+            let strayed = waits.provider.strays().await;
+            if let Some(Waits { of, .. }) = self.0.take() {
+                return Astray { strayed, of };
+            }
+        }
+        std::future::pending().await
+    }
+
+    /// The same for what it has done by now, without waiting.
+    pub(super) async fn strayed(&mut self) -> Option<Astray> {
+        tokio::select! {
+            biased;
+            astray = self.strays() => Some(astray),
+            () = std::future::ready(()) => None,
+        }
+    }
+
+    /// Nobody goes on with it.
+    pub(super) fn end(&mut self) {
+        self.0 = None;
+    }
+
+    /// The one that has all of this but what the last round has brought.
+    fn waits_for(&self, request: &ProviderRequest) -> Option<Arc<dyn ChatProvider>> {
+        let waits = self.0.as_ref()?;
+        let provider = waits.provider.waits_for(request);
+        provider.then(|| Arc::clone(&waits.provider))
+    }
 }
 
 /// Why nothing goes to a plan just now.
@@ -347,6 +422,10 @@ pub(super) struct Order<'a> {
     /// For a reply that began with tools. Without it an agent that asks for
     /// something is a fault of the provider.
     pub leave: Option<&'a Leave>,
+    /// Of this reply. When the agent has asked for something, whoever waits for that
+    /// is in it afterwards. It stays as it is when the request is held back: with a
+    /// yes the same one goes on.
+    pub parked: &'a mut Parked,
 }
 
 pub(super) struct Done {
@@ -589,6 +668,7 @@ impl Till {
             approval,
             shown,
             leave,
+            parked,
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
@@ -596,7 +676,24 @@ impl Till {
         let pass = match self.providers.plan(id) {
             Some(plan) => {
                 let session = belongs.session.clone();
-                Some(self.pass(&*plan, session, burst, errand, &mut stop).await?)
+                self.has_room(burst).await?;
+                Some(match parked.waits_for(request) {
+                    Some(provider) => {
+                        tokio::select! {
+                            biased;
+                            _ = stop.asked() => return Err(Held::Stopped),
+                            goes_on = plan.goes_on(session) => goes_on?,
+                        }
+                        // It was given what it needs when it began.
+                        let key = Secret::new(String::new());
+                        Pass { provider, key }
+                    }
+                    None => {
+                        // Before there is a line, in which it would be first.
+                        parked.end();
+                        self.pass(&*plan, session, errand, &mut stop).await?
+                    }
+                })
             }
             None => None,
         };
@@ -732,7 +829,14 @@ impl Till {
         // connection open.
         let mut settlement = reply.finish();
         let (known, approval) = (settlement.known.clone(), settlement.approval.take());
-        let further = further(&settlement, id, &token, purpose, &belongs);
+        let of = Entry {
+            provider: id,
+            model: token,
+            belongs,
+        };
+        let further = of.further(settlement.further, settlement.basis, purpose);
+        // Any other end is one for whoever has answered as well.
+        parked.0 = (how == How::Asked).then_some(Waits { provider, of });
         let ended = errand.ended(how);
         // Before anybody can be told of its end, and ask what it has cost.
         drop(under_way);
@@ -756,20 +860,46 @@ impl Till {
         })
     }
 
-    /// Wait until a request to a plan may go, or find out why it may not. Nothing is
-    /// counted: that is for when it leaves.
+    /// Put into the books what somebody can have asked for who was to wait, see
+    /// [`Parked`]. It counts for the limits like any other request.
+    pub(super) async fn strayed(&self, astray: &Astray, burst: &Ledger) -> Result<(), StoreError> {
+        let Astray { strayed, of } = astray;
+        let basis = match strayed.on_plan {
+            true => CostBasis::Plan,
+            false => CostBasis::Unknown,
+        };
+        let day = self.today().await?;
+        for ledger in [&day, burst] {
+            ledger.count_further(strayed.further);
+        }
+        let further = of.further(strayed.further, basis, "reply_round");
+        self.write(move |tx| {
+            for event in further {
+                tx.append(event)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Whether the limits have room for one more request to a plan. Nobody waits for
+    /// something that they don't allow anyway. Nothing is counted: that is for when it
+    /// leaves.
+    async fn has_room(&self, burst: Option<&Ledger>) -> Result<(), Held> {
+        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
+        let day = self.shown_day().await?.map(|(_, day)| day);
+        check_plan(&limits, &day.unwrap_or_default(), burst).map_err(Held::Refused)
+    }
+
+    /// Wait until a request to a plan may go, or find out why it may not. Like above
+    /// nothing is counted.
     async fn pass(
         &self,
         plan: &dyn PlanRoute,
         session: Option<Id>,
-        burst: Option<&Ledger>,
         errand: &mut impl Errand,
         stop: &mut Stop,
     ) -> Result<Pass, Held> {
-        // Nobody waits for something that the limits don't allow anyway.
-        let limits = look_up(&self.database, |r| settings::limits(r)).await?;
-        let day = self.shown_day().await?.map(|(_, day)| day);
-        check_plan(&limits, &day.unwrap_or_default(), burst).map_err(Held::Refused)?;
         let line = tokio::select! {
             biased;
             _ = stop.asked() => return Err(Held::Stopped),
@@ -1109,42 +1239,38 @@ fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
         ))
 }
 
-/// Those that whoever answers for a plan can have made by itself. Nothing is known of
-/// them but who would pay. No message names them, because each has one request that
-/// its text came with, and they are no replies.
-fn further(
-    of: &Settlement,
-    provider: ProviderId,
-    model: &Value,
-    purpose: &'static str,
-    belongs: &Belongs,
-) -> Vec<NewEvent> {
-    let purpose = match purpose {
-        "reply" => "reply_round",
-        other => other,
-    };
-    let belongs = Belongs {
-        message: None,
-        ..belongs.clone()
-    };
-    let all = (0..of.further).flat_map(|_| {
-        let row = Id::new();
-        let settlement = Settlement {
-            billed: true,
-            usage: Usage::default(),
-            cost: None,
-            basis: of.basis,
-            further: 0,
-            known: None,
-            takes_tools: None,
-            approval: None,
+impl Entry {
+    /// Those that whoever answers for a plan can have made by itself. Nothing is known
+    /// of them but who would pay. No message names them, because each has one request
+    /// that its text came with, and they are no replies.
+    fn further(&self, number: u64, basis: CostBasis, purpose: &'static str) -> Vec<NewEvent> {
+        let purpose = match purpose {
+            "reply" => "reply_round",
+            other => other,
         };
-        [
-            opened(&row, provider, model.clone(), purpose, &belongs, None),
-            settled(&row, &settlement),
-        ]
-    });
-    all.collect()
+        let belongs = Belongs {
+            message: None,
+            ..self.belongs.clone()
+        };
+        let all = (0..number).flat_map(|_| {
+            let (row, model) = (Id::new(), self.model.clone());
+            let settlement = Settlement {
+                billed: true,
+                usage: Usage::default(),
+                cost: None,
+                basis,
+                further: 0,
+                known: None,
+                takes_tools: None,
+                approval: None,
+            };
+            [
+                opened(&row, self.provider, model, purpose, &belongs, None),
+                settled(&row, &settlement),
+            ]
+        });
+        all.collect()
+    }
 }
 
 fn amount(amount: Option<MicroUsd>) -> Value {

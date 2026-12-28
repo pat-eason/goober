@@ -349,17 +349,11 @@ fn pages(desk: &Desk, count: usize) -> (Vec<Canary>, Vec<Value>) {
     (0..count).map(page).unzip()
 }
 
-/// An agent on a plan gets no tools yet, also when the user has said yes to
+/// An agent on a ChatGPT plan gets no tools yet, also when the user has said yes to
 /// everything. It is told that it can't look at files, and nothing else of them.
 #[test]
-fn a_plan_has_no_tools() {
-    for plan in [PLAN, "chatgpt"] {
-        has_no_tools(plan);
-    }
-}
-
-fn has_no_tools(plan: &str) {
-    let mut desk = Desk::new(&[&format!("ana@{plan}")]);
+fn a_plan_without_tools() {
+    let mut desk = Desk::new(&["ana@chatgpt"]);
     let (ana, session) = (desk.agents[0].clone(), desk.session.clone());
     let title = Canary::new();
     let app = desk.app();
@@ -379,16 +373,34 @@ fn has_no_tools(plan: &str) {
     assert_eq!(access["why_not"], "route");
 }
 
-/// What plans will do once they take tools. No engine that people have does it yet.
-fn desk_on_a_plan() -> Desk {
-    desk_on(PLAN)
+/// One on a Claude plan has the same tools as one with a key. Its program takes them
+/// with every model, so nobody has to try whether it does.
+#[test]
+fn a_plan_with_tools() {
+    let of = |name: &str, can_read: &str| {
+        let mut desk = Desk::new(&[name]);
+        let (agent, session) = (desk.agents[0].clone(), desk.session.clone());
+        let app = desk.app();
+        app.plan_limits(json!("off"), json!("off"));
+        app.value("agent.set_plan_documents", json!({"id": agent, "on": true}));
+        let new = json!({"session_id": session, "title": "Garden", "text": "One.\n"});
+        app.value("docs.create", new);
+        desk.talk("Read them all.", json!([says("I will.")]));
+        let access = desk.app().value("agent.file_access", json!({"id": agent}));
+        assert_eq!(access["can_read"], can_read);
+        assert_eq!(access["why_not"], Value::Null);
+        let request = desk.requests().remove(0);
+        assert!(!request.to_string().contains(WITHOUT_FILES));
+        assert!(request.to_string().contains("Garden"));
+        tools(&request)
+    };
+    let plan = of(&format!("ana@{PLAN}"), "yes");
+    assert_eq!(plan.len(), 7);
+    assert_eq!(plan, of("ana", "unknown"));
 }
 
-fn desk_on(plan: &str) -> Desk {
-    let mut desk = Desk::new(&[&format!("ana@{plan}")]);
-    let live = json!({"live": true, "plans": true, "call_ms": 120_000});
-    desk.app().run("fake.reading", live);
-    desk
+fn desk_on_a_plan() -> Desk {
+    Desk::new(&[&format!("ana@{PLAN}")])
 }
 
 /// A plan is counted in requests, and a reply with looks takes several. When they
@@ -453,27 +465,24 @@ fn a_plan_asks_in_the_middle_of_a_reply() {
     assert_eq!(purposes, all);
 }
 
-/// A reply is told as well as its least known request. On a ChatGPT plan nobody
-/// knows of any request whether credits have paid for it, so nobody does of the reply.
+/// A reply is told as well as its least known request.
 #[test]
-fn a_reply_of_several_requests_on_each_plan() {
-    for (plan, basis) in [(PLAN, "plan"), ("chatgpt", "plan_or_credits")] {
-        let mut desk = desk_on(plan);
-        let (_, mut replies) = pages(&desk, 2);
-        replies.push(says("Two pages."));
-        desk.app().plan_limits(json!("off"), json!("off"));
-        say(&mut desk, "Read them all.", json!(replies));
-        desk.app().until("burst.finished");
-        assert_eq!(desk.requests().len(), 3);
-        let reply = last(&mut desk);
-        assert_eq!(line(&reply), "agent: Two pages.");
-        assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": basis}));
-        let today = desk.app().call("usage.today", json!({}));
-        assert_eq!(
-            (&today["plan_requests"], &today["unpriced"]),
-            (&json!(3), &json!(0))
-        );
-    }
+fn a_reply_of_several_requests_on_a_plan() {
+    let mut desk = Desk::new(&[&format!("ana@{PLAN}")]);
+    let (_, mut replies) = pages(&desk, 2);
+    replies.push(says("Two pages."));
+    desk.app().plan_limits(json!("off"), json!("off"));
+    say(&mut desk, "Read them all.", json!(replies));
+    desk.app().until("burst.finished");
+    assert_eq!(desk.requests().len(), 3);
+    let reply = last(&mut desk);
+    assert_eq!(line(&reply), "agent: Two pages.");
+    assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": "plan"}));
+    let today = desk.app().call("usage.today", json!({}));
+    assert_eq!(
+        (&today["plan_requests"], &today["unpriced"]),
+        (&json!(3), &json!(0))
+    );
 }
 
 /// While its reply waits for an answer an agent is moved from a key to a plan, and

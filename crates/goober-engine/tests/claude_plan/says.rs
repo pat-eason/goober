@@ -25,7 +25,7 @@ pub fn init_with(name: &str, value: Value) -> Value {
     said
 }
 
-fn event(event: Value) -> Value {
+pub fn event(event: Value) -> Value {
     json!({"type": "stream_event", "event": event, "parent_tool_use_id": null, "session_id": "s"})
 }
 
