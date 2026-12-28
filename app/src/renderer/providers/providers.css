@@ -28,6 +28,13 @@
   padding-block-end: var(--space-1);
 }
 
+.model-unlisted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
 /* The place, and who pays there. */
 .model-place {
   padding-inline-end: 6px;

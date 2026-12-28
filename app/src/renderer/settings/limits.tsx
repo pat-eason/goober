@@ -88,11 +88,14 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
         {shown.map((unit) => (
           <div key={unit} data-wanted={wanted.includes(unit) || undefined}>
             <Pair unit={unit} limits={limits} />
-            {unit === "requests" && plans.includes("claude_plan") && (
-              <p className="note">
-                {USAGE_CREDITS} {creditsCost(shown.includes("dollars"))}
-              </p>
-            )}
+            {unit === "requests" &&
+              plans.map((plan) => (
+                <p className="note" key={plan}>
+                  {USAGE_CREDITS[plan]}
+                  {plan === "claude_plan" &&
+                    ` ${creditsCost(shown.includes("dollars"))}`}
+                </p>
+              ))}
           </div>
         ))}
       </div>

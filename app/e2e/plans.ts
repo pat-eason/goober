@@ -57,6 +57,8 @@ interface Said {
   unknown: string[];
   /** Who is signed in with ChatGPT once the user has changed their mind. */
   cancelled: SignInState | undefined;
+  /** Why there is no list of ChatGPT's models for somebody who is signed in. */
+  missing: string | undefined;
   /** So often the tool is being asked right now. */
   looking: number;
   /** The agents with ChatGPT, by their ids. */
@@ -106,6 +108,7 @@ export class Plans {
         answers: {},
         unknown: [],
         cancelled: undefined,
+        missing: undefined,
         looking: 0,
         agents: [],
         asked: [],
@@ -148,13 +151,33 @@ export class Plans {
             said.answers["chatgpt.sign_in_state"] = said.cancelled;
             return { result: { cancelled: true } };
           case "models.list": {
-            // The engine has no list for this one yet.
+            // This engine hasn't heard of it yet, and says that by itself.
             if (!isChatGpt || said.unknown.includes("chatgpt")) return ask();
+            // The list comes with a sign-in, and nobody is asked before the limits.
+            const missing = async () => {
+              const signIn = said.answers["chatgpt.sign_in_state"] as Thing;
+              if (signIn["phase"] !== "signed_in") return "chatgpt_signed_out";
+              const { result } = await real(event, "limits.get_plan", {});
+              const { burst_ask, daily_stop } = result as Thing;
+              if (burst_ask === null || daily_stop === null)
+                return "plan_limits_not_set";
+              return said.missing;
+            };
+            const why = await missing();
+            if (why !== undefined)
+              return { result: { models: [], missing: why } };
             const { result, error } = await ask({ provider: "openai" });
             if (error) return { error };
             const models = result?.["models"] as Thing[];
             return {
-              result: { models: models.map((it) => ({ ...it, rates: null })) },
+              result: {
+                // OpenAI says of none that it is the usual one.
+                models: models.map((it) => ({
+                  ...it,
+                  rates: null,
+                  usual: false,
+                })),
+              },
             };
           }
           case "agent.create": {
@@ -212,6 +235,11 @@ export class Plans {
   /** What is so as soon as the user presses Cancel, and not before. */
   onCancel(state: Partial<SignInState>): Promise<void> {
     return this.#set({ cancelled: { ...NOBODY, ...state } });
+  }
+
+  /** From now on, or not any more. */
+  withoutList(missing: string | undefined): Promise<void> {
+    return this.#set({ missing });
   }
 
   /** The names of the methods that the page has called so far. */

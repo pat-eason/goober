@@ -10,7 +10,9 @@ const { choicesOf, claudeFact, inUse, isSettled, mainOf, placeOfProvider } =
   await import("./places.ts");
 const words = await import("./place-words.ts");
 const { chatGptFact } = await import("./place-facts.ts");
-const { groupsOf, wrongModel } = await import("./offer.ts");
+const { groupsOf, sourcesOf, useUsual, wrongModel } = await import(
+  "./offer.ts"
+);
 const { noteChosen, usualOf } = await import("./first-place.ts");
 
 const NOTHING: Facts = {
@@ -169,7 +171,10 @@ describe("what is said about them", () => {
       ...all,
       ...Object.values(words.WAY_WORDS),
       ...Object.values(words.PLACE_NAMES),
-      words.USAGE_CREDITS,
+      ...Object.values(words.USAGE_CREDITS),
+      ...["chatgpt_unreachable", "plan_limits_not_set", undefined].map(
+        (code) => words.unlistedWords(code).text,
+      ),
       words.creditsCost(true),
       words.STORES,
       words.CANT_READ("Margo"),
@@ -211,14 +216,13 @@ describe("what is said about them", () => {
   test("used up is said with a time only if one came with it", () => {
     const at = (used_up: ClaudePlanState["used_up"]) => {
       const facts = { ...NOTHING, claude_plan: { ...ON_MAX, used_up } };
-      return [
-        words.foundWords(facts).claude_plan?.text,
-        words.countsWords(facts, "claude_plan"),
-      ];
+      const found = words.foundWords(facts).claude_plan;
+      // All is well with the sign-in, and the check mark stands beside that.
+      expect(found?.text).toBe("Claude Code is signed in with your Max plan.");
+      return [found?.but, words.countsWords(facts, "claude_plan")];
     };
-    const signedIn = "Claude Code is signed in with your Max plan.";
     expect(at({ resets_at: null, credits: "no" })).toEqual([
-      `${signedIn} It is used up for now.`,
+      "It is used up for now.",
       "It is used up for now.",
     ]);
     const [inARow, beside] = at({
@@ -226,12 +230,12 @@ describe("what is said about them", () => {
       credits: "allowed",
     });
     expect(inARow).toMatch(
-      /It is used up until .*\d:\d\d [AP]M\. Sessions in which you said yes use your usage credits\.$/,
+      /^It is used up until .*\d:\d\d [AP]M\. Sessions in which you said yes use your usage credits\.$/,
     );
     expect(beside).toMatch(/^It is used up until .*\d:\d\d [AP]M\.$/);
     // Nobody has asked since then.
     expect(at({ resets_at: Date.now() - 60_000, credits: "no" })).toEqual([
-      signedIn,
+      undefined,
       words.COUNTS,
     ]);
     // Goober only knows this of the one plan.
@@ -398,6 +402,70 @@ describe("the models to pick from", () => {
       first: [],
     });
     expect(groups[1]?.closed).toBeUndefined();
+  });
+
+  describe("on ChatGPT, whose list comes with the sign-in", () => {
+    const facts: Partial<Facts> = {
+      chatgpt: { is: "ready", account: null, chosen: true },
+    };
+    const listed = (models: string[], missing?: string): Offer => ({
+      ...offer(facts),
+      known: {
+        ...known,
+        chatgpt: models.map((id) => model(id, false, false)),
+      },
+      missing: missing === undefined ? {} : { chatgpt: missing },
+    });
+    const usual = (value: Offer) => useUsual({ state: "answered", value });
+
+    test("the first is chosen, because OpenAI says of none that it is the usual one", () => {
+      expect(usual(listed(["sol", "luna"]))).toEqual(at("chatgpt", "sol"));
+      const [group] = groupsOf(listed(["sol", "luna"]), other).groups;
+      expect(group?.first.map(({ id, usual }) => [id, usual])).toEqual([
+        ["sol", false],
+        ["luna", false],
+      ]);
+      expect(group?.unlisted).toBeUndefined();
+      // A company always has one, and Goober doesn't make one up.
+      const keys = offer({ keys: { ...A_KEY, companies: ["anthropic"] } });
+      expect(usual(keys)).toEqual(at("anthropic", "opus-5"));
+    });
+
+    test("without the list it takes one by its id, and says that it isn't there", () => {
+      expect(usual(listed([]))).toEqual({
+        provider: "chatgpt",
+        model: "",
+        other: true,
+      });
+      const said = (missing?: string) =>
+        groupsOf(listed([], missing), other).groups[0]?.unlisted;
+      expect(said()?.text).toBe(
+        "The list of its models isn't here yet. You can enter a model by its id below.",
+      );
+      // A later engine can have a reason that this app doesn't know.
+      expect(said("something_new")).toEqual(said());
+      expect(said("chatgpt_unreachable")?.text).toContain("couldn't reach");
+      expect(said("plan_limits_not_set")?.needsLimits).toBe(true);
+      expect(sourcesOf(listed([]))[0]).toEqual([
+        "chatgpt",
+        "Your ChatGPT plan",
+      ]);
+    });
+
+    test("whoever is signed out reads that, and not that a list is missing", () => {
+      const { groups } = groupsOf(
+        {
+          ...listed([], "chatgpt_signed_out"),
+          facts: {
+            ...NOTHING,
+            chatgpt: { is: "away", why: "again", text: "Again.", chosen: true },
+          },
+        },
+        other,
+      );
+      expect(groups[0]?.closed).toBe("Again.");
+      expect(groups[0]?.unlisted).toBeUndefined();
+    });
   });
 
   test("what an agent has is always there, wherever it is from", () => {

@@ -87,11 +87,60 @@ test("chatgpt_first_run: what to know first, then the browser, then the limits",
   await plans.chatgpt(SAM);
   await expect(heading(page)).toHaveText("Limits");
   await expect(main(page)).not.toContainText("$");
-  await expect(main(page)).not.toContainText("usage credits");
+  await expect(main(page)).toContainText(
+    "If your ChatGPT account has credits, OpenAI can use them once the plan is used up. Goober can't see that. These two limits are what stops it.",
+  );
+  // That is how it is with the other one.
+  await expect(main(page)).not.toContainText(/usage credits|asks you/);
   await ws.open("home", "models");
   await expect(row(page)).toContainText(SIGNED_IN);
   // A key was asked for nowhere.
   expect(await plans.times("secrets.set")).toBe(0);
+});
+
+test("chatgpt_models: the list comes with the sign-in and the limits, and can stay away", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const plans = await begin(ws);
+  await plans.chatgpt(SAM);
+  await page.reload();
+  await ws.open("agents", "new");
+  const group = page.locator('.model-group[data-provider="chatgpt"]');
+  const rows = group.getByRole("radio");
+  const byId = page.getByRole("radio", { name: /^Another model/ });
+  const id = page.getByLabel("The model's id");
+
+  // Nobody is asked before the limits are chosen, and then it is there.
+  await expect(group).toContainText(
+    "The list of its models comes once your limits for plans are chosen.",
+  );
+  await expect(rows).toHaveCount(0);
+  expect(await violations(page)).toEqual([]);
+  await group.getByRole("link", { name: "Choose limits" }).click();
+  await page.getByRole("button", { name: "Use these limits" }).click();
+  await expect(heading(page)).toHaveText("New agent");
+  await expect(rows.first()).toBeChecked();
+  await expect(group).not.toContainText("list of its models");
+  // OpenAI says of none that it is the usual one, so Goober doesn't either.
+  await expect(group).not.toContainText("Usually the right one");
+
+  // Without it a model is entered by its id. The picker says why, and looks again.
+  await plans.withoutList("chatgpt_unreachable");
+  await page.reload();
+  await expect(group).toContainText(
+    "Goober couldn't reach ChatGPT, so the list of its models isn't here. You can enter a model by its id below.",
+  );
+  await expect(byId).toBeChecked();
+  await expect(page.getByLabel("Where its model comes from")).toHaveValue(
+    "chatgpt",
+  );
+  await expect(id).toHaveValue("");
+  expect(await violations(page)).toEqual([]);
+  await plans.withoutList(undefined);
+  await group.getByRole("button", { name: "Look again" }).click();
+  await expect(rows.first()).toBeChecked();
+  await expect(id).toHaveCount(0);
 });
 
 test("chatgpt_cancel: before the browser, and while it is open", async ({

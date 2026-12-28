@@ -2,14 +2,20 @@
 // because that is also who pays. The names and prices come with the app: no
 // provider is asked for them, since that would use the user's key without a click.
 
+import type { ModelList } from "@goober/protocol";
+import { useEffect, useRef } from "react";
+import { useSignIn } from "../chatgpt/state.ts";
 import { type Answer, useAnswer } from "../nav/data/answer.ts";
+import { areChosen } from "../nav/data/limits.ts";
 import { explainCode } from "../nav/data/problems.ts";
+import { useLimits } from "../nav/data/workspace.ts";
 import {
   COMPANIES,
   companyOptions,
   isPlan,
   LITELLM,
   PLANS,
+  type PlanId,
   PROVIDERS,
   type Provider,
   yourPlan,
@@ -25,7 +31,14 @@ import {
   type Source,
 } from "./model-names.ts";
 import { useChosenPlans, useFacts } from "./place-facts.ts";
-import { countsWords, foundWords, planAway, upper } from "./place-words.ts";
+import {
+  countsWords,
+  foundWords,
+  planAway,
+  type Unlisted,
+  unlistedWords,
+  upper,
+} from "./place-words.ts";
 import { type Facts, inUse, isSettled, PLACES } from "./places.ts";
 
 /** What an agent answers with. */
@@ -42,33 +55,78 @@ export interface Offer {
   facts: Facts;
   /** Those that the user has chosen in their LiteLLM. */
   proxied: readonly string[];
+  /** Why the list of a plan is empty, as a code. */
+  missing?: Lists["missing"];
+  /** Asks for the lists once more. */
+  again?: () => void;
 }
 
-async function readKnown(): Promise<KnownModels> {
-  const list = async (provider: Source) =>
-    (await call("models.list", { provider })).models;
+interface Lists {
+  known: KnownModels;
+  missing: Readonly<Partial<Record<PlanId, string>>>;
+}
+
+/** The list of a plan can come from its company, and then it isn't always there. */
+type Listed = ModelList & { missing?: string | null };
+
+async function readLists(): Promise<Lists> {
+  const list = (provider: Source): Promise<Listed> =>
+    call("models.list", { provider });
   const lists = await Promise.all([
     // Without its list a plan still takes a model by its id.
-    ...PLANS.map(async (plan) => [plan, await list(plan).catch(() => [])]),
-    ...companyOptions.map(async ([company]) => [company, await list(company)]),
+    ...PLANS.map(
+      async (plan) =>
+        [plan, await list(plan).catch((): Listed => ({ models: [] }))] as const,
+    ),
+    ...companyOptions.map(
+      async ([company]) => [company, await list(company)] as const,
+    ),
   ]);
-  return Object.fromEntries(lists) as KnownModels;
+  return {
+    known: Object.fromEntries(lists.map(([id, { models }]) => [id, models])),
+    missing: Object.fromEntries(
+      lists.flatMap(([id, { missing }]) => (missing ? [[id, missing]] : [])),
+    ),
+  };
+}
+
+/**
+ * The list of ChatGPT's models comes with a sign-in, and nobody is asked for it
+ * before the limits are chosen. So after either of them there can be another one.
+ */
+function useLists() {
+  const asked = useAnswer(readLists);
+  const { again } = asked;
+  const signIn = useSignIn(false);
+  const phase = typeof signIn === "object" ? signIn.phase : signIn;
+  const hasLimits = areChosen(useLimits(), ["requests"]);
+  const now = `${phase} ${hasLimits}`;
+  const then = useRef(now);
+  useEffect(() => {
+    if (then.current === now) return;
+    then.current = now;
+    again();
+  }, [now, again]);
+  return asked;
 }
 
 /** Undefined until it is known. Everything can be shown without it. */
 export function useKnownModels(): KnownModels | undefined {
-  const { answer } = useAnswer(readKnown);
-  return answer.state === "answered" ? answer.value : undefined;
+  const { answer } = useLists();
+  return answer.state === "answered" ? answer.value.known : undefined;
 }
 
 export function useOffer(): Answer<Offer> {
-  const { answer } = useAnswer(readKnown);
+  const { answer, again } = useLists();
   // To look for that plan starts a program, so only for one that is in use.
   const facts = useFacts({ look: useChosenPlans().includes("claude_plan") });
   const proxied = useModels();
   if (answer.state !== "answered") return answer;
   if (!isSettled(facts)) return { state: "asking" };
-  return { state: "answered", value: { known: answer.value, facts, proxied } };
+  return {
+    state: "answered",
+    value: { ...answer.value, facts, proxied, again },
+  };
 }
 
 export interface Group {
@@ -83,10 +141,12 @@ export interface Group {
   first: readonly KnownModel[];
   /** Why no agent gets an answer there now. Then only what is chosen is shown. */
   closed?: string;
+  /** Agents get answers there, and the list of its models isn't there. */
+  unlisted?: Unlisted;
 }
 
 /** One that isn't in a list of ours, such as those of the user's LiteLLM. */
-const unlisted = (id: string, name = id): KnownModel => ({
+const byId = (id: string, name = id): KnownModel => ({
   id,
   name,
   usual: false,
@@ -99,7 +159,7 @@ const FEW_PROXIED = 8;
 
 /** `isUsed` is whether the user has set this place up, or only uses it here. */
 function groupOf(
-  { known, facts, proxied }: Offer,
+  { known, facts, proxied, missing }: Offer,
   provider: Provider,
 ): Group & { isUsed: boolean } {
   if (isPlan(provider)) {
@@ -113,14 +173,18 @@ function groupOf(
       models,
       first: firstModels(models),
       isUsed: facts[provider].chosen,
-      ...(closed !== undefined && { closed }),
+      ...(closed !== undefined
+        ? { closed }
+        : models.length === 0 && {
+            unlisted: unlistedWords(missing?.[provider]),
+          }),
     };
   }
   if (provider === LITELLM) {
     const { litellm } = facts;
     const name = PROVIDERS[LITELLM];
     const isThere = litellm.is === "ready";
-    const models = proxied.map((id) => unlisted(id));
+    const models = proxied.map((id) => byId(id));
     return {
       provider,
       name: `Your ${name}`,
@@ -179,7 +243,7 @@ export function groupsOf(
       const id = isHere(group) ? chosen.model : "";
       const mine =
         group.models.find((model) => model.id === id) ??
-        unlisted(id, modelName(offer.known, group.provider, id));
+        byId(id, modelName(offer.known, group.provider, id));
       const own = id === "" ? [] : [mine];
       if (isEmpty && isCompany(group)) {
         const { provider, source, models } = group;
@@ -240,7 +304,11 @@ export function useUsual(offer: Answer<Offer>): Chosen | undefined {
   const company = facts.keys.is === "ready" ? facts.keys.companies[0] : null;
   const provider =
     place === undefined || place === "keys" ? (company ?? "anthropic") : place;
-  const usual = known[provider]?.find((model) => model.usual);
+  const models = known[provider];
+  // OpenAI says of none on a plan that it is the usual one. Theirs is in order.
+  const usual =
+    models?.find((model) => model.usual) ??
+    (isPlan(provider) ? models?.[0] : undefined);
   return usual
     ? { provider, model: usual.id, other: false }
     : { ...other, provider };

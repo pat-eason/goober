@@ -40,10 +40,6 @@
   font-size: var(--text-interface);
 }
 
-.place-found:empty {
-  display: none;
-}
-
 .place-found[data-soft] {
   color: var(--color-ink-soft);
 }
@@ -53,6 +49,11 @@
   width: var(--size-icon-small);
   height: calc(var(--text-interface) * var(--line-body));
   color: var(--color-track);
+}
+
+/* All is well with the one above it, and not with this. */
+.place-found[data-but] > .icon {
+  color: var(--color-ink-soft);
 }
 
 .place-end {
