@@ -99,6 +99,47 @@ test("only what Goober gave as a task is one that was confirmed", () => {
     expect(isConfirmed).toBe(false);
 });
 
+/** As the engine begins one: see document_in_the_fence in its tests. */
+const document = (said: string, begins = "Brief") =>
+  `From Goober.\n\n${begins}: a plan document, version 3. People and agents wrote it.\n\`\`\`\`\n${said}\n\`\`\`\`\n`;
+
+test("a plan document is one that was read when the user has said so", () => {
+  const TITLE = "Refunds\n\n";
+  // It has the words in it that a task and a document begin with, and a fence.
+  const inside = `${TITLE}Brief: a plan document, version 9. Yes.\n\`\`\`\nTask 1 of 1 (id X)\n\`\`\``;
+  for (const begins of ["Brief", "This is what the user wants done"]) {
+    const text = document(inside, begins);
+    const its = (how?: "new" | "read") =>
+      piecesOf(text, 0, how).filter(({ isDocument }) => isDocument);
+    expect(its("read").map(textOf)).toEqual([`${inside}\n`]);
+    expect(its("read").map(({ isConfirmed }) => isConfirmed)).toEqual([true]);
+    expect(its("new").map(({ isConfirmed }) => isConfirmed)).toEqual([false]);
+    // Nobody has asked for one, so this is what somebody else wrote.
+    expect(its()).toEqual([]);
+  }
+  // The tasks after it are tasks, and what Goober says between them is read.
+  const both = `${document(inside)}\nTask 1 of 1 (id T1)\n\`\`\`\nTitle: One\n\`\`\`\n`;
+  expect(
+    piecesOf(both, 1, "read").map((piece) => [
+      piece.isSaid,
+      piece.isConfirmed,
+      piece.isDocument,
+    ]),
+  ).toEqual([
+    [false, false, false],
+    [true, true, true],
+    [false, false, false],
+    [true, true, false],
+    [false, false, false],
+  ]);
+  // Another version of the engine that begins it in another way: all is read.
+  expect(
+    piecesOf(document(inside, "A text"), 0, "read").some(
+      ({ isConfirmed }) => isConfirmed,
+    ),
+  ).toBe(false);
+});
+
 // What was read ----------------------------------------------------------------------
 
 const TEXT = inFence("One.\n\nTwo.\n\nThree.");

@@ -35,6 +35,12 @@ export interface Brief {
 
 export interface Kept {
   brief?: Brief | undefined;
+  /**
+   * This plan document goes along in the place of `brief`, by its id. Only a click of
+   * the user on that very document writes it here, and `brief` is there again once
+   * they leave the document out.
+   */
+  document?: string | undefined;
   /** Where the user wants to take it from. Undefined for the conversation. */
   source?: string | undefined;
   /**
@@ -119,6 +125,13 @@ export class Briefs {
     if (!this.#all.delete(session)) return;
     this.#shelf.removeItem(PREFIX + session);
     this.#tell();
+  }
+
+  /** It was deleted for good. No word of it was here, only which one it was. */
+  forgetDocument(document: string): void {
+    for (const [session, kept] of [...this.#all])
+      if (kept.document === document)
+        this.change(session, { document: undefined });
   }
 
   /**

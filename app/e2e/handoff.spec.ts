@@ -50,7 +50,7 @@ test("handoff_two_clicks: from what an agent said to the tool at work", async ({
 
   // The second one starts it.
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   const run = await it.run();
   expect(run.session_id).toBe(it.session);
   // To the letter, and in the folder of the project.
@@ -58,16 +58,18 @@ test("handoff_two_clicks: from what an agent said to the tool at work", async ({
   expect(given.text).toBe(shown);
   expect(given.folder).toMatch(/\/shop$/);
 
-  // Its tab is beside the page, and the keyboard is where it was.
+  // Its tab is beside the plan, and the keyboard is in none of its fields.
   await desk.shows(
     `${CONVERSATION} [${PLAN}] | [Claude Code, Coding agent, at work]`,
   );
-  await expect(ws.page.locator(".xterm-helper-textarea:focus")).toHaveCount(0);
-  await expect(it.heading).toHaveText("Handed off to Claude Code");
+  await expect(ws.page.locator(".plan-header h2")).toBeFocused();
   // What it was asked for can be read again.
-  expect(await it.text()).toBe(shown);
-  await it.button("Show Claude Code").click();
-  await expect(ws.page.locator(".xterm-helper-textarea:focus")).toHaveCount(1);
+  await ws.page
+    .getByRole("region", { name: /^Handed off/ })
+    .getByRole("link")
+    .click();
+  const again = ws.page.locator(".handoff-again .handoff-text");
+  await expect.poll(() => again.textContent()).toBe(shown);
 
   // The way there is about the next build from now on.
   await desk.tab(CONVERSATION).click();
@@ -102,10 +104,11 @@ test("handoff_by_keys: the same without the mouse, in a small window with large 
   await keyboard.press("Tab");
   await expect(it.start).toBeFocused();
   await keyboard.press("Enter");
-  await it.is("started");
+  // In one pane there is no room beside it. The new tab doesn't cover the plan, and
+  // the keyboard is at the top of that.
+  await it.hasStarted();
+  await expect(ws.page.locator(".plan-header h2")).toBeFocused();
   await it.run();
-  // In one pane there is no room beside it. The new tab doesn't cover the page.
-  await expect(it.heading).toHaveText("Handed off to Claude Code");
   expect(await violations(ws.page)).toEqual([]);
 });
 
@@ -193,7 +196,7 @@ test("handoff_no_accident: only a click that was meant for Start starts somethin
   expect(await it.runs()).toEqual([]);
 
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   await it.run();
 });
 
@@ -219,7 +222,7 @@ test("handoff_no_accident: a click counts once the button was there for a moment
   await it.isReady();
   await page.clock.resume();
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
 });
 
 test("handoff_no_accident: before the engine has answered there is nothing to start", async ({
@@ -313,7 +316,7 @@ test("handoff_changed: another branch starts nothing, and the page says which", 
   expect(await it.text()).toContain("Build the button.");
   // They have seen it now, and it is what starts.
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   expect((await it.given(await it.run())).text).toContain("Build the button.");
 });
 
@@ -333,7 +336,7 @@ test("handoff_changed: an open task that comes meanwhile is told, and is not lef
   expect(await it.text()).toContain(ANSWER);
   await expect(it.fact("Tasks")).toHaveText("None. 1 task left out. See them");
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   const { kickoff } = await ws.call("tasks.of_run", {
     id: (await it.run()).id,
   });
@@ -394,7 +397,7 @@ test("handoff_draft_kept: what somebody wrote is there after everything they can
 
   // What was used is gone. The next one begins with what was said.
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   await it.show();
   await it.fromTop.click();
   await it.is("ready");
@@ -514,7 +517,7 @@ test("handoff_one_at_a_time: another build is named, and when it ends the page k
   await it.fromTop.click();
   await it.isReady();
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   const run = await it.run();
 
   await other.show();
@@ -532,7 +535,7 @@ test("handoff_one_at_a_time: another build is named, and when it ends the page k
   );
   await other.isReady();
   await other.start.click();
-  await other.is("started");
+  await other.hasStarted();
   expect(await other.runs()).toHaveLength(2);
 });
 
@@ -554,7 +557,7 @@ test("handoff_one_at_a_time: one that waits for its user is in nobody's way", as
   await run.fire("Stop", { background_tasks: [], session_crons: [] });
   await it.isReady();
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   expect(await run.state()).toBe("done");
 });
 
@@ -580,11 +583,13 @@ test("handoff_two_windows: of two at the same moment one starts it", async ({
     it.start.click(),
   ]);
   await news.letThrough();
+  // Whoever was faster is at the plan again.
+  const isFaster = async () => (await it.at.count()) === 0;
   await expect
-    .poll(() => it.at.getAttribute("data-stage"))
-    .toMatch(/^(ready|started)$/);
+    .poll(async () => (await isFaster()) || it.at.getAttribute("data-stage"))
+    .toMatch(/^(ready|true)$/);
   expect(await it.runs()).toHaveLength(1);
-  if ((await it.at.getAttribute("data-stage")) === "ready")
+  if (!(await isFaster()))
     await expect(it.news).toContainText(
       "Claude Code already works in this folder.",
     );
@@ -617,6 +622,6 @@ test("handoff_engine_gone: after a lost answer it says what there is, and starts
   expect(await it.runs()).toEqual([]);
   expect(await it.text()).toContain(ANSWER);
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   expect(await it.runs()).toHaveLength(1);
 });

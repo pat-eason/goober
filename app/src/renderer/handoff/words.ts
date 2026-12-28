@@ -14,13 +14,17 @@ import type {
   OutsideScope,
   RunKickoff,
   WhyNotInBuild,
+  WorkNumbers,
   WrittenOut,
 } from "@goober/protocol";
+import { atWords } from "../home/when.ts";
 import { marked, written } from "../identifiers/names.tsx";
+import type { doing } from "../running/words.ts";
 import { roundDollars, spentDollars } from "../settings/money.ts";
 import { momentOf } from "../tasks/when.ts";
 import { numberOf, suggestionsOf, tasksOf } from "../tasks/words.ts";
 import { nameOf } from "../tools/names.ts";
+import { files } from "../work/words.ts";
 
 const and = new Intl.ListFormat("en");
 
@@ -61,6 +65,103 @@ export const PAGE = {
   field: "What should be done",
   empty: "Say what should be done, as you would to a colleague.",
   undo: "Undo my changes",
+} as const;
+
+// A plan document in it ------------------------------------------------------------
+
+/** On the button beside "Edit" of a plan document, in parts for a narrow one. */
+export const HAND_OFF_THIS = "this plan";
+/** In place of all that, while a tool is at work on it. */
+export const HAND_OFF_AGAIN = "Hand off again";
+
+/** What a tool does with a plan that it was handed, at the top of that plan. */
+export function atWork({
+  tool,
+  does,
+  tasks,
+  hasDocument,
+  since,
+  now,
+  changed,
+}: {
+  tool: string;
+  does: ReturnType<typeof doing>;
+  /** So many it was asked for. */
+  tasks: number;
+  hasDocument: boolean;
+  /** When it was started, and what time it is. */
+  since: number;
+  now: number;
+  /** In its folder. Undefined when nobody knows. */
+  changed: Pick<WorkNumbers, "files" | "is_all"> | undefined;
+}): string {
+  const name = nameOf(tool);
+  const at = atWords(since, now);
+  const what =
+    tasks > 0 ? tasksOf(tasks) : hasDocument ? HAND_OFF_THIS : undefined;
+  switch (does) {
+    case "starting":
+      return `${name} is starting${what === undefined ? "" : ` with ${what}`}.`;
+    case "working":
+    case "working_background":
+      return `${name} is ${what === undefined ? "at work" : `working on ${what}`}, since ${at.replace(/^at /, "")}.`;
+    case "needs_you":
+      return `${name} is asking you something.`;
+    case "may_wait":
+      return `${name} may be waiting for you.`;
+    case "done": {
+      // It has said so. Whether that is so is for the user to see.
+      const said = `${name} says that it is done`;
+      if (changed === undefined) return `${said}.`;
+      return changed.files === 0
+        ? `${said}. No file has changed.`
+        : `${said}: ${files(changed.files, changed.is_all)} changed.`;
+    }
+    case "errored":
+      return `${name} was stopped by an error.`;
+    case "idle":
+      return `${name} is ready for you.`;
+    default:
+      return `${name} was started ${what === undefined ? "" : `with ${what} `}${at}.`;
+  }
+}
+
+const linesWords = (added: number, gone: number): string => {
+  const of = (count: number, noun: string) =>
+    `${count.toLocaleString("en")}${noun} ${be(count)}`;
+  if (gone === 0) return `${of(added, added === 1 ? " line" : " lines")} new`;
+  if (added === 0) return `${of(gone, gone === 1 ? " line" : " lines")} gone`;
+  return `${of(added, added === 1 ? " line" : " lines")} new and ${of(gone, "")} gone`;
+};
+
+export const DOCUMENT = {
+  use: "Use the plan document",
+  /** With several it leads to their names. */
+  useOne: "Use a plan document",
+  version: (version: number) => `version ${version.toLocaleString("en")}`,
+  edit: "Edit the document",
+  without: "Go on without it",
+
+  /** What the user has read of it. They said so, or they have handed it off. */
+  unread: "You haven't marked this as read yet.",
+  /** There is nothing to mark for whoever wrote it, and the plan has no button for it. */
+  own: "The last change in it is yours.",
+  isRead: "You have read this version.",
+  wasHandedOff: "You have handed off this version before.",
+  since: (version: number, isRead: boolean) =>
+    `version ${version.toLocaleString("en")}, which you ${isRead ? "have read" : "handed off"}`,
+  isNew: (added: number, gone: number, since: string) =>
+    `${linesWords(added, gone)} since ${since}.`,
+  same: (since: string) => `The text is the same as in ${since}.`,
+  title: "The title was",
+  /** On the lines, for whoever doesn't see their color and their sign. */
+  added: "New",
+  removed: "Gone",
+  /** Changes that somebody has suggested and nobody has taken. */
+  waiting: (of: number) =>
+    of === 1
+      ? "A suggested change waits in it for you. It isn't part of this."
+      : `${of.toLocaleString("en")} suggested changes wait in it for you. They aren't part of this.`,
 } as const;
 
 /** Undefined for when there is none on this Mac. */
@@ -156,6 +257,8 @@ export const BAR = {
   projectSettings: "Project settings",
   openSession: "Open the session",
   withoutThread: "Go on without the thread",
+  editDocument: "Edit the document",
+  withoutDocument: "Go on without it",
   check: "Look at the tasks",
 } as const;
 
@@ -204,6 +307,10 @@ export const workingSince = (
 
 // Open tasks ---------------------------------------------------------------------------
 
+/** Without a background. So many documents are in the plan. */
+export const onlyTasks = (documents: number): string =>
+  `It gets only the tasks and what is decided in the plan${documents === 0 ? "" : documents === 1 ? ", and not the plan document" : ", and none of the plan documents"}.`;
+
 export const TASKS = {
   title: (of: number) => `${tasksOf(of)} ${be(of)} open.`,
   words: (of: number) =>
@@ -251,11 +358,9 @@ export const TASKS = {
   // The text beside them.
   background: "Background",
   /** Whoever has a document in the plan could think that the tool gets it. */
-  noBackground: (hasDocument: boolean) =>
-    hasDocument
-      ? "None. It gets only the tasks and what is decided in the plan. The document in the plan isn't part of that, unless you add what it says."
-      : "None. It gets only the tasks and what is decided in the plan, unless you add some.",
-  addBackground: "Add background",
+  noBackground: (documents: number) => `None. ${onlyTasks(documents)}`,
+  /** The same as in the plan, where there is no text yet. */
+  ownBackground: "Write it yourself",
 } as const;
 
 /** Another tool was chosen since. What the user confirms is for one of them. */
@@ -332,6 +437,8 @@ export const ASKED = {
 
   tasks: (of: number) => `Asked for ${tasksOf(of)}`,
   decisions: (of: number) => `Told of ${decisionsOf(of)}`,
+  /** Its name and its version follow. */
+  document: "It was given the plan document",
   whole: "The whole text",
   wholeLead: "This is what it was started with, word for word.",
   someDeleted: "Some of it was deleted for good since, and it says where.",
@@ -360,8 +467,13 @@ export const toolAt = (run: CodingRun, now: number): string =>
   `${nameOf(run.tool)}, ${momentOf(run.created_at, now)}`;
 
 /** What was in it, in a few words. */
-export function askedFor(tasks: number, decisions: number): string {
+export function askedFor(
+  tasks: number,
+  decisions: number,
+  hasDocument = false,
+): string {
   const parts = [
+    hasDocument && "The plan document",
     tasks > 0 && tasksOf(tasks),
     decisions > 0 && decisionsOf(decisions),
   ].filter((it) => it !== false);
@@ -441,12 +553,15 @@ const wholeOf = (isThread: boolean): string =>
   `the whole ${isThread ? "thread" : "conversation"}`;
 
 export const DRAFT = {
-  // The button, and beside it who writes and who pays.
-  write: (isThread: boolean) => `Write it from ${wholeOf(isThread)}`,
-  again: "Write it again",
-  retry: "Try again",
-  others: (name: string) => `${name} writes it. Choose somebody else.`,
-  whoWrites: "Who writes it",
+  // The button, and beside it what that costs and who pays.
+  write: (name: string, isBackground: boolean) =>
+    `Ask ${name} to write ${isBackground ? "the background" : "this"}`,
+  again: (name: string) => `Ask ${name} to write it again`,
+  /** Nothing came of it the last time. */
+  retry: (name: string) => `Ask ${name} once more`,
+  others: "Ask another agent",
+  /** What whoever is asked has to go by. */
+  from: (isThread: boolean) => `From ${wholeOf(isThread)}`,
   onPlan: (plan: string) => `on ${plan}`,
   upTo: "up to",
   free: "free",

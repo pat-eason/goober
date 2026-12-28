@@ -1,7 +1,7 @@
 // A document as it is read: the text of a conversation, with the same rules. No
 // picture is loaded, nothing in it becomes markup, and each link asks.
 
-import type { PlanDocumentText, Project } from "@goober/protocol";
+import type { PlanDocumentText, Project, Session } from "@goober/protocol";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef } from "react";
 import "../../../highlight/highlight.css";
 import "../../../chat/chat.css";
@@ -11,6 +11,7 @@ import { Name, plainName, written } from "../../../identifiers/names.tsx";
 import { Button } from "../../../settings/parts/parts.tsx";
 import { setOpened, useOpened } from "../../../tasks/data/opened.ts";
 import type { MenuItem } from "../../menu.tsx";
+import { useRegistered } from "../parts.ts";
 import { copyOf, papers, useDocument, usePaper } from "./data/documents.ts";
 import { useNews } from "./data/news.ts";
 import { blocksOf, type Head, headsOf } from "./data/outline.ts";
@@ -27,6 +28,8 @@ import { DOCUMENTS } from "./words.ts";
 
 interface DocumentProps {
   id: string;
+  /** In whose tab this is. */
+  session: Session;
   project: Project;
   /** Otherwise nobody can write in it. */
   isOpen: boolean;
@@ -67,6 +70,7 @@ function Reading(props: DocumentProps) {
 function Known({
   id,
   known,
+  session,
   project,
   isOpen,
   heading: Heading,
@@ -99,6 +103,10 @@ function Known({
   };
   const isArchived = document.state === "archived";
   const canWrite = isOpen && !isArchived;
+  const { step } = useRegistered();
+  // It is handed off from its own plan, which is where its tasks are.
+  const canBuild =
+    canWrite && plan_session_id === session.id && text.trim() !== "";
   const write = () => {
     const box = shown.current?.firstElementChild;
     goOnAt({ id, ...(box ? spotRead(box, text) : { line: 0, below: 0 }) });
@@ -120,6 +128,13 @@ function Known({
           />
         </div>
         <div className="buttons">
+          {canBuild && step?.OfDocument && (
+            <step.OfDocument
+              document={document}
+              session={session}
+              project={project}
+            />
+          )}
           {canWrite && (
             <Button
               ref={edit}

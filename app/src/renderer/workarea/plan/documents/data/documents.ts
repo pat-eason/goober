@@ -138,6 +138,10 @@ export function useDocument(id: string): PlanDocumentText | "gone" | undefined {
   return known && (known.value ?? "gone");
 }
 
+/** As far as it is known. */
+export const textNow = (id: string): PlanDocumentText | undefined =>
+  textOf(id).now()?.value;
+
 /** For what the user reads next, before that is on the screen. */
 export async function readAnew(id: string): Promise<void> {
   const text = textOf(id);

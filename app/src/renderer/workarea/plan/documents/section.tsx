@@ -77,6 +77,7 @@ export function DocumentsPanel({
         <Document
           key={only.id}
           id={only.id}
+          session={session}
           project={project}
           isOpen={isOpen}
           heading="h3"

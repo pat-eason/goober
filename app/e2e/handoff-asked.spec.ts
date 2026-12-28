@@ -48,7 +48,6 @@ test("asked_again: the text that was sent, word for word, and what became of it 
   const { text: given } = await it.given(run);
 
   // At the end of the plan there is a line for it, and it leads to the text.
-  await it.button("Back to the plan").click();
   await expect(buildsOn(ws).getByRole("listitem")).toHaveText(
     /^Claude Code, today at .* [AP]M1 task\. It runs in a tab of its own\.$/,
   );
@@ -103,7 +102,6 @@ test("asked_again: the task and the tab of the build lead there", async ({
   await it.fromTop.click();
   await it.button("Not this time: #2").click();
   const run = await it.confirmAndStart(1);
-  await it.button("Back to the plan").click();
 
   // Only the one that was in it says so.
   const rowOf = (title: string) =>
@@ -180,7 +178,6 @@ test("asked_again: with a decision it is the whole text as well, and what was de
   const run = await started(it);
   const { text: given } = await it.given(run);
   expect(given).toContain("Which color?");
-  await it.button("Back to the plan").click();
   await expect(buildsOn(ws)).toContainText("1 task and 1 decision.");
   await buildsOn(ws).getByRole("link").click();
   const text = askedOn(ws).locator(".handoff-text");
@@ -215,7 +212,6 @@ test("asked_again: what was deleted for good is gone here too", async ({
   await becomes(ws, id, { state: "open" });
   await it.show();
   await started(it);
-  await it.button("Back to the plan").click();
   await buildsOn(ws).getByRole("link").click();
   await expect(askedOn(ws)).toContainText("Not for gift cards.");
 

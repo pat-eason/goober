@@ -59,6 +59,8 @@ export interface Doing {
   look: () => void;
   takeTool: (tool: string) => void;
   withoutThread: () => void;
+  editDocument: () => void;
+  withoutDocument: () => void;
   /** Go back to the open tasks. */
   check: () => void;
   confirm: () => void;
@@ -503,6 +505,12 @@ function WayOn({
       );
     case "without_thread":
       return <Button onClick={doing.withoutThread}>{BAR.withoutThread}</Button>;
+    case "edit_document":
+      return <Button onClick={doing.editDocument}>{BAR.editDocument}</Button>;
+    case "without_document":
+      return (
+        <Button onClick={doing.withoutDocument}>{BAR.withoutDocument}</Button>
+      );
     case "check":
       return <Button onClick={doing.check}>{BAR.check}</Button>;
     case "look":
