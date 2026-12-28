@@ -2,7 +2,9 @@ import type { ClaudePlanState } from "@goober/protocol";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
-const heard = vi.hoisted(() => ({ tell: (_: { push: string }) => {} }));
+const heard = vi.hoisted(() => ({
+  tell: (_: { push: string; kind?: string; entity_id?: string }) => {},
+}));
 vi.mock("../nav/data/workspace.ts", () => ({
   listen: (listener: typeof heard.tell) => {
     heard.tell = listener;
@@ -142,5 +144,16 @@ describe("a yes to usage credits", () => {
     expect(agreedUntil("s2")).toBe(LATER);
     heard.tell({ push: "subscribed" });
     expect(agreedUntil("s2")).toBeUndefined();
+  });
+
+  test("is over when everything in its session is deleted", () => {
+    agree("s1", LATER, NOW);
+    agree("s2", LATER, NOW);
+    // One message is not all of it.
+    heard.tell({ push: "event", kind: "message.purged", entity_id: "s1" });
+    expect(agreedUntil("s1")).toBe(LATER);
+    heard.tell({ push: "event", kind: "session.purged", entity_id: "s1" });
+    expect(agreedUntil("s1")).toBeUndefined();
+    expect(agreedUntil("s2")).toBe(LATER);
   });
 });

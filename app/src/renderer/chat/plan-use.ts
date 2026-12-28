@@ -46,7 +46,7 @@ export function agree(
   set(new Map([...agreed, [session, until]]));
 }
 
-/** The engine asks there once more, so an earlier yes is over. */
+/** The engine asks there once more, or would, so an earlier yes is over. */
 export function askedAgain(session: string): void {
   if (agreed.has(session))
     set(new Map([...agreed].filter(([each]) => each !== session)));
@@ -56,8 +56,12 @@ export function askedAgain(session: string): void {
 export const agreedUntil = (session: string): number | undefined =>
   agreed.get(session);
 
-listen(({ push }) => {
-  if (push !== "subscribed" && push !== "resync_required") return;
+listen((message) => {
+  // The engine forgets a yes with everything else that was said there.
+  if (message.push === "event" && message.kind === "session.purged")
+    askedAgain(message.entity_id);
+  if (message.push !== "subscribed" && message.push !== "resync_required")
+    return;
   if (agreed.size > 0) set(new Map());
 });
 
