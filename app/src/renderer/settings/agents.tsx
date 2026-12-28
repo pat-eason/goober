@@ -4,13 +4,11 @@ import type { ChatChannel } from "@goober/protocol";
 import { useEffect, useState } from "react";
 import { Avatar, ChannelMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
-import { withAgent } from "../nav/data/arrange.ts";
 import {
   type AgentEntry,
   loadAgent,
   purgePersona,
   setAgentArchived,
-  setChannelAgents,
   updateAgent,
   useAll,
   useOne,
@@ -22,6 +20,7 @@ import { HowItPays, PlanPays } from "../providers/agent.tsx";
 import { type KnownModels, modelName } from "../providers/model-names.ts";
 import { useKnownModels } from "../providers/offer.ts";
 import { CantReadCard } from "../reading/agent.tsx";
+import { switchInChannel } from "../reading/newcomers.ts";
 import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
@@ -271,7 +270,7 @@ function AgentPage({
           </DeleteText>
         )}
       </div>
-      <Channels agent={id} archived={archived} />
+      <Channels agent={agent} />
       <ArchiveRow
         archived={archived}
         what="agent"
@@ -310,7 +309,7 @@ function KeyCard({
   );
 }
 
-function Channels({ agent, archived }: { agent: string; archived: boolean }) {
+function Channels({ agent }: { agent: AgentEntry }) {
   const channels = [...useAll("channels").values()].filter(
     ({ archived }) => !archived,
   );
@@ -324,12 +323,7 @@ function Channels({ agent, archived }: { agent: string; archived: boolean }) {
       )}
       <div className="rows">
         {channels.map((channel) => (
-          <Membership
-            key={channel.id}
-            channel={channel}
-            agent={agent}
-            archived={archived}
-          />
+          <Membership key={channel.id} channel={channel} agent={agent} />
         ))}
       </div>
     </Section>
@@ -337,28 +331,25 @@ function Channels({ agent, archived }: { agent: string; archived: boolean }) {
 }
 
 function Membership({
-  channel: { id, name, color, icon, agents, lead },
+  channel,
   agent,
-  archived,
 }: {
   channel: ChatChannel;
-  agent: string;
-  archived: boolean;
+  agent: AgentEntry;
 }) {
-  const member = agents.includes(agent);
+  const { name, color, icon, agents, lead } = channel;
+  const member = agents.includes(agent.id);
   return (
     <Toggle
       before={<ChannelMark color={color} icon={icon} />}
       name={<Name of={name} />}
       on={member}
       // An archived one can only leave.
-      disabled={archived && !member}
-      save={(join) =>
-        setChannelAgents(id, ...withAgent(agents, lead, agent, join))
-      }
+      disabled={agent.archived && !member}
+      save={(join) => switchInChannel(channel, agent, join)}
       end={
         <span className="note">
-          {lead === agent
+          {lead === agent.id
             ? "Answers when nobody is mentioned"
             : member
               ? "Answers when mentioned"

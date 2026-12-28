@@ -104,8 +104,8 @@ pub(super) struct Started {
 /// without that one.
 ///
 /// It reads and prints one message in each line, asks nobody anything, has no tools
-/// and no servers, reads no settings but those of an organization, and is asked to
-/// keep nothing. What Goober adds comes in the place of the three names.
+/// and no servers of its own, reads no settings but those of an organization, and is
+/// asked to keep nothing. What Goober adds comes in the place of the three names.
 const REPLY: [&str; 25] = [
     "-p",
     "--input-format",
@@ -137,13 +137,29 @@ const TURNS: &str = "<turns>";
 const MODEL: &str = "<model>";
 const SYSTEM: &str = "<file>";
 
+/// What comes after that for an agent with tools of Goober's. The program asks whoever
+/// has started it for them, over what it prints and reads, so nothing is started or
+/// opened for this. None of its own come back, and `dontAsk` refuses every tool that
+/// is not named here.
+const TOOLS: [&str; 4] = ["--mcp-config", SERVERS, "--allowedTools", ALLOWED];
+const SERVERS: &str = "<servers>";
+const ALLOWED: &str = "<tools>";
+
 fn reply(order: &Order, text: &Path) -> impl Iterator<Item = OsString> {
-    REPLY.into_iter().map(|it| match it {
+    let tools = order.tools.iter().flat_map(|offered| {
+        TOOLS.map(|it| match it {
+            SERVERS => offered.servers.clone().into(),
+            ALLOWED => offered.allowed.clone().into(),
+            other => other.into(),
+        })
+    });
+    let all = REPLY.into_iter().map(|it| match it {
         TURNS => order.turns.to_string().into(),
         MODEL => order.model.clone().into(),
         SYSTEM => text.into(),
         other => other.into(),
-    })
+    });
+    all.chain(tools)
 }
 
 /// The program while it runs. Dropping this ends it and everything that it has
@@ -366,7 +382,43 @@ fn read_name(name: &str) -> Option<(i32, Ticks)> {
 
 #[cfg(test)]
 mod tests {
+    use goober_chat::provider::Offered;
+    use goober_chat::tools::ToolSet;
+
     use super::*;
+
+    /// The one list for an agent with tools of Goober's. What it is without them, and
+    /// that the program gets it so, is in `tests/claude_plan_replies.rs`.
+    #[test]
+    fn argv_with_tools_is_the_pinned_list() {
+        let list = |tools: Option<ToolSet>| {
+            let order = Order {
+                model: "test-model".to_owned(),
+                system: "canary".to_owned(),
+                turns: 11,
+                tools: tools.map(Offered::of),
+            };
+            let all = reply(&order, Path::new("<file>"));
+            all.map(|it| format!("[{}]\n", it.to_str().expect("a text")))
+                .collect::<Vec<_>>()
+        };
+        let files = list(Some(ToolSet::files()));
+        let mut all = files.concat();
+        // Only the last one is another for the other sets.
+        for (name, set) in [
+            ("plan documents", ToolSet::plan()),
+            ("both", ToolSet::files_and_plan()),
+        ] {
+            let mut other = list(Some(set));
+            let allowed = other.pop().expect("has one");
+            assert_eq!(other, files[..files.len() - 1]);
+            all.push_str(&format!("\nThe last one for {name}:\n{allowed}"));
+        }
+        let pinned = include_str!("../../../../tests/golden/claude_plan_reply_tools.txt");
+        assert_eq!(all, pinned);
+        // Nothing of the others changes, and without tools there is nothing more.
+        assert_eq!(list(None), files[..REPLY.len()]);
+    }
 
     #[test]
     fn a_note_has_two_numbers() {

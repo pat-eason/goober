@@ -106,11 +106,9 @@ function Change({
   const who = plainName(name);
   const close = () => goTo(placeOf.agent(id, from));
   const company = isPlan(chosen.provider) ? BEHIND[chosen.provider] : undefined;
-  const reads =
-    chosen.provider !== provider &&
-    [...sessions.values()].some(
-      (session) => session.agents.includes(id) && hasBegun(session),
-    );
+  const reads = [...sessions.values()].some(
+    (session) => session.agents.includes(id) && hasBegun(session),
+  );
   return (
     <form
       ref={form}
@@ -158,12 +156,14 @@ function Change({
         note={`${who} answers with it from the next message on.`}
         back={[AGENTS, id, "model"]}
       />
-      {company !== undefined && reads && (
+      {chosen.provider !== provider && (
         <GoesToPlan
-          provider={chosen.provider}
+          who={{ names: [who], ids: [id], provider: chosen.provider }}
+          where="everywhere"
+          wasSaid={company !== undefined && reads}
           // With a key of the same company it was there before.
           before={
-            company === provider
+            company === undefined || company === provider
               ? undefined
               : `${who} takes part in sessions that have begun. Everything said there so far goes to ${COMPANIES[company]} once ${who} is asked.`
           }

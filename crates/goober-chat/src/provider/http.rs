@@ -578,6 +578,11 @@ pub(super) trait Decoder: Send {
     /// The connection ended without a last event.
     fn end(&mut self, out: &mut VecDeque<Chunk>);
 
+    /// Whether anything that came so far shows a model at work, or could. Such a
+    /// request is paid for, also when it ends with an error and nobody has read a word.
+    /// Thinking is never a chunk, so only the decoder sees it.
+    fn may_have_begun(&self) -> bool;
+
     /// Whether all that came so far shows for certain that a plan has paid.
     fn on_plan(&self) -> bool {
         false
@@ -640,6 +645,10 @@ impl HttpStream {
 
     pub(super) fn on_plan(&self) -> bool {
         self.decoder.on_plan()
+    }
+
+    pub(super) fn may_have_begun(&self) -> bool {
+        self.decoder.may_have_begun()
     }
 
     fn read(&mut self, piece: &[u8]) {

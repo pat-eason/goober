@@ -88,6 +88,11 @@ pub(super) struct Turn<'a> {
     /// The message is in the database.
     pub has_begun: bool,
     pub step: Step,
+    /// One program answers for all of the reply, see [`ProviderId::is_a_program`]. When
+    /// that has failed or said nothing, nobody asks once more.
+    ///
+    /// [`ProviderId::is_a_program`]: goober_chat::provider::ProviderId::is_a_program
+    pub is_one_go: bool,
     /// After a request: there has to be another one before the reply is over.
     pub goes_on: bool,
     /// What the agent has looked at so far, and what goes out for the first time
@@ -121,6 +126,7 @@ impl<'a> Turn<'a> {
             message,
             has_begun: false,
             step: Step::Alone,
+            is_one_go: false,
             goes_on: false,
             reads: Reads::default(),
             new: New::default(),
@@ -199,10 +205,18 @@ impl<'a> Turn<'a> {
         self.missing(code.unwrap_or(ENGINE_STOPPED), None)
     }
 
+    /// And for one that has failed between two of them.
+    pub(super) fn failed(&self, error: ProviderError) -> NewEvent {
+        self.missing(error.code(), None)
+    }
+
     /// Whether there has to be another request after one that ended like this.
     /// An agent with tools that said nothing is asked once for the answer alone,
     /// and so is one whose request was refused with all that it has read.
     fn must_go_on(&self, how: How, text: &str) -> bool {
+        if self.is_one_go {
+            return how == How::Asked;
+        }
         let is_refused = matches!(
             how,
             How::Failed(
@@ -350,7 +364,8 @@ impl Errand for Turn<'_> {
             let event = self.event(WENT_ON);
             return Box::new(move |tx| tx.append(event).map(drop));
         }
-        let end = match self.step == Step::Last && is_silent(how, &text) {
+        // One without tools has said what it had to say.
+        let end = match self.step != Step::Alone && is_silent(how, &text) {
             true => End::silent(),
             false => End::of(how),
         };

@@ -365,6 +365,18 @@ input:is([type="checkbox"], [type="radio"]) {
   cursor: pointer;
 }
 
+/* The box is beside its name, also when what it means takes several lines. With a
+   picture between them both are in the middle of that. */
+.toggle > label:first-child:has(> input + .about) {
+  align-items: start;
+}
+
+.toggle > label:first-child > input:has(+ .about) {
+  /* In the middle of the first line. */
+  margin-block-start: calc((1lh - 18px) / 2);
+  font: inherit;
+}
+
 .about {
   display: flex;
   flex: 1 1 200px;
@@ -520,4 +532,14 @@ a.row > .icon {
   flex: 1;
   min-width: 12ch;
   overflow-wrap: anywhere;
+}
+
+/* It would be a tall column beside its buttons, so they go below it. */
+.toast[data-long] {
+  justify-content: flex-end;
+  padding-block-start: var(--space-2);
+}
+
+.toast[data-long] p {
+  flex-basis: 100%;
 }

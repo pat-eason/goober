@@ -352,7 +352,8 @@ something was said last. The events of a session don't say when that changes, an
 those about its messages do.
 
 A session without a title is known by its `first_words`: how the user began the
-main line, on one line and at most 60 characters long. They are read from the
+main line, on one line and at most 60 characters long, and without the agents that
+are mentioned before anything else. They are read from the
 message each time and stored nowhere else, so they are gone when it is deleted
 for good, and what is left of the conversation begins with something else. They
 change with `message.queued` and `message.purged`, which say in which session.
@@ -1373,6 +1374,7 @@ wait for each other, and neither do threads.
 | `burst.continued` | burst | The question was answered |
 | `burst.answering_now` | burst | It was answered with `burst.answer_now` |
 | `burst.let_go` | burst | Nobody has answered for 30 minutes, and what the agent had read is gone. The question is still open, without `answer_micro_usd` |
+| `burst.withdrawn` | burst | Nobody has answered, and nobody has to any more: the reply that it was about is over. The burst is `running` again. How that reply has ended comes next |
 | `burst.stopping` | burst | It was answered with a no, in the [inbox](#the-decision-inbox). The burst is `running` until `burst.stopped`, and sends nothing any more |
 | `burst.finished`, `burst.stopped`, `burst.interrupted` | burst | It is over: by itself, by `burst.stop`, or because the engine ended |
 | `message.purged`, `session.purged` | message, session | Text was deleted |
@@ -1645,11 +1647,13 @@ price. Leave lines alone that nobody looks at.
 | `reading_off` | interrupted | The user turned off reading files while the agent was at it, so nothing more was sent |
 | `documents_off` | interrupted | The user turned off plan documents for this agent while it was at it, so nothing more was written or sent |
 | `agent_changed` | interrupted | The agent got another provider, model or address after it had used a tool, so nothing more was sent |
+| `sign_in_changed` | interrupted | The user signed in to ChatGPT again after the agent had used a tool that writes plan documents, so nothing of the reply went out with the new sign-in. An agent that has only read begins its reply again, and there is no such end |
 | `no_answer` | interrupted | The agent used tools and then ended without a word, also when it was asked for the answer alone |
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
 | `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
+| `plan_call_unreadable` | interrupted | The model of an agent on a [plan](#the-claude-plan) asked for a file or a document in words that are no JSON. Its program would let it try again without asking Goober, so the reply ends. The burst waits as well |
 | `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_unreachable`, `chatgpt_off`, `chatgpt_keychain`, `chatgpt_setting_unread` | interrupted | OpenAI, or the sign-in with ChatGPT, did not let a reply on the ChatGPT plan go on. The burst waits as well. See [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27) |
 | `chatgpt_failed`, `chatgpt_incomplete` | interrupted | OpenAI ended a reply on the ChatGPT plan before it was whole |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
@@ -1886,10 +1890,11 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `chatgpt_unreachable`, `chatgpt_keychain`, `chatgpt_setting_unread` | The sign-in could not be renewed or read. Trying again can help |
 | `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable` | OpenAI turned the request away, see [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27). Trying again, or another model for the agent |
 | `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
+| `plan_call_unreadable` | The model asked for something in a way that nobody can read. Trying again can help |
 
 `plan_used_up` comes after a request was refused, and that is in the conversation
-as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
-reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
+as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last two rows:
+the reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
 `plan_signed_out` can also come in this way, and all those with `chatgpt_`. The
 questions about a plan have their numbers in `plan` and no amounts.
 
@@ -1924,6 +1929,11 @@ one that begins with nothing.
 What the agent has read is kept for 30 minutes while the question is open. Then comes
 `burst.let_go`, and a yes begins the reply again, in the same message.
 
+On the Claude plan a program waits for the answer too. That takes 20 minutes at most, and
+the app isn't told when it is over: a yes starts another one, which goes on where the first
+one was. If the program does something by itself before that, the reply ends, and the
+question goes away with `burst.withdrawn`.
+
 ### Agents that read files
 
 An agent can look at the files of its project: it is given three tools, and one reply can
@@ -1950,17 +1960,25 @@ user has seen this before the project is made.
 > to Anthropic. Goober leaves out files that git ignores and files that usually hold
 > secrets, and hides what looks like a key. It can't find every secret.
 
-For a proxy name its address, "which passes it on".
+For a proxy name its address, "which passes it on". When one of the places is `chatgpt`,
+show `training` of `chatgpt.sign_in_notice` with it, and the link to OpenAI's page about
+its data controls, as [before the sign-in](SECURITY.md#signing-in-with-chatgpt).
+
+**After a yes.** It holds for agents that come later too, and the engine asks nobody
+again. So say it when one of them brings a company that wasn't there: it joins a session,
+the project or its channel, the project moves, or an agent gets another provider.
+
+> Sol can also read the files of Pond. What it reads goes to OpenAI.
 
 **Whether an agent can.** `can_read` is `yes`, `no` or `unknown`. Nobody knows that of
 every model, least of all behind a proxy. An agent of whom it is not known is given the
 tools, and when they are refused it goes on without them, in the same reply and without an
 error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
 that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
-has no tools for this model on the way that Goober takes. Every agent on a
-[plan](#plans) has that for now. It is given no tools, neither for files nor for documents,
-whatever the user has said yes to, and is told that it can't look at files. What is known
-counts for one model at one address.
+has no tools for this model on the way that Goober takes. An agent on the
+[Claude plan](#plans) is always `yes`, and one on the ChatGPT plan is `unknown` until a
+model has used a tool or was refused for them. What is known counts for one model at one
+address.
 
 **While it reads.** The message has `reading`, with how often the agent has looked and at
 how many files and folders. It is there from the first `agent.read` on. Get the message
@@ -1993,8 +2011,7 @@ documents](#plan-documents) of its session while it replies.
 [SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
 `agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
 and only the app's own connection can call it. It has nothing to do with files: an agent
-can have both, and then one reply uses both. An agent on a [plan](#plans) keeps the switch
-and gets no tools for now.
+can have both, and then one reply uses both.
 
 **What a reply wrote** is in `documents` of its message: each document once, in the order
 in which the agent began with it, with the title that it has now. `version` is the last one
@@ -2130,7 +2147,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
 | `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
-| `fake.reading` `{live, plans, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, and with `plans` those on a plan get theirs, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
+| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, as in every engine, and without it nobody is. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.chatgpt` `{port}` | From now on requests for `chatgpt` go to a server on this port of 127.0.0.1, which stands for OpenAI's, with the token of a sign-in. `fake_chatgpt.stub` does the same for the sign-in. Before that `chatgpt` is a fake like the others, needs no sign-in, and has no list of models |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |

@@ -11,7 +11,7 @@ import type {
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { TO_READ_MS, useTimeToLook } from "../inbox/look.ts";
-import { Quote, Words } from "../inbox/quote.tsx";
+import { Quote, Said } from "../inbox/quote.tsx";
 import { isByOne, KEYS } from "../inbox/words.ts";
 import { useAll } from "../nav/data/workspace.ts";
 import { CLICK_ONLY } from "../reading/words.ts";
@@ -99,7 +99,7 @@ export function AnswerList({
             </span>
             <div className="waiting-answer">
               <p>
-                <Words of={written(text)} />
+                <Said of={written(text)} />
               </p>
               <Origin answer={answer} isKnown={byOne} />
             </div>
@@ -130,7 +130,7 @@ export function Opinion({
           "."
         ) : (
           <>
-            , because: <Words of={why} />
+            , because: <Said of={why} />
           </>
         )}
       </p>

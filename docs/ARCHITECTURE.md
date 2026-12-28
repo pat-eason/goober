@@ -215,7 +215,9 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   The Claude plan is reached by the user's own signed-in program.
   `goober-chat/src/provider/claude_plan` writes what the program is given and reads
   what it says, and starts nothing. `services/chat/claude_plan` finds it, starts it and
-  ends it. See [CLAUDE-PLAN.md](CLAUDE-PLAN.md). The ChatGPT plan is reached over HTTPS
+  ends it. Between two requests of a reply the program waits. `Parked` in the till holds
+  it, so that the loop for all tools can listen to it, go on with it or end it. See
+  [CLAUDE-PLAN.md](CLAUDE-PLAN.md). The ChatGPT plan is reached over HTTPS
   with a sign-in that Goober keeps. `goober-chat/src/provider/chatgpt.rs` has the
   requests, and `services/providers_chatgpt.rs` the sign-in for one of them. See
   [CHATGPT.md](CHATGPT.md).

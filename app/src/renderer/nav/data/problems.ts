@@ -584,6 +584,8 @@ const SENTENCES: Record<string, string> = {
   plan_tool_not_clean: `${TOOL} came with tools of its own, although Goober had asked for none, so Goober stopped it. Another version may help. Update it and try again.`,
   plan_tool_not_allowed: `Your organization's settings for ${TOOL} don't allow what Goober needs. Ask whoever looks after them, or use another model.`,
   plan_tool_unfit: `The ${TOOL} on this Mac doesn't take what Goober says to it. Another version may help. Update it and try again.`,
+  plan_call_unreadable:
+    "The model asked for a file or a document in a way that nobody can read. That can happen once in a while. Try again.",
 
   // Settings.
   setting_unknown: "Goober's engine doesn't know this setting.",

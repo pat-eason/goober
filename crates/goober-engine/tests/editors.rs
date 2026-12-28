@@ -9,6 +9,7 @@ mod workspace;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use projws::{Scene, files_with, path, write};
 use serde_json::{Value, json};
@@ -33,6 +34,11 @@ fn stand_in(apps: &Path, status: i32) {
     write(&apps.join("open"), &script);
     let mode = fs::Permissions::from_mode(0o755);
     fs::set_permissions(apps.join("open"), mode).expect("a mode");
+    // macOS looks at a new program before it starts for the first time. On a busy
+    // Mac that takes longer than the engine waits for this one.
+    let looked_at = Command::new(apps.join("open")).status();
+    assert_eq!(looked_at.expect("starts").code(), Some(status));
+    fs::remove_file(told).ok();
 }
 
 fn told(apps: &Path) -> Vec<String> {

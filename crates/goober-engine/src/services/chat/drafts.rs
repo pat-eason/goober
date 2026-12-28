@@ -20,7 +20,7 @@ use goober_store::Id;
 use super::history::{self, Counts, Place, View};
 use super::messages::newest;
 use super::reading::{Written, was_read};
-use super::till::{Belongs, Done, Errand, Held, How, Job, Order, Stop};
+use super::till::{Belongs, Done, Errand, Held, How, Job, Order, Parked, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::connection::AppOrigin;
@@ -302,6 +302,8 @@ impl Chat {
             approval: &mut None,
             shown: Some(shown),
             leave: None,
+            parked: &mut Parked::default(),
+            sign_in: &mut None,
         };
         let (text, Done { how, cost, .. }) = self.collect(order, stop).await?;
         Ok(Drafted {
@@ -397,6 +399,8 @@ impl Chat {
             approval: &mut None,
             shown: None,
             leave: None,
+            parked: &mut Parked::default(),
+            sign_in: &mut None,
         };
         let (_, done) = self.collect(order, None).await?;
         Ok(ProviderTest {

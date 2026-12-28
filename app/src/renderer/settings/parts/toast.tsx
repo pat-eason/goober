@@ -5,6 +5,8 @@ import { Button, ButtonLink, useAction } from "./parts.tsx";
 
 /** Long enough to read, and what it offers can also be done elsewhere. */
 const STAYS = 20_000;
+/** More than two lines beside the buttons. */
+const LONG = 160;
 
 /**
  * Messages at the bottom of the window. This is there from the start, because a
@@ -52,6 +54,7 @@ function Toast({
   return (
     <section
       className="toast"
+      data-long={text.length > LONG || undefined}
       aria-label="Message"
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}

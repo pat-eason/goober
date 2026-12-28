@@ -277,13 +277,13 @@ fn steps_keep_their_order() {
         signed("Beans or peas?", "c2lnbmVk"),
         Step::Thinking(Thinking::Hidden("aGlkZGVu".to_owned())),
         signed("", "bm8gdGV4dA=="),
-        Step::Text("Let me look.".to_owned()),
+        Step::Text("Let me look.".to_owned(), None),
         Step::Call(Call {
             id: "a".to_owned(),
             tool: Tool::ReadFile,
             asks: Ok(read("beans.md")),
         }),
-        Step::Text("And then?".to_owned()),
+        Step::Text("And then?".to_owned(), None),
     ];
     assert!(asked.steps == expected);
 }
@@ -303,6 +303,8 @@ fn only_so_much_is_kept() {
     assert_eq!(four(&|it| it.signed(&piece, "")), Err(Refused));
     assert_eq!(four(&|it| it.signed("", &piece)), Err(Refused));
     assert_eq!(four(&|it| it.hidden(&piece)), Err(Refused));
+    assert_eq!(four(&|it| it.named("x", &piece[1..])), Err(Refused));
+    assert_eq!(four(&|it| it.named(&piece[1..], "x")), Err(Refused));
     assert_eq!(four(&|it| it.plain(&piece)), Err(Refused));
     assert_eq!(four(&|it| it.id(0, &piece)), Err(Refused));
     // Without tools nothing is kept at all, so there is nothing to limit.
@@ -311,6 +313,7 @@ fn only_so_much_is_kept() {
         assert_eq!(plain.text(&piece), Ok(()));
         assert_eq!(plain.signed(&piece, ""), Ok(()));
         assert_eq!(plain.hidden(&piece), Ok(()));
+        assert_eq!(plain.named("x", &piece), Ok(()));
         assert_eq!(plain.plain(&piece), Ok(()));
     }
     assert_eq!(plain.kept, 0);

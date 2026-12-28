@@ -293,6 +293,9 @@ mod tests {
         );
         let talk = include_str!("../../../../../../app/src/renderer/chat/conversation.tsx");
         has(talk, "<ReadingQuestion");
+        // And, with an agent on a ChatGPT plan, that OpenAI may train on it.
+        let ask = include_str!("../../../../../../app/src/renderer/reading/ask.tsx");
+        has(ask, "<MayTrain text={training} />");
         assert!(Reading::default().is_live(), "see AGENT_READING_LIVE");
         assert_eq!(Reading::default().holds_for(), Duration::from_secs(1_800));
     }

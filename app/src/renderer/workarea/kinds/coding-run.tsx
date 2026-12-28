@@ -87,11 +87,15 @@ const watchBoth = (changed: () => void): (() => void) => {
   };
 };
 
-/** The same of a run that something else is about. */
+/**
+ * The same of a run that a sentence of Goober's is about. What the tool said is in
+ * quotes there, so that nobody takes it for a part of that sentence.
+ */
 export function useTitleOfRun(id: string | null): string | undefined {
   const read = () => {
     const run = readRuns().get(id ?? "");
-    return run && titleOfRun(run);
+    const title = run && titleOfRun(run);
+    return title && nameOfRun(run).given ? `\u201c${title}\u201d` : title;
   };
   return useSyncExternalStore(watchBoth, read, read);
 }

@@ -112,8 +112,9 @@ fn a_session_without_a_title_is_known_by_how_it_began() {
     // From the moment it is stored, whatever comes after it, waits behind it or
     // is said in a thread.
     app.script("openai", json!([{"text": ["Because"], "open": true}]));
-    let asked = app.say(&session, "Why is\n  the pond green?");
-    let words = json!("Why is the pond green?");
+    // Whom it is for says nothing about it.
+    let asked = app.say(&session, "@ana, why is\n  the pond green?");
+    let words = json!("why is the pond green?");
     assert_eq!(first_words(&mut app, &session), words);
     app.until_text("Because");
     app.say(&session, "And the frogs?");
