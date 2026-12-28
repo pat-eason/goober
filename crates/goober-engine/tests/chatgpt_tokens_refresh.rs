@@ -391,6 +391,51 @@ fn chatgpt_signed_out_paths_client_gone() {
     assert_eq!(entry["client_id"], "oaiapp_stub0002");
 }
 
+/// What was asked for in one sign-in never goes out with the next. When it is another
+/// person's, what still runs ends as well.
+#[test]
+fn a_request_stays_with_its_sign_in() {
+    for (subject, is_another) in [("user-stub-0001", false), ("user-stub-0002", true)] {
+        let mut goober = Goober::signed_in(3600);
+        let ask = |goober: &mut Goober| {
+            let access = goober.access().expect("a token");
+            json!({"id": access["id"]})
+        };
+        let (runs, refused) = (ask(&mut goober), ask(&mut goober));
+        // OpenAI has forgotten Goober, which is the only way for somebody else to
+        // sign in without a sign-out before.
+        let gone = json!({"error": "invalid_client"}).to_string();
+        goober.stub.script(|it| it.token_answer = Some((401, gone)));
+        let over = goober.ask("test.refused", refused.clone());
+        assert_eq!(over.expect_err("no token").0, "chatgpt_sign_in_again");
+        goober.stub.script(|it| {
+            it.token_answer = None;
+            it.subject = subject.to_owned();
+            it.issued_client = "oaiapp_stub0002".to_owned();
+            it.access_token = "token-of-the-next".to_owned();
+            it.refresh_token = "another".to_owned();
+        });
+        goober.sign_in();
+
+        for one in [&runs, &refused] {
+            let answer = goober.ask("test.refused", one.clone());
+            assert_eq!(answer.expect_err("no token").0, "chatgpt_signed_out");
+        }
+        if is_another {
+            wait_for("the request to stop", || {
+                (goober.call("test.stopped", runs.clone()) == true).then_some(())
+            });
+        } else {
+            assert_eq!(goober.call("test.stopped", runs.clone()), false);
+        }
+        // Whoever asks from now on gets the new one, and can have it renewed.
+        assert_eq!(goober.token(), "token-of-the-next");
+        let next = ask(&mut goober);
+        let renewed = goober.ask("test.refused", next).expect("a token");
+        assert_eq!(renewed["token"], "token-of-the-next-r1");
+    }
+}
+
 #[test]
 fn chatgpt_signed_out_paths_unexpected_401() {
     let mut goober = Goober::signed_in(3600);

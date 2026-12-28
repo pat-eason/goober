@@ -1683,9 +1683,11 @@ each name in it have a longest size, and a model whose id has a hidden character
 in the list. What OpenAI writes about an error is in no message and no log: only its
 code, when that is plain.
 
-**When it ends.** Signing out ends a reply that is being written. After a 401 the token
-is renewed once, and the request is sent once more. When that is refused too, the
-sign-in is over and nothing goes on trying.
+**When it ends.** Signing out ends a reply that is being written, and so does somebody
+else who signs in. After a 401 the token is renewed once, and the request is sent once
+more. When that is refused too, the sign-in is over and nothing goes on trying. What
+began in one sign-in never goes out with the token of the next, also when it is the same
+person: the reply ends, and the user is asked.
 
 What stays open:
 

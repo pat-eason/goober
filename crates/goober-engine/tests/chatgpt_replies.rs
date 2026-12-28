@@ -333,6 +333,58 @@ fn chatgpt_sign_out_ends_a_reply() {
 }
 
 /// Switching the plan off is about what comes next.
+/// OpenAI has forgotten Goober, and somebody else signs in while a reply of the first
+/// one is still being written. It ends, and nothing that was asked for in the first
+/// sign-in goes out with the second.
+#[test]
+fn chatgpt_somebody_else_ends_a_reply() {
+    let mut stand = Stand::signed_in();
+    let room = stand.room(&["ana"]);
+    let other = stand.app.session(&room.project);
+    let half = vec![created(), delta("Half")];
+    stand.openai.reply(Reply::Open(half));
+    stand.app.say(&room.session, "Hello.");
+    stand.app.until_text("Half");
+    let gone = json!({"error": "invalid_client"}).to_string();
+    stand
+        .sign_in
+        .script(|it| it.token_answer = Some((401, gone)));
+    stand.openai.refuse(TOKEN);
+    let question = stand.held(&other, "Hello.");
+    assert_eq!(question["code"], "chatgpt_sign_in_again");
+    assert_eq!(
+        stand.last_line(&room.session),
+        "agent: Half (streaming)",
+        "that is no reason to end the other one"
+    );
+
+    stand.sign_in.script(|it| {
+        it.token_answer = None;
+        it.subject = "user-stub-0002".to_owned();
+        it.issued_client = "oaiapp_stub0002".to_owned();
+        it.access_token = "token-of-somebody-else".to_owned();
+        it.refresh_token = "another".to_owned();
+    });
+    stand.sign_in();
+    let waiting = stand.app.until("burst.waiting");
+    assert_eq!(waiting["data"]["code"], "chatgpt_signed_out");
+    assert_eq!(
+        stand.last_line(&room.session),
+        "agent: Half (interrupted: chatgpt_signed_out)"
+    );
+    let tokens = |stand: &Stand| {
+        let seen = stand.openai.seen().into_iter();
+        seen.map(|it| it.token().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(tokens(&stand), [TOKEN; 2]);
+    // Only a yes of the user sends anything with it.
+    stand.openai.reply(says("Hello to you."));
+    stand.go_on(&room.session);
+    stand.app.until("burst.finished");
+    assert_eq!(stand.last_line(&room.session), "agent: Hello to you.");
+    assert_eq!(tokens(&stand), [TOKEN, TOKEN, "token-of-somebody-else"]);
+}
+
 #[test]
 fn chatgpt_switched_off_lets_a_reply_end() {
     let mut stand = Stand::signed_in();
