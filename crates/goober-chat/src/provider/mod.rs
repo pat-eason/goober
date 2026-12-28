@@ -105,6 +105,12 @@ impl ProviderId {
         self == Self::ChatGpt
     }
 
+    /// Whether one program answers for all of a reply. It is started for that and for
+    /// nothing else, so what has failed is never asked for in another way.
+    pub fn is_a_program(self) -> bool {
+        self == Self::ClaudePlan
+    }
+
     /// Whether the tokens it reports are taken as they are. A proxy can report
     /// anything, and a number that no request could reach would use up the
     /// limit of the day for every other provider too. What a program on this

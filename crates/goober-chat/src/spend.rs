@@ -307,6 +307,13 @@ impl Ledger {
         self.lock().requests
     }
 
+    /// So many more can have gone to a plan, and nobody was asked. They count even when
+    /// that is more than a limit allows.
+    pub fn count_further(&self, requests: u64) {
+        let mut amounts = self.lock();
+        amounts.requests = amounts.requests.saturating_add(requests);
+    }
+
     pub fn spent(&self) -> MicroUsd {
         self.lock().spent
     }
@@ -458,13 +465,12 @@ impl Reservation {
         self.sent = true;
     }
 
-    /// So many more requests can have been made for this one, and nobody was asked.
-    /// They count even when that is more than a limit allows.
+    /// So many more requests can have been made for this one. See
+    /// [`Ledger::count_further`].
     pub(crate) fn with_further(&mut self, requests: u64) {
         if let Held::Request = self.held {
             for ledger in &self.ledgers {
-                let mut amounts = ledger.lock();
-                amounts.requests = amounts.requests.saturating_add(requests);
+                ledger.count_further(requests);
             }
         }
     }

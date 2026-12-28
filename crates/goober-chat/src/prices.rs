@@ -387,7 +387,7 @@ mod tests {
                 ProviderId::Fireworks => "https://docs.fireworks.ai/",
                 // It can be any model at all.
                 ProviderId::LiteLlm => panic!("nobody knows"),
-                ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
+                ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("it has no price"),
             };
             assert!(row.source.starts_with(official), "{}", row.source);
             assert_eq!(row.as_of.len(), 10, "{}", row.as_of);

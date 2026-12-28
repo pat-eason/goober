@@ -82,7 +82,8 @@ fn provider(id: ProviderId, stub: &Stub) -> Box<dyn ChatProvider> {
         ProviderId::OpenAi => Box::new(OpenAi::stub(stub.address)),
         ProviderId::Fireworks => Box::new(Fireworks::stub(stub.address)),
         ProviderId::LiteLlm => Box::new(LiteLlm::stub(stub.address)),
-        ProviderId::ClaudePlan | ProviderId::ChatGpt => panic!("no tools go to it"),
+        ProviderId::ClaudePlan => panic!("it has no address"),
+        ProviderId::ChatGpt => panic!("no tools go to it"),
     }
 }
 

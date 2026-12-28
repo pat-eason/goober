@@ -198,9 +198,14 @@ impl<L: Launcher> ClaudePlan<L> {
             }
         }
         // It may say how it is set up before it knows anything. Then it gets
-        // the conversation only if that is as it should be.
+        // the conversation only if that is as it should be. One that has asked for the
+        // tools by now has had the time for it.
         while !program.reading.is_checked() {
-            let Some(heard) = program.talk.first().await else {
+            let heard = match has_tools {
+                true => program.talk.left(),
+                false => program.talk.first().await,
+            };
+            let Some(heard) = heard else {
                 break;
             };
             program.take(heard)?;

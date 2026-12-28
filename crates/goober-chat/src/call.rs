@@ -461,7 +461,7 @@ impl Reply<'_> {
     /// Every model on a plan of Claude's takes tools, and its program was started for
     /// this one try.
     fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        let is_worth_it = self.call.provider.id() != ProviderId::ClaudePlan;
+        let is_worth_it = !self.call.provider.id().is_a_program();
         is_worth_it && !self.came && self.call.request.can_do_without_tools(error)
     }
 
