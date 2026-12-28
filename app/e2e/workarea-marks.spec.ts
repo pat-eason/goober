@@ -30,7 +30,7 @@ import {
 } from "./workspace.ts";
 
 const SESSION = "Payment step, Session";
-const PLAN = "Payment step plan";
+const PLAN = "Plan";
 const CANARY = "canary-question-51c9";
 
 /** The next message to an agent waits until the user agrees to what it costs. */
@@ -912,7 +912,7 @@ test("kind_icons_fixed: one icon for each kind, whatever something is called", a
   await expect(desk.tab("Codex needs you, Terminal")).toHaveCount(1);
   await expect(desk.tab("Terminal, Coding agent, at work")).toHaveCount(1);
   await expect(desk.tab("Plan, Session")).toHaveCount(1);
-  await expect(desk.tab("Plan plan")).toHaveCount(1);
+  await expect(desk.tab("Plan")).toHaveCount(2);
   expect(await drawing(row.locator(".kind-icon"))).toEqual(all);
   const after = await pictures();
   expect(after.map((it, at) => isSame(it, before[at]))).toEqual(

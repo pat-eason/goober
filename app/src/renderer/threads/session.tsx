@@ -14,6 +14,7 @@ import {
 } from "react";
 import { SessionScreen } from "../chat/session.tsx";
 import { placeOf } from "../nav/places.ts";
+import { AskAgents } from "../session/ask.tsx";
 import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
@@ -71,6 +72,7 @@ export function MainLine(props: TabProps) {
       actions={isOpenIn(props) ? actions : undefined}
       says={says}
       below={below}
+      alone={<AskAgents {...props} />}
       buttons={<StartThread line={line} />}
       tools={
         <>

@@ -220,15 +220,21 @@ test("a method of the engine is passed on", async () => {
   expect(asked).toEqual([["channel.create" satisfies Method, params]]);
 });
 
-test("what is told to whoever asked goes over the subscription of that page", async () => {
+test("what is told to whoever asked goes over the subscription that hears", async () => {
   const other = admit();
-  for (const each of [other, page])
-    send(
-      CHANNEL.subscribe,
-      [0],
-      { sender: each, senderFrame: each.mainFrame },
-      [new FakePort()],
-    );
+  const subscribe = (by: typeof page, hears: boolean) => {
+    const port = new FakePort();
+    const from = { sender: by, senderFrame: by.mainFrame };
+    send(CHANNEL.subscribe, [{ since: 0, hears }], from, [port]);
+    return port;
+  };
+  const watch = () =>
+    send(CHANNEL.invoke, ["files.watch", { workspace_id: "w" }]);
+  subscribe(other, true);
+  // Of the subscriptions of a page, the one that hears isn't always the first.
+  subscribe(page, false);
+  const heard = subscribe(page, true);
+  subscribe(page, false);
   asked = [];
   const params = { workspace_id: "w" };
   for (const method of ["files.watch", "files.unwatch"] satisfies Method[])
@@ -237,9 +243,18 @@ test("what is told to whoever asked goes over the subscription of that page", as
     });
   // Not over the one of the other page, which came first.
   expect(asked).toEqual([
-    ["over", 1, "files.watch", params],
-    ["over", 1, "files.unwatch", params],
+    ["over", 2, "files.watch", params],
+    ["over", 2, "files.unwatch", params],
   ]);
+  // Rather over none than over one that nobody listens to.
+  heard.emit("close");
+  asked = [];
+  await watch();
+  expect(asked).toEqual([["over", undefined, "files.watch", params]]);
+  subscribe(page, true);
+  asked = [];
+  await watch();
+  expect(asked).toEqual([["over", 4, "files.watch", params]]);
 });
 
 test("only names from the generated list are methods", async () => {
@@ -317,24 +332,29 @@ const us = () => ({ sender: page, senderFrame: page.mainFrame });
 
 test("a port is only taken with a place in the log", () => {
   const good = new FakePort();
-  send(CHANNEL.subscribe, [4], us(), [good]);
+  send(CHANNEL.subscribe, [{ since: 4 }], us(), [good]);
   expect(asked).toEqual([["subscribe", 4]]);
   expect(good.closed).toBe(false);
   for (const since of [-1, 0.5, 2 ** 53, Number.NaN, "4", null, undefined]) {
     const port = new FakePort();
-    send(CHANNEL.subscribe, [since], us(), [port]);
+    send(CHANNEL.subscribe, [{ since }], us(), [port]);
+    expect(port.closed).toBe(true);
+  }
+  for (const wish of [4, "4", null, undefined, [4]]) {
+    const port = new FakePort();
+    send(CHANNEL.subscribe, [wish], us(), [port]);
     expect(port.closed).toBe(true);
   }
   const two = [new FakePort(), new FakePort()];
-  send(CHANNEL.subscribe, [4], us(), two);
+  send(CHANNEL.subscribe, [{ since: 4 }], us(), two);
   expect(two.every((port) => port.closed)).toBe(true);
-  send(CHANNEL.subscribe, [4], us(), []);
+  send(CHANNEL.subscribe, [{ since: 4 }], us(), []);
   expect(asked).toHaveLength(1);
 });
 
 test("a page can only have so many ports, and gets a place back", () => {
   for (const [channel, most, wish] of [
-    [CHANNEL.subscribe, MAX_SUBSCRIPTIONS, 1],
+    [CHANNEL.subscribe, MAX_SUBSCRIPTIONS, { since: 1 }],
     [CHANNEL.terminal, MAX_TERMINALS, { terminal: "t", credit: 1 }],
   ] as const) {
     const ports = Array.from({ length: most }, () => new FakePort());
@@ -384,9 +404,9 @@ test("what one page has open ends with it and not with another", () => {
   const other = admit();
   const mine = new FakePort();
   const theirs = new FakePort();
-  send(CHANNEL.subscribe, [1], us(), [mine]);
+  send(CHANNEL.subscribe, [{ since: 1 }], us(), [mine]);
   const them = { sender: other, senderFrame: other.mainFrame };
-  send(CHANNEL.subscribe, [1], them, [theirs]);
+  send(CHANNEL.subscribe, [{ since: 1 }], them, [theirs]);
   // Whoever serves a port has to hear of it, or goes on for nobody.
   const left: number[] = [];
   for (const [i, outlet] of outlets.entries())
@@ -403,7 +423,7 @@ test("what one page has open ends with it and not with another", () => {
   expect(theirs.closed).toBe(true);
   expect(left).toEqual([0, 1]);
   const late = new FakePort();
-  send(CHANNEL.subscribe, [1], them, [late]);
+  send(CHANNEL.subscribe, [{ since: 1 }], them, [late]);
   expect(late.closed).toBe(true);
 });
 

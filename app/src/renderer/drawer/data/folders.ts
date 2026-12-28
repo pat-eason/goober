@@ -26,6 +26,15 @@ function foldersOf(project: string): Asked<readonly ProjectFolder[]> {
   return asked;
 }
 
+/** For whoever needs them once, for something that the user does. */
+export function foldersNow(project: string): Promise<readonly ProjectFolder[]> {
+  const asked = foldersOf(project);
+  const now = asked.isFresh() ? asked.now() : undefined;
+  return now
+    ? Promise.resolve(now)
+    : call("workspace.folders", { project_id: project });
+}
+
 /** Undefined until it is known. */
 export function useFolders(
   project: string,

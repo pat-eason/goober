@@ -162,6 +162,10 @@ pub struct RecoverWorkspace {
     /// copied into it and nothing runs. With `skip`, files are copied.
     #[serde(default)]
     pub setup: Option<Setup>,
+    /// The name of a new branch in place of the one that was asked for. Only for
+    /// a workspace that is `unmade` in its `SetupLog`.
+    #[serde(default)]
+    pub branch: Option<String>,
 }
 
 /// The answer of `workspace.recover` and `workspace.restore_from_trash`.
@@ -190,6 +194,9 @@ pub enum WorkspaceRecovery {
         /// The branch that was made for commits on no branch.
         rescued: Option<String>,
     },
+    /// The folder was `unmade`, and now it is there. `setup` goes on in it, as
+    /// for a new project.
+    Made,
 }
 
 /// What a folder that was made again does not have.

@@ -209,6 +209,7 @@ fn queries(store: &Store, words: &Words, letters: &[usize], count: usize) -> Jso
             kinds: SearchKind::ALL.to_vec(),
             scope: Scope::Everything,
             limit: 20,
+            near: None,
         };
         let started = Instant::now();
         let answer = search(store, &query).expect("searches");

@@ -1,5 +1,6 @@
 // A coding tool at work, in the terminal that Goober started it in. It is called
-// by the tool's name until the user names it. What it does and whether it is
+// what the user calls it, or what it says that it works on, or by the tool's name.
+// What it does and whether it is
 // over is the engine's to say, and so is whether it waits: see data/marks.ts.
 
 import type { CodingRun, CodingRunState, TabKind } from "@goober/protocol";
@@ -28,7 +29,8 @@ import {
   registerKind,
   type TabFacts,
 } from "./kinds.ts";
-import { ownName } from "./names.ts";
+import { givenName, ownName } from "./names.ts";
+import { filesFor } from "./printed-files.ts";
 import { goOnWith } from "./start-run.ts";
 
 const KIND: TabKind = "coding_run";
@@ -53,17 +55,32 @@ export const nameOfTool = (tool: string): string =>
   (TOOL_NAMES as Record<string, string>)[tool] ?? "Coding agent";
 
 /** What the user knows it by. */
-export const nameOfRun = (run: Pick<CodingRun, "tool" | "terminal_id">) =>
-  ownName(terminals.all().get(run.terminal_id ?? "")?.name) ??
-  nameOfTool(run.tool);
+export function nameOfRun(
+  run: Pick<CodingRun, "tool" | "terminal_id">,
+): Pick<TabFacts, "name" | "given"> {
+  const terminal = terminals.all().get(run.terminal_id ?? "");
+  const own = ownName(terminal?.name);
+  if (own !== undefined) return { name: own };
+  const tool = nameOfTool(run.tool);
+  return givenName(terminal?.screen?.title, tool) ?? { name: tool };
+}
+
+/** Undefined while it is only called by the name of the tool. */
+export function titleOfRun(
+  run: Pick<CodingRun, "tool" | "terminal_id">,
+): string | undefined {
+  const { name } = nameOfRun(run);
+  return name === nameOfTool(run.tool) ? undefined : name;
+}
 
 function facts(id: string | null): TabFacts {
   const run = readRuns().get(id ?? "");
   const name = nameOfRun(run ?? { tool: "", terminal_id: null });
-  if (run === undefined && !areRunsKnown()) return { name, closes: "not_now" };
+  if (run === undefined && !areRunsKnown())
+    return { ...name, closes: "not_now" };
   return run !== undefined && goesOn(run)
-    ? { name, works: AT_WORK.has(run.state), closes: "asks" }
-    : { name, over: true, closes: "at_once" };
+    ? { ...name, works: AT_WORK.has(run.state), closes: "asks" }
+    : { ...name, over: true, closes: "at_once" };
 }
 
 /** For one that has ended and whose conversation Goober knows. */
@@ -83,7 +100,8 @@ function GoOn({ id, place }: { id: string } & Pick<PanelProps, "place">) {
   );
 }
 
-function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
+function Panel(props: PanelProps) {
+  const { id, place, facts, shown, held, turned, close } = props;
   const terminal = terminalOf(id);
   useSeen(id, shown);
   const canGoOn = facts.over && readRuns().get(id ?? "")?.can_resume;
@@ -107,6 +125,7 @@ function Panel({ id, place, facts, shown, held, turned, close }: PanelProps) {
       shown={shown}
       held={held}
       turned={turned}
+      files={filesFor(props, terminal)}
       onClose={close}
     >
       {goOn}

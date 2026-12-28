@@ -39,6 +39,43 @@ export function tree(
     }));
 }
 
+/** Where work goes on: a session, or a project in which none has begun yet. */
+export interface Stop {
+  project: string;
+  session?: string;
+}
+
+/** All of them, from the top of the sidebar to its end. */
+export const stopsOf = (channels: readonly ChannelBranch[]): Stop[] =>
+  channels.flatMap(({ projects }) =>
+    projects.flatMap(({ project: { id: project }, sessions }): Stop[] =>
+      sessions.length === 0
+        ? [{ project }]
+        : sessions.map(({ id }) => ({ project, session: id })),
+    ),
+  );
+
+/**
+ * The next one or the one before, and around at the end. Whoever is on the page
+ * of a project is above its sessions, and whoever is nowhere here is outside.
+ */
+export function stopFrom(
+  stops: readonly Stop[],
+  here: Partial<Stop>,
+  by: 1 | -1,
+): Stop | undefined {
+  const own = stops.findIndex(
+    ({ session }) => session !== undefined && session === here.session,
+  );
+  const first = stops.findIndex(({ project }) => project === here.project);
+  const isThere = own >= 0 || stops[first]?.session === undefined;
+  const at = own >= 0 ? own : first;
+  if (at < 0) return stops.at(by > 0 ? 0 : -1);
+  // From above its sessions the first of them is the next one.
+  const to = isThere || by < 0 ? at + by : at;
+  return stops.at(to % stops.length);
+}
+
 /** The agents of a channel, with or without this one, and who leads them. */
 export function withAgent(
   agents: readonly string[],

@@ -66,8 +66,12 @@
   margin-inline-start: auto;
 }
 
-.session-cost,
-.today .code {
+.session-cost {
+  margin-inline-end: var(--space-2);
+  color: var(--color-ink-soft);
+}
+
+:is(.session-cost, .today) .code {
   color: var(--color-ink-soft);
   font-family: var(--font-code);
   font-size: var(--text-small);
@@ -838,6 +842,7 @@
 /* Two agents with their numbers stay beside each other, and "Hand off" keeps its
    word. Another agent is a rarer thing to want. */
 @container session (width < 760px) {
+  .session-cost > .word,
   .session-header > .button > .word {
     position: absolute;
     width: 1px;

@@ -293,6 +293,8 @@ const SENTENCES: Record<string, string> = {
   branch_blocked:
     "A branch with a similar name is in the way, so git can't make this one.",
   branch_not_made: "Git couldn't make the branch.",
+  branch_not_followed:
+    "Git can't tell which remote this branch is from. Make a new branch, and start it from this one.",
   workspace_name_invalid:
     "A folder gets this name, so it needs a letter or a number in it, and can't start with a dash.",
   path_exists:
@@ -409,9 +411,8 @@ const SENTENCES: Record<string, string> = {
   record_not_cleared:
     "Git still has a record of the old folder, and couldn't let go of it.",
 
-  // The branch of a workspace that is gone.
-  branch_not_found:
-    "The branch of this workspace isn't in the repository any more.",
+  // The branch of a workspace that is gone, or one to open.
+  branch_not_found: "This branch isn't in the repository any more.",
   branch_checked_out:
     "The branch is checked out somewhere else. Switch to another one there first.",
   branch_not_merged:

@@ -335,6 +335,15 @@ the best ones. The aim is 100 ms for 19 of 20 searches. It is met with 200,000
 documents and not with 500,000. `bench/results/search-latency.json` has the
 numbers for these and for commands, purges and making the index again.
 
+### Colours for code
+
+Code has colours in messages, files and changes. `app/src/renderer/highlight` makes
+them: it goes over each line once and says where a word, a text or a comment begins
+and ends, for seventeen languages that are tables in `languages.ts`. It gives numbers
+and never markup, so whoever draws the code still draws text. A language comes only
+from that list, its steps are counted, and a text over 200 KiB or a line over 2,000
+characters has no colours. A new language is one table and one sample.
+
 ### The search in the app
 
 Command K opens one field over any screen. `app/src/renderer/search` has all of

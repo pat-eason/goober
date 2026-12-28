@@ -18,6 +18,7 @@ async fn found(desk: &Desk, text: &str) -> Vec<SearchHit> {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     let found = desk.search.find(query).await.expect("searches");
     let documents = found.groups.into_iter();

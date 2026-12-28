@@ -218,8 +218,10 @@ export function Start({
 /** What has to come first, and the way there. */
 export function Missing({
   need: { title, text, label, href, code, keyless },
+  weight = "main",
 }: {
   need: Need;
+  weight?: "main" | "second";
 }) {
   useEffect(() => announce(`${title} ${text}`), [title, text]);
   return (
@@ -232,7 +234,7 @@ export function Missing({
         {keyless ? (
           <KeyOrPlan agent={keyless} href={href} label={label} />
         ) : (
-          <ButtonLink weight="main" href={href}>
+          <ButtonLink weight={weight} href={href}>
             {label}
           </ButtonLink>
         )}

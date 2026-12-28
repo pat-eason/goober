@@ -21,8 +21,8 @@ import {
 } from "./tree.ts";
 
 export type Where =
-  /** The last tab of this pane. */
-  | { in: "pane"; stack: string }
+  /** The last tab of this pane, and `behind` the one that is shown. */
+  | { in: "pane"; stack: string; behind?: boolean }
   /** Instead of a tab that has nothing more to show. */
   | { in: "place_of"; tab: string }
   /** To the right of the pane with this tab, and never over what is seen. */
@@ -58,7 +58,7 @@ export function openIn(
   switch (where.in) {
     case "pane": {
       const { id } = stackOf(layout, where.stack) ?? topStack(layout);
-      return done(add(layout, id, tab, true), tab);
+      return done(add(layout, id, tab, !where.behind), tab);
     }
     case "place_of": {
       const stack = stackWith(layout, where.tab);

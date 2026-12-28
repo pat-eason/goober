@@ -449,6 +449,15 @@ impl Scene {
     }
 }
 
+/// Say something in a session. There is no key for any provider here, so it is
+/// stored and nobody is asked.
+pub fn say(app: &mut Follower, session: &str) {
+    let limits = json!({"burst_ask": "off", "daily_stop": "off"});
+    app.call("limits.set", limits);
+    let message = json!({"session_id": session, "text": "Look at the cart."});
+    app.value("session.send_message", message);
+}
+
 pub fn state(project: &Value) -> String {
     let state = project["workspace"]["state"].as_str();
     state.expect("a state").to_owned()

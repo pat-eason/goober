@@ -1,0 +1,9 @@
+⟦keyword @import⟧ ⟦string "a.css"⟧;
+⟦comment /* The rows⟧
+⟦comment    of it */⟧
+⟦type .row⟧:hover > a[href=⟦string "x"⟧]::before, ⟦type #main⟧ {
+  ⟦tag color⟧: ⟦call var⟧(⟦type --color-ink⟧);
+  ⟦tag margin⟧: -1px ⟦number 0.5em⟧ auto;
+  ⟦tag --own⟧: ⟦number #fff⟧ ⟦keyword !important⟧;
+}
+⟦keyword @media⟧ (min-width: ⟦number 40rem⟧) { a { ⟦tag color⟧: red; } }

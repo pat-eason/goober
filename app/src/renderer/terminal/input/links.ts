@@ -69,8 +69,14 @@ interface Found {
   range: IBufferRange;
 }
 
-/** The addresses in the line that row `y` is a part of. Rows count from 0. */
-export function linksAt({ buffer, cols }: Terminal, y: number): Found[] {
+interface Printed {
+  text: string;
+  /** Where on the screen `length` characters of it are, from `at` on. */
+  rangeOf(at: number, length: number): IBufferRange | undefined;
+}
+
+/** The line that row `y` is a part of. Rows count from 0. */
+export function lineAt({ buffer, cols }: Terminal, y: number): Printed {
   const { active } = buffer;
   let first = y;
   while (first > 0 && y - first < MOST_ROWS && active.getLine(first)?.isWrapped)
@@ -86,18 +92,29 @@ export function linksAt({ buffer, cols }: Terminal, y: number): Found[] {
       text += characters;
     }
   }
+  return {
+    text,
+    rangeOf(at, length) {
+      const start = places[at];
+      const end = places[at + length - 1];
+      // xterm.js counts both from 1.
+      return (
+        start &&
+        end && {
+          start: { x: start[0] + 1, y: start[1] + 1 },
+          end: { x: end[0] + 1, y: end[1] + 1 },
+        }
+      );
+    },
+  };
+}
+
+/** The addresses in the line that row `y` is a part of. */
+export function linksAt(term: Terminal, y: number): Found[] {
+  const { text, rangeOf } = lineAt(term, y);
   return findAddresses(text).flatMap(({ address, at, link }) => {
-    const start = places[at];
-    const end = places[at + address.length - 1];
-    if (!start || !end) return [];
-    // xterm.js counts both from 1.
-    return {
-      link,
-      range: {
-        start: { x: start[0] + 1, y: start[1] + 1 },
-        end: { x: end[0] + 1, y: end[1] + 1 },
-      },
-    };
+    const range = rangeOf(at, address.length);
+    return range ? [{ link, range }] : [];
   });
 }
 

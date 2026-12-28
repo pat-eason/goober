@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use goober_files::{Refused, Root};
 use goober_protocol::workspace::WorkspaceState;
 use goober_store::{Id, StoreError};
+use goober_worktree::ORIGINS_OWN;
 
 use super::{Files, FilesError, refused};
 use crate::database::Database;
@@ -43,32 +44,62 @@ pub(in crate::services) fn can_be_read(state: &str) -> bool {
 /// cannot be looked at now.
 pub(super) fn find(db: &impl Rows, id: &Id) -> Result<Option<Option<Found>>, StoreError> {
     let found = db.one(
-        "SELECT w.state, w.path, r.git_common_dir, w.base_ref, w.base_commit FROM (
-           SELECT id, state, path, repository_id, base_ref, base_commit FROM workspace
+        "SELECT w.state, w.path, r.git_common_dir, w.base_ref, w.base_commit, w.branch, d.body FROM (
+           SELECT id, state, path, repository_id, base_ref, base_commit, branch FROM workspace
            UNION ALL
-           SELECT id, state, path, repository_id, base_ref, base_commit FROM build_worktree
+           SELECT id, state, path, repository_id, base_ref, base_commit, branch FROM build_worktree
          ) AS w LEFT JOIN repository AS r ON r.id = w.repository_id
+           LEFT JOIN content AS d ON d.id = r.default_base_ref_content_id
          WHERE w.id = ?1",
         [id.as_str()],
         |row| {
+            let base = (row.get(3)?, row.get(5)?, row.get(6)?);
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
+                base,
                 row.get::<_, Option<String>>(4)?,
             ))
         },
     )?;
-    Ok(found.map(|(state, path, repository, name, commit)| {
+    Ok(found.map(|(state, path, repository, base, commit)| {
         let path = path.filter(|_| can_be_read(&state))?;
+        let (name, branch, usual) = base;
         Some(Found {
             id: id.clone(),
             path,
             repository: repository.map(PathBuf::from),
-            base: commit.map(|commit| (name, commit)),
+            base: commit.map(|commit| (left(name, branch, usual), commit)),
         })
     }))
+}
+
+/// Which branch this one has left. One that was opened, and not made, is its own
+/// base, or has the one of a remote that it follows. Compared with those nothing
+/// has ever changed on it. So for these it is the one that work in the
+/// repository usually starts from.
+fn left(base: Option<String>, branch: Option<String>, usual: Option<String>) -> Option<String> {
+    let is_own = base.as_deref().zip(branch.as_deref());
+    let is_own = is_own.is_some_and(|(base, branch)| is_same_branch(base, branch));
+    if !is_own {
+        return base;
+    }
+    let usual = usual.filter(|usual| {
+        let branch = branch.unwrap_or_default();
+        !is_same_branch(usual, &branch)
+    });
+    Some(usual.unwrap_or_else(|| ORIGINS_OWN.to_owned()))
+}
+
+/// Whether the full name `base` is this branch, or the one of a remote with the
+/// same name.
+fn is_same_branch(base: &str, branch: &str) -> bool {
+    let below = |start: &str| base.strip_prefix(start);
+    below("refs/heads/") == Some(branch)
+        || below("refs/remotes/")
+            .and_then(|it| it.strip_suffix(branch))
+            .is_some_and(|remote| remote.ends_with('/'))
 }
 
 /// The workspace with this id, if its files can be looked at now.

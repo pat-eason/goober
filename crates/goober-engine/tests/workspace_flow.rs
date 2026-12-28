@@ -290,10 +290,23 @@ fn workspace_sessions() {
         (json!({"agents": [moss, moss]}), "agent_twice"),
         (json!({"agents": ["nobody"]}), "agent_not_found"),
         (json!({"agents": [project]}), "agent_not_found"),
-        (json!({"agents": []}), "agents_required"),
+        (json!({"agents": [], "lead": sage}), "lead_not_in_agents"),
     ] {
         assert_eq!(make(params.clone()).1, why, "{params}");
     }
+
+    // Nobody has to take part, if the request says so. Then nobody answers, and
+    // somebody can join later.
+    let (alone, _) = make(json!({"agents": [], "title": "Dig"}));
+    assert_eq!(alone["agents"], json!([]));
+    assert_eq!(alone["lead"], Value::Null);
+    let off = json!({"burst_ask": "off", "daily_stop": "off"});
+    app.call("limits.set", off);
+    let said = json!({"session_id": id(&alone), "text": "Hello?"});
+    assert_eq!(app.code("session.send_message", said), "nobody_to_answer");
+    let joins = json!({"session_id": id(&alone), "agent_id": moss});
+    let joined = app.value("session.add_agent", joins);
+    assert_eq!(joined["session"]["agents"], json!([moss]));
 
     // An archived agent joins nothing new and leaves nothing it is in.
     app.value("agent.archive", json!({"id": fern}));

@@ -79,7 +79,8 @@ fails the build if source or scripts mention those files.
 ### I7. Terminal escape sequences are restricted
 
 Escape sequences that read or write the clipboard, or that alter window state,
-are off by default.
+are off by default. The one exception is the [title](#terminal-titles) of a coding
+tool, which is shown and does nothing.
 
 ### I8. The hook reporter is silent and powerless
 
@@ -774,6 +775,10 @@ branch. That keeps the work of two projects apart.
   your main checkout. Making a workspace adds a branch and git's record of the
   worktree to the repository, and nothing else. Removing one clears that record.
   The branch stays, until you ask for it to be deleted.
+- When you open a branch that is there already, no branch is added. Goober never
+  deletes that one. When you open one that was only fetched, git makes a branch
+  of your own that follows it, and writes in the repository's settings what it
+  follows (`branch.<name>`). That is the only setting that Goober has git write.
 
 ### Git in a repository that came from somebody else
 
@@ -812,7 +817,9 @@ a workspace setup command is a string the user typed into the app, once per repo
 - What it prints can hold secrets too. It goes to a file that only you can read,
   `logs/workspace-setup/` in the data directory, at most 1 MiB, and to nothing
   else. The file is kept until the next attempt begins, the workspace is removed
-  or forgotten, or the project is purged.
+  or forgotten, or the project is purged. What git printed when it could not make
+  a workspace goes to the same file, because a filter of the repository can print
+  anything too.
 - Replacing or clearing the command, or the list of files to copy, deletes the
   old text for good. Removing the repository from Goober deletes both.
 - It runs in your login shell with the same few variables that a terminal starts
@@ -1031,6 +1038,27 @@ What stays open:
   it and swaps it back in between can have a file of yours shown to you that is
   not in the workspace.
 
+## Opening an editor
+
+You can open a file, or the folder of a project, in an editor that you have:
+
+- **Only with a click of yours.** The app alone can ask the engine for it, and it
+  does nothing on its own. No agent and no text can start an editor.
+- **Which app it is comes from a list in the code.** Goober looks for these where
+  apps are installed. Nothing in a repository, in a file or in a setting can name
+  another program.
+- **A file is shown and never run.** Goober starts macOS's own `/usr/bin/open`,
+  with a list of arguments and no shell, and always says which app to open the file
+  with. So a script opens as text, whatever macOS would do with it otherwise.
+- **Only what is in the workspace.** The path is looked at like one that is
+  [read](#reading-files), and a link is refused. Between that look and the moment in
+  which the editor opens it, a program in the workspace could put a link there.
+  Then your editor shows what is behind it, to you.
+- **What the editor does is up to it.** It gets the folder as well, as if you had
+  opened the project yourself. Many editors ask whether you trust a folder before
+  they run anything of it. Goober says nothing about that to them.
+- Goober logs neither the file nor its folder.
+
 ## Pull request status
 
 Goober can show the pull request of the branch in a folder, and its checks. It asks
@@ -1186,6 +1214,23 @@ How the invariants hold for programs in terminals. The details are in
 - **Escape sequences (I7).** The engine's own screen drops requests for the
   clipboard and the window, and what it draws for a new view holds none. Live
   output is passed on unchanged, so a view has to ignore them too.
+
+## Terminal titles
+
+A coding tool can say what it works on in the title of its terminal (`ESC ] 0` and
+`ESC ] 2`), and Goober shows that as the name of its tab. Anything that gets into the
+output of the tool can set it, so it is treated as text from anybody:
+
+- It is only shown. It is never reported back to the program, never stored, never
+  written to a log or an event, never given to an agent and never used as a command.
+- Characters that are not seen are written out, it is one line, and it is cut.
+- The user's own name for the terminal comes first, and the tooltip says which tool
+  has said it. No question and no button gets its meaning from it.
+- Only coding tools have one. The title that a shell or any other program sets is
+  dropped, and so are the name of the icon, the folder and every other sequence about
+  the window.
+- It is in memory and ends with the terminal. A thousand of them in a second change
+  the tab five times at most.
 
 ## Coding runs
 

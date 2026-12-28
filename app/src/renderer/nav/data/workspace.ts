@@ -34,7 +34,7 @@ import {
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
-import { call, follow } from "../../shell/engine.ts";
+import { call, hear } from "../../shell/engine.ts";
 import {
   askForLimits,
   type ChangeLimits,
@@ -231,7 +231,7 @@ let following = false;
 export const isFollowing = (): boolean => following;
 
 const mirror = new Mirror(KINDS, (since, handler) =>
-  follow(since, (message) => {
+  hear(since, (message) => {
     if (message.push === "subscribed") following = true;
     if (message.push === "resync_required") following = false;
     handler(message);
@@ -742,6 +742,33 @@ export const changeLiteLlmModels = (
       const models = next((now ?? []) as readonly string[]);
       const { seq, value } = await call("litellm.set_models", { models });
       return { seq, value: value.values[LITELLM_MODELS] as SettingValue };
+    },
+  );
+
+const LAST_CHOICES = "workspaces.last_choices";
+type LastChoices = SettingValues[typeof LAST_CHOICES];
+
+/**
+ * How the last project from each repository was begun. `next` gets what is there
+ * when its turn has come, because all of it goes to the engine. With `isForGood`
+ * nothing stays there of what is replaced.
+ */
+export const changeLastChoices = (
+  next: (now: LastChoices) => LastChoices,
+  isForGood = false,
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    LAST_CHOICES,
+    (now) => next((now ?? {}) as LastChoices),
+    async () => {
+      const now = mirror.state().things.settings.get(LAST_CHOICES);
+      if (isForGood) await call("settings.purge", { key: LAST_CHOICES });
+      const { seq, value } = await call("settings.set", {
+        key: LAST_CHOICES,
+        value: next((now ?? {}) as LastChoices),
+      });
+      return { seq, value: value.values[LAST_CHOICES] as SettingValue };
     },
   );
 

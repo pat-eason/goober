@@ -166,6 +166,35 @@ pub(in crate::services) fn last_failure(
     )
 }
 
+/// What is known about a workspace whose folder never was there as a whole.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::services) struct Unmade {
+    /// A branch with its name can be the one that Goober made for it.
+    pub(in crate::services) may_have_branch: bool,
+}
+
+/// None when making it has worked at some time, whatever became of it since.
+pub(in crate::services) fn unmade(
+    db: &impl Rows,
+    workspace: &Id,
+) -> Result<Option<Unmade>, StoreError> {
+    let left = db.one(
+        "SELECT json_extract(e.payload, '$.data.branch_left') FROM events AS e
+         WHERE e.entity_type = 'workspace' AND e.entity_id = ?1 AND e.kind = ?2
+           AND NOT EXISTS (
+             SELECT 1 FROM events WHERE entity_type = 'workspace' AND entity_id = ?1
+               AND kind IN ('workspace.setup_started', 'workspace.setup_failed',
+                 'workspace.ready', 'workspace.recovered', 'workspace.returned'))
+         ORDER BY e.seq DESC LIMIT 1",
+        [workspace.as_str(), CREATE_FAILED],
+        |row| row.get::<_, Option<bool>>(0),
+    )?;
+    Ok(left.map(|left| Unmade {
+        // An engine that was stopped could not say.
+        may_have_branch: left.unwrap_or(true),
+    }))
+}
+
 /// The state a workspace was in before its folder went missing.
 pub(super) fn before_missing(db: &impl Rows, workspace: &Id) -> Result<WorkspaceState, StoreError> {
     let field = "json_extract(payload, '$.data.was')";

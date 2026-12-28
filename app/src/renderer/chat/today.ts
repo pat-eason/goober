@@ -45,10 +45,10 @@ export const soFar = (
       ? roundDollars(micro)
       : spentDollars(micro);
 
-/**
- * "$1.20 and more of $10.00". Whoever has only a plan, and used credits or
- * stopped a reply at once, has no amount to see.
- */
+/** For whoever has only a plan and used credits, or stopped a reply at once. */
+export const COST_UNKNOWN = "cost unknown";
+
+/** "$1.20 and more of $10.00". */
 export const sayDollars = (
   spent: number,
   unpriced: number,
@@ -58,7 +58,7 @@ export const sayDollars = (
     ? // With its cents, as the amount before it has them.
       `${soFar(spent, unpriced)} of $${formatDollars(most)}`
     : spent === 0 && unpriced > 0
-      ? "cost unknown"
+      ? COST_UNKNOWN
       : soFar(spent, unpriced);
 
 /** "3 of 300 requests". */

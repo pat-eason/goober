@@ -1,0 +1,16 @@
+⟦keyword package⟧ main
+
+⟦keyword import⟧ ⟦string "fmt"⟧
+
+⟦comment // Refund is one.⟧
+⟦keyword type⟧ ⟦type Refund⟧ ⟦keyword struct⟧ {
+	⟦type Amount⟧ ⟦type int64⟧ ⟦string `json:"amount"`⟧
+}
+
+⟦keyword func⟧ (r *⟦type Refund⟧) ⟦call Pay⟧(to ...string) (err ⟦type error⟧) {
+	⟦keyword for⟧ i := ⟦keyword range⟧ to {
+		fmt.⟦call Printf⟧(⟦string "%s %d\n"⟧, to[i], ⟦string 'x'⟧)
+	}
+	⟦keyword defer⟧ ⟦call close⟧(ch)
+	⟦keyword return⟧ ⟦number nil⟧
+}

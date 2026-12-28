@@ -12,6 +12,16 @@ import type {
 } from "./workspace.js";
 
 /**
+ * Parameters of `search.add_files`.
+ */
+export type AddFiles = {
+  /**
+   * The workspace, or a worktree that a build has for itself.
+   */
+  workspace_id: string;
+};
+
+/**
  * What an agent did on this calendar day.
  */
 export type AgentToday = {
@@ -253,6 +263,11 @@ export type SearchQuery = {
    * How many of each kind.
    */
   limit?: number;
+  /**
+   * The project that the user is in. Copies of one repository have the same
+   * files, so of those that match as well, the ones of this project come first.
+   */
+  near?: string;
 };
 
 /**

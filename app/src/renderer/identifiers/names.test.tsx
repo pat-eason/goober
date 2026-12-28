@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { beginning, plainSession, SessionName } from "./names.tsx";
+import { beginning, isNamesake, plainSession, SessionName } from "./names.tsx";
 
 const titled = {
   title: { text: "Payment step", needs_marking: false },
@@ -38,6 +38,17 @@ test("in a sentence, what was said stands in quotes", () => {
   expect(plainSession(silent)).toBe("Untitled session");
   expect(plainSession(silent, "this session")).toBe("this session");
   expect(plainSession(deleted, "this session")).toBe("Deleted name");
+});
+
+test("a session is called like its project only if both have that name", () => {
+  const project = (text: string) => ({ name: { text } });
+  expect(isNamesake(titled, project("Payment step"))).toBe(true);
+  expect(isNamesake(titled, project("Payment"))).toBe(false);
+  expect(isNamesake(titled, undefined)).toBe(false);
+  // What was said in it is no name, and two without one are not the same.
+  expect(isNamesake(begun, project(begun.first_words))).toBe(false);
+  expect(isNamesake(silent, { name: null })).toBe(false);
+  expect(isNamesake(deleted, { name: "purged" })).toBe(false);
 });
 
 test("only one without a title has a beginning to show in its place", () => {

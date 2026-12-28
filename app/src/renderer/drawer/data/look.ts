@@ -126,12 +126,13 @@ export class Look<T> {
   /**
    * Ask again although nobody has said that something changed: that can get lost.
    * Not when the last answer is younger than `age` in milliseconds. Whoever looks
-   * at it sees nothing of this unless there is something new.
+   * at it sees nothing of this unless there is something new. A file that is gone
+   * can be back, and what failed can work again, and that gets lost as well.
    */
   makeSure(age: number): void {
     if (this.#listeners.size === 0 || this.#isAsking) return;
-    // It is going to be asked, or somebody has already heard that it failed.
-    if (this.#old !== undefined || this.#isLacking()) return;
+    // It is going to be asked, for a change or because something was left open.
+    if (this.#old !== undefined || this.#isUnfinished()) return;
     const rest = Math.max(age, this.#took.all * RARELY);
     if (performance.now() - this.#ended >= rest) void this.#look(true);
   }
@@ -147,9 +148,13 @@ export class Look<T> {
   }
 
   #isLacking(): boolean {
+    return this.#seen.problem !== undefined || this.#isUnfinished();
+  }
+
+  #isUnfinished(): boolean {
     const { answer, problem } = this.#seen;
     return (
-      problem !== undefined || (answer !== undefined && this.#isOpen(answer))
+      problem === undefined && answer !== undefined && this.#isOpen(answer)
     );
   }
 
@@ -186,7 +191,7 @@ export class Look<T> {
         : { answer: await this.#ask(), problem: undefined };
     } catch (problem) {
       next = { problem };
-      if (isQuiet) {
+      if (isQuiet && this.#seen.problem === undefined) {
         // It can be over in a moment. If not, whoever looks hears of it then.
         next = {};
         this.#old = "all";

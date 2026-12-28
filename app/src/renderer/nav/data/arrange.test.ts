@@ -1,6 +1,6 @@
 import type { ChatChannel, Project, Session } from "@goober/protocol";
 import { expect, test } from "vitest";
-import { tree, withAgent } from "./arrange.ts";
+import { type Stop, stopFrom, stopsOf, tree, withAgent } from "./arrange.ts";
 
 const byId = <T extends { id: string }>(...things: Partial<T>[]) =>
   new Map(things.map((thing) => [thing.id as string, thing as T]));
@@ -44,6 +44,34 @@ test("the tree has what is there to go to, in its order", () => {
     ],
     ["c3", []],
   ]);
+});
+
+test("the way around leads through all sessions, and to work without one", () => {
+  const branch = (id: string, ...sessions: string[]) => ({
+    project: { id } as Project,
+    sessions: sessions.map((id) => ({ id }) as Session),
+  });
+  const channel = {} as ChatChannel;
+  const stops = stopsOf([
+    { channel, projects: [branch("p1", "s1", "s2"), branch("p2")] },
+    { channel, projects: [] },
+    { channel, projects: [branch("p3", "s3")] },
+  ]);
+  const name = (stop: Stop | undefined) => stop?.session ?? stop?.project;
+  expect(stops.map(name)).toEqual(["s1", "s2", "p2", "s3"]);
+  const from = (here: Partial<Stop>) =>
+    [1, -1].map((by) => name(stopFrom(stops, here, by as 1 | -1)));
+  expect(from({ project: "p1", session: "s1" })).toEqual(["s2", "s3"]);
+  expect(from({ project: "p1", session: "s2" })).toEqual(["p2", "s1"]);
+  expect(from({ project: "p2" })).toEqual(["s3", "s2"]);
+  expect(from({ project: "p3", session: "s3" })).toEqual(["s1", "p2"]);
+  // On the page of a project, or in a session of it that is closed.
+  expect(from({ project: "p1" })).toEqual(["s1", "s3"]);
+  expect(from({ project: "p3", session: "closed" })).toEqual(["s3", "p2"]);
+  // Somewhere else.
+  expect(from({})).toEqual(["s1", "s3"]);
+  expect(from({ project: "gone" })).toEqual(["s1", "s3"]);
+  expect(stopFrom([], {}, 1)).toBeUndefined();
 });
 
 test("a channel has somebody who answers for as long as it has anybody", () => {

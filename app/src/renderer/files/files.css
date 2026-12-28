@@ -23,6 +23,15 @@
   min-width: 0;
 }
 
+/* At the end of the line, and no reason for that line to be higher. */
+.view-head > .button {
+  align-self: center;
+  min-height: 24px;
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline-start: auto;
+  padding-inline: 7px;
+}
+
 /* On a line of its own, because it is as long as the path above it. */
 .view-before {
   display: flex;
@@ -78,6 +87,12 @@
 
 .view-line[data-kind="removed"] {
   background: var(--color-removed-line);
+}
+
+/* The one that somebody came for. */
+.view-line[data-wanted] {
+  background: var(--color-raised);
+  box-shadow: inset 3px 0 var(--color-focus);
 }
 
 .view-number {

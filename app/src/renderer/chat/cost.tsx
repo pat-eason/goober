@@ -12,7 +12,13 @@ import { call } from "../shell/engine.ts";
 import { addressOf } from "../shell/routes.ts";
 import type { Conversation } from "./data/conversation.ts";
 import { useAmount, useToday } from "./data/talk.ts";
-import { sayDollars, sayRequests, soFar, unitsToday } from "./today.ts";
+import {
+  COST_UNKNOWN,
+  sayDollars,
+  sayRequests,
+  soFar,
+  unitsToday,
+} from "./today.ts";
 
 /**
  * A cost at a glance. All of its digits are there for whoever points at it, and
@@ -43,10 +49,9 @@ export function ReplyCost({ cost }: { cost: Cost }) {
   if (basis === "plan")
     return <span title="Your plan pays for this reply">On your plan</span>;
   if (micro_usd === null)
+    // It has no price, or a plan may not have paid. Only the engine knows which.
     return (
-      <span title="Goober has no price for this model, or your plan may not have paid for this reply">
-        Cost unknown
-      </span>
+      <span title="Goober can't see what this reply cost">Cost unknown</span>
     );
   if (basis === "measured") return <Amount micro={micro_usd} />;
   return (
@@ -57,8 +62,8 @@ export function ReplyCost({ cost }: { cost: Cost }) {
 }
 
 /** A model without a price, or usage credits: nobody says what those cost. */
-const cantTell = (count: number) =>
-  `Goober can't tell what ${count} ${count === 1 ? "reply" : "replies"} cost`;
+const cantSee = (count: number) =>
+  `Goober can't see what ${count} ${count === 1 ? "reply" : "replies"} cost`;
 
 /**
  * Of everything in a session, with its threads. While somebody is writing, the
@@ -93,19 +98,23 @@ export function SessionCost({
   )
     return null;
   // Nothing that is known is not the same as nothing.
-  if (cost_micro_usd === 0)
-    return (
-      <span className="session-cost" title={cantTell(unpriced)}>
-        Cost unknown
-      </span>
-    );
+  const isKnown = cost_micro_usd > 0;
+  const said = [
+    isKnown &&
+      `This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}`,
+    unpriced > 0 &&
+      `${cantSee(unpriced)}${isKnown ? ", so there is more" : ""}`,
+  ];
   return (
     <span
       className="session-cost"
-      title={`This session has cost ${writing ? "up to " : ""}${showDollars(cost_micro_usd)}${unpriced > 0 ? `. ${cantTell(unpriced)}, so there is more` : ""}`}
+      title={said.filter((each) => each !== false).join(". ")}
     >
-      {writing && "up to "}
-      {soFar(cost_micro_usd, unpriced, writing)}
+      <span className="word">Session</span>{" "}
+      <span className="code">
+        {isKnown && writing && "up to "}
+        {isKnown ? soFar(cost_micro_usd, unpriced, writing) : COST_UNKNOWN}
+      </span>
     </span>
   );
 }
@@ -128,7 +137,7 @@ export function TodayMeter() {
       `Spent today: ${showDollars(spent)}.`,
       reserved_micro_usd > 0 &&
         `Up to ${showDollars(reserved_micro_usd)} more is set aside for what is being written now.`,
-      unpriced > 0 && `${cantTell(unpriced)}, so that is not in this.`,
+      unpriced > 0 && `${cantSee(unpriced)}, so that is not in this.`,
     ].filter((each) => each !== false),
   };
   return (

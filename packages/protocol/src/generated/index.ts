@@ -8,6 +8,7 @@ export * from "./constants.js";
 export * from "./context_meter.js";
 export * from "./decisions.js";
 export * from "./decisions_change.js";
+export * from "./editors.js";
 export * from "./events.js";
 export * from "./files.js";
 export * from "./handoff.js";

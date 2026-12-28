@@ -3,8 +3,14 @@
 // follows what is typed. The name comes from the repository or the folder, and
 // nothing else does: a setup is only ever what the user has written.
 
-import type { ChatChannel, CreateProject, Setup } from "@goober/protocol";
+import type {
+  ChatChannel,
+  NewWorkspace,
+  Project,
+  Setup,
+} from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { outbox } from "../chat/data/talk.ts";
 import {
   FolderPath,
   marked,
@@ -12,12 +18,24 @@ import {
   written,
 } from "../identifiers/names.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
-import { explain, explainCode, Refusal } from "../nav/data/problems.ts";
-import { createChannel, createProject, useAll } from "../nav/data/workspace.ts";
+import {
+  explain,
+  explainCode,
+  hasCode,
+  Refusal,
+} from "../nav/data/problems.ts";
+import {
+  createChannel,
+  createProject,
+  readAll,
+  useAll,
+} from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
+import { beginSessionFor, draftOfNew } from "../session/begin.ts";
+import { startThere } from "../session/start-in.ts";
 import { CreateForm, type Problems } from "../settings/parts/form.tsx";
 import {
   announce,
@@ -32,8 +50,18 @@ import {
   TextField,
   useAction,
 } from "../settings/parts/parts.tsx";
+import { areaOf } from "../workarea/data/areas.ts";
 import { AddRepository } from "./add-repository.tsx";
-import { BaseField, useRefs } from "./base-field.tsx";
+import { useRefs } from "./base-field.tsx";
+import { LOCAL, prefixOf } from "./branch.ts";
+import {
+  BranchPart,
+  existingProblem,
+  GoToProject,
+  newBranchProblem,
+  useExisting,
+  type Way,
+} from "./branch-part.tsx";
 import {
   checkSetup,
   noteAttempt,
@@ -41,9 +69,16 @@ import {
   readRefs,
   readRoot,
   saveSetup,
-  useAttempts,
   useRepositories,
 } from "./data.ts";
+import { keepHabit, useHabit } from "./habits.ts";
+import {
+  beginProject,
+  type Draft,
+  goAndStart,
+  keepUnmade,
+  takeUnmade,
+} from "./making.ts";
 import { RunChoice } from "./run-choice.tsx";
 import { useSetup } from "./setup-editor.tsx";
 import {
@@ -54,45 +89,62 @@ import {
   sameSetup,
   setupText,
 } from "./setup-fields.tsx";
-import { branchName, folderName, freeName } from "./slug.ts";
+import { folderName, freeName, LONGEST_NAME, USUAL_PREFIX } from "./slug.ts";
+import { type Then, ThenOpen, useThen } from "./then-open.tsx";
 import { BranchTrack } from "./track.tsx";
+import { forgetWork } from "./when-ready.ts";
 import { NOT_A_SANDBOX, NOT_ISOLATED, shortRef } from "./words.ts";
 import "./workspaces.css";
 
 const TITLE = "New project";
 const NO_BASE = "Choose what the branch starts from.";
 
+/** What somebody has said already by the way they came here. */
+interface Wish {
+  /** The one that is chosen at first. */
+  repository?: string | undefined;
+  /** They want to work with a coding tool. */
+  withTool?: boolean | undefined;
+}
+
 /** `from` is where somebody was sent from, to go on there once it is made. */
 export function NewProject({
   channel: wanted,
-  from,
+  from = [],
+  repository,
+  withTool,
 }: {
-  channel: string;
-  from: readonly string[];
-}) {
+  channel?: string;
+  from?: readonly string[];
+} & Wish) {
   const way = useWayBack(from);
   return (
     <>
       <Trail parts={[{ name: TITLE }]} />
       <Page
         title={TITLE}
-        lead="What you want to talk about with your agents."
+        lead="A piece of work with its own branch."
         before={<BackLink way={way} />}
       >
         <ProjectForm
           channel={wanted}
+          repository={repository}
+          withTool={withTool}
           cancel={way?.href ?? placeOf.home}
-          done={(id, name) => {
-            // The page shows how a copy is made and set up. In a folder that is
-            // there already the first session can begin.
-            const isBeingMade = useAttempts.getState()[id] !== undefined;
-            if (way === undefined)
-              return goTo(
-                isBeingMade ? placeOf.projectPage(id) : placeOf.project(id),
-              );
-            // The screen that they go back to shows it to everybody else.
-            announce(`${name} is made.`);
-            goTo(way.href);
+          isSent={way !== undefined}
+          done={({ project: id, name, then, session }) => {
+            if (way !== undefined) {
+              // The screen that they go back to shows it to everybody else.
+              announce(`${name} is made.`);
+              goTo(way.href);
+              return;
+            }
+            // The user is at work from here on. What needs the folder waits for
+            // it there, and the screen says how that goes on.
+            const address = placeOf.newIn(id);
+            if (then === "talk") goTo(address);
+            else if (session) void startThere(session, id, then);
+            else void goAndStart(address, areaOf({ new: id }), id, then);
           }}
         />
       </Page>
@@ -110,18 +162,36 @@ const KINDS = [
 /** For the first channel of somebody who has none. They can change it. */
 const FIRST_CHANNEL = "Work";
 
-/** The form without a page around it. `done` gets the id of the project. */
+interface Made {
+  /** Its id. */
+  project: string;
+  name: string;
+  /** What should be open in it. */
+  then: Then;
+  /** The one for that, if it needs one. */
+  session: string | undefined;
+}
+
+/** The form without a page around it. */
 export function ProjectForm({
   channel: wanted,
+  repository: wantedRepository,
+  withTool = false,
   cancel,
+  isSent = false,
   done,
 }: {
   /** The channel that is chosen at first, if it is there. */
-  channel?: string;
+  channel?: string | undefined;
   /** The way out that makes nothing. */
   cancel: string;
-  done: (project: string, name: string) => void;
-}) {
+  /** Somebody goes back to where they came from after this. */
+  isSent?: boolean;
+  done: (made: Made) => void;
+} & Wish) {
+  /** What could not be made a moment ago. */
+  const [unmade] = useState(takeUnmade);
+  const draft = unmade?.draft;
   const channels = [...useAll("channels").values()].filter(
     ({ archived }) => !archived,
   );
@@ -130,9 +200,11 @@ export function ProjectForm({
     ({ removed }) => !removed,
   );
   const [kind, setKind] = useState<Kind>("repository");
-  const [chosenChannel, setChannel] = useState(wanted);
-  const [chosenRepository, setRepository] = useState<string>();
-  const [name, setName] = useState<string>();
+  const [chosenChannel, setChannel] = useState(draft?.channel ?? wanted);
+  const [chosenRepository, setRepository] = useState(
+    draft?.repository ?? wantedRepository,
+  );
+  const [name, setName] = useState(draft?.name);
   const [newChannel, setNewChannel] = useState(FIRST_CHANNEL);
   const channel =
     channels.find(({ id }) => id === chosenChannel) ?? channels[0];
@@ -157,7 +229,9 @@ export function ProjectForm({
         agents: everybody.map(({ id }) => id),
       });
     },
+    withTool,
     cancel,
+    isSent,
     done,
   };
   return (
@@ -198,6 +272,7 @@ export function ProjectForm({
           repository={repository}
           repositories={repositories}
           setRepository={setRepository}
+          unmade={repository.id === draft?.repository ? unmade : undefined}
         />
       )}
     </div>
@@ -232,11 +307,20 @@ interface Common {
   setNewChannel: (name: string) => void;
   /** The one that is chosen, or a new one. */
   channelId: () => Promise<string>;
+  withTool: boolean;
   cancel: string;
-  done: (project: string, name: string) => void;
+  isSent: boolean;
+  done: (made: Made) => void;
 }
 
 type ProblemOf = (field: string) => string | undefined;
+
+function tooLong(name: string): string | undefined {
+  const { length } = [...name.trim()];
+  return length > LONGEST_NAME
+    ? `A name can have ${LONGEST_NAME} characters, and this one has ${length}.`
+    : undefined;
+}
 
 /** What both forms can say about their name and channel by themselves. */
 const checkBoth = (
@@ -244,6 +328,7 @@ const checkBoth = (
   name: string,
 ): Problems => ({
   ...(name.trim() === "" && { name: explainCode("name_empty") }),
+  ...(tooLong(name) && { name: tooLong(name) }),
   ...(channel === undefined &&
     newChannel.trim() === "" && { channel: explainCode("name_empty") }),
 });
@@ -254,22 +339,26 @@ function nameAndChannel(
   common: Common,
   name: string,
   problem: ProblemOf,
-  note: string,
+  note?: string,
   /** What is wrong with the name, before anything is sent. */
   wrong?: string,
+  /** The project that has it. */
+  taken?: Project,
 ) {
-  // The branch is named after it, so that is what has to change for both.
-  const refused = [problem("name"), problem("branch")].find(Boolean);
+  const refused = problem("name");
   const about = problem("channel_id") ?? problem("channel");
   return (
     <div className="two">
-      <TextField
-        label="Project name"
-        value={name}
-        onText={common.setName}
-        note={note}
-        problem={wrong ?? refused}
-      />
+      <div className="code-field">
+        <TextField
+          label="Project name"
+          value={name}
+          onText={common.setName}
+          note={note}
+          problem={wrong ?? tooLong(name) ?? refused}
+        />
+        {taken && <GoToProject project={taken} />}
+      </div>
       {common.channel === undefined ? (
         <TextField
           label="Channel"
@@ -297,6 +386,9 @@ const nameOfFolder = (path: string): string =>
 function InFolder(common: Common) {
   const [path, setPath] = useState<string>();
   const name = common.name ?? (path === undefined ? "" : nameOfFolder(path));
+  const { offered, usual } = useThen(undefined, common.withTool);
+  const [chosen, setThen] = useState<Then>();
+  const then = chosen ?? usual;
   const dialog = useAction();
   const place = useRef<HTMLDivElement>(null);
   const choose = () =>
@@ -317,7 +409,8 @@ function InFolder(common: Common) {
       channel_id: await common.channelId(),
       workspace: { kind: "folder", path },
     });
-    common.done(project, name.trim());
+    const session = common.isSent ? undefined : await sessionFor(project, then);
+    common.done({ project, name: name.trim(), then, session });
   };
   return (
     <div className="making" ref={place}>
@@ -360,6 +453,14 @@ function InFolder(common: Common) {
                 problem,
                 "Shown in the sidebar. The folder keeps its name.",
               )}
+              {!common.isSent && (
+                <ThenOpen
+                  value={then}
+                  offered={offered}
+                  withTool={common.withTool}
+                  onChoose={setThen}
+                />
+              )}
             </>
           );
         }}
@@ -386,18 +487,37 @@ function FromRepository({
   repository,
   repositories,
   setRepository,
+  unmade,
   ...common
 }: Common & {
   repository: RepositoryEntry;
   repositories: readonly RepositoryEntry[];
   setRepository: (id: string) => void;
+  /** What was typed the last time, and why nothing came of it. */
+  unmade: ReturnType<typeof takeUnmade>;
 }) {
   const { id } = repository;
-  const { answer: refs } = useRefs(id);
+  const { answer: refs, again } = useRefs(id);
+  // Whoever comes back from a terminal may have fetched a branch there.
+  useEffect(() => {
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [again]);
   const { answer: root } = useAnswer(readRoot);
   const setup = useSetup(id);
   const projects = useAll("projects");
-  const [chosen, setBase] = useState<string>();
+  const habit = useHabit(id);
+  const { offered, usual } = useThen(habit.opens, common.withTool);
+  const draft = unmade?.draft;
+  const [chosenThen, setThen] = useState(draft?.opens);
+  const then = chosenThen ?? usual;
+  const [way, setWay] = useState<Way>(
+    draft?.existing === undefined ? "new" : "existing",
+  );
+  const [ownBranch, setBranch] = useState(draft?.branch);
+  const [typedExisting, setExisting] = useState(draft?.existing ?? "");
+  const existing = useExisting(typedExisting, id, refs);
+  const [chosen, setBase] = useState(draft?.base);
   const [typed, setTyped] = useState<SetupText>();
   const [run, setRun] = useState<Setup>("run");
   /** The engine answers once git is done, which takes long in a large one. */
@@ -411,8 +531,15 @@ function FromRepository({
   }, []);
 
   const known = refs.state === "answered" ? refs.value : undefined;
+  // The one of the last project may be gone since.
+  const last =
+    habit.base !== undefined &&
+    (known?.truncated === true || known?.names.includes(habit.base) === true)
+      ? habit.base
+      : undefined;
   const base =
     chosen ??
+    last ??
     (written(repository.default_base_ref) || (known?.suggested ?? ""));
   const stored = setup && setupText(setup);
   const now = typed ?? stored;
@@ -421,46 +548,95 @@ function FromRepository({
   const hasCommand = now !== undefined && now.command.trim() !== "";
 
   const group = folderName(written(repository.name));
-  const isTaken = (folder: string | undefined) =>
-    folder !== undefined &&
-    [...projects.values()].some(
-      ({ workspace: { repository_id, path, state } }) =>
-        repository_id === id &&
-        state !== "forgotten" &&
-        written(path).endsWith(`/${group}/${folder}`),
-    );
+  /** The project from here that has a folder with this name. */
+  const takenBy = (folder: string | undefined) =>
+    folder === undefined
+      ? undefined
+      : [...projects.values()].find(
+          ({ workspace: { repository_id, path, state } }) =>
+            repository_id === id &&
+            state !== "forgotten" &&
+            written(path).endsWith(`/${group}/${folder}`),
+        );
+  const prefix = habit.prefix ?? USUAL_PREFIX;
   const hasBranch = (folder: string | undefined) =>
     folder !== undefined &&
-    known?.names.includes(`refs/heads/${branchName(folder)}`) === true;
+    known?.names.includes(`${LOCAL}${prefix}${folder}`) === true;
+  // One that is there says best what the work is about.
+  const suggestion =
+    way === "existing" && existing.ref !== undefined
+      ? existing.name.slice(existing.name.lastIndexOf("/") + 1)
+      : written(repository.name);
   const name =
     common.name ??
-    freeName(written(repository.name), (name) => {
+    freeName(suggestion, (name) => {
       const folder = folderName(name);
-      return !isTaken(folder) && !hasBranch(folder);
+      return !takenBy(folder) && (way === "existing" || !hasBranch(folder));
     });
 
   const folder = folderName(name);
-  const branch = folder ? branchName(folder) : undefined;
+  // Git takes letters that a folder can't have here, so those stay as they are.
+  const usualBranch =
+    name.trim() === ""
+      ? ""
+      : `${prefix}${folder || name.trim().replace(/\s+/g, "-")}`;
+  const branch = ownBranch ?? usualBranch;
   const path =
     root.state === "answered" && group && folder
       ? `${root.value.path}/${group}/${folder}`
       : undefined;
+  const taken = takenBy(folder);
   const wrong =
     name.trim() !== "" && folder === undefined
       ? explainCode("workspace_name_invalid")
-      : isTaken(folder)
-        ? `${plainName(repository.name)} already has a project with this name. It may be closed.`
-        : hasBranch(folder)
-          ? `${plainName(repository.name)} already has a branch ${branch}. Pick another name.`
-          : undefined;
+      : taken
+        ? `${plainName(repository.name)} already has a project with this name.`
+        : undefined;
+  /** Nobody has typed a branch, so another name of the project changes it. */
+  const isFollowing = way === "new" && ownBranch === undefined;
 
+  const checkBranch = (): Problems => {
+    if (way === "existing") {
+      const says = existingProblem(typedExisting, existing, refs);
+      return says === undefined ? {} : { existing_branch: says };
+    }
+    const wrong = newBranchProblem(branch.trim(), refs);
+    return {
+      ...(wrong && { branch: wrong.says }),
+      // A large repository takes a moment, and whoever is faster has done
+      // nothing wrong.
+      ...(base === "" && refs.state !== "asking" && { base_ref: NO_BASE }),
+    };
+  };
   const check = (): Problems => ({
     ...checkBoth(common, name),
     ...(wrong !== undefined && { name: wrong }),
-    // A large repository takes a moment, and whoever is faster has done nothing
-    // wrong.
-    ...(base === "" && refs.state !== "asking" && { base_ref: NO_BASE }),
+    // The name says it already, and the branch follows that.
+    ...(name.trim() !== "" &&
+      !(wrong !== undefined && isFollowing) &&
+      checkBranch()),
   });
+  const workspaceWith = async (setup: Setup): Promise<NewWorkspace> => {
+    const all = { kind: "worktree", repository_id: id, setup } as const;
+    if (way === "existing")
+      return { ...all, existing_branch: existing.ref ?? typedExisting.trim() };
+    const base_ref = base || ((await readRefs(id)).suggested ?? "");
+    if (base_ref === "") throw new Refusal(NO_BASE, "base_ref");
+    return { ...all, base_ref, branch: branch.trim() };
+  };
+  /** The next project from here begins like this one. */
+  const learn = () => {
+    const isNew = way === "new";
+    const isNamed = isNew && branch.trim() !== usualBranch;
+    // The id of a commit is good for one project, and a branch for the next one.
+    const isBased = isNew && chosen?.startsWith("refs/") === true;
+    if (isNamed || isBased || chosenThen !== undefined)
+      keepHabit(id, {
+        ...(isNamed && { prefix: prefixOf(branch.trim()) }),
+        ...(isBased && { base: chosen }),
+        ...(chosenThen && { opens: chosenThen }),
+      });
+  };
   const create = async () => {
     if (now === undefined || stored === undefined)
       throw new Refusal("Goober is still asking for the setup. Try again.");
@@ -473,23 +649,47 @@ function FromRepository({
     }
     setTyped(undefined);
     const setup = hasCommand ? run : "skip";
-    const base_ref = base || ((await readRefs(id)).suggested ?? "");
-    if (base_ref === "") throw new Refusal(NO_BASE, "base_ref");
-    const params: CreateProject = {
-      name,
-      channel_id: await common.channelId(),
-      workspace: { kind: "worktree", repository_id: id, base_ref, setup },
-    };
+    const workspace = await workspaceWith(setup);
+    const channel_id = await common.channelId();
+    const its = name.trim();
     setMaking(true);
     try {
-      const project = await createProject(params);
+      const { id: project, made } = await beginProject({
+        name,
+        channel_id,
+        workspace,
+      });
+      // Where they go back to, a project that may yet fail is of no use.
+      if (common.isSent) await made;
+      learn();
       noteAttempt(project, setup);
       // Whoever has gone somewhere else stays there.
-      if (there.current) common.done(project, name.trim());
-      else toast({ text: `Goober has made ${name.trim()}.` });
+      const isHere = there.current;
+      if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
+      const session =
+        isHere && !common.isSent
+          ? await sessionFor(project, then, made)
+          : undefined;
+      if (isHere) common.done({ project, name: its, then, session });
+      const asked: Draft = {
+        name: common.name,
+        channel: channel_id,
+        repository: id,
+        base: chosen,
+        branch: ownBranch,
+        existing: way === "existing" ? typedExisting : undefined,
+        opens: chosenThen,
+        message: "",
+      };
+      made.then(
+        () => {
+          if (!isHere) tellMade(project, its);
+        },
+        (error) => takeBack({ project, name: its, session }, asked, error),
+      );
     } catch (error) {
       if (!there.current)
-        toast({ text: `${name.trim()} was not made. ${explain(error)}` });
+        toast({ text: `${its} was not made. ${explain(error)}` });
       throw error;
     } finally {
       setMaking(false);
@@ -504,6 +704,7 @@ function FromRepository({
         create={create}
         check={check}
         cancel={{ href: common.cancel }}
+        wrong={unmade?.error}
         fields={(problem) => (
           <>
             <div className="repository-choice">
@@ -523,22 +724,42 @@ function FromRepository({
                 done={setRepository}
               />
             </div>
-            {nameAndChannel(
-              common,
-              name,
-              problem,
-              branch === undefined
-                ? "The branch and the folder are named after it."
-                : `${common.name === undefined ? "From the repository. " : ""}Branch ${branch}`,
-              wrong,
-            )}
-            <BaseField
-              label="Start from"
+            {nameAndChannel(common, name, problem, undefined, wrong, taken)}
+            <BranchPart
+              id={id}
+              isQuiet={wrong !== undefined && isFollowing}
+              repository={plainName(repository.name)}
+              way={way}
+              setWay={setWay}
               refs={refs}
-              value={base}
-              onChoose={setBase}
-              problem={problem("base_ref")}
+              branch={branch}
+              setBranch={setBranch}
+              base={base}
+              setBase={setBase}
+              typed={typedExisting}
+              setTyped={setExisting}
+              existing={existing}
+              // Asked for here, for the form to hear who says it.
+              problems={{
+                branch: problem("branch"),
+                base: problem("base_ref"),
+                existing: problem("existing_branch"),
+              }}
             />
+            {!common.isSent && (
+              <ThenOpen
+                value={then}
+                offered={offered}
+                withTool={common.withTool}
+                onChoose={setThen}
+              />
+            )}
+            {draft !== undefined && draft.message.trim() !== "" && (
+              <p className="note">
+                The message you had begun is kept. It is in the message box
+                again once the project is there.
+              </p>
+            )}
             {now === undefined ? (
               <p className="note">Asking the engine for the setup.</p>
             ) : (
@@ -565,10 +786,21 @@ function FromRepository({
             It carries on.
           </p>
         )}
-        <BranchTrack
-          from={base === "" ? undefined : shortRef(base)}
-          branch={branch ?? branchName("…")}
-        />
+        {way === "new" ? (
+          <BranchTrack
+            from={base === "" ? undefined : shortRef(base)}
+            branch={branch || "…"}
+          />
+        ) : (
+          <BranchTrack
+            from={
+              existing.ref?.startsWith(LOCAL) === false
+                ? shortRef(existing.ref)
+                : undefined
+            }
+            branch={existing.name || "…"}
+          />
+        )}
         <dl className="facts">
           <dt>Folder</dt>
           <dd>
@@ -596,6 +828,69 @@ function FromRepository({
       </aside>
     </div>
   );
+}
+
+/** For somebody who is somewhere else by then. */
+function tellMade(project: string, name: string): void {
+  const { state } = readAll("projects").get(project)?.workspace ?? {};
+  // A session has begun in it, so it stays although git could not do its part.
+  if (state === "missing" || state === "setup_failed")
+    toast({
+      text: `${name} is there, but its workspace isn't.`,
+      link: { label: "See why", href: placeOf.projectPage(project) },
+    });
+  else toast({ text: `Goober has made ${name}.` });
+}
+
+/**
+ * A coding tool or a terminal gets a session at once. Undefined when there is
+ * none: for a conversation it comes with the first message.
+ */
+async function sessionFor(
+  project: string,
+  then: Then,
+  made?: Promise<unknown>,
+): Promise<string | undefined> {
+  if (then === "talk") return undefined;
+  try {
+    return await beginSessionFor(project, then);
+  } catch (error) {
+    // Git was faster, and has failed. What it says is said in the form.
+    if (hasCode(error, "project_not_found")) await made;
+    // The project is there all the same, and the work can start in it.
+    return undefined;
+  }
+}
+
+/**
+ * Git could not make the folder after all, and the engine has taken the project
+ * back, with its session. Whoever is on their screen comes back to the form, with
+ * what they typed. Everybody else finds that in the form when they open it.
+ */
+function takeBack(
+  { project, name, session }: Omit<Made, "then">,
+  draft: Draft,
+  error: unknown,
+): void {
+  forgetWork(project);
+  noteAttempt(project, undefined);
+  const lines = [draftOfNew(project), ...(session ? [{ session }] : [])];
+  const written = lines.map((line) => outbox.draft(line)).filter(Boolean);
+  keepUnmade({ ...draft, message: written.join("\n\n") }, error);
+  for (const line of lines) outbox.forget(line.session);
+  const form = placeOf.newProject(draft.channel);
+  const here = location.hash;
+  const itself = session && placeOf.session(session);
+  if (
+    here === placeOf.newIn(project) ||
+    (itself && (here === itself || here.startsWith(`${itself}/`)))
+  )
+    location.replace(form);
+  else
+    toast({
+      text: `${name} was not made. ${explain(error)}`,
+      link: { label: "Back to the form", href: form },
+    });
 }
 
 /** So much of a command can be read in the line that it is folded into. */

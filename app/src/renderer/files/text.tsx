@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useSize } from "../drawer/rows.tsx";
+import type { Span } from "../highlight/highlight.ts";
 import { unhidden } from "../shell/hidden.ts";
 import { lineOf, type Row } from "./data/lines.ts";
 import { leftOut } from "./words.ts";
@@ -28,13 +29,19 @@ const Line = memo(function Line({
   kind,
   number,
   text,
+  spans,
   isOpen,
+  isWanted,
   hasSign,
 }: {
   kind: Row["kind"];
   number: number;
   text: string;
+  /** What has a colour in it. */
+  spans: readonly Span[] | undefined;
   isOpen: boolean;
+  /** Somebody came for this one. */
+  isWanted: boolean;
   /** It is one of a change. */
   hasSign: boolean;
 }) {
@@ -47,14 +54,29 @@ const Line = memo(function Line({
         </span>
       </div>
     );
-  const [shown, left] = lineOf(text);
+  const [shown, left] = lineOf(text, spans);
   return (
-    <div className="view-line code" data-kind={kind}>
+    <div
+      className="view-line code"
+      data-kind={kind}
+      data-wanted={isWanted || undefined}
+    >
       <span className="view-number" aria-hidden="true">
         {number}
       </span>
       {hasSign && <span className="view-sign">{SIGNS[kind]}</span>}
-      <span className="view-text">{shown}</span>
+      <span className="view-text">
+        {shown.map(({ text, kind }, at) =>
+          kind === undefined ? (
+            text
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
+            <span key={at} className={`code-${kind}`}>
+              {text}
+            </span>
+          ),
+        )}
+      </span>
       {left > 0 && <span className="view-left">{leftOut(left)}</span>}
       {isOpen && <span className="view-left">no line break at the end</span>}
     </div>
@@ -63,14 +85,19 @@ const Line = memo(function Line({
 
 export function Text({
   rows,
+  colors,
   width,
   isChange,
   label,
   place,
   turned,
+  wanted,
+  onSeen,
   children,
 }: {
   rows: readonly Row[];
+  /** For each of them what has a colour in it. None when it has no colours. */
+  colors: readonly (readonly Span[])[];
   /** Characters in the longest one. */
   width: number;
   isChange: boolean;
@@ -80,6 +107,9 @@ export function Text({
   place: string;
   /** Each time this grows, the keyboard comes here. */
   turned: number;
+  /** The number of a line to go to. `onSeen` says that this is there. */
+  wanted?: number | undefined;
+  onSeen?: () => void;
   /** In place of rows. */
   children: ReactNode;
 }) {
@@ -92,6 +122,19 @@ export function Text({
   useLayoutEffect(() => {
     if (isThere && body.current) body.current.scrollTop = read.get(place) ?? 0;
   }, [isThere, place]);
+  // It stays marked for as long as the text is there, or until the next one.
+  const [marked, setMarked] = useState<number>();
+  const room = size?.room ?? 0;
+  useLayoutEffect(() => {
+    if (!isThere || wanted === undefined || !body.current) return;
+    const at = rows.findLastIndex(
+      ({ kind, number }) => kind !== "part" && number <= wanted,
+    );
+    // With what is above it. Whoever reads a line wants to know where it is.
+    body.current.scrollTop = Math.max(0, at * row - room / 3);
+    setMarked(rows[at]?.number);
+    onSeen?.();
+  }, [isThere, wanted, rows, row, room, onSeen]);
   useEffect(() => {
     if (turned > 0) body.current?.focus({ preventScroll: true });
   }, [turned]);
@@ -132,7 +175,9 @@ export function Text({
                 kind={it.kind}
                 number={it.number}
                 text={it.text}
+                spans={colors[from + at]}
                 isOpen={it.kind !== "part" && it.isOpen === true}
+                isWanted={it.kind !== "part" && it.number === marked}
                 hasSign={isChange}
               />
             ))}

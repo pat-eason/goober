@@ -575,6 +575,9 @@ fn search_nothing_logged() {
         "search.preview",
         json!({"kind": "session", "id": room.session}),
     );
+    for of in [workspace.as_str(), word] {
+        ask(&mut app, "search.add_files", json!({ "workspace_id": of }));
+    }
     ask(&mut app, "search.rebuild", json!({}));
     ask(&mut app, "search.rebuild", json!({ word: word }));
     app.subscribe(0);

@@ -824,7 +824,7 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await expect(costs.last()).toHaveText("Cost unknown");
   await expect(page.locator(".session-cost")).toHaveAttribute(
     "title",
-    /Goober can't tell what 2 replies cost, so there is more$/,
+    /Goober can't see what 2 replies cost, so there is more$/,
   );
   await expect(footer(page)).toContainText(
     /Today2 of 300 requests\$.* and more of \$/,

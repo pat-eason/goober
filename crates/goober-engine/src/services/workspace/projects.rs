@@ -6,8 +6,9 @@ use goober_protocol::workspace::{
     self as wire, CreateProject, Limits, ListProjects, NewWorkspace, NewWorktree, Page, Project,
     RenameProject, StoredText, Versioned,
 };
-use goober_store::{Actor, ContentKind, Id, NewEvent, Row, RowChange, Value, WriteTx};
+use goober_store::{Actor, ContentKind, Id, LayoutPlace, NewEvent, Row, RowChange, Value, WriteTx};
 
+use super::begun::is_begun;
 use super::error::not_found;
 use super::folders::{Folder, clear_of, overlap};
 use super::provision::{NewProject, Worktree};
@@ -181,13 +182,29 @@ impl Workspace {
             })
             .await?;
         let site = Site::Worktree(planned.worktree().clone());
-        let id = project.clone();
-        self.write(move |tx| record(tx, actor, &id, &workspace, draft, &site))
+        let (id, its) = (project.clone(), workspace.clone());
+        self.write(move |tx| record(tx, actor, &id, &its, draft, &site))
             .await?;
         if let Err(failed) = planned.create().await {
-            let taken_back = self.write(move |tx| take_back(tx, actor, &project)).await;
-            match taken_back.map(|done| done.purge) {
-                Ok(purged) => purge::report(purged),
+            let (id, code) = (project.clone(), failed.code().to_owned());
+            let its = workspace.clone();
+            let taken_back = self.write(move |tx| {
+                if is_begun(tx, &id)? {
+                    stay_without_folder(tx, &its, &code)?;
+                    return Ok(false);
+                }
+                take_back(tx, actor, &id)?;
+                Ok(true)
+            });
+            match taken_back.await {
+                Ok(done) if done.value => {
+                    purge::report(done.purge);
+                    // What is kept about it outside of the database.
+                    if let Err(err) = provisioner.let_go(workspace).await {
+                        tracing::error!(%err, "could not let go of a project taken back");
+                    }
+                }
+                Ok(_) => return self.project(project.to_string()).await,
                 // The project stays in the state `creating`, and can be closed
                 // and purged like any other.
                 Err(err) => tracing::error!(%err, "could not take a project back"),
@@ -432,9 +449,63 @@ fn record(
     Ok(())
 }
 
-/// Undo [`record`] for a worktree that could not be made.
+/// For a worktree that could not be made while somebody was writing in the
+/// project already. What was said stays, and the folder is missing.
+fn stay_without_folder(
+    tx: &mut WriteTx<'_>,
+    workspace: &Id,
+    code: &str,
+) -> Result<(), WorkspaceError> {
+    let state = wire::WorkspaceState::Missing.as_str();
+    let row = RowChange::update(
+        "workspace",
+        [("id", workspace.into())],
+        [("state", state.into()), ("updated_seq", Value::SEQ)],
+    );
+    let event = NewEvent::new(
+        Actor::System,
+        "workspace.create_failed",
+        "workspace",
+        workspace,
+    );
+    let event = event
+        .data("code", Value::token(code)?)
+        .data("directory_left", false)
+        .data("branch_left", false);
+    tx.append(event.row(row))?;
+    Ok(())
+}
+
+/// Undo [`record`] for a worktree that could not be made, with the sessions in
+/// which nobody has begun anything.
 fn take_back(tx: &mut WriteTx<'_>, actor: Actor, project: &Id) -> Result<(), WorkspaceError> {
-    let texts = purge::own_texts(tx, project)?;
+    let mut texts = purge::own_texts(tx, project)?;
+    let sessions = tx.rows(
+        "SELECT id FROM session WHERE project_id = ?1 ORDER BY created_seq",
+        [project.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    for session in sessions {
+        let session = Id::parse(&session)?;
+        texts.extend(purge::every_text(
+            tx,
+            "session",
+            session.as_str(),
+            "title_content_id",
+        )?);
+        tx.forget_work_layout(&LayoutPlace::Session(session.clone()))?;
+        tx.append(
+            NewEvent::new(actor, "session.taken_back", "session", &session)
+                .data("project_id", project)
+                .row(RowChange::delete(
+                    "session_agent",
+                    [("session_id", (&session).into())],
+                ))
+                .row(RowChange::delete("session", [("id", (&session).into())])),
+        )?;
+    }
+    // What a window has arranged for the session that it does not have yet.
+    tx.forget_work_layout(&LayoutPlace::New(project.clone()))?;
     tx.append(
         NewEvent::new(actor, "project.taken_back", "project", project)
             .row(RowChange::delete(

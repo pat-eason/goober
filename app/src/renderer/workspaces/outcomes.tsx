@@ -79,6 +79,14 @@ function words(outcome: Outcome): [title: string, rest: ReactNode] {
             " Goober can't tell whether the branch got other commits meanwhile."}
         </p>,
       ];
+    case "made":
+      return [
+        "The workspace is there",
+        <p key="all">
+          It is on the branch <bdi className="path">{marked(branch)}</bdi>, as
+          you asked for it.
+        </p>,
+      ];
     case "recreated":
       return [
         "There is a new folder",

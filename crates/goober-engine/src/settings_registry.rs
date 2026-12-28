@@ -20,14 +20,18 @@
 //! meaning or its type therefore needs a new key, and the old one is not used
 //! again.
 
+use std::collections::BTreeMap;
+
 use goober_chat::provider::{Address, ProviderId};
 use goober_protocol::settings::{SettingGroup, SettingInfo, SettingType, ToolAccess};
 use goober_protocol::workspace::{CodingTool, Color, Limits};
 use goober_store::{Id, Value};
+use goober_worktree::{BRANCH_BYTES, check_branch_name, check_ref_name};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::services::chat;
 use crate::services::workspace::{WorkspaceError, words};
+use crate::services::{chat, editors};
 
 /// A setting.
 #[derive(Debug)]
@@ -140,6 +144,25 @@ const SIDES: &[&str] = &["left", "right"];
 /// A card, or not at all. Only what is [`Spec::right_away`] can have more.
 const ASK: &[&str] = &["ask", "off"];
 
+/// What can be open in a new project: one of the coding tools that Goober starts,
+/// a terminal, or the conversation with the user's agents.
+const OPENS: &[&str] = &["claude", "codex", "terminal", "talk"];
+
+/// How the last project from a repository was begun. What the user has not chosen
+/// is left out.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastChoice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opens: Option<String>,
+    /// What the name of its branch began with, such as `feature/`. Can be empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prefix: Option<String>,
+    /// What the branch was made from, by its full name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+}
+
 /// The name of the palette that the user makes.
 pub const OWN_PALETTE: &str = "own";
 
@@ -209,6 +232,9 @@ pub const SETTINGS: &[Spec] = &[
     // A program that Goober runs when the user's shell does not find the tool.
     Spec::new("tools.claude.path", Tools, line(Limits::PATH_BYTES, None)).user_only(),
     Spec::new("tools.codex.path", Tools, line(Limits::PATH_BYTES, None)).user_only(),
+    // What the user opens a file or a folder with. One that isn't on this Mac
+    // counts as "first", the first one that is.
+    Spec::new("tools.editor", Tools, name(editors::CHOICES, "first")),
 
     Spec::new("assistant.name", Assistant, line(Limits::NAME, Some("Goober"))),
     Spec::new("assistant.character", Assistant, name(&["peanut", "station_cat", "night_owl", "engine", "robot"], "peanut")),
@@ -231,6 +257,8 @@ pub const SETTINGS: &[Spec] = &[
     Spec::new("workspaces_root", Workspaces, line(Limits::PATH_BYTES, None)).user_only(),
     // How long the setup command of a new worktree may run.
     Spec::new("workspaces.setup_minutes", Workspaces, number(1, 1440, 30)),
+    // The form for a new project begins with these. Nothing starts by them.
+    Spec::new("workspaces.last_choices", Workspaces, SettingType::LastChoices { opens: OPENS, most: 200 }).for_good(),
 
     // Where a link in an agent's message leads without a question. Whoever could
     // write this could send what an agent knows to a site of their own.
@@ -310,7 +338,10 @@ impl Spec {
     pub fn is_written(&self) -> bool {
         matches!(
             self.kind,
-            SettingType::Text { .. } | SettingType::Hosts { .. } | SettingType::Models { .. }
+            SettingType::Text { .. }
+                | SettingType::Hosts { .. }
+                | SettingType::Models { .. }
+                | SettingType::LastChoices { .. }
         )
     }
 
@@ -319,9 +350,9 @@ impl Spec {
     pub(crate) fn read(&self, value: Json, text: String) -> Json {
         match self.kind {
             SettingType::Text { .. } => Json::String(text),
-            SettingType::Hosts { .. } | SettingType::Models { .. } => {
-                serde_json::from_str(&text).unwrap_or_default()
-            }
+            SettingType::Hosts { .. }
+            | SettingType::Models { .. }
+            | SettingType::LastChoices { .. } => serde_json::from_str(&text).unwrap_or_default(),
             // SQLite has no type for true and false.
             SettingType::Switch { .. } => match value.as_i64() {
                 Some(0) => json!(false),
@@ -356,6 +387,7 @@ impl Spec {
             SettingType::Name { default, .. } | SettingType::Color { default } => json!(default),
             SettingType::Text { default, .. } => json!(default),
             SettingType::Hosts { .. } | SettingType::Models { .. } => json!([]),
+            SettingType::LastChoices { .. } => json!({}),
             SettingType::Model | SettingType::Place { .. } | SettingType::Limit => Json::Null,
         }
     }
@@ -441,6 +473,28 @@ impl Spec {
                 let text = json.to_string();
                 Ok(Checked::Written(json, text))
             }
+            SettingType::LastChoices { opens, most } => {
+                let choices: BTreeMap<String, LastChoice> =
+                    serde_json::from_value(value.clone())
+                        .map_err(|_| wrong_type("what was chosen, by the ids of repositories"))?;
+                let good = |(id, choice): (&String, &LastChoice)| {
+                    let known = |it: &String| opens.contains(&it.as_str());
+                    Id::parse(id).is_ok()
+                        && choice.opens.as_ref().is_none_or(known)
+                        && choice.prefix.as_deref().is_none_or(is_prefix)
+                        && choice.base.as_deref().is_none_or(is_full_ref)
+                };
+                if choices.len() > most || !choices.iter().all(good) {
+                    return Err(out_of_range(format!(
+                        "for at most {most} repositories: one of {}, what a branch can begin \
+                         with, and the full name of a branch or tag",
+                        opens.join(", ")
+                    )));
+                }
+                let json = json!(choices);
+                let text = json.to_string();
+                Ok(Checked::Written(json, text))
+            }
             SettingType::Place { screens, things } => {
                 let text = text()?;
                 let place = match text.split_once('/') {
@@ -457,6 +511,20 @@ impl Spec {
             SettingType::Limit => Err(wrong_type("set with limits.set or limits.set_plan")),
         }
     }
+}
+
+/// Whether the name of a branch can begin with this. It is shown, so no character
+/// may hide in it.
+fn is_prefix(text: &str) -> bool {
+    let name = format!("{text}x");
+    let shown = words::short("value", &name, BRANCH_BYTES);
+    shown.is_ok_and(|it| it.as_ref() == Some(&name)) && check_branch_name(&name).is_ok()
+}
+
+/// Somebody else can have chosen such a name. Whoever shows it marks what hides in
+/// it, as in the list of a repository.
+fn is_full_ref(text: &str) -> bool {
+    text.starts_with("refs/") && check_ref_name(text).is_ok()
 }
 
 fn texts(value: &Json) -> Result<Vec<&str>, WorkspaceError> {

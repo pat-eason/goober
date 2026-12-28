@@ -1,7 +1,16 @@
-import { SETTINGS, type SettingInfo } from "@goober/protocol";
+import {
+  type Project,
+  SETTINGS,
+  type SearchHit,
+  type SettingInfo,
+} from "@goober/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import { TOOL_NAMES } from "../tools/names.ts";
+import type { RepositoryEntry } from "../workspaces/data.ts";
 import type { Known } from "./data/known.ts";
+import type { Entry } from "./data/results.ts";
+import type { Own } from "./entries.ts";
 import type { Around } from "./list.tsx";
 
 const location = { hash: "" };
@@ -26,6 +35,8 @@ const { entryRow } = await import("./data/browse.ts");
 const { BEGINNINGS, OWN, ownOf } = await import("./entries.ts");
 const { doesOf, isPlace } = await import("./go.ts");
 const { List } = await import("./list.tsx");
+const { workEntries } = await import("./work.ts");
+const { Searchable } = await import("./data/words.ts");
 
 const KNOWN: Known = {
   sessions: new Map(),
@@ -170,6 +181,193 @@ describe("what Return does", () => {
   test("each has a key of its own", () => {
     const keys = OWN.map(({ kind, id }) => `${kind} ${id}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("search_actions", () => {
+  const project = (id: string, name: string, change = {}): Project =>
+    ({
+      id,
+      name: { text: name },
+      state: "open",
+      workspace: { state: "ready", branch: { text: `goober/${id}` } },
+      ...change,
+    }) as Project;
+  const work = (projects: Project[], here?: string, used: string[] = []) =>
+    workEntries({
+      projects,
+      repositories: [
+        { id: "r1", name: { text: "shop" }, removed: false },
+        { id: "r2", name: { text: "old" }, removed: true },
+      ] as RepositoryEntry[],
+      tools: ["claude"],
+      here,
+      used,
+    });
+  const names = (text: string, entries: Own[]) =>
+    rowsOf(
+      arrange({
+        text,
+        only: undefined,
+        results: undefined,
+        entries: [...OWN, ...entries],
+        known: KNOWN,
+      }),
+    ).flatMap((row) =>
+      row.kind === "action" || row.kind === "setting" ? [row.name.text] : [],
+    );
+  const [start, terminal] = [
+    `Start ${TOOL_NAMES.claude} in`,
+    "New terminal in",
+  ];
+
+  test("each project has its own, and each repository a new project", () => {
+    const all = work([project("p1", "Gift cards"), project("p2", "Taxes")]);
+    expect(names("gift", all)).toEqual([
+      `${start} Gift cards`,
+      `${terminal} Gift cards`,
+    ]);
+    expect(names("claude tax", all)).toEqual([`${start} Taxes`]);
+    expect(names("new project shop", all)).toEqual(["New project in shop"]);
+    // What the app has itself comes first.
+    expect(names("new", all).slice(0, 2)).toEqual([
+      "New session",
+      "New project",
+    ]);
+  });
+
+  test("only where something can start", () => {
+    const at = (state: string) => ({ workspace: { state, branch: null } });
+    const all = work([
+      project("p1", "One", { state: "closed" }),
+      project("p2", "Two", at("missing")),
+      project("p3", "Three", at("trashed")),
+      project("p4", "Four", at("creating")),
+      project("p5", "Five", at("folder")),
+    ]);
+    const [five, , four] = all;
+    expect(all.map(({ label }) => label.text)).toEqual([
+      `${start} Four`,
+      `${terminal} Four`,
+      `${start} Five`,
+      `${terminal} Five`,
+      "New project in shop",
+    ]);
+    expect(five?.about.text).toBe("In its folder.");
+    expect(four?.about.text).toBe("In its folder.");
+  });
+
+  test("where the user is comes first, and then what was used last", () => {
+    const all = ["a", "b", "c", "d"].map((id) => project(id, id.repeat(3)));
+    const order = work(all, "c", ["d", "c", "d"]).map(({ label }) =>
+      label.text.replace(/^.* /, ""),
+    );
+    expect(new Set(order)).toEqual(
+      new Set(["ccc", "ddd", "aaa", "bbb", "shop"]),
+    );
+    expect(order.slice(0, 2)).toEqual(["ccc", "ccc"]);
+  });
+
+  test("what a project is called changes nothing about the settings", () => {
+    const all = work([project("p1", "Dark mode")]);
+    expect(names("dark mode", all)[0]).toBe("Colors");
+  });
+
+  test("whoever types only the name of a project wants the project", () => {
+    const said = { id: "m1", title: null, excerpt: null } as SearchHit;
+    const best = (text: string) =>
+      firstOf(
+        arrange({
+          text,
+          only: undefined,
+          results: {
+            groups: [{ kind: "message", hits: [said], total: 1 }],
+            rebuilding: false,
+            seq: 1,
+          },
+          entries: work([project("p1", "Gift cards")]),
+          known: KNOWN,
+        }),
+      )?.kind;
+    // What was said about it comes before what can be begun in it.
+    expect(best("gift")).toBe("message");
+    expect(best("start gift")).toBe("action");
+  });
+
+  test("a row that starts something waits to be read", () => {
+    const [tool, shell, repository] = work([project("p1", "Gift cards")]);
+    expect([tool, shell, repository].map((own) => own?.changes)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+    expect(tool?.does).toBe(`Start ${TOOL_NAMES.claude}`);
+    repository?.run({});
+    expect(location.hash).toBe("#/projects/new-project-in/r1");
+  });
+});
+
+describe("search_running", () => {
+  const entry = (
+    id: string,
+    label: string,
+    tool: string,
+    project: string,
+  ): Entry => ({
+    id: `coding_run:${id}`,
+    kind: "running",
+    label: new Searchable(label),
+    synonyms: label === tool ? [] : [new Searchable(tool)],
+    about: new Searchable(`${tool} in ${project}`),
+    of: new Searchable(project),
+  });
+  const running = [
+    entry("1", "Retry with backoff", TOOL_NAMES.claude, "Webhooks"),
+    entry("2", TOOL_NAMES.claude, TOOL_NAMES.claude, "Fees"),
+    entry("3", "New limits", TOOL_NAMES.codex, "Limits"),
+  ];
+  const groups = (text: string) =>
+    arrange({
+      text,
+      only: undefined,
+      results: undefined,
+      entries: [...OWN, ...running],
+      known: KNOWN,
+    }).groups;
+  const first = (text: string) => groups(text)[0]?.rows[0]?.key;
+
+  test("by what it works on, and by the name of its tool", () => {
+    expect(first("retry back")).toBe("running coding_run:1");
+    const found = groups(TOOL_NAMES.claude).flatMap(({ rows }) => rows);
+    expect(found.map(({ key }) => key)).toEqual(
+      expect.arrayContaining(["running coding_run:1", "running coding_run:2"]),
+    );
+  });
+
+  test("a setting keeps its place, whatever a tool says that it works on", () => {
+    expect(first("dark mode")).toBe("setting look.palette");
+  });
+
+  test("its project finds it too, after everything that is called so", () => {
+    const project = {
+      ...entry("4", "Webhooks", "Terminal", ""),
+      of: undefined,
+    };
+    const { groups } = arrange({
+      text: "webhooks",
+      only: undefined,
+      results: undefined,
+      entries: [...running, project as Entry],
+      known: KNOWN,
+    });
+    expect(groups.map(({ label, rows }) => [label, rows[0]?.key])).toEqual([
+      ["Best match", "running coding_run:4"],
+      ["Running", "running coding_run:1"],
+    ]);
+  });
+
+  test("one that has stopped meanwhile leads nowhere", () => {
+    expect(ownOf({ key: "running coding_run:1" })).toBeUndefined();
   });
 });
 
