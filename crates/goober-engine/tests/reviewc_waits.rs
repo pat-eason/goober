@@ -251,6 +251,22 @@ fn review_queue_not_after_interrupt() {
     assert_eq!(bench.started(), 3);
 }
 
+/// Whoever breaks a turn off instead of answering a question has stopped it as well.
+#[test]
+fn a_question_that_was_broken_off_ends_the_click() {
+    let mut bench = Bench::new("claude");
+    let mut other = Other::new(&mut bench);
+    let (one, mut tool, _, send) = waiting(&mut bench);
+    tool.asks("rm x");
+    bench.until_reason(&send, "needs_you");
+    tool.fire("Interrupt", json!({}));
+    bench.until_reason(&send, "interrupted");
+    a_turn(&mut bench, &one, &mut tool);
+    looked(&mut bench, &mut other);
+    bench.until_reason(&send, "interrupted");
+    assert_eq!(bench.started(), 2);
+}
+
 /// One more turn, which ends by itself.
 fn a_turn(bench: &mut Bench, run: &str, tool: &mut Tool) {
     tool.prompted();
