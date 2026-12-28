@@ -21,6 +21,7 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { ReadingSetting } from "../reading/ask.tsx";
 import { call } from "../shell/engine.ts";
 import { SuggestSetting } from "../tasks/setting.tsx";
 import { ProjectTool } from "../tools/project.tsx";
@@ -138,6 +139,7 @@ export function ProjectSettings({ project }: { project: Project }) {
         <>
           <Section title="Building">
             <ProjectTool project={project} disabled={closed} />
+            <ReadingSetting project={project} disabled={closed} />
             <SuggestSetting project={project} disabled={closed} />
             {!closed && (
               <PullRequestSetting project={id} folder={workspace.id} />

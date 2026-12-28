@@ -44,11 +44,11 @@ use look::Looker;
 
 /// Whether agents are given tools at all, once the user has said yes.
 ///
-/// It is off until the app shows what an agent has read and asks for every link
-/// in a message that was written afterwards. Everything here is built and
-/// tested before that, and no request brings a tool and no file is read for
-/// anybody. Whoever turns it on makes the tests of those screens pass first.
-pub(crate) const AGENT_READING_LIVE: bool = false;
+/// It is on because the app shows what an agent has read, asks for every link in a
+/// message that was written afterwards, and asks before the first look into a
+/// project that was there before. Without those screens it has to be off: see
+/// `app/e2e/reading.spec.ts`.
+pub(crate) const AGENT_READING_LIVE: bool = true;
 
 /// How long a reply keeps what its agent has read while it waits for the user.
 /// After that it is let go of, and a later yes begins the reply again.
@@ -148,11 +148,16 @@ impl Chat {
     pub async fn agent_reading(&self, id: String) -> Result<Versioned<ProjectReading>, ChatError> {
         self.read(move |r| {
             let (id, project) = find_project(r, &id)?;
-            // A session can have others than the project has by now.
+            // Those of its channel join every new session, and a session can have
+            // others than both have by now.
             let agents = r.rows(
                 "SELECT a.id FROM agent AS a
                  WHERE a.archived = 0 AND a.id IN (
                    SELECT agent_id FROM project_agent WHERE project_id = ?1
+                   UNION
+                   SELECT m.agent_id FROM channel_member AS m JOIN project AS p
+                     ON p.channel_id = m.channel_id
+                   WHERE p.id = ?1
                    UNION
                    SELECT m.agent_id FROM session_agent AS m JOIN session AS s
                      ON s.id = m.session_id AND s.state = 'open'
@@ -274,12 +279,18 @@ mod tests {
 
     use super::*;
 
-    /// Whoever changes this has to have the screens first: the user has to see
-    /// what an agent has read, and is asked about every link in what was written
-    /// after that.
+    /// The user has to see what an agent has read, and is asked about every link in
+    /// what was written after that. Whoever takes one of those screens away turns
+    /// this off as well.
     #[test]
-    fn off_in_effect_until_the_screens() {
-        assert!(!Reading::default().is_live(), "see AGENT_READING_LIVE");
+    fn on_with_the_screens() {
+        let has = |file: &str, what: &str| assert!(file.contains(what), "{what}");
+        let message = include_str!("../../../../../../app/src/renderer/chat/message.tsx");
+        has(message, "<ReadLine message={message} />");
+        has(message, "<AlwaysAsk value={message.after_reading === true}>");
+        let talk = include_str!("../../../../../../app/src/renderer/chat/conversation.tsx");
+        has(talk, "<ReadingQuestion");
+        assert!(Reading::default().is_live(), "see AGENT_READING_LIVE");
         assert_eq!(Reading::default().holds_for(), Duration::from_secs(1_800));
     }
 

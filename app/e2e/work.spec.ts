@@ -251,6 +251,7 @@ pullTest(
       ?.id as string;
     for (let at = 1; at <= 7; at++)
       await ws.call("project.create", {
+        agent_reading: false,
         channel_id,
         name: `Project ${at}`,
         workspace: { kind: "folder", path: await ws.folder(`folder-${at}`) },

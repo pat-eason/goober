@@ -17,6 +17,7 @@ import type { Conversation, Line, View } from "./data/conversation.ts";
 import type { Unsent } from "./data/outbox.ts";
 import {
   outbox,
+  useAsks,
   useDayBefore,
   useIsRecent,
   useMessage,
@@ -26,7 +27,9 @@ import { Day } from "./day.tsx";
 import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
+import { ReadLine } from "./read-line.tsx";
 import { copiedPlain, copiedText } from "./text/copied.ts";
+import { AlwaysAsk } from "./text/link.tsx";
 import { Plain, Text } from "./text/text.tsx";
 import { Skeleton, Thinking } from "./thinking.tsx";
 
@@ -81,6 +84,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const agents = useAll("agents");
   const agent = agents.get(agent_id ?? "");
   const waits = useWaits(props.conversation, agent_id);
+  const asks = useAsks(props.conversation, id);
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -88,6 +92,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   // Not the stored text: that of a reply comes only when it is over.
   const some = text !== undefined && text.trim() !== "";
   const whole = blocks && blocks.length > 0 && <Text blocks={blocks} />;
+  const hasRead = (message.reading?.rounds ?? 0) > 0;
   return (
     <article
       className="message"
@@ -132,7 +137,12 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           (some ? (
             <span className="note">is writing</span>
           ) : (
-            <Thinking since={message.created_at} waits={waits} />
+            <Thinking
+              since={message.created_at}
+              at={
+                asks ? "asks" : waits ? "in line" : hasRead ? "reads" : "thinks"
+              }
+            />
           ))}
         {message.cost && (some || !isForPlan(message.cost)) && (
           <span className="note message-cost">
@@ -170,25 +180,29 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           )}
         </div>
       </header>
-      {body === "purged" ? (
-        <p>
-          <span className="purged">
-            What was said here was deleted for good.
-          </span>
-        </p>
-      ) : message.merge ? (
-        <MergeText
-          merge={message.merge}
-          body={body}
-          session={message.session_id}
-          thread={message.thread_id ?? undefined}
-        />
-      ) : says && author === "agent" && text !== undefined ? (
-        says(message, text, whole)
-      ) : (
-        whole
-      )}
-      {isStreaming && !some && <Skeleton />}
+      {body !== "purged" && <ReadLine message={message} />}
+      <AlwaysAsk value={message.after_reading === true}>
+        {body === "purged" ? (
+          <p>
+            <span className="purged">
+              What was said here was deleted for good.
+            </span>
+          </p>
+        ) : message.merge ? (
+          <MergeText
+            merge={message.merge}
+            body={body}
+            session={message.session_id}
+            thread={message.thread_id ?? undefined}
+          />
+        ) : says && author === "agent" && text !== undefined ? (
+          says(message, text, whole)
+        ) : (
+          whole
+        )}
+      </AlwaysAsk>
+      {/* Nothing moves while it is the user's turn. */}
+      {isStreaming && !some && !asks && <Skeleton />}
       {!isStreaming && (
         <Ended
           {...props}
@@ -273,7 +287,7 @@ export function Soon({
         <span className="note message-time" aria-hidden="true">
           {time.format(since)}
         </span>
-        <Thinking since={since} waits={waits} />
+        <Thinking since={since} at={waits ? "in line" : "thinks"} />
       </header>
       <Skeleton />
     </div>

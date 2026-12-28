@@ -1004,8 +1004,11 @@ Chat agents can look at the files of their project with three tools: `list_files
 what is in a folder, `read_file` for the text of a file, and `search_files` for the lines
 that have a text in them. They can change nothing.
 
-This is built and not turned on yet. Until the app shows what an agent has read, no
-agent is given a tool, whatever a project says.
+Above each reply the app says how many files its agent has read, and shows which ones
+and which lines of them. In what was written after that in the same burst, by that agent
+or by another one, every link asks before it opens, also to a site that you have allowed,
+and a question of a plan takes a click and no number key. That is because somebody can
+have put something into a file for an agent to repeat.
 
 - **You decide, for each project.** A project says `not_told`, `on` or `off`. One that
   is older than this, or that was not made in the app, says `not_told`, and its agents

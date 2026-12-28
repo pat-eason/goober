@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { MessagePage } from "@goober/protocol";
+import type { AgentReading, MessagePage } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { EngineClient } from "../../scripts/lib/engine-client.ts";
 import { tempDir } from "../src/main/engine/testing/stub-engine.ts";
@@ -104,7 +104,10 @@ export class Workspace {
    * Agents on two providers, with keys and prices, and a session with both.
    * Margo is the one who answers by default.
    */
-  async talk(title = "Payment step"): Promise<{
+  async talk(
+    title = "Payment step",
+    reads?: AgentReading,
+  ): Promise<{
     margo: string;
     finch: string;
     project: string;
@@ -123,7 +126,7 @@ export class Workspace {
     for (const provider of ["anthropic", "fireworks"])
       await this.call("secrets.set", { provider, key: "x" });
     const finch = agent.id;
-    const { project } = await this.project([margo, finch]);
+    const { project } = await this.project([margo, finch], {}, reads);
     const { id: session } = await this.call("session.create", {
       project_id: project,
       title,
@@ -193,6 +196,8 @@ export class Workspace {
   async project(
     agents: string[] = [],
     names: { channel?: string; project?: string; folder?: string } = {},
+    // One that was never asked is asked above the field, in the way of most tests.
+    reads: AgentReading = "off",
   ): Promise<{ channel: string; project: string }> {
     const { id: channel } = await this.call("channel.create", {
       name: names.channel ?? "Growth",
@@ -200,6 +205,7 @@ export class Workspace {
     });
     const path = await this.folder(names.folder ?? "shop");
     const { id: project } = await this.call("project.create", {
+      ...(reads === "not_told" ? {} : { agent_reading: reads === "on" }),
       channel_id: channel,
       name: names.project ?? "checkout",
       workspace: { kind: "folder", path },

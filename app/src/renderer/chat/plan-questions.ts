@@ -38,6 +38,8 @@ export interface Asked {
   link?: WayOut;
   /** Another way out, for somebody who doesn't want to say yes. */
   other?: WayOut;
+  /** For the answer with what the agent has read so far, with what it costs. */
+  now?: string;
 }
 
 /** The agent that is held back. */

@@ -10,6 +10,7 @@ import {
   isUsedUpWords,
   USAGE_PAGES,
 } from "../providers/place-words.ts";
+import { cantRead } from "../reading/words.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { isPlan, PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
 import { Bar } from "./bar.tsx";
@@ -126,11 +127,15 @@ const wasRead = (session: string): void => {
 export function useCantRead(
   session: string,
   participants: readonly Participant[],
+  /** Those whose model took nothing to read with. */
+  refusing: ReadonlySet<string>,
 ): readonly Participant[] {
   const isKnown = useSyncExternalStore(watch, () => read.has(session));
   return isKnown
     ? []
-    : participants.filter(({ agent }) => isPlan(agent.provider));
+    : participants.filter(
+        ({ id, agent }) => isPlan(agent.provider) || refusing.has(id),
+      );
 }
 
 export function CantReadNotice({
@@ -141,9 +146,18 @@ export function CantReadNotice({
   who: readonly Participant[];
 }) {
   const close = () => wasRead(session);
+  const onPlans = who.filter(({ agent }) => isPlan(agent.provider));
+  const refusing = who.filter((each) => !onPlans.includes(each));
   return (
     <Bar kind="cant-read" close={close}>
-      <p>{CANT_READ(names.format(who.map(nameOf)))}</p>
+      <p>
+        {[
+          onPlans.length > 0 && CANT_READ(names.format(onPlans.map(nameOf))),
+          ...refusing.map((each) => cantRead(nameOf(each))),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </p>
       <div className="buttons">
         <Button weight="quiet" onClick={close}>
           Got it

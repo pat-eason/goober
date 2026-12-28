@@ -11,6 +11,7 @@ import type {
   AdoptWorkLayout,
   Agent,
   AgentDetails,
+  AgentFiles,
   AllowedSite,
   AnswerDecision,
   AnswerInboxItem,
@@ -56,6 +57,7 @@ import type {
   FileContent,
   FileDiff,
   FileList,
+  FilesRead,
   FindProgram,
   ForkThread,
   GetDiff,
@@ -122,6 +124,7 @@ import type {
   Project,
   ProjectFolder,
   ProjectPurge,
+  ProjectReading,
   ProjectToolSettings,
   ProjectToolSettingsFound,
   ProviderTest,
@@ -161,6 +164,7 @@ import type {
   SendMessage,
   Session,
   SessionAgentAdded,
+  SetAgentReading,
   SetChannelAgents,
   SetChatGptPlan,
   SetClaudePlan,
@@ -312,6 +316,7 @@ export interface Calls {
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
+  "burst.answer_now": Call<ContinueBurst, Versioned<Burst>>;
   "context.meter": Call<ReadContext, Versioned<ContextMeter>>;
   "thread.fork": Call<ForkThread, Versioned<Thread>>;
   "thread.get": Call<ById, Versioned<Thread>>;
@@ -361,6 +366,12 @@ export interface Calls {
   "decisions.change": Call<ChangeDecision, Versioned<Decision>>;
   "decisions.reopen": Call<ShownDecision, Versioned<Decision>>;
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
+  // Only for what the user said when they saw who gets what is read.
+  "project.set_agent_reading": Call<SetAgentReading, Versioned<Project>>;
+  "project.agent_reading": Call<ById, Versioned<ProjectReading>>;
+  "agent.file_access": Call<ById, Versioned<AgentFiles>>;
+  "agent.try_files_again": Call<ById, Versioned<AgentFiles>>;
+  "message.files_read": Call<ById, Versioned<FilesRead>>;
   "project.set_tasks_suggest": Call<SetTasksSuggest, Versioned<Project>>;
   "project.tasks_suggest_price": Call<ById, Versioned<TasksSuggestPrice>>;
   "limits.get": Call<Empty, SpendLimits>;

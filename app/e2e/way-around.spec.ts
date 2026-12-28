@@ -33,6 +33,7 @@ async function copyOf(ws: Workspace, name: string): Promise<string> {
   const { repository } = await ws.call("repository.add", { main_path });
   const [channel] = (await ws.call("channel.list", {})).items;
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel?.id ?? "",
     name,
     workspace: {

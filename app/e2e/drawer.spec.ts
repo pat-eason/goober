@@ -678,6 +678,7 @@ test("watch_visible_only: one folder at most, and only while it is on display", 
   for (let n = 0; n < 19; n++) {
     const path = await ws.folder(`folder-${n}`);
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id,
       name: `Project ${n}`,
       workspace: { kind: "folder", path },

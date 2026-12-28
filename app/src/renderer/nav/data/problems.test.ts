@@ -12,9 +12,8 @@ const { EngineError } = await import("../../shell/engine.ts");
 const LATER = [
   // Opening a thread again that was let go.
   "thread_not_discarded",
-  // Agents that read files. No agent does before there are screens for it.
+  // How a reply ends, which its message says in words of its own.
   "agent_changed",
-  "answer_not_offered",
   // Starting a coding tool with a text.
   "prompt_empty",
   "prompt_too_long",
