@@ -349,10 +349,12 @@ test("inbox_dismiss: what the user doesn't need is off the list, one or all of t
     .getByRole("button", { name: /^Three more coding tools ended/ })
     .click();
   await listOn(page).getByRole("button", { name: "Dismiss all four" }).click();
-  await expect.poll(count).toBe(0);
+  // Nothing of them stays behind as a line that is over.
   await expect(
     page.getByText("Nothing is waiting for you").first(),
   ).toBeVisible();
+  await expect(linesOn(page)).toHaveCount(0);
+  expect(await count()).toBe(0);
   // It was only taken off the list. Each can still go on where it was.
   const { items } = await ws.call("coding_run.list", {});
   expect(items.filter(({ can_resume }) => can_resume)).toHaveLength(6);

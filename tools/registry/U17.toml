@@ -47,7 +47,7 @@ group = "build"
 exposure = { assistant = false, mcp_look = false, mcp_change = false }
 does = "Says that you have looked at a coding run that was done."
 does_not = "Changes nothing about its work."
-withheld = "It means that you have looked, and only you can do that. The app calls it when you open the run."
+withheld = "It means that you have looked, or that you don't have to. Only you can say that: you open the run, or you dismiss it on Home."
 
 [[entry]]
 method = "coding_run.start"

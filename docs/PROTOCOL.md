@@ -3240,8 +3240,9 @@ purge took it. Both have no text. `changed_at` stays as it is.
 A run that is `done` or `errored`, or whose program ended while it was at work,
 waits in the [inbox](#the-decision-inbox) until the user has looked at it. Send
 `coding_run.seen` whenever they have its terminal in front of them, and once more
-when the state changes while they do. Nothing else says that they have looked. A
-run that is `done` becomes `idle` then.
+when the state changes while they do. Send it as well when they dismiss the item,
+which says that they don't have to look. Nothing else does either. A run that is
+`done` becomes `idle` then.
 
 If there was something to see, there is an event `coding_run.seen`. Its `left`
 says how the run was left: `done`, `failed` or `cut_off`. When there was nothing,

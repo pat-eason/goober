@@ -52,8 +52,8 @@ export function DismissAll({
 }) {
   const { busy, problem, run } = useAction("Not dismissed.");
   const leave = async () => {
-    const { count } = await dismiss(items);
-    list.update(undefined);
+    const { count, inbox } = await dismiss(items);
+    list.update(undefined, inbox);
     if (count > 0) toast({ text: dismissedAll(count) });
   };
   return (
