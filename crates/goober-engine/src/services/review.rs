@@ -15,30 +15,45 @@
 //! that may contain secrets only the path and the numbers of the lines are kept,
 //! and never what these say.
 //!
-//! - `rows` is what is in the database.
+//! **Nothing is sent that the user did not read.** The text is shown to the letter
+//! first. A send takes the id of what was shown, once, and if anything about it is
+//! different by then, nothing goes.
+//!
+//! - `rows` is what is in the database of comments, and `sends` of what was sent.
 //! - `lines` looks at the files, to say how it stands with the lines of a comment.
+//! - `text` puts together what a coding tool gets, and `shown` what the user agrees to.
+//! - `sending` is what the user can do, and `waiting` what goes later.
 
 use std::sync::Arc;
 
 use goober_files::{may_hold_secrets, open::check_path};
 use goober_protocol::message::ErrorBody;
 use goober_protocol::review::{
-    AddReviewComment, ListReview, MarkReviewDone, ReviewComment, ReviewLimits, ReviewLines,
-    ReviewList, ReviewPlace, ReviewState, UpdateReviewComment,
+    AddReviewComment, ListReview, MarkReviewDone, PreviewReview, ReviewComment, ReviewCopied,
+    ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewState, SendReview, SendReviewNow,
+    UpdateReviewComment,
 };
 use goober_protocol::workspace::{ById, TextPurge, Versioned};
 use goober_store::{Committed, Id, Store, Value, WriteTx};
 
+use super::agents::Agents;
 use super::changes::Changes;
 use super::files::Files;
 use super::workspace::words::long;
 use super::workspace::{WorkspaceError, purge_outcome, versioned};
+use crate::bound::Previews;
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
+use waiting::Waiting;
 
 mod lines;
 mod rows;
+mod sending;
+mod sends;
+mod shown;
+mod text;
+mod waiting;
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]
@@ -50,22 +65,37 @@ struct Inner {
     database: Database,
     files: Files,
     changes: Changes,
+    previews: Previews,
+    agents: Agents,
+    waiting: Waiting,
 }
 
 impl Reviews {
-    pub(crate) fn new(database: Database, files: Files, changes: Changes) -> Self {
+    pub(crate) fn new(
+        database: Database,
+        files: Files,
+        changes: Changes,
+        previews: Previews,
+        agents: Agents,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 database,
                 files,
                 changes,
+                previews,
+                agents,
+                waiting: Waiting::default(),
             }),
         }
     }
 
-    /// Clear up after an engine that ended while somebody was writing. Whoever
-    /// starts one waits for this, and gets their comments in any case.
+    /// Clear up after an engine that ended while somebody was writing, or while
+    /// something waited to be sent. Whoever starts one waits for this, and gets
+    /// their comments in any case. It has to come before the coding runs that never
+    /// started are taken back: what was to go there refers to them.
     pub(crate) async fn recover(&self) {
+        self.give_back().await;
         let done = self.write(|tx| Ok(rows::purge_replaced(tx, None)?)).await;
         if let Err(err) = done {
             tracing::warn!(code = err.code(), "older texts of comments are still there");
@@ -115,13 +145,6 @@ impl Reviews {
                 return versioned(tx, there);
             }
             let folder = rows::folder(tx, &params.workspace_id)?;
-            if rows::count_open(tx, &folder)? >= ReviewLimits::COMMENTS {
-                return Err(refused(
-                    "review_full",
-                    "there are as many comments in this folder as there can be; mark some as \
-                     done first",
-                ));
-            }
             let new = rows::NewComment {
                 folder: &folder,
                 client,
@@ -131,6 +154,7 @@ impl Reviews {
                 body,
             };
             let id = rows::add(tx, new)?;
+            rows::check_room(tx, &folder.id)?;
             versioned(tx, rows::find(tx, id.as_str())?)
         });
         Ok(done.await?.value)
@@ -168,7 +192,11 @@ impl Reviews {
                 ));
             }
             let id = Id::parse(&now.id)?;
+            let grows = body.len() > now.body.len();
             rows::update(tx, &id, &now, body)?;
+            if grows {
+                rows::check_room(tx, &rows::folder_of(tx, &id)?)?;
+            }
             if !params.writing {
                 rows::purge_replaced(tx, Some(&id))?;
             }
@@ -187,7 +215,11 @@ impl Reviews {
             let now = rows::find(tx, &params.id)?;
             check_free(&now)?;
             if params.done != (now.state == ReviewState::Done) {
-                rows::mark_done(tx, &Id::parse(&now.id)?, &now, params.done)?;
+                let id = Id::parse(&now.id)?;
+                rows::mark_done(tx, &id, &now, params.done)?;
+                if !params.done {
+                    rows::check_room(tx, &rows::folder_of(tx, &id)?)?;
+                }
             }
             versioned(tx, rows::find(tx, &params.id)?)
         });
@@ -291,6 +323,11 @@ pub(super) fn register(registry: &mut Registry, service: &Reviews) {
     on.add("review.update", |it, origin, p: UpdateReviewComment| async move { it.update(&origin, p).await });
     on.add("review.mark_done", |it, origin, p: MarkReviewDone| async move { it.mark_done(&origin, p).await });
     on.add("review.delete", |it, origin, p: ById| async move { it.delete(&origin, p).await });
+    on.add("review.preview", |it, origin, p: PreviewReview| async move { it.preview(origin, p).await });
+    on.add("review.send", |it, origin, p: SendReview| async move { it.send(origin, p).await });
+    on.add("review.send_now", |it, origin, p: SendReviewNow| async move { it.send_now(origin, p).await });
+    on.add("review.copied", |it, origin, p: ReviewCopied| async move { it.copied(&origin, p).await });
+    on.add("review.cancel", |it, origin, p: ById| async move { it.cancel(&origin, p).await });
 }
 
 /// What the compiler must refuse. What a user has written comes from the app, so
@@ -328,6 +365,55 @@ pub(super) fn register(registry: &mut Registry, service: &Reviews) {
 ///
 /// async fn done(it: &Reviews, params: MarkReviewDone) {
 ///     let _ = it.mark_done(params).await;
+/// }
+/// ```
+///
+/// What sends something takes the origin over, so one click is one send. This
+/// compiles:
+///
+/// ```
+/// use goober_engine::AppOrigin;
+/// use goober_engine::review::Reviews;
+/// use goober_protocol::review::{SendReview, SendReviewNow};
+///
+/// async fn send(it: &Reviews, origin: AppOrigin, params: SendReview) {
+///     let _ = it.send(origin, params).await;
+/// }
+/// async fn now(it: &Reviews, origin: AppOrigin, params: SendReviewNow) {
+///     let _ = it.send_now(origin, params).await;
+/// }
+/// ```
+///
+/// and these do not, without one and with one that is used twice:
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::review::Reviews;
+/// use goober_protocol::review::SendReview;
+///
+/// async fn send(it: &Reviews, params: SendReview) {
+///     let _ = it.send(params).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::review::Reviews;
+/// use goober_protocol::review::SendReviewNow;
+///
+/// async fn now(it: &Reviews, params: SendReviewNow) {
+///     let _ = it.send_now(params).await;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use goober_engine::AppOrigin;
+/// use goober_engine::review::Reviews;
+/// use goober_protocol::review::SendReview;
+///
+/// async fn twice(it: &Reviews, origin: AppOrigin, one: SendReview, two: SendReview) {
+///     let _ = it.send(origin, one).await;
+///     let _ = it.send(origin, two).await;
 /// }
 /// ```
 #[cfg(doctest)]

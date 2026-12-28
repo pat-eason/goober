@@ -24,6 +24,10 @@ impl ReviewLimits {
     pub const LINE: usize = 1_000;
     /// Comments of one folder that are not done.
     pub const COMMENTS: usize = 500;
+    /// Bytes that all of these take in an answer. Those that are done get as many
+    /// once more, and so do the sends: together they fit into one message. One
+    /// comment always does, whatever is in it.
+    pub const LIST: usize = 1_300_000;
     /// Characters in the id that a client gives a comment.
     pub const CLIENT_ID: usize = 64;
 }
@@ -183,7 +187,7 @@ pub struct ReviewList {
 // Sending ---------------------------------------------------------------------
 
 /// A text that was sent, or that waits for that.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
 pub struct ReviewSend {
     pub id: String,
@@ -194,9 +198,13 @@ pub struct ReviewSend {
     /// The run that gets it. Null for a new one that has not started.
     pub run_id: Option<String>,
     /// Why it still waits, or why it did not go. Null when there is nothing to say
-    /// but that the run is at work.
+    /// but that the run is at work. For one that was sent it is `run_ended` when the
+    /// program ended and never said that it had begun with it.
     #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
     pub reason: Option<String>,
+    /// What the user has written, for a note that waits or that did not go. Null for
+    /// all others.
+    pub note: Option<String>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
     pub sent_at: Option<i64>,
@@ -466,7 +474,8 @@ prints_without_text!(
     ReviewWhat,
     ReviewNote,
     ReviewPreview,
-    ReviewPart
+    ReviewPart,
+    ReviewSend
 );
 
 #[cfg(test)]

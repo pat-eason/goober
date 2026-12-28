@@ -253,9 +253,15 @@ export type ReviewSend = {
   run_id: string | null;
   /**
    * Why it still waits, or why it did not go. Null when there is nothing to say
-   * but that the run is at work.
+   * but that the run is at work. For one that was sent it is `run_ended` when the
+   * program ended and never said that it had begun with it.
    */
   reason: ReviewReason | null;
+  /**
+   * What the user has written, for a note that waits or that did not go. Null for
+   * all others.
+   */
+  note: string | null;
   /**
    * Milliseconds since 1970, UTC.
    */

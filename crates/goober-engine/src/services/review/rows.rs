@@ -2,14 +2,15 @@
 
 use goober_protocol::changes::CompareWith;
 use goober_protocol::review::{
-    ReviewComment, ReviewLines, ReviewList, ReviewPlace, ReviewSend, ReviewSendState, ReviewSide,
-    ReviewSource, ReviewState, ReviewVia,
+    ReviewComment, ReviewLimits, ReviewLines, ReviewList, ReviewPlace, ReviewSend, ReviewSendState,
+    ReviewSide, ReviewSource, ReviewState, ReviewVia,
 };
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::services::files::json_size;
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::{NOT_LOOKED, refused};
@@ -38,13 +39,16 @@ const VERSION: u32 = 1;
 pub(super) struct Folder {
     pub(super) id: Id,
     pub(super) project: Id,
+    /// Where it is, as the drive spells it. None while it is being made, and once a
+    /// purge has deleted that.
+    pub(super) path: Option<String>,
     /// One that a build has for itself, and not the workspace of the project.
     is_build: bool,
 }
 
 impl Folder {
     /// For a table that has one of the two.
-    fn columns(&self) -> [(&'static str, Value); 2] {
+    pub(super) fn columns(&self) -> [(&'static str, Value); 2] {
         let id = Value::from(&self.id);
         match self.is_build {
             true => [("workspace_id", Value::NULL), ("build_worktree_id", id)],
@@ -57,23 +61,25 @@ impl Folder {
 /// matter here.
 pub(super) fn folder(db: &impl Rows, id: &str) -> Result<Folder, WorkspaceError> {
     let found = db.one(
-        "SELECT id, project_id, 0 FROM workspace WHERE id = ?1 AND state <> 'forgotten'
+        "SELECT id, project_id, 0, path FROM workspace WHERE id = ?1 AND state <> 'forgotten'
          UNION ALL
-         SELECT id, project_id, 1 FROM build_worktree WHERE id = ?1 AND state <> 'forgotten'",
+         SELECT id, project_id, 1, path FROM build_worktree WHERE id = ?1 AND state <> 'forgotten'",
         [id],
         |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get(2)?,
+                row.get(3)?,
             ))
         },
     )?;
-    let (id, project, is_build) =
+    let (id, project, is_build, path) =
         found.ok_or_else(|| refused("workspace_not_found", "there is no such workspace"))?;
     Ok(Folder {
         id: Id::parse(&id)?,
         project: Id::parse(&project)?,
+        path,
         is_build,
     })
 }
@@ -145,13 +151,21 @@ fn name_of(state: ReviewState) -> &'static str {
     }
 }
 
-/// Everything about a folder. Nobody has looked at the lines yet.
+/// Everything about a folder. Nobody has looked at the lines yet. When there is too
+/// much for one answer, the comments that have been done for longest are not in it.
 pub(super) fn list(db: &impl Rows, folder: &Folder) -> Result<ReviewList, StoreError> {
     let mut comments = db.rows(
-        &format!("{COMMENTS} WHERE c.workspace_id = ?1 OR c.build_worktree_id = ?1"),
+        &format!(
+            "{COMMENTS} WHERE c.workspace_id = ?1 OR c.build_worktree_id = ?1
+             ORDER BY c.updated_seq DESC"
+        ),
         [folder.id.as_str()],
         |row| Ok((row.get::<_, i64>(10)?, comment(row)?)),
     )?;
+    let is_done = |(_, it): &(i64, ReviewComment)| it.state == ReviewState::Done;
+    let (mut done, open): (Vec<_>, Vec<_>) = comments.drain(..).partition(is_done);
+    keep_first(&mut done, |(_, it)| json_size(it) + 1);
+    comments.extend(open.into_iter().chain(done));
     comments.sort_by(|(a_seq, a), (b_seq, b)| {
         let key = |seq: i64, it: &ReviewComment| {
             let is_new = it.place.side == ReviewSide::New;
@@ -160,26 +174,38 @@ pub(super) fn list(db: &impl Rows, folder: &Folder) -> Result<ReviewList, StoreE
         let paths = a.place.path.as_bytes().cmp(b.place.path.as_bytes());
         paths.then_with(|| key(*a_seq, a).cmp(&key(*b_seq, b)))
     });
-    let sends = db.rows(
-        "SELECT s.id, coalesce(s.workspace_id, s.build_worktree_id), s.source, s.state, s.sent_via,
-           s.run_id, s.reason, made.ts, sent.ts
-         FROM review_send AS s
-           JOIN events AS made ON made.seq = s.created_seq
-           LEFT JOIN events AS sent ON sent.seq = s.sent_seq
-         WHERE (s.workspace_id = ?1 OR s.build_worktree_id = ?1)
-           AND (s.state = 'queued' OR s.id IN (SELECT send_id FROM review_send_comment))
-           AND s.state <> 'cancelled'
-         ORDER BY s.created_seq DESC",
+    // Of one that is over only its comments tell, unless it is a note that the user
+    // may have to send once more.
+    let mut sends = db.rows(
+        &format!(
+            "{SENDS} WHERE (s.workspace_id = ?1 OR s.build_worktree_id = ?1)
+               AND s.state <> 'cancelled'
+               AND (s.state = 'queued' OR s.id IN (SELECT send_id FROM review_send_comment)
+                 OR (s.source = 'note' AND s.reason IS NOT NULL))
+             ORDER BY s.created_seq DESC"
+        ),
         [folder.id.as_str()],
         send,
     )?;
+    keep_first(&mut sends, |it| json_size(it) + 1);
     Ok(ReviewList {
         comments: comments.into_iter().map(|(_, it)| it).collect(),
         sends,
     })
 }
 
-fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
+/// What a note says is of no use once somebody has got it for certain.
+pub(super) const SENDS: &str = "
+    SELECT s.id, coalesce(s.workspace_id, s.build_worktree_id), s.source, s.state, s.sent_via,
+      s.run_id, s.reason, made.ts, sent.ts,
+      CASE WHEN s.source = 'note' AND (s.state = 'queued' OR s.reason IS NOT NULL)
+        THEN note.body END
+    FROM review_send AS s
+      JOIN events AS made ON made.seq = s.created_seq
+      LEFT JOIN events AS sent ON sent.seq = s.sent_seq
+      LEFT JOIN content AS note ON note.id = s.brief_content_id";
+
+pub(super) fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
     Ok(ReviewSend {
         id: row.get(0)?,
         workspace_id: row.get(1)?,
@@ -202,6 +228,7 @@ fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
         reason: row.get(6)?,
         created_at: row.get(7)?,
         sent_at: row.get(8)?,
+        note: row.get(9)?,
     })
 }
 
@@ -221,15 +248,37 @@ pub(super) fn with_client_id(
     )
 }
 
-/// How many there are in a folder that are not done.
-pub(super) fn count_open(db: &impl Rows, folder: &Folder) -> Result<usize, StoreError> {
-    let count = db.one(
-        "SELECT count(*) FROM review_comment
-         WHERE (workspace_id = ?1 OR build_worktree_id = ?1) AND state <> 'done'",
-        [folder.id.as_str()],
-        |row| row.get::<_, i64>(0),
+/// Refuse what has just made more of them in this folder than there can be. A list
+/// of all that are not done has to fit into one answer.
+pub(super) fn check_room(db: &impl Rows, folder: &Id) -> Result<(), WorkspaceError> {
+    let open = db.rows(
+        &format!(
+            "{COMMENTS} WHERE (c.workspace_id = ?1 OR c.build_worktree_id = ?1)
+               AND c.state <> 'done'"
+        ),
+        [folder.as_str()],
+        comment,
     )?;
-    Ok(usize::try_from(count.unwrap_or(0)).unwrap_or(usize::MAX))
+    let size: usize = open.iter().map(|it| json_size(it) + 1).sum();
+    if open.len() > ReviewLimits::COMMENTS || size > ReviewLimits::LIST {
+        return Err(refused(
+            "review_full",
+            "there is no room for more comments in this folder; mark some as done first",
+        ));
+    }
+    Ok(())
+}
+
+/// Keep the first ones for which there is room.
+fn keep_first<T>(all: &mut Vec<T>, size: impl Fn(&T) -> usize) {
+    let mut room = ReviewLimits::LIST;
+    let fits = all.iter().take_while(|it| {
+        let left = room.checked_sub(size(it));
+        room = left.unwrap_or(0);
+        left.is_some()
+    });
+    let count = fits.count();
+    all.truncate(count);
 }
 
 pub(super) struct NewComment<'a> {
@@ -288,8 +337,8 @@ pub(super) fn add(tx: &mut WriteTx<'_>, new: NewComment<'_>) -> Result<Id, Works
     Ok(id)
 }
 
-/// The folder of a comment, for its events.
-fn folder_of(db: &impl Rows, id: &Id) -> Result<Id, StoreError> {
+/// The folder of a comment.
+pub(super) fn folder_of(db: &impl Rows, id: &Id) -> Result<Id, StoreError> {
     let folder = db.one(
         "SELECT coalesce(workspace_id, build_worktree_id) FROM review_comment WHERE id = ?1",
         [id.as_str()],
@@ -300,8 +349,9 @@ fn folder_of(db: &impl Rows, id: &Id) -> Result<Id, StoreError> {
 }
 
 /// Append an event about a comment that changes its row.
-fn change(
+pub(super) fn change(
     tx: &mut WriteTx<'_>,
+    actor: Actor,
     id: &Id,
     kind: &'static str,
     set: Vec<(&'static str, Value)>,
@@ -309,7 +359,7 @@ fn change(
     let folder = folder_of(tx, id)?;
     let set = set.into_iter().chain([("updated_seq", Value::SEQ)]);
     let row = RowChange::update("review_comment", [("id", id.into())], set);
-    let event = NewEvent::new(Actor::User, kind, COMMENT, id).data("workspace_id", &folder);
+    let event = NewEvent::new(actor, kind, COMMENT, id).data("workspace_id", &folder);
     tx.append(event.row(row))?;
     Ok(())
 }
@@ -328,7 +378,7 @@ pub(super) fn update(
         ("state", "draft".into()),
         ("body_content_id", (&body).into()),
     ];
-    change(tx, id, "review_comment.changed", set)
+    change(tx, Actor::User, id, "review_comment.changed", set)
 }
 
 pub(super) fn mark_done(
@@ -342,7 +392,7 @@ pub(super) fn mark_done(
             ("state", "done".into()),
             ("before_done", name_of(now.state).into()),
         ];
-        return change(tx, id, "review_comment.done", set);
+        return change(tx, Actor::User, id, "review_comment.done", set);
     }
     let before = tx.one(
         "SELECT before_done FROM review_comment WHERE id = ?1",
@@ -354,7 +404,7 @@ pub(super) fn mark_done(
         ("state", name_of(before).into()),
         ("before_done", Value::NULL),
     ];
-    change(tx, id, "review_comment.reopened", set)
+    change(tx, Actor::User, id, "review_comment.reopened", set)
 }
 
 /// Delete what a comment has said and does not say any more, or what any of them
