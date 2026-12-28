@@ -266,7 +266,7 @@ fn a_merge_that_is_half_done_keeps_beginnings_of_words() {
         shelf.add(vec!["a late message".to_owned()]);
     }
     assert!(is_merging(&shelf.raw()));
-    let gone = every(4);
+    let gone = every(2);
     let in_index = |gone: &[usize]| {
         let sql = "SELECT block FROM search_fts_data
                    UNION ALL SELECT CAST(term AS BLOB) FROM search_fts_idx";

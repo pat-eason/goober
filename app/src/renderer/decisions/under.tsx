@@ -7,7 +7,7 @@
 import type { DecisionBlock, Message, Project } from "@goober/protocol";
 import { type ReactNode, useMemo } from "react";
 import { Markdown } from "../chat/text/markdown.ts";
-import { Plain, Text } from "../chat/text/text.tsx";
+import { Coded, Text } from "../chat/text/text.tsx";
 import { Skeleton } from "../chat/thinking.tsx";
 import { plainName } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
@@ -97,7 +97,7 @@ function Below({
       <>
         {asked && <AsText of={asked} />}
         <p className="under-line soft">
-          {says}.{asked && ` ${BELOW.answerInChat}`}
+          {says}. {BELOW.answerInChat}
         </p>
       </>
     );
@@ -127,12 +127,12 @@ function Below({
 const AsText = ({ of: { question, answers, take } }: { of: Asked }) => (
   <div className="decision decision-text">
     <p>
-      <Plain>{question}</Plain>
+      <Coded>{question}</Coded>
     </p>
     {answers.length > 0 && <Answers of={answers} />}
     {take !== undefined && (
       <p className="soft">
-        {BELOW.would} <Plain>{take}</Plain>
+        {BELOW.would} <Coded>{take}</Coded>
       </p>
     )}
   </div>
@@ -144,7 +144,7 @@ const Answers = ({ of }: { of: readonly string[] }) => (
     {of.map((answer, at) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: they never change.
       <li key={at}>
-        <Plain>{answer}</Plain>
+        <Coded>{answer}</Coded>
       </li>
     ))}
   </ol>

@@ -90,7 +90,11 @@ test("decision_in_chat: the question is answered right where it was asked", asyn
   await expect(card).toBeFocused();
   await expect(card.locator("[data-answer]")).toHaveCount(0);
   // The agents are told, and none of them was asked to reply.
-  await expect(page.locator(".decision-notice")).toContainText("A table");
+  // That is one line, because the answer is right above it.
+  const told = messages(page).last();
+  await expect(told).toHaveAccessibleName(/^Goober/);
+  await expect(told).toContainText("told the agents your answer");
+  await expect(told).not.toContainText("A table");
   await ws.quiet(session);
   expect(await ws.requests()).toHaveLength(before);
 });
@@ -137,6 +141,10 @@ test("decision_own_answer: with your own words, and other ones later", async ({
   await becomes(ws, id, { decided: { position: 2 } });
   await expect(card).toContainText("Blue");
   await expect(card).not.toContainText("None at all");
+  // What the agents were told first is nowhere else now, so it is said again.
+  await expect(page.locator(".decision-notice").first()).toContainText(
+    "None at all",
+  );
   await expect(page.locator(".decision-notice").last()).toContainText(
     "You changed your answer",
   );

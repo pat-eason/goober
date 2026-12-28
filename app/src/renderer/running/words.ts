@@ -41,6 +41,9 @@ export function runWords(
 export const withTool = (words: string, tool: string | undefined): string =>
   tool === undefined ? words : `${words}, ${tool}`;
 
+/** In place of the tool, when the name is what the tool says that it works on. */
+export const namedBy = (tool: string): string => `named by ${tool}`;
+
 /** "just now", "6 min", "yesterday". */
 export function sinceWords(at: number, now: number): string {
   const since = ago(at, now);

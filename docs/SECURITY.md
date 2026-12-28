@@ -1338,7 +1338,7 @@ output of the tool can set it, so it is treated as text from anybody:
 - It is only shown. It is never reported back to the program, never written to a log
   or an event, never given to an agent, an outside tool or a search, never in the text
   that starts a tool or goes on with it, and never used as a command.
-- Only the last one is kept, with its run, as text that a purge removes, so that runs
+- The last one alone is kept with its run, as text that a purge removes, so that runs
   whose terminal is gone can be told apart. It is stored when the program ends, and at
   most once in a minute before that. The one before it is gone from the database's
   files then. A purge of the session or of the project takes it, and what the tool said

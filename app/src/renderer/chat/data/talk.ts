@@ -251,7 +251,17 @@ export const useDayBefore = (
   conversation: Conversation,
   id: string,
 ): number | null | undefined =>
-  useSyncExternalStore(conversation.watch, () => conversation.timeBefore(id));
+  useSyncExternalStore(conversation.watch, () => {
+    const before = conversation.before(id);
+    return before ? before.created_at : before;
+  });
+
+/** Which message is right above this one. */
+export const useIdBefore = (
+  conversation: Conversation,
+  id: string,
+): string | undefined =>
+  useSyncExternalStore(conversation.watch, () => conversation.before(id)?.id);
 
 /** Whether there is a word of it, which for a reply can be long after it began. */
 export function useHasWords(conversation: Conversation, id: string): boolean {

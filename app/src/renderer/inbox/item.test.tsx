@@ -255,7 +255,7 @@ test("a tool that is over is told apart from others by what it said last", () =>
       .split("\n")[0];
   // It comes from the output of a program, so nothing in it is hidden.
   expect(heading(over("one", "Round \u202efees"))).toContain(
-    "is finished: Round <U+202E>fees",
+    "is finished: \u201cRound <U+202E>fees\u201d",
   );
   for (const nothing of [null, "", "  "])
     expect(heading(over("one", nothing))).not.toContain(":");

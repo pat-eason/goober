@@ -25,7 +25,7 @@ use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, 
 
 use super::chat::Place;
 use super::workspace::{
-    FirstWords, Rows, Window, WorkspaceError, first_in_thread, said, same, short, text, versioned,
+    FirstWords, Rows, Window, WorkspaceError, first_words, said, same, short, text, versioned,
 };
 use crate::connection::AppOrigin;
 use crate::database::Database;
@@ -101,7 +101,7 @@ fn threads(
         let handles: Vec<String> = db.rows(handles, [], |row| row.get(0))?;
         for (_, it) in &mut found {
             let said = it.first_words.take();
-            it.first_words = said.and_then(|said| first_in_thread(&said, &handles));
+            it.first_words = said.and_then(|said| first_words(&said, &handles));
         }
     }
     Ok(found)

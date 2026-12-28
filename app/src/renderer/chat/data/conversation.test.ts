@@ -181,12 +181,12 @@ test("when the message before was written, also when that isn't here yet", async
   await talk.load();
   const [first = ""] = ids();
   expect(talk.shown().more).toBe(true);
-  expect(talk.timeBefore(first)).toBeNull();
-  expect(talk.timeBefore("m100")).toBe(99);
+  expect(talk.before(first)).toBeNull();
+  expect(talk.before("m100")?.id).toBe("m99");
   await talk.loadEarlier();
   expect(talk.shown().more).toBe(false);
-  expect(talk.timeBefore("m1")).toBeUndefined();
-  expect(talk.timeBefore(first)).toBe(Number(first.slice(1)) - 1);
+  expect(talk.before("m1")).toBeUndefined();
+  expect(talk.before(first)?.id).toBe(`m${Number(first.slice(1)) - 1}`);
 });
 
 test("what is said in a thread stays out of the main line", async () => {

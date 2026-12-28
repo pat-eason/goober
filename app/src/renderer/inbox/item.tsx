@@ -41,7 +41,7 @@ import { backAt, type Choice } from "./later.ts";
 import { LATER_KEY, LaterButton } from "./later-button.tsx";
 import { ProjectOf, What } from "./line.tsx";
 import { wayTo, wayToQuestion } from "./places.ts";
-import { Words } from "./quote.tsx";
+import { Said } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
 import {
@@ -243,7 +243,7 @@ function Heading({
   // What there is to answer says more than what kind of thing it is.
   const question =
     "decision" in detail ? (
-      <Words of={written(detail.decision.question)} />
+      <Said of={written(detail.decision.question)} />
     ) : (
       held?.title
     );
