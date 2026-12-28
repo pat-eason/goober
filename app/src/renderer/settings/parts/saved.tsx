@@ -135,6 +135,7 @@ export function Toggle({
   /** At the end of the row, outside of the label. */
   end?: ReactNode;
   disabled?: boolean;
+  "aria-describedby"?: string | undefined;
   "data-setting-id"?: string;
 }) {
   const { problem, run } = useSaving(UNCHANGED);

@@ -100,8 +100,7 @@ pub enum CanRead {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "reading.ts"))]
 pub enum WhyNotRead {
-    /// Its company has no tools for this model on the way that Goober takes. For
-    /// now that is so for every agent on a plan.
+    /// Its company has no tools for this model on the way that Goober takes.
     Route,
     /// It refused when it was given tools. `agent.try_files_again` forgets that.
     Refused,
