@@ -116,6 +116,65 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
   ]);
 });
 
+test("new_session_beside_the_tool: the first question goes into the session that the project began with", async ({
+  ws,
+}) => {
+  const { margo, project: checkout } = await ws.talk();
+  const { page } = ws;
+  const { channel_id } = await ws.call("project.get", { id: checkout });
+  const make = async (name: string) => {
+    const { id } = await ws.call("project.create", {
+      agent_reading: false,
+      channel_id,
+      name,
+      workspace: { kind: "folder", path: await ws.folder(name) },
+    });
+    // As when a project is made and a tool is to open in it.
+    const { id: session } = await ws.call("session.create", {
+      project_id: id,
+      title: name,
+    });
+    return { id, session };
+  };
+  const ask = async (id: string, text: string) => {
+    await ws.script([{ text: ["It is the tax."] }]);
+    await openHome(ws);
+    await project(page).selectOption(id);
+    await box(page).fill(text);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main")).toContainText("It is the tax.");
+    return (await hash(page)).split("/")[3];
+  };
+  const billing = await make("billing");
+  await ws.open("projects", "session", billing.session, "plan");
+  expect(await ask(billing.id, "Why is the total wrong?")).toBe(
+    billing.session,
+  );
+  await ws.quiet(billing.session);
+  // The project has one row, because there is nothing to tell apart.
+  await expect(
+    page.locator(".tree-session", { hasText: "billing" }),
+  ).toHaveCount(0);
+  // Something was said in it, so the next question is another session.
+  const next = await ask(billing.id, "And the discount?");
+  expect(next).not.toBe(billing.session);
+  await ws.quiet(next as string);
+
+  // Others than those who take part in it were chosen.
+  const refunds = await make("refunds");
+  await openHome(ws);
+  await project(page).selectOption(refunds.id);
+  await agent(page, "Finch").click();
+  await expect(card(page)).toContainText(/Margo\S? answers\./);
+  await ws.script([{ text: ["Both ways."] }]);
+  await box(page).fill("Which way?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main")).toContainText("Both ways.");
+  const other = (await hash(page)).split("/")[3] as string;
+  expect(other).not.toBe(refunds.session);
+  expect((await ws.call("session.get", { id: other })).agents).toEqual([margo]);
+});
+
 test("new_session_needs: what is missing is said, with the way to it, and the text stays", async ({
   ws,
 }) => {
