@@ -22,6 +22,8 @@ export interface TabFacts {
     by: string;
     /** All of what it says. The name can be the beginning of it. */
     all: string;
+    /** It is what it said last, and nobody says it any more. */
+    last?: true;
   };
   /** The end of the name when it says the most, so it is never cut. */
   tail?: string;

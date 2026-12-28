@@ -57,7 +57,7 @@ use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
 use crate::services::work_layout::forget_session;
-use crate::services::workspace::Rows;
+use crate::services::workspace::{Rows, run_titles};
 
 /// The text of messages, also in parts. What the user says about themselves is
 /// left out: a note shows the profile's own text, which other sessions use too.
@@ -347,7 +347,12 @@ fn purge(
     check_quiet(tx, chat, [(seed, of, with_copies)].into_iter().chain(told))?;
 
     let mut texts = gone.texts(tx)?;
-    if !texts.is_empty() {
+    let mut is_said = false;
+    if let Gone::Session(session) = gone {
+        texts.extend(run_titles::forget(tx, actor, session)?);
+        is_said = run_titles::can_come(tx, session)?;
+    }
+    if !texts.is_empty() || is_said {
         tx.append(gone.event(actor))?;
     }
     if with_copies {
