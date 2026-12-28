@@ -43,7 +43,9 @@ enforced by:
   that there are stand in one closed list, `goober-chat/src/tools.rs`. They look at
   [files of the project](#agents-reading-files), or read and write
   [plan documents](#agents-and-plan-documents), which Goober keeps. An agent asks
-  for one in a field that its provider has for that, never in the text of a reply;
+  for one in a field that its provider has for that, never in the text of a reply.
+  The engine carries out only what was offered with that request, whatever a
+  provider's answer asks for;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
   has read the user's files could send them away;

@@ -17,7 +17,7 @@ use common::Engine;
 use decisions::{Decide, asking};
 use delivery::Follower;
 use goober_chat::abilities::WITHOUT_FILES;
-use reading::{asks, read, says, tools};
+use reading::{answers, asks, read, says, search, tools};
 use serde_json::{Value, json};
 use tasks::{Build, Plan, with_list};
 use tempfile::TempDir;
@@ -333,6 +333,58 @@ fn not_told_sends_no_tools() {
         "project_not_found"
     );
     assert_eq!(shop.app.call("test.rebuild", json!({})), true);
+}
+
+/// An agent can have the tools of one switch and not those of the other. A model that
+/// asks for one of those all the same gets nothing. The stand-in passes on every call,
+/// also one that a real provider's would be refused for before it gets here.
+#[test]
+fn a_tool_of_the_other_switch_does_nothing() {
+    let mut shop = Shop::new();
+    let ana = shop.room.agents[0].clone();
+    let project = shop.project.clone();
+    let set = |app: &mut Follower, reads: bool, plans: bool| {
+        let params = json!({"id": project, "on": reads});
+        app.value("project.set_agent_reading", params);
+        let params = json!({"id": ana, "on": plans});
+        app.value("agent.set_plan_documents", params);
+    };
+    let write = json!({"tool": "create_document",
+                       "arguments": {"title": "Beds", "text": "Beans"}});
+    let list = json!({"tool": "list_documents", "arguments": {}});
+    let search = search("Peas");
+    let documents = json!({"project_id": project, "scope": "all", "state": "active"});
+
+    // It may write a plan and look at no file.
+    set(&mut shop.app, false, true);
+    let calls = [read("notes.txt"), search, write.clone()];
+    let said = shop.talk("@ana look", json!([asks(&calls), says("Done.")]));
+    assert_eq!(said[1]["reading"], Value::Null);
+    assert_ne!(said[1]["after_reading"], true);
+    let requests = shop.app.requests("openai");
+    let last = &requests[requests.len() - 1];
+    assert!(!last.to_string().contains("Peas go first"), "{last}");
+    let [reads, searches, writes] = &answers(last)[0][..] else {
+        panic!("{last}");
+    };
+    assert!(reads.contains("don't have this tool"), "{reads}");
+    assert_eq!(searches, reads);
+    assert!(!writes.contains("don't have this tool"), "{writes}");
+    let there = shop.app.call("docs.list", documents.clone());
+    assert_eq!(there["items"].as_array().expect("a list").len(), 1);
+
+    // And the other way round.
+    set(&mut shop.app, true, false);
+    let calls = [write, list, read("notes.txt")];
+    let said = shop.talk("@ana look again", json!([asks(&calls), says("Done.")]));
+    assert_eq!(said[1]["reading"]["files"], 1);
+    let requests = shop.app.requests("openai");
+    let last = &answers(&requests[requests.len() - 1])[0];
+    assert!(last[0].contains("don't have this tool"), "{last:?}");
+    assert_eq!(last[1], last[0]);
+    assert!(last[2].contains("Peas go first"), "{last:?}");
+    let there = shop.app.call("docs.list", documents);
+    assert_eq!(there["items"].as_array().expect("a list").len(), 1);
 }
 
 /// The user's answer is on disk, and so is that there was none.
