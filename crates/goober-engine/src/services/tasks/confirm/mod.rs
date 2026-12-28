@@ -48,7 +48,7 @@ mod set;
 mod tools;
 
 pub(in crate::services) use kickoff::start_of;
-pub use kickoff::{Asks, Given, Handoff, Kickoffs, open_tasks};
+pub use kickoff::{Asks, Given, Handoff, KickoffBrief, Kickoffs, open_tasks};
 pub use tools::Tools;
 
 use set::{Plan, Set, differences};

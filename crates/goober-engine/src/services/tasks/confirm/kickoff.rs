@@ -19,9 +19,10 @@
 
 use std::collections::BTreeMap;
 
+use goober_agents::prompt;
 use goober_protocol::handoff::HandoffTask;
 use goober_protocol::tasks::TaskState;
-use goober_protocol::tasks_confirm::{AskedTask, KickoffStart, RunKickoff, RunTasks};
+use goober_protocol::tasks_confirm::{AskedTask, KickoffStart, RunDocument, RunKickoff, RunTasks};
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
@@ -31,6 +32,8 @@ use super::tools::{Tool, Tools};
 use super::{record, refuse, void};
 use crate::bound::{Kind, Previews, same};
 use crate::connection::AppOrigin;
+use crate::services::decisions::{self, as_part};
+use crate::services::plan_documents;
 use crate::services::tasks::edit::{change, event};
 use crate::services::tasks::{TaskError, Tasks};
 use crate::services::workspace::{Rows, text, versioned};
@@ -69,9 +72,69 @@ pub struct Handoff<'a> {
     pub tool: &'a str,
     pub asks: &'a Asks,
     /// The background.
-    pub brief: Option<&'a str>,
+    pub brief: Option<KickoffBrief<'a>>,
     /// What was decided while planning, and what was not yet.
     pub decisions: &'a [Decision<'a>],
+}
+
+/// The background of a build.
+#[derive(Debug, Clone, Copy)]
+pub enum KickoffBrief<'a> {
+    /// A text of its own, which is stored with the run.
+    Text(&'a str),
+    /// A version of a plan document. The run keeps which one it was and no copy of the
+    /// text, because a version never changes. That it is in the plan of the session is
+    /// up to whoever asks.
+    Document {
+        id: &'a Id,
+        version: u32,
+        title: &'a str,
+        text: &'a str,
+    },
+}
+
+impl<'a> KickoffBrief<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            Self::Text(text) | Self::Document { text, .. } => text,
+        }
+    }
+
+    fn for_envelope(self) -> envelope::Brief<'a> {
+        match self {
+            Self::Text(text) => envelope::Brief::Text(Part::Text(text)),
+            Self::Document {
+                version,
+                title,
+                text,
+                ..
+            } => envelope::Brief::Document {
+                version,
+                title: Part::Text(title),
+                text: Part::Text(text),
+            },
+        }
+    }
+
+    /// The error when all of it together is too long. `whole` is how long, if that was
+    /// put together at all.
+    fn too_large(self, whole: Option<usize>) -> TaskError {
+        match self {
+            Self::Text(_) => refuse("handoff_too_large"),
+            // Nothing of a document is ever cut, so it says how far off that is.
+            Self::Document { text, .. } => TaskError::refused(
+                "document_too_large",
+                format!(
+                    "the document has {} bytes, and with everything around it and written out \
+                     that is {}, but a coding tool can be started with at most {}; make it \
+                     shorter, or put a part of it into another one",
+                    text.len(),
+                    whole.map_or_else(|| "more".to_owned(), |it| it.to_string()),
+                    envelope::BYTES
+                ),
+            ),
+        }
+    }
 }
 
 /// What is needed to start a build. Copies are the same.
@@ -168,22 +231,29 @@ impl Kickoffs {
                 set
             }
         };
-        let brief = handoff.brief.filter(|brief| !brief.trim().is_empty());
+        let brief = handoff.brief.filter(|it| !it.text().trim().is_empty());
         // Written out, a text only grows.
-        let too_large = brief.is_some_and(|brief| brief.len() > envelope::BYTES);
+        let too_large = brief.is_some_and(|it| it.text().len() > envelope::BYTES);
         let items = set.envelope_items();
         let form = Form::new(tool.mentions);
         let text = match too_large {
             true => None,
             false => {
-                let brief = brief.map(Part::Text);
+                let brief = brief.map(KickoffBrief::for_envelope);
                 envelope::envelope(form, brief, handoff.decisions, &items)
             }
         };
-        let text = text.filter(|text| text.len() <= envelope::BYTES);
-        let text = text.ok_or_else(|| refuse("handoff_too_large"))?;
         drop(items);
-        Ok((text, form, set))
+        match text {
+            Some(text) if text.len() <= envelope::BYTES => Ok((text, form, set)),
+            text => {
+                let whole = text.map(|it| it.len());
+                Err(match brief {
+                    Some(brief) => brief.too_large(whole),
+                    None => refuse("handoff_too_large"),
+                })
+            }
+        }
     }
 
     /// The tasks of a confirmation, if it can be used and they are what they were.
@@ -247,10 +317,16 @@ impl Kickoffs {
             let row = RowChange::update("task_confirmation", [("id", id.into())], set);
             event = event.row(row);
         }
+        let (document, version) = match handoff.brief {
+            Some(KickoffBrief::Document { id, version, .. }) => (Some(id), Some(version)),
+            Some(KickoffBrief::Text(_)) | None => (None, None),
+        };
         let kickoff = RowChange::insert(
             "task_kickoff",
             [("coding_run_id", run.into())],
             [
+                ("document_id", document.into()),
+                ("document_version", version.map(i64::from).into()),
                 ("confirmation_id", confirmation.as_ref().into()),
                 ("skipped", confirmation.is_none().into()),
                 ("template", i64::from(form.template).into()),
@@ -506,55 +582,100 @@ pub(super) fn nobody_knows(tx: &mut WriteTx<'_>) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Put the text together again that a run was given.
+/// A kickoff as it is stored.
+struct Entered {
+    confirmation: Option<String>,
+    skipped: bool,
+    form: Form,
+    has_begun: bool,
+    decisions: u32,
+    left_out: u32,
+    document: Option<(String, u32)>,
+}
+
+/// Everything that a run was started with. The inner one is none for a run that was
+/// not started by a handoff.
 fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
     let found = db.one(
-        "SELECT r.state, r.brief_content_id, c.body, k.confirmation_id, k.skipped,
-           k.template, k.started_seq IS NOT NULL, k.coding_run_id IS NOT NULL, k.decisions,
-           k.mentions_written_out,
+        "SELECT r.state, r.brief_content_id, c.body, k.coding_run_id IS NOT NULL,
+           k.confirmation_id, k.skipped, k.template, k.mentions_written_out,
+           k.started_seq IS NOT NULL, k.decisions,
            (SELECT count(*) FROM task_confirmation_left_out AS o
-            WHERE o.confirmation_id = k.confirmation_id)
+            WHERE o.confirmation_id = k.confirmation_id),
+           k.document_id, k.document_version
          FROM coding_run AS r
            LEFT JOIN task_kickoff AS k ON k.coding_run_id = r.id
            LEFT JOIN content AS c ON c.id = r.brief_content_id
          WHERE r.id = ?1",
         [run],
         |row| {
-            let kickoff: bool = row.get(7)?;
-            let facts = match kickoff {
-                false => None,
-                true => Some((
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, bool>(4)?,
-                    Form {
-                        template: row.get(5)?,
-                        mentions: match row.get(9)? {
-                            true => Mentions::WrittenOut,
-                            false => Mentions::Harmless,
-                        },
-                    },
-                    row.get::<_, bool>(6)?,
-                    row.get::<_, u32>(8)?,
-                    row.get::<_, u32>(10)?,
-                )),
-            };
-            Ok((row.get::<_, String>(0)?, text(row, 1, 2)?, facts))
+            let is_handoff: bool = row.get(3)?;
+            let entered = is_handoff.then(|| entered(row)).transpose()?;
+            Ok((row.get::<_, String>(0)?, text(row, 1, 2)?, entered))
         },
     )?;
-    let (state, brief, facts) = found.ok_or_else(no_run)?;
-    let Some((confirmation, skipped, form, started, decisions, left_out)) = facts else {
+    let (state, brief, kickoff) = found.ok_or_else(no_run)?;
+    let Some(kickoff) = kickoff else {
         return Ok(None);
     };
-    let set = match &confirmation {
+    put_together(db, run, &state, brief, kickoff).map(Some)
+}
+
+fn entered(row: &goober_store::Row<'_>) -> rusqlite::Result<Entered> {
+    let document: Option<String> = row.get(11)?;
+    let version: Option<u32> = row.get(12)?;
+    Ok(Entered {
+        confirmation: row.get(4)?,
+        skipped: row.get(5)?,
+        form: Form {
+            template: row.get(6)?,
+            mentions: match row.get(7)? {
+                true => Mentions::WrittenOut,
+                false => Mentions::Harmless,
+            },
+        },
+        has_begun: row.get(8)?,
+        decisions: row.get(9)?,
+        left_out: row.get(10)?,
+        document: document.zip(version),
+    })
+}
+
+/// Put the text together again that a run was given. `brief` is the text that is
+/// stored with the run, if there is one.
+fn put_together(
+    db: &impl Rows,
+    run: &str,
+    state: &str,
+    brief: Option<StoredText>,
+    kickoff: Entered,
+) -> Result<RunKickoff, TaskError> {
+    let set = match &kickoff.confirmation {
         Some(id) => Set::confirmed(db, id)?,
         None => Set::empty(),
     };
-    let brief = brief.as_ref().map(|brief| match brief {
-        StoredText::Text(text) => Part::Text(text),
-        StoredText::Purged => Part::Purged,
-    });
-    // As when it was sent: one without a word is none.
-    let brief = brief.filter(|brief| !matches!(brief, Part::Text(it) if it.trim().is_empty()));
+    let document = match &kickoff.document {
+        Some((id, version)) => {
+            let (title, text) = plan_documents::given(db, id, *version)?;
+            Some((id, *version, title, text))
+        }
+        None => None,
+    };
+    let brief = match &document {
+        Some((_, version, title, text)) => Some(envelope::Brief::Document {
+            version: *version,
+            title: as_part(title),
+            text: as_part(text),
+        }),
+        None => {
+            let brief = brief.as_ref().map(as_part);
+            // As when it was sent: one without a word is none.
+            let is_none = |it: &Part<'_>| matches!(it, Part::Text(it) if it.trim().is_empty());
+            let brief = brief.filter(|brief| !is_none(brief));
+            brief.map(envelope::Brief::Text)
+        }
+    };
+    let decided = decisions::sent(db, run, kickoff.decisions)?;
     let mut tasks = Vec::with_capacity(set.items.len());
     for item in &set.items {
         let state = db.one("SELECT state FROM task WHERE id = ?1", [&item.id], |row| {
@@ -574,19 +695,66 @@ fn sent(db: &impl Rows, run: &str) -> Result<Option<RunKickoff>, TaskError> {
         });
     }
     let items = set.envelope_items();
-    // Which decisions there were is not stored here. Without them it would not be
-    // what was sent, and nothing may say that it is.
-    let text = match decisions {
-        0 => envelope::envelope(form, brief, &[], &items),
-        _ => None,
+    // When it is not known how the decisions stood in it, it would not be what was
+    // sent, and nothing may say that it is.
+    let text = decided.as_ref().and_then(|decided| {
+        let text = envelope::envelope(kickoff.form, brief, &decided.for_envelope(), &items)?;
+        Some(format!("{}\n\n{text}", prompt::FIRST_LINE))
+    });
+    let is_brief_gone = match brief {
+        Some(envelope::Brief::Text(text)) => text == Part::Purged,
+        Some(envelope::Brief::Document { title, text, .. }) => {
+            title == Part::Purged || text == Part::Purged
+        }
+        None => false,
     };
-    Ok(Some(RunKickoff {
-        start: start_of(started, &state),
-        skipped,
-        left_out,
+    let purged = set.is_purged() || is_brief_gone || decided.is_some_and(|it| it.is_purged());
+    Ok(RunKickoff {
+        start: start_of(kickoff.has_begun, state),
+        skipped: kickoff.skipped,
+        left_out: kickoff.left_out,
         text,
-        decisions,
-        purged: set.is_purged() || brief == Some(Part::Purged),
+        document: document.map(|(id, version, title, _)| RunDocument {
+            id: id.clone(),
+            version,
+            title,
+        }),
+        decisions: kickoff.decisions,
+        purged,
         tasks,
-    }))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use goober_agents::registry;
+
+    use super::*;
+
+    /// What was sent is put together again from what is stored, and this is not. If it
+    /// ever has to be another line, store with each start which one it was.
+    #[test]
+    fn the_first_line_never_changes() {
+        let line = "The user sent the text below from Goober.";
+        assert_eq!(prompt::FIRST_LINE, line);
+    }
+
+    /// Whoever starts the program writes out what the tool takes for something to do.
+    /// When the text for the tool is put together all of that has been done already,
+    /// so what is shown again later is what was sent.
+    #[test]
+    fn nothing_is_written_out_after_the_envelope() {
+        let every = "a\n!b\n/c\n@d $e\n#f\n-g\n&h ~i `j` \\k\n%l";
+        for adapter in registry::ALL {
+            let guard = adapter.guard();
+            let mentions = match guard.anywhere.contains(&'@') {
+                true => Mentions::WrittenOut,
+                false => Mentions::Harmless,
+            };
+            let brief = Some(envelope::Brief::Text(Part::Text(every)));
+            let text = envelope::envelope(Form::new(mentions), brief, &[], &[]);
+            let text = text.expect("a template");
+            assert_eq!(prompt::written_out(&text, guard), text);
+        }
+    }
 }

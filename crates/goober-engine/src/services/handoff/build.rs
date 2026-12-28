@@ -105,7 +105,7 @@ impl Errand for Build {
             session: &wanted.session,
             tool: run.tool.name,
             asks: &wanted.asks,
-            brief: wanted.brief.as_ref().map(|it| &*it.text),
+            brief: wanted.brief(now.document.as_ref()),
             decisions: &for_envelope(&told),
         };
         let text = self.kickoffs.enter(tx, run.run, &handoff)?;

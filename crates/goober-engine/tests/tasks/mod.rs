@@ -209,9 +209,15 @@ pub trait Build: Plan {
         self.try_run("test.start", params)
     }
 
-    /// What a run was started with.
+    /// What a run was started with. Its text begins with the fixed line, which these
+    /// tests do not send, so they get what comes after it.
     fn of_run(&mut self, run: &Value) -> Value {
-        self.value("tasks.of_run", json!({"id": run}))["kickoff"].clone()
+        const FIRST: &str = "The user sent the text below from Goober.\n\n";
+        let mut kickoff = self.value("tasks.of_run", json!({"id": run}))["kickoff"].clone();
+        if let Some(text) = kickoff["text"].as_str() {
+            kickoff["text"] = text.strip_prefix(FIRST).expect("the line").into();
+        }
+        kickoff
     }
 }
 

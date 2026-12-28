@@ -123,8 +123,8 @@ mod tests {
     use crate::history::watch::Watch;
     use crate::history::{
         projections, seed_chat, seed_decisions, seed_document_replies, seed_documents,
-        seed_every_decision, seed_first, seed_inbox, seed_layout, seed_plan_use, seed_plans,
-        seed_reading, seed_tasks, seed_unsent, seed_viewed,
+        seed_every_decision, seed_first, seed_handed_documents, seed_inbox, seed_layout,
+        seed_plan_use, seed_plans, seed_reading, seed_tasks, seed_unsent, seed_viewed,
     };
     use crate::testing::{data_dir, read_raw};
     use crate::{Actor, ContentKind, Id, LayoutPlace, LayoutProgram, NewEvent, RowChange, Value};
@@ -209,7 +209,8 @@ mod tests {
         let world = seed_documents(&store, world);
         let world = seed_plan_use(&store, world);
         let world = seed_reading(&store, world);
-        seed_document_replies(&store, world);
+        let world = seed_document_replies(&store, world);
+        seed_handed_documents(&store, world);
         let filled = projections(dir.path());
         assert!(filled != migrated);
         let empty: Vec<_> = filled.iter().filter(|(_, rows)| rows.is_empty()).collect();
@@ -670,6 +671,39 @@ mod tests {
         seed_document_replies(&store, world);
         assert_eq!(read(on), [0, 1]);
         assert_eq!(read("SELECT count(*) FROM message_read_document"), [1]);
+        let filled = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == filled && filled != migrated);
+    }
+
+    /// No run from before was given a plan document, and nobody knows in which order
+    /// its decisions stood. What is different later is in the log.
+    #[test]
+    fn kickoff_document_migration() {
+        let dir = data_dir();
+        let store = store_before(dir.path(), "kickoff_document");
+        let world = seed_chat(&store, seed_first(&store));
+        let world = seed_tasks(&store, world);
+        let world = seed_plans(&store, world);
+        let world = seed_decisions(&store, world);
+        let world = seed_documents(&store, world);
+        store.close().expect("closes");
+
+        let store = crate::Store::open(dir.path()).expect("migrates");
+        let read = |sql: &str| {
+            let found = store.read(|r| r.query(sql, [], |row| row.get::<_, Option<i64>>(0)));
+            found.expect("reads")
+        };
+        let given = "SELECT document_version FROM task_kickoff ORDER BY 1";
+        let places = "SELECT place FROM decision_asked ORDER BY 1";
+        assert_eq!((read(given), read(places)), (vec![None], vec![None]));
+        let migrated = projections(dir.path());
+        store.rebuild_projections().expect("rebuilds");
+        assert!(projections(dir.path()) == migrated);
+
+        seed_handed_documents(&store, world);
+        assert_eq!(read(given), [None, Some(2)]);
+        assert_eq!(read(places), [None, Some(1)]);
         let filled = projections(dir.path());
         store.rebuild_projections().expect("rebuilds");
         assert!(projections(dir.path()) == filled && filled != migrated);

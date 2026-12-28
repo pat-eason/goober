@@ -19,8 +19,8 @@
 //! `words` which form a text has, and `keys` what is left out of it. `edits` finds
 //! passages in a text and changes them. `change` writes, `proposals` lets
 //! something wait, `seen` and `place` keep what is true of the document and not of
-//! its text, `rows` reads, `compare` shows what is new, `purge` deletes, and
-//! `follow` is for when somebody deletes what was said.
+//! its text, `rows` reads, `compare` shows what is new, `brief` gives a document to
+//! a build, `purge` deletes, and `follow` is for when somebody deletes what was said.
 
 use goober_protocol::message::ErrorBody;
 use goober_protocol::plan_documents::{
@@ -40,6 +40,7 @@ use change::{Change, Done, change, create};
 use edits::Edits;
 use who::Who;
 
+mod brief;
 mod change;
 mod compare;
 mod edits;
@@ -60,6 +61,7 @@ pub(super) mod testing;
 mod who;
 mod words;
 
+pub(super) use brief::{ForBuild, for_build, given};
 pub(super) use rows::in_the_plan;
 pub use who::{Caller, HasRead, WroteIn};
 pub(super) use words::for_others;

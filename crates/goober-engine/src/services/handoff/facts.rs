@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use goober_agents::prompt::Guard;
 use goober_protocol::decisions::HandoffDecisions;
 use goober_protocol::handoff::{HandoffPart, HandoffPlacement, HandoffTask};
+use goober_protocol::plan_documents::PlanDocumentMarks;
 use goober_protocol::work_layout::{FolderKind, ProjectFolder};
 use goober_protocol::workspace::StoredText;
 use goober_store::{Id, StoreError};
@@ -18,7 +19,8 @@ use crate::bound::is_changed;
 use crate::services::agents::{argument, tool_of};
 use crate::services::chat::Place;
 use crate::services::decisions::{for_envelope, since_preview};
-use crate::services::tasks::{Asks, Handoff, Kickoffs};
+use crate::services::plan_documents::{ForBuild, for_build};
+use crate::services::tasks::{Asks, Handoff, KickoffBrief, Kickoffs};
 use crate::services::threads::check_open;
 use crate::services::work_layout::folders_of;
 use crate::services::workspace::{Rows, WorkspaceError};
@@ -44,19 +46,53 @@ pub(super) struct Wanted {
     pub placement: HandoffPlacement,
 }
 
-pub(super) struct Brief {
-    /// Where it comes from. In the bytes too, so that two kinds with the same words
-    /// are two things.
-    pub source: Source,
-    pub text: String,
+pub(super) enum Brief {
+    Text(String),
+    /// The version that was shown. What it says is read again each time.
+    Document {
+        id: Id,
+        version: u32,
+    },
 }
 
-/// As in [`goober_protocol::handoff::BriefSource`]. A later kind says here what
-/// identifies it, such as the id and the version of a document.
+/// Where a brief comes from, as in [`goober_protocol::handoff::BriefSource`]. It is in
+/// the bytes, so that two kinds with the same words are two things. A kind says here
+/// what identifies it, and what the user was shown beside the text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Source {
     Text,
+    Document(DocumentFact),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct DocumentFact {
+    pub id: String,
+    pub version: u32,
+    /// The ids of its title and of its text.
+    pub title: String,
+    pub text: String,
+    /// What stands for it: that somebody has written it after reading files, say.
+    pub marks: PlanDocumentMarks,
+    /// What the user was shown it against, and how much of it is new since.
+    pub since: Option<u32>,
+    pub lines_gone: u32,
+    pub lines_new: u32,
+}
+
+impl DocumentFact {
+    fn new(id: &Id, now: &ForBuild) -> Self {
+        Self {
+            id: id.to_string(),
+            version: now.version,
+            title: now.title.to_string(),
+            text: now.body.to_string(),
+            marks: now.changes.document.marks,
+            since: now.changes.since,
+            lines_gone: now.changes.lines_gone,
+            lines_new: now.changes.lines_new,
+        }
+    }
 }
 
 impl Wanted {
@@ -76,6 +112,21 @@ impl Wanted {
         kept.open.retain(|it| self.leave_out.contains(&it.id));
         kept.left_out = 0;
         (told, kept)
+    }
+
+    /// The brief for the text. `document` is what [`Read`] has found of it, and without
+    /// that there is none.
+    pub fn brief<'a>(&'a self, document: Option<&'a ForBuild>) -> Option<KickoffBrief<'a>> {
+        match (self.brief.as_ref()?, document) {
+            (Brief::Text(text), _) => Some(KickoffBrief::Text(text)),
+            (Brief::Document { id, .. }, Some(now)) => Some(KickoffBrief::Document {
+                id,
+                version: now.version,
+                title: &now.title_text,
+                text: &now.text,
+            }),
+            (Brief::Document { .. }, None) => None,
+        }
     }
 }
 
@@ -136,6 +187,8 @@ pub(super) struct Read {
     pub facts: Facts,
     /// Decisions that came into the plan since they were shown.
     pub decisions_since: HandoffDecisions,
+    /// The plan document that is the brief, if it still has the version that was shown.
+    pub document: Option<ForBuild>,
 }
 
 /// What has to be looked at before, because it is in no database.
@@ -162,16 +215,28 @@ pub(super) fn read(
             open,
         })
     });
-    let folder = match folder_of(db, project, wanted.repository.as_deref()) {
-        Ok(folder) => Some(folder.into()),
-        Err(WorkspaceError::Refused(_)) => None,
-        Err(fault) => return Err(fault),
-    };
+    let folder = unless_refused(folder_of(db, project, wanted.repository.as_deref()))?;
     // What the project or the settings say can have changed since it was looked for.
     let name = tool_of(db, project, wanted.tool.as_deref())?;
     let tool = ToolFact {
         name: name.to_owned(),
         ..outside.tool
+    };
+
+    let document = match &wanted.brief {
+        Some(Brief::Document { id, version }) => {
+            let now = unless_refused(for_build(db, &wanted.session, id.as_str()))?;
+            now.filter(|it| it.version == *version)
+        }
+        Some(Brief::Text(_)) | None => None,
+    };
+    let brief_source = match &wanted.brief {
+        Some(Brief::Text(_)) => Some(Source::Text),
+        Some(Brief::Document { id, .. }) => {
+            let now = document.as_ref().map(|it| DocumentFact::new(id, it));
+            now.map(Source::Document)
+        }
+        None => None,
     };
 
     let (told, left_out) = wanted.told();
@@ -184,7 +249,7 @@ pub(super) fn read(
             session: &wanted.session,
             tool: name,
             asks: &wanted.asks,
-            brief: wanted.brief.as_ref().map(|it| &*it.text),
+            brief: wanted.brief(document.as_ref()),
             decisions: &for_envelope(&told),
         },
     ))?;
@@ -197,9 +262,9 @@ pub(super) fn read(
         project: project.to_owned(),
         session: wanted.session.to_string(),
         thread: thread.transpose()?,
-        brief_source: wanted.brief.as_ref().map(|it| it.source.clone()),
+        brief_source,
         placement: wanted.placement,
-        folder,
+        folder: folder.map(FolderFact::from),
         branch: outside.branch.map(str::to_owned),
         tool,
         tasks: given.map(|it| TasksFact {
@@ -213,6 +278,7 @@ pub(super) fn read(
     Ok(Read {
         facts,
         decisions_since,
+        document,
     })
 }
 
@@ -230,9 +296,14 @@ pub(super) fn as_sent(text: &str, guard: Guard) -> Result<String, WorkspaceError
 }
 
 fn is_so(checked: Result<(), WorkspaceError>) -> Result<bool, WorkspaceError> {
-    match checked {
-        Ok(()) => Ok(true),
-        Err(WorkspaceError::Refused(_)) => Ok(false),
+    Ok(unless_refused(checked)?.is_some())
+}
+
+/// None when it is not there, or not to be used.
+fn unless_refused<T>(found: Result<T, WorkspaceError>) -> Result<Option<T>, WorkspaceError> {
+    match found {
+        Ok(it) => Ok(Some(it)),
+        Err(WorkspaceError::Refused(_)) => Ok(None),
         Err(fault) => Err(fault),
     }
 }
@@ -309,7 +380,7 @@ impl Facts {
             project: _,
             session: _,
             thread,
-            brief_source: _,
+            brief_source,
             placement: _,
             folder,
             branch,
@@ -319,6 +390,8 @@ impl Facts {
             text: _,
         } = self;
         let parts = [
+            // Nothing but a document can be another one by itself.
+            (HandoffPart::Document, *brief_source != now.brief_source),
             (HandoffPart::Tasks, *tasks != now.tasks),
             (HandoffPart::Decisions, *decisions != now.decisions),
             (HandoffPart::Thread, *thread != now.thread),

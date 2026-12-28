@@ -11,7 +11,7 @@ use crate::agents::CodingRun;
 use crate::chat::{Cost, ProviderProblem};
 use crate::claude_plan::UsageCredits;
 use crate::decisions::HandoffDecisions;
-use crate::plan_documents::PlanDocumentMarks;
+use crate::plan_documents::{PlanDocumentChanges, PlanDocumentMarks};
 use crate::project_workspace::SetupFailure;
 use crate::tasks::OutsideScope;
 use crate::workspace::StoredText;
@@ -58,19 +58,37 @@ pub struct PreviewHandoff {
 
 /// Where a brief comes from.
 ///
-/// More kinds can be added beside this one, such as a document by its id and
-/// version. An engine that does not know a kind answers `brief_source_unknown` and
-/// starts nothing.
+/// More kinds can be added beside these. An engine that does not know a kind answers
+/// `brief_source_unknown` and starts nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub enum BriefSource {
     /// The words themselves: typed, taken from a message, or a draft.
     Text(BriefText),
+    /// A plan document in the plan of this session, with its title and all of its
+    /// text. Only when the user has chosen it: nothing takes one by itself.
+    Document(BriefDocument),
     /// Whatever this engine does not know.
     #[serde(other)]
     #[cfg_attr(test, ts(skip))]
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "handoff.ts", optional_fields)
+)]
+pub struct BriefDocument {
+    pub id: String,
+    /// The version that the user looks at. An older one than the newest is
+    /// `document_changed`. Left out, it is the newest, and the preview says which
+    /// that was. Either way only that version can be started.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +187,12 @@ pub struct HandoffPreview {
     /// The characters that stand written out in the text, each of them once. Empty
     /// when all is as it was written.
     pub written_out: Vec<WrittenOut>,
+    /// The plan document that is the brief, in the version that the text has, and what
+    /// is different in it from the last version that the user said they have read or
+    /// has handed off, whichever is newer. That one is `since`, and it is null when
+    /// there is none. Then the whole text is new. The marks go by what the user has
+    /// read, and `waiting` changes are not in the text. Null for any other brief.
+    pub document: Option<PlanDocumentChanges>,
     pub tool: HandoffTool,
     /// The project's folder. With `separate`, the one that the build's folder is
     /// made from.
@@ -342,6 +366,10 @@ pub struct ChangedHandoff {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub enum HandoffPart {
+    /// The plan document that is the brief has a newer version, was archived, moved
+    /// into another plan or deleted. Or it was marked as read or handed off since, so
+    /// that something else is new in it.
+    Document,
     /// A task was added, changed, moved or dropped, or is not open any more.
     Tasks,
     /// A decision that was shown was answered, changed, opened again, moved,
@@ -633,9 +661,20 @@ mod tests {
         assert_eq!(format!("{bytes}\n"), golden);
         let read = source(serde_json::from_str(golden).expect("reads"));
         assert_eq!(read.expect("is one"), text);
+        for (value, version) in [
+            (json!({"kind": "document", "id": "x"}), None),
+            (
+                json!({"kind": "document", "id": "x", "version": 3}),
+                Some(3),
+            ),
+        ] {
+            let id = "x".to_owned();
+            let document = BriefSource::Document(BriefDocument { id, version });
+            assert_eq!(source(value).expect("is one"), document);
+        }
         // One that is not known is no mistake in the form, so that it gets a code.
         for later in [
-            json!({"kind": "document", "id": "x", "version": 3}),
+            json!({"kind": "ticket", "id": "x"}),
             json!({"kind": "", "text": "Do it."}),
         ] {
             assert_eq!(source(later).expect("is one"), BriefSource::Unknown);
@@ -645,6 +684,11 @@ mod tests {
             json!({"text": "Do it."}),
             json!({"kind": "text"}),
             json!({"kind": "text", "text": "Do it.", "version": 3}),
+            json!({"kind": "document"}),
+            json!({"kind": "document", "id": "x", "version": "3"}),
+            // What it says comes from the engine, and never from whoever asks.
+            json!({"kind": "document", "id": "x", "text": "Do it."}),
+            json!({"kind": "document", "id": "x", "title": "Do it"}),
         ] {
             assert!(source(bad.clone()).is_err(), "{bad}");
         }
