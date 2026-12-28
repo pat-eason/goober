@@ -127,8 +127,9 @@ test("draft_whole: one click, the text of the page, and all of it is what the to
   expect(await it.text()).not.toContain(MESSAGE);
   expect((await ws.requests()).length).toBe(before + 1);
 
-  // Back and forth, for nothing.
-  await it.button("Use the message again").click();
+  // Back and forth, for nothing. A double click is no way back at once.
+  await it.button("Use the message again").dblclick();
+  await inAFrame(ws);
   await expect(source(it)).toContainText(`This is what ${MARGO} said.`);
   await it.isReady();
   expect(await it.text()).toContain(MESSAGE);

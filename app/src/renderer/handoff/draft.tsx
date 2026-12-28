@@ -53,6 +53,9 @@ import "./draft.css";
 const stayAt = (pressed: Element): void =>
   focusIn(pressed.closest(".handoff-what"), "h3[tabindex], textarea");
 
+/** The other half of a double click was meant for what was here before the first. */
+const isSecond = (detail: number): boolean => detail > 1;
+
 // Where the text is from --------------------------------------------------------------
 
 /** In the place of "This is what Margo said". */
@@ -352,7 +355,10 @@ function Still({
             // biome-ignore lint/suspicious/noArrayIndexKey: they stay in their order.
             key={at}
             weight="quiet"
-            onClick={({ currentTarget }) => use(other)(currentTarget)}
+            onClick={({ detail, currentTarget }) => {
+              if (isSecond(detail)) return;
+              use(other)(currentTarget);
+            }}
           >
             <NameOf other={other} />
           </Button>
@@ -446,8 +452,7 @@ function Offered({
           weight="quiet"
           aria-describedby={id}
           onClick={({ detail, currentTarget }) => {
-            // The second half of a double click was meant for what was here before.
-            if (detail > 1) return;
+            if (isSecond(detail)) return;
             void draft.write(offer);
             stayAt(currentTarget);
           }}
