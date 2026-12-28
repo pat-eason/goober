@@ -132,6 +132,9 @@ test("each source is told apart", () => {
   expect(says({ ...estimate, count: null })).toBe(
     "This is Goober's estimate, because Margo or what it reads has changed since its last reply. Anthropic counts it again with the next one.",
   );
+  // A plan counts nothing. Who made the model does.
+  expect(says({ provider: "claude_plan" })).toMatch(/^Anthropic counted this/);
+  expect(says({ provider: "chatgpt" })).toMatch(/^OpenAI counted this/);
   // Nobody but the provider is said to have counted.
   for (const count of [null, { tokens: 1, at: THREE }])
     expect(says({ ...estimate, count })).toMatch(/^This is Goober's estimate/);

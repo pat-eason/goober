@@ -51,7 +51,7 @@ import {
   MOST_WORDS,
   typedWords,
 } from "./data/words.ts";
-import { BEGINNINGS, OWN, ownOf } from "./entries.ts";
+import { BEGINNINGS, ownOf, useOwn } from "./entries.ts";
 import { type FilesNear, useFilesNear } from "./files.ts";
 import {
   addressOfThing,
@@ -139,13 +139,14 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
     [sessions, projects, channels, agents],
   );
   const used = useLastUsed(sessions);
+  const own = useOwn();
   const repositories = useRepositories();
   const looks = useLooks();
   useEffect(lookOnce, []);
   const running = useNamed(useRunning());
   const entries = useMemo(
     () => [
-      ...OWN,
+      ...own,
       ...workEntries({
         projects: projects.values(),
         repositories: repositories.values(),
@@ -158,6 +159,7 @@ function Overlay({ assistant }: { assistant: Assistant | undefined }) {
       ...runningEntries(running),
     ],
     [
+      own,
       projects,
       repositories,
       looks,

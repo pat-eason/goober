@@ -209,7 +209,7 @@ function Advice({
   if (level === "nearly")
     return (
       <p>
-        A new session answers better and costs less. It starts empty, so tell it
+        A new session answers better and reads less. It starts empty, so tell it
         what matters from this one.
       </p>
     );

@@ -9,10 +9,10 @@ import { offeredProjects, usualProject } from "../home/choices.ts";
 import { NEW } from "../home/new-session.ts";
 import { plainName, plainSession } from "../identifiers/names.tsx";
 import { draftOfNew } from "../session/begin.ts";
-import { SetupCount } from "../setup/left.tsx";
+import { SetupCount, WhereInSteps } from "../setup/go-on.tsx";
 import { addressOf } from "../shell/routes.ts";
 import { useAll } from "./data/workspace.ts";
-import { AGENTS, HOME, NEW as NEW_IN, PROJECTS } from "./places.ts";
+import { AGENTS, HOME, NEW as NEW_IN, PROJECTS, placeOf } from "./places.ts";
 
 /** What an agent joins who is made for the place that the user came from. */
 export interface Joins {
@@ -50,7 +50,13 @@ export function useWayBack(from: readonly string[]): WayBack | undefined {
   if (screen === HOME)
     return {
       href,
-      name: waits ? "your message" : "Home",
+      // Whoever sets up a proxy comes from the first step, and goes on there.
+      name:
+        kind === "models"
+          ? "where models come from"
+          : waits
+            ? "your message"
+            : "Home",
       joins: channelOf(usual()),
     };
   if (screen === AGENTS) {
@@ -103,9 +109,12 @@ export function BackLink({
 }) {
   if (way === undefined) return null;
   return (
-    <a className="way-back" href={way.href} onClick={onClick}>
-      Back to {way.name}
-      {way.name === "Home" && <SetupCount />}
-    </a>
+    <p className="way-back-line">
+      <a className="way-back" href={way.href} onClick={onClick}>
+        Back to {way.name}
+        {way.name === "Home" && <SetupCount />}
+      </a>
+      {way.href === placeOf.home && <WhereInSteps />}
+    </p>
   );
 }

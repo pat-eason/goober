@@ -95,6 +95,7 @@ test("what went wrong stays until the user has read it", async () => {
   await checks.go(HERE);
   expect(checks.of(HERE)).toEqual({
     step: "failed",
+    agent: "margo",
     error: { code: "check_stale" },
   });
   checks.close(HERE);

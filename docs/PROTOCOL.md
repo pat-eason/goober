@@ -1101,6 +1101,7 @@ about one setting, whose key is the `entity_id`.
 | `litellm.auth` | undecided, kept, not_needed | `"undecided"` | no | yes | no |
 | `litellm.models` | up to 200 ids of models | `[]` | no | yes | no |
 | `providers.chatgpt.enabled` | on or off | `true` | no | yes | no |
+| `providers.claude_plan.enabled` | on or off | `false` | no | yes | no |
 | `limits.burst_ask` | see `limits.get` | none | no | yes | no |
 | `limits.daily_stop` | see `limits.get` | none | no | yes | no |
 | `limits.plan.burst_requests` | see `limits.get_plan` | none | no | yes | no |
@@ -1112,9 +1113,9 @@ about one setting, whose key is the `entity_id`.
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
 it belongs to has a method of its own for it. So far those are `limits.set`,
-`limits.set_plan`, `links.allow_site`, `links.remove_site`, `workspace.set_root`,
-`coding_tool.set_path`, and `litellm.set`, `litellm.set_models` and
-`litellm.remove`. The others come with the services that use them.
+`limits.set_plan`, `claude_plan.set_enabled`, `chatgpt.set_enabled`,
+`links.allow_site`, `links.remove_site`, `workspace.set_root`, `coding_tool.set_path`, and
+`litellm.set`, `litellm.set_models` and `litellm.remove`. The others come with the services that use them.
 
 The app writes `ui.last_place` by itself, a moment after the user went somewhere,
 and opens there again: `session/` and the id of a session, for example. It has a
@@ -1252,6 +1253,9 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `limits.get_plan` | | `PlanLimits` |
 | `limits.set_plan` | `SetPlanLimits` | `PlanLimits` |
+| `claude_plan.state` | | `ClaudePlanState`, see [the Claude plan](#the-claude-plan) |
+| `claude_plan.set_enabled` | `SetClaudePlan` | `ClaudePlanEnabled` |
+| `chatgpt.set_enabled` | `SetChatGptPlan` | `ChatGptPlanEnabled`, see `docs/CHATGPT.md` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
 | `models.list` | `ListModels` | `ModelList`, see [Models by name](#models-by-name) |
 | `usage.today` | | `UsageToday` |
@@ -1541,12 +1545,13 @@ price. Leave lines alone that nobody looks at.
 | `auth` | interrupted | The provider refused the key |
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
+| `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
 request. An interrupted reply keeps the text it has. Without any, `body` is null
 and no agent is shown it. One agent's trouble does not keep the next one from its
-turn, except for `plan_used_up`.
+turn, except for the codes that begin with `plan_`.
 
 ### After the engine ended
 
@@ -1580,9 +1585,12 @@ one with `price.set`.
 
 `cost.basis` says what an amount is: `measured`; `estimated`, when the provider
 did not report everything and the amount is the most it can have been; or
-`unknown`, without an amount. It is `plan`, also without one, when a monthly plan
-of the user's pays. What a LiteLLM proxy reports is `estimated` as well
-when it is more than the request could have used, and then no tokens are stored.
+`unknown`, without an amount, because the model has no price. It is `plan`, also
+without one, when a monthly plan of the user's has paid, and nobody has seen
+otherwise, or when the plan has refused it and nothing was answered. A reply for a plan that something else can have paid for is `unknown`: it
+can have cost money, and nobody knows how much. What a LiteLLM proxy reports is
+`estimated` as well when it is more than the request could have used, and then no
+tokens are stored.
 
 A day begins when the date where the user is becomes later than it ever was. When
 the clock is set back or the user travels west, the day goes on. A date that was
@@ -1609,14 +1617,68 @@ held against its own. `session.send_message` looks at the agents that are asked
 first. One that is asked later, by another agent, is held back with a question.
 
 A request is counted before it leaves. It is taken back only when the provider has
-clearly refused it, so after a crash the count is never too low.
+clearly refused it, so after a crash the count is never too low. On the
+`claude_plan` that means that the program has read nothing of it.
 
 `usage.today`, `usage.session` and what an agent did today have the number in
-`plan_requests`. In a preview of something that an agent would write, `on_plan` says
+`plan_requests`. Every request to a plan is in it and counts for its limits, whoever
+has paid for it in the end. Those with an `unknown` cost are in `unpriced` as well, so
+the amount beside it is not all that was spent. A request that is still under way is
+not: who pays for that is known at its end. In a preview of something that an agent would write, `on_plan` says
 that a plan pays. Send it back as `shown_on_plan`: who has agreed to use the plan has
 not agreed to pay, and the other way round.
 
 No other provider and no key is ever used instead of a plan that is used up.
+
+Only a few replies are written at once on a plan. While one waits for its turn,
+`waits_for_place` of its burst is the agent, and nothing is counted for it yet.
+
+### The Claude plan
+
+For an agent with the provider `claude_plan` a program answers that the user has
+installed and signed in to. Goober never sees that sign-in. The types are in
+`claude_plan.ts`.
+
+The state says whether the user has turned the plan on, whether the program is one
+that Goober starts, and how it is signed in. It has no text of the program's.
+`tool` is `not_original` when the file is not as its maker has signed it, and also
+when it is a script that starts the program. It is `not_safe` when somebody else on
+the Mac can change the file or a folder that it is in.
+
+`sign_in` is `plan` for the only kind that agents answer with. With `key` each reply
+would cost money, so Goober sends nothing. `plan` is the name of the plan, and null
+for one that Goober does not know. Agents answer with that one as well.
+
+To sign in, the user runs `CLAUDE_SIGN_IN` from `constants.ts` in a terminal, which
+is the program's own command. Nobody reads what it prints there. When it has ended,
+ask for the state again.
+
+### Usage credits
+
+When the Claude plan is used up, it can go on with usage credits, which the user pays
+for beside the plan. The program says so once a reply has begun to use them. That
+reply goes on to its end, and nothing else starts without a yes. An answer that begins
+although the plan has refused it is paid with credits too.
+
+- The yes is `burst.continue` for the question `plan_usage_credits`, and there is no
+  other way to give one. It is good for the session of that question, with all of its
+  threads. Every other session has a question of its own, and a yes in one leaves
+  those in all others open.
+- It is good until `plan.resets_at` of that question or for 24 hours after the click,
+  whichever is first. It ends before that when a reply says that credits don't pay any
+  more. When the plan is used up another time, the user is asked again. The engine
+  keeps it in memory only, so it is gone when that ends.
+- **No limit in dollars counts what credits cost**, because the program doesn't say it.
+  Their `cost.basis` is `unknown`, and only the limits in requests hold them. A
+  question about credits has to say so.
+- A draft is made in a session: `thread.merge.draft` and `tasks.check` run when that
+  session has a yes. Without one they are refused with `plan_usage_credits`, and
+  nothing is sent. `provider.test` is in no session and is always refused then.
+
+`used_up.credits` of the state is one value for the plan. `no`: nothing has said that
+credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
+session has one. The engine knows about credits only what a reply has said, so after
+its start one reply can use them before anybody is asked.
 
 ### Models by name
 
@@ -1625,10 +1687,27 @@ order in which people see them. The types are in `models.ts`. The list comes wit
 the app, and nobody is asked for it: `as_of` is the day on which the price of a
 model was read from the provider's page. One model of each provider is `usual`,
 the one to start with. The `rates` are the user's own where they entered a price.
+They are null for `claude_plan`, whose models have no price. Its names are short
+ones, each for the newest model of its kind.
 
 An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever
 runs it.
+
+### Waiting for a place
+
+On the `claude_plan` two replies are written at once, in all of Goober. The next one
+waits until one of them is over. Nothing is asked and nothing is counted meanwhile,
+and `burst.stop` ends it. The burst is `running` then, with the agent in
+`waits_for_place`. When that changes there is a live message to whoever is
+subscribed, and no event:
+
+```json
+{ "push": "live", "kind": "burst.place", "payload": {
+  "session_id": "...", "thread_id": null, "burst_id": "...", "agent_id": "..." } }
+```
+
+`agent_id` is null when it does not wait any more, whatever comes next.
 
 ### Questions
 
@@ -1647,9 +1726,17 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `plan_daily_stop` | The limit for plans is raised, or the next day comes |
 | `limits_not_set`, `plan_limits_not_set` | The user chooses the two limits that hold for this agent |
 | `plan_used_up` | The plan has usage again, which is at `plan.resets_at` if the provider has said so |
+| `plan_usage_credits` | The user says yes to usage credits, which cost money, because the plan is used up. It holds for this session with its threads, see [Usage credits](#usage-credits) |
+| `plan_off` | The user turns the plan on |
+| `plan_tool_missing`, `plan_tool_too_old`, `plan_tool_not_original`, `plan_tool_not_safe`, `plan_tool_silent` | The program that answers for the plan has to be there, and be one that Goober starts. See [the Claude plan](#the-claude-plan) |
+| `plan_signed_out`, `plan_other_sign_in`, `plan_pays_by_key`, `plan_paid_by_key` | The user signs in to the program with their plan |
+| `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
 
-The last question comes after a request was refused, and that is in the conversation
-as well. The questions about a plan have their numbers in `plan` and no amounts.
+`plan_used_up` comes after a request was refused, and that is in the conversation
+as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
+reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
+`plan_signed_out` can also come in this way. The questions about a plan have their
+numbers in `plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
 request and up to the amount that was shown, and with a plan for as many requests as
@@ -1748,7 +1835,7 @@ to a provider.
 | `number_too_large` | A limit for plans above `CHAT_LIMITS.planRequests` |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain and of a `PlanTrouble` | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
@@ -1773,6 +1860,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
+| `fake.claude_plan` `{folders, ...}` | From now on a program called `claude` in one of these folders answers for `claude_plan`, whoever has signed it, and no other place is searched. Before that it is a fake like the others, and its program is missing. `crates/goober-engine/tests/fixtures/claude_plan/stand-in.sh` is one to use |
 
 `provider` is `anthropic` if it is left out. A reply has these fields, all of them
 optional:

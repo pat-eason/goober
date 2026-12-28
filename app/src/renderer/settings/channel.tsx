@@ -16,8 +16,8 @@ import {
 } from "../nav/data/workspace.ts";
 import { ProjectRow } from "../nav/everything.tsx";
 import { PROJECTS, placeOf } from "../nav/places.ts";
-import { useKnownModels } from "../providers/model-list.tsx";
 import { modelName } from "../providers/model-names.ts";
+import { useKnownModels } from "../providers/offer.ts";
 import { ArchiveRow } from "./parts/archive-row.tsx";
 import {
   ButtonLink,

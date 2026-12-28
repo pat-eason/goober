@@ -7,7 +7,7 @@ import { plainName } from "../identifiers/names.tsx";
 import { setSessionState } from "../nav/data/workspace.ts";
 import { SettingsIcon } from "../nav/icons.tsx";
 import { placeOf } from "../nav/places.ts";
-import { useLimitsFirst } from "../settings/limits-first.ts";
+import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import {
   Button,
   ButtonLink,
@@ -35,6 +35,7 @@ interface SessionProps
 
 /** From so many agents on, their meters need the header for themselves. */
 const CROWD = 3;
+const NOBODY: readonly string[] = [];
 
 export function SessionScreen({
   session,
@@ -47,8 +48,8 @@ export function SessionScreen({
   const isOpen = state === "open" && project.state === "open";
   const isAlone = isOpen && session.agents.length === 0;
   // Whoever opens it wants to talk to somebody. A closed one is only to read, and
-  // one without agents is there for a coding tool.
-  useLimitsFirst(isOpen && !isAlone);
+  // one without agents is there for a coding tool, which asks for no limits.
+  useLimitsFirst(useUnits(isOpen ? session.agents : NOBODY));
   const conversation = useConversation({ session: id });
   const { burst } = useShown(conversation);
   const [adding, setAdding] = useState<string>();

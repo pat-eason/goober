@@ -160,7 +160,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await openNew(ws);
   await expect(need(page)).toHaveAttribute("data-need", "limits_not_set");
   await box(page).press("Enter");
-  await expect(greeting(page)).toHaveText("Spending limits");
+  await expect(greeting(page)).toHaveText("Limits");
   await page.getByRole("button", { name: "Use these limits" }).click();
   await expect(box(page)).toHaveValue(text);
   await leads("no_key", /Finch\S? has no key/, "Models and keys");
@@ -201,7 +201,7 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
   await ws.call("limits.set", { daily_stop: { micro_usd: 1 } });
   await openHome(ws);
   await box(page).fill(text);
-  await leads("daily_stop", "Your limit for today", "Spending limits");
+  await leads("daily_stop", "Your limit for today", "Limits");
   expect(await ws.requests()).toHaveLength(1);
 });
 

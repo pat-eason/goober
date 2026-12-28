@@ -22,6 +22,8 @@
 #   [model.long]  the prices of the whole request once its prompt has more than
 #                 `over` tokens
 #
+# After them come the models of a monthly plan. Those have a name and no price.
+#
 # At the end are the models that can use tools, and those that can't, in the way
 # in which Goober talks to their provider:
 #
@@ -34,7 +36,7 @@
 #
 # To update: read the pages, change the numbers, the dates and the version.
 
-version = 4
+version = 5
 
 # Anthropic. cache_write is the price for one hour. Models that are retired or
 # have a retirement date are left out. The names are those of
@@ -722,6 +724,35 @@ output = "2.40"
 context = 262_000
 as_of = "2026-12-22"
 source = "https://docs.fireworks.ai/serverless/pricing"
+
+# What the user's Claude plan answers with. These are the short names that the
+# program takes, each for the newest model of its kind that it knows, as its own
+# help says. They have no price: the plan is paid for by the month.
+
+[[plan]]
+provider = "claude_plan"
+id = "fable"
+name = "Newest Claude Fable"
+as_of = "2026-12-27"
+
+[[plan]]
+provider = "claude_plan"
+id = "opus"
+name = "Newest Claude Opus"
+as_of = "2026-12-27"
+
+[[plan]]
+provider = "claude_plan"
+id = "sonnet"
+name = "Newest Claude Sonnet"
+usual = true
+as_of = "2026-12-27"
+
+[[plan]]
+provider = "claude_plan"
+id = "haiku"
+name = "Newest Claude Haiku"
+as_of = "2026-12-27"
 
 # Tools. Fireworks says it of each model on a page of its own, and not of all of
 # them, so none of its models are here.

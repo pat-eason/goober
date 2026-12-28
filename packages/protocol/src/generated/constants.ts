@@ -76,6 +76,9 @@ export const CHAT_LIMITS = {
   threadDepth: 16,
 } as const;
 
+/** What signs the user's Claude program in, for `terminal.spawn`. Nothing reads what it prints. */
+export const CLAUDE_SIGN_IN: readonly string[] = ["claude", "auth", "login"];
+
 /** The same for repositories. `setup` is the length of the command. */
 export const WORKSPACE_LIMITS = {
   setup: 10000,

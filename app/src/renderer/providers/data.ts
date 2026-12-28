@@ -11,16 +11,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { keysChanged } from "../nav/data/keys.ts";
 import { explain, explainCode } from "../nav/data/problems.ts";
 import { listen, useLimits, useSetting } from "../nav/data/workspace.ts";
-import {
-  LITELLM,
-  PROVIDERS,
-  type Provider,
-  providerName,
-} from "../settings/providers.ts";
+import { LITELLM, PROVIDERS, providerName } from "../settings/providers.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
 
 /** `localhost:4000`. The engine has written it in its one spelling. */
-const short = (address: string): string => address.replace(/^https?:\/\//, "");
+export const short = (address: string): string =>
+  address.replace(/^https?:\/\//, "");
 
 /** Where it is, for a sentence. Undefined when there is none. */
 export const usePlace = (): string | undefined => {
@@ -60,15 +56,6 @@ export const nameWithPlace = (
   provider === LITELLM && place
     ? `${PROVIDERS[LITELLM]} at ${place}`
     : providerName(provider);
-
-/** Where the model of an agent can come from, with the address of the proxy. */
-export function useProviderOptions(): [Provider, string][] {
-  const place = usePlace();
-  return Object.entries(PROVIDERS).map(([id, name]) => [
-    id as Provider,
-    id === LITELLM && place ? `${name}, at ${place}` : name,
-  ]);
-}
 
 /** Whether a model without a price can be used. Undefined until it is known. */
 export function useLimitOn(): boolean | undefined {

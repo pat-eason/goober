@@ -26,6 +26,29 @@ export type Burst = {
    */
   hops: number;
   question: Question | null;
+  /**
+   * The agent whose reply waits for its turn on a plan, where only a few are
+   * written at once. Nobody has to do anything, and nothing is counted for it
+   * yet. `burst.stop` ends this too.
+   */
+  waits_for_place: string | null;
+};
+
+/**
+ * The payload of the live message `burst.place`: a reply waits for its turn on a
+ * plan from now on, or not any more. It is in [`Burst`] as `waits_for_place`.
+ */
+export type BurstPlace = {
+  session_id: string;
+  /**
+   * Null in the main line of the session.
+   */
+  thread_id: string | null;
+  burst_id: string;
+  /**
+   * Whose reply waits. Null once none does.
+   */
+  agent_id: string | null;
 };
 
 /**
@@ -89,13 +112,14 @@ export type ContinueBurst = {
  */
 export type Cost = {
   /**
-   * Null when the model has no price or a plan pays.
+   * Null when the model has no price or it was for a plan.
    */
   micro_usd: number | null;
   /**
    * `measured`; `estimated`, when the amount is the most it can have been;
-   * `unknown`; or `plan`, when a monthly plan of the user's pays, so that
-   * there is no amount for one reply.
+   * `unknown`, when the model has no price, or when it was for a plan and can have
+   * been paid for in another way; or `plan`, when a monthly plan of the user's has
+   * paid, so that there is no amount for one reply.
    */
   basis: string;
 };
@@ -333,8 +357,8 @@ export type PlanQuestion = {
    */
   more: number | null;
   /**
-   * For `plan_used_up`: when the plan can be used again, in milliseconds since
-   * 1970, UTC. Null when the provider has not said so.
+   * For `plan_used_up` and `plan_usage_credits`: when the plan can be used again,
+   * in milliseconds since 1970, UTC. Null when nobody has said so.
    */
   resets_at: number | null;
 };
@@ -405,7 +429,8 @@ export type Question = {
    * `plan_ask_to_continue` for more requests to a plan. With the others
    * something has to change first: `daily_stop`, `price_unknown`,
    * `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-   * `plan_used_up` or a code of the Keychain.
+   * `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+   * code of the Keychain. Of those `plan_usage_credits` asks for permission too.
    */
   code: string;
   /**
@@ -427,8 +452,8 @@ export type Question = {
   spent_micro_usd: number | null;
   limit_micro_usd: number | null;
   /**
-   * For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
-   * is no amount of money then.
+   * For `plan_ask_to_continue`, `plan_daily_stop`, `plan_used_up` and
+   * `plan_usage_credits`. There is no amount of money then.
    */
   plan: PlanQuestion | null;
 };
@@ -440,7 +465,8 @@ export type ReplyEnd = {
   /**
    * `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
    * `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-   * provider's error for an interrupted one.
+   * provider's error for an interrupted one, such as a
+   * [`PlanTrouble`](crate::claude_plan::PlanTrouble).
    */
   code: string;
   /**
@@ -585,11 +611,12 @@ export type UsageSession = {
    */
   cost_micro_usd: number;
   /**
-   * Requests to models without a price, which are not in the amount.
+   * Requests whose cost nobody knows, so it is not in the amount.
    */
   unpriced: number;
   /**
-   * Requests to plans, which are in none of the two. Their tokens are below.
+   * All requests to plans. Some of them can be in `unpriced` as well. Their tokens
+   * are below.
    */
   plan_requests: number;
   input_tokens: number;
@@ -609,11 +636,13 @@ export type UsageToday = {
    */
   reserved_micro_usd: number;
   /**
-   * Requests to models without a price. What they cost is in neither amount.
+   * Requests whose cost nobody knows, so it is in neither amount: to a model
+   * without a price, or to a plan that may not have paid for them. One to a plan
+   * that is under way is not here yet.
    */
   unpriced: number;
   /**
-   * Requests to plans, which are in none of the others.
+   * All requests to plans. Some of them can be in `unpriced` as well.
    */
   plan_requests: number;
 };

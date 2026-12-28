@@ -9,6 +9,7 @@ use goober_worktree::{changes, diff};
 use ts_rs::Config;
 
 use crate::chat::ChatLimits;
+use crate::claude_plan::SIGN_IN;
 use crate::files::FileLimits;
 use crate::frame::{Credit, FrameKind, HEADER_LEN, MAX_CONTROL, MAX_TERMINAL};
 use crate::handshake::PROTOCOL_VERSION;
@@ -27,6 +28,7 @@ fn export_bindings_constants() {
     let quoted = |names: Vec<&str>| format!("{names:?}");
     let colors = quoted(Color::ALL.iter().map(|it| it.as_str()).collect());
     let icons = quoted(Icon::ALL.iter().map(|it| it.as_str()).collect());
+    let sign_in = quoted(SIGN_IN.into());
     let limits = [
         ("name", Limits::NAME),
         ("title", Limits::TITLE),
@@ -171,6 +173,8 @@ fn export_bindings_constants() {
          export const LIMITS = {{ {limits} }} as const;\n\n\
          /** The same for the chat. `microUsd` and `planRequests` are the largest limits, `rate` the highest price. */\n\
          export const CHAT_LIMITS = {{ {chat_limits} }} as const;\n\n\
+         /** What signs the user's Claude program in, for `terminal.spawn`. Nothing reads what it prints. */\n\
+         export const CLAUDE_SIGN_IN: readonly string[] = {sign_in};\n\n\
          /** The same for repositories. `setup` is the length of the command. */\n\
          export const WORKSPACE_LIMITS = {{ {workspace_limits} }} as const;\n\n\
          /** The most that terminals take. Sizes of text are in bytes, as UTF-8. */\n\

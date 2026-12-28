@@ -449,6 +449,14 @@ export const SETTINGS = {
     user_only: true,
     undoable: false,
   },
+  "providers.claude_plan.enabled": {
+    group: "models",
+    type: "switch",
+    default: false,
+    tool_access: "none",
+    user_only: true,
+    undoable: false,
+  },
   "limits.burst_ask": {
     group: "limits",
     type: "limit",
@@ -603,6 +611,7 @@ export interface SettingValues {
   "litellm.auth": "undecided" | "kept" | "not_needed";
   "litellm.models": string[];
   "providers.chatgpt.enabled": boolean;
+  "providers.claude_plan.enabled": boolean;
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
   "ui.last_place": string | null;

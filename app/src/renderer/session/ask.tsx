@@ -74,7 +74,7 @@ export function AskAgents({
           {all.length === 1
             ? `${namesOf(who)} joins and answers when you send something.`
             : `${namesOf(who)} join when you send something. ${plainName(lead.agent.name)} answers when you don't mention anyone.`}{" "}
-          Until then nothing is sent, and nothing costs anything.
+          Until then no agent reads or answers anything.
         </p>
       )}
     </FirstMessage>

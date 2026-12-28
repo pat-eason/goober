@@ -188,7 +188,7 @@ fn is_colon(c: char) -> bool {
 }
 
 /// Everything that some program or reader takes for the end of a line.
-fn is_line_break(c: char) -> bool {
+pub(crate) fn is_line_break(c: char) -> bool {
     matches!(
         c,
         '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'

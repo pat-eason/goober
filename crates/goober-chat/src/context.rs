@@ -157,6 +157,9 @@ impl Part {
 /// The view of one agent. It starts out empty.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Render {
+    /// The viewer's own tag. Its messages go without one, but not every provider
+    /// can be told in another way that they are its own.
+    me: Option<String>,
     pub system: Vec<String>,
     /// One per entry, after one more at the start if the agent spoke first.
     pub blocks: Vec<Block>,
@@ -179,7 +182,10 @@ pub struct Parts {
 pub const DEFAULT_MAX_TOKENS: u32 = 4096;
 
 pub fn render(viewer: &Viewer, entries: &[Entry]) -> Render {
-    let mut render = Render::default();
+    let mut render = Render {
+        me: Some(tag(&viewer.handle)),
+        ..Render::default()
+    };
     for (part, text) in instructions(viewer) {
         render.system.push(text);
         render.parts.system.push(part);
@@ -305,7 +311,13 @@ impl Render {
     /// Asks the agent for its next message.
     pub fn request(self, model: impl Into<String>) -> ProviderRequest {
         let breakpoints = self.breakpoints();
-        ProviderRequest::new(model.into(), self.system, self.blocks, breakpoints)
+        self.into_request(model.into(), breakpoints)
+    }
+
+    fn into_request(self, model: String, breakpoints: Vec<usize>) -> ProviderRequest {
+        let mut request = ProviderRequest::new(model, self.system, self.blocks, breakpoints);
+        request.me = self.me;
+        request
     }
 
     /// Asks the agent for a draft, such as a recap. The instruction is the last
@@ -318,7 +330,7 @@ impl Render {
     pub fn draft(mut self, model: impl Into<String>, instruction: &str) -> ProviderRequest {
         let breakpoints = self.breakpoints();
         self.push(Part::Instructions, from_others(&app_tag(), instruction));
-        ProviderRequest::new(model.into(), self.system, self.blocks, breakpoints)
+        self.into_request(model.into(), breakpoints)
     }
 
     /// The blocks to cache up to: the last one, and the agent's own last one.

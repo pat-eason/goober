@@ -21,12 +21,10 @@ import {
   SETTINGS,
   type Session,
   type SessionAgentAdded,
-  type SetLimits,
   type SetLook,
   type SettingGroup,
   type SettingInfo,
   type SettingValues,
-  type SpendLimits,
   type StoredText,
   type TextPurge,
   type UpdateAgent,
@@ -37,13 +35,19 @@ import {
 import { useSyncExternalStore } from "react";
 import type { Delivery } from "../../../preload/api.ts";
 import { call, hear } from "../../shell/engine.ts";
+import {
+  askForLimits,
+  type ChangeLimits,
+  type Limits,
+  storeLimits,
+} from "./limits.ts";
 import { type Kind, Mirror, type MirrorState, type Of } from "./mirror.ts";
 import { hasCode, Refusal } from "./problems.ts";
 
 /** Lists leave the persona out, so it is undefined until it was asked for. */
 export type AgentEntry = Agent & { persona?: StoredText | null };
 
-/** There is one user, and one pair of limits. */
+/** There is one user, and one of each limit. */
 const ME = "user";
 const LIMITS = "limits";
 
@@ -177,12 +181,12 @@ const settings: Kind<SettingValue> = {
  * `limits.get` does not say how new its answer is. So something that does is
  * asked first, and then the limits are at least that new.
  */
-async function readLimits(): Promise<{ seq: number; value: SpendLimits }> {
+async function readLimits(): Promise<{ seq: number; value: Limits }> {
   const { seq } = await call("settings.get", { keys: [] });
-  return { seq, value: await call("limits.get", {}) };
+  return { seq, value: await askForLimits() };
 }
 
-const limits: Kind<SpendLimits> = {
+const limits: Kind<Limits> = {
   async all() {
     const { seq, value } = await readLimits();
     return { seq, items: [[LIMITS, value]] };
@@ -280,8 +284,7 @@ export const useSetting = <K extends Key>(
   useOne("settings", key) as SettingValues[K] | undefined;
 
 /** Undefined until they are known. A null in them is one never chosen. */
-export const useLimits = (): SpendLimits | undefined =>
-  useOne("limits", LIMITS);
+export const useLimits = (): Limits | undefined => useOne("limits", LIMITS);
 
 /** The persona too, which the list does not have. */
 export const loadAgent = (id: string): void => mirror.refresh("agents", id);
@@ -629,6 +632,23 @@ export const setSetting = <K extends Key>(
     },
   );
 
+/** The same for one that only a method of its own can change. */
+export const changeSetting = <K extends Key>(
+  key: K,
+  value: SettingValues[K] & (boolean | number | string),
+  change: () => Promise<unknown>,
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    key,
+    () => value,
+    async () => {
+      await change();
+      const { seq, value: now } = await settings.one(key);
+      return { seq, value: now ?? value };
+    },
+  );
+
 /** Those of a group that `settings.reset` puts back to their defaults. */
 export const keysOf = (group: SettingGroup): Key[] =>
   (Object.entries(SETTINGS) as [Key, SettingInfo][])
@@ -753,13 +773,13 @@ export const changeLastChoices = (
   );
 
 /** Does not show before it is stored. Nobody should rely on a limit that isn't. */
-export const setLimits = (change: SetLimits): Promise<void> =>
+export const setLimits = (change: ChangeLimits): Promise<void> =>
   mirror.change(
     "limits",
     LIMITS,
     (now) => now,
     async () => {
-      await call("limits.set", change);
+      await storeLimits(change);
       return readLimits();
     },
   );

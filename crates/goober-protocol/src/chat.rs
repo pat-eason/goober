@@ -110,7 +110,8 @@ pub struct Message {
 pub struct ReplyEnd {
     /// `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
     /// `stopped`, `engine_stopped`, `too_long`, `context_full` or the code of a
-    /// provider's error for an interrupted one.
+    /// provider's error for an interrupted one, such as a
+    /// [`PlanTrouble`](crate::claude_plan::PlanTrouble).
     pub code: String,
     /// The provider's HTTP status, where that is what the error was about.
     pub status: Option<u16>,
@@ -133,11 +134,12 @@ pub struct ContextSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
 pub struct Cost {
-    /// Null when the model has no price or a plan pays.
+    /// Null when the model has no price or it was for a plan.
     pub micro_usd: Option<u64>,
     /// `measured`; `estimated`, when the amount is the most it can have been;
-    /// `unknown`; or `plan`, when a monthly plan of the user's pays, so that
-    /// there is no amount for one reply.
+    /// `unknown`, when the model has no price, or when it was for a plan and can have
+    /// been paid for in another way; or `plan`, when a monthly plan of the user's has
+    /// paid, so that there is no amount for one reply.
     pub basis: String,
 }
 
@@ -244,6 +246,23 @@ pub struct Burst {
     /// How many replies agents asked each other for. Known once it has ended.
     pub hops: u32,
     pub question: Option<Question>,
+    /// The agent whose reply waits for its turn on a plan, where only a few are
+    /// written at once. Nobody has to do anything, and nothing is counted for it
+    /// yet. `burst.stop` ends this too.
+    pub waits_for_place: Option<String>,
+}
+
+/// The payload of the live message `burst.place`: a reply waits for its turn on a
+/// plan from now on, or not any more. It is in [`Burst`] as `waits_for_place`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chat.ts"))]
+pub struct BurstPlace {
+    pub session_id: String,
+    /// Null in the main line of the session.
+    pub thread_id: Option<String>,
+    pub burst_id: String,
+    /// Whose reply waits. Null once none does.
+    pub agent_id: Option<String>,
 }
 
 /// A request that was not sent, and why. `burst.continue` tries it again,
@@ -257,7 +276,8 @@ pub struct Question {
     /// `plan_ask_to_continue` for more requests to a plan. With the others
     /// something has to change first: `daily_stop`, `price_unknown`,
     /// `limits_not_set`, `no_key`, `plan_daily_stop`, `plan_limits_not_set`,
-    /// `plan_used_up` or a code of the Keychain.
+    /// `plan_used_up`, a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+    /// code of the Keychain. Of those `plan_usage_credits` asks for permission too.
     pub code: String,
     /// For `ask_to_continue`: `limit`, or `overrun` when the last reply cost
     /// more than expected, or `unpriced` when an earlier cost is not known.
@@ -269,8 +289,8 @@ pub struct Question {
     /// Spent so far, in this burst or for `daily_stop` today.
     pub spent_micro_usd: Option<u64>,
     pub limit_micro_usd: Option<u64>,
-    /// For `plan_ask_to_continue`, `plan_daily_stop` and `plan_used_up`. There
-    /// is no amount of money then.
+    /// For `plan_ask_to_continue`, `plan_daily_stop`, `plan_used_up` and
+    /// `plan_usage_credits`. There is no amount of money then.
     pub plan: Option<PlanQuestion>,
 }
 
@@ -287,8 +307,8 @@ pub struct PlanQuestion {
     /// For `plan_ask_to_continue`: how many more a yes allows, in this burst and
     /// for all of its agents.
     pub more: Option<u64>,
-    /// For `plan_used_up`: when the plan can be used again, in milliseconds since
-    /// 1970, UTC. Null when the provider has not said so.
+    /// For `plan_used_up` and `plan_usage_credits`: when the plan can be used again,
+    /// in milliseconds since 1970, UTC. Null when nobody has said so.
     pub resets_at: Option<i64>,
 }
 
@@ -429,9 +449,11 @@ pub struct UsageToday {
     pub spent_micro_usd: u64,
     /// Set aside for requests that are under way.
     pub reserved_micro_usd: u64,
-    /// Requests to models without a price. What they cost is in neither amount.
+    /// Requests whose cost nobody knows, so it is in neither amount: to a model
+    /// without a price, or to a plan that may not have paid for them. One to a plan
+    /// that is under way is not here yet.
     pub unpriced: u64,
-    /// Requests to plans, which are in none of the others.
+    /// All requests to plans. Some of them can be in `unpriced` as well.
     pub plan_requests: u64,
 }
 
@@ -441,9 +463,10 @@ pub struct UsageToday {
 pub struct UsageSession {
     /// Includes the most that requests under way can cost.
     pub cost_micro_usd: u64,
-    /// Requests to models without a price, which are not in the amount.
+    /// Requests whose cost nobody knows, so it is not in the amount.
     pub unpriced: u64,
-    /// Requests to plans, which are in none of the two. Their tokens are below.
+    /// All requests to plans. Some of them can be in `unpriced` as well. Their tokens
+    /// are below.
     pub plan_requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,

@@ -85,6 +85,21 @@ impl From<SignInOver> for SignInAgain {
     }
 }
 
+/// Parameters of `chatgpt.set_enabled`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chatgpt_tokens.ts"))]
+pub struct SetChatGptPlan {
+    pub enabled: bool,
+}
+
+/// The answer of `chatgpt.set_enabled`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "chatgpt_tokens.ts"))]
+pub struct ChatGptPlanEnabled {
+    pub enabled: bool,
+}
+
 /// What OpenAI said to a sign-out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

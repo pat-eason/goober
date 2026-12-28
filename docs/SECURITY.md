@@ -717,7 +717,8 @@ What an answer there can do, and who can read it. What it is like to use is in
   those requests, against two limits of their own. One is counted before it leaves,
   whatever it is for, and stays counted unless it was clearly refused. No key is looked
   up for it. When the plan is used up the agents stop, and nothing is sent to another
-  provider instead.
+  provider instead. A plan that is reached by a program of the user's has
+  [rules of its own](#answers-from-the-users-claude-plan).
 
 ## LiteLLM
 
@@ -1433,8 +1434,8 @@ apps sends the browser back to `http://127.0.0.1:<port>/auth/callback` and to
 nothing else: no `localhost`, no address of the app's own, no code to type.
 [CHATGPT.md](CHATGPT.md) has what OpenAI's pages say.
 
-**Before it begins.** The user reads this, with links to ChatGPT's data
-controls and to `https://chatgpt.com/settings/usage`:
+**Before it begins.** The user reads this, with links to OpenAI's page about
+ChatGPT's data controls and to `https://chatgpt.com/settings/usage`:
 
 > With a ChatGPT plan, OpenAI's settings for your ChatGPT account apply. Unless you opted out there, OpenAI may train on what your agents read, unlike with an API key.
 >
@@ -1464,8 +1465,9 @@ cannot see.
   one `Host`, `127.0.0.1:<port>`. A page that rebinds a name of its own to
   127.0.0.1 sends another `Host`. Everything else gets the same empty 404, without
   CORS headers, and nothing of a request is ever written back. The right request
-  gets one fixed page that loads nothing, with `default-src 'none'`,
-  `no-referrer` and `no-store`.
+  gets one of three fixed pages: a code came, the user said no, or there was
+  another error. They load and run nothing, with `default-src 'none'`, the hash
+  of their one style element, `no-referrer` and `no-store`.
 - It is closed before the code is traded for tokens.
 
 **What crosses the socket.** The engine alone has the code, the PKCE verifier and
@@ -1529,6 +1531,78 @@ What stays open:
 - After the window closed, another program can listen on the same port and get
   a late callback. Its code is useless without the verifier.
 - A program running as the user can do what the user can, as anywhere else.
+
+## Answers from the user's Claude plan
+
+Chat agents can answer by the Claude Code that the user has installed and signed in
+to. Goober starts it for one reply at a time. [CLAUDE-PLAN.md](CLAUDE-PLAN.md) has
+how that works, and what was not seen yet. It is off until the user turns it on.
+
+**No sign-in of Goober's.** Goober has no Claude login, never reads the program's
+credential files, Keychain entries or settings, and passes no key or token to it. To
+sign in, the user runs the program's own command in a terminal after a click.
+`scripts/check-forbidden-strings.sh` fails when the code has something of the kind.
+
+**Which program.** It is found once and then looked at again right before each start:
+the same file, reached without links, that nobody else on the Mac can change, in
+folders that nobody else can change. macOS has to say that Anthropic has signed it. A
+script in its place is refused. When it changed in between, everything is asked again
+once, and a second time nothing starts. A normal build has no way around this; the
+stand-ins of the tests are behind a build feature. macOS opens the file by its name
+after the last look, so a change in that moment goes unnoticed. Only the user, or
+somebody who can act as the user, can make one.
+
+**What it is given.** One function starts it, for the question how it is signed in as
+well as for a reply, so the answer is true for the reply. It gets a fixed list of
+arguments and a fixed list of variables. Nothing that anybody wrote is in either: the
+name of the model is one word, and one that begins like an option is refused. The
+conversation goes in on its standard input. Its instructions are in a file with the
+mode 0600 in a folder with 0700. That goes when the program says its first word, in any
+case at the end, and when the engine starts after a crash.
+
+**No file and no command by its name.** The program could take `@` with a path for a
+file to read, and `/` or `!` at the start of a line for a command. Anybody whose text an
+agent sees could write that. The program is told not to, and these signs are written
+differently in all that it gets.
+
+**Whose words are whose.** All messages come in one text, each with the tag of whoever
+wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
+every other provider.
+
+**No tools, servers, plugins or hooks.** The program is told to load none, and works in
+an empty folder that nobody can write to. When its first message says that it has any,
+or a hook tells of itself, the reply ends. If it asks for a tool or for a yes, the reply
+ends too. Nothing but the conversation is ever written to it. **The settings of an
+organization still apply.** They can have hooks, another address and a helper for keys,
+and Goober can't turn them off.
+
+**Who pays.** Only a sign-in with a plan answers. The program is asked before each
+reply, and its first message has to say the same. A key of the user's in Goober is never
+looked up for this, and never used in its place. When the program says that a key pays
+once it has the conversation, the cost of that reply is unknown, and the user is told
+so. When usage credits pay, nothing else starts until the user has said yes, by a click
+in the session that it is for. A yes counts for no other session, for no other time that
+the plan is used up, and for a day at most. **No limit in dollars holds what credits
+cost**, because the program doesn't say how much that is. The limits in requests count
+every reply, whoever has paid for it. See
+[CLAUDE-PLAN.md](CLAUDE-PLAN.md#when-the-plan-is-used-up).
+
+**What it prints is not trusted.** One line is one message, and nothing inside a text is
+read as one. Only an answer of the model is what the agent said, and it is complete only
+with a good result and a good end. What the program says in words of its own, about
+errors too, becomes a code. No reply takes more than 30 minutes or 16 MiB, no line more
+than 1 MiB, and 2 minutes without a word end it. Numbers of tokens that no reply has
+are dropped, and the amount in dollars that it prints is shown nowhere.
+
+**Nothing is left behind.** Stop, the end of a reply and the end of the engine end the
+program and all that it has started. It is asked to, and killed two seconds later. A
+note with its number and its start time lets the next engine do that after a crash.
+Something that has left the program's process group is not found. No more than two run
+at once.
+
+**What is told.** The app gets the kind of sign-in, the kind of plan, the version and
+fixed codes. An address, the name of an organization or a sentence of the program's is in
+no answer, event or log. What the program prints about errors is thrown away unread.
 
 ## Known limits
 

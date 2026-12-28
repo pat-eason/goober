@@ -135,7 +135,7 @@ async fn serve(
     drop(read);
     match verdict {
         Ok(Verdict::Callback(callback)) => {
-            let _ = timeout(READ_TIME, stream.write_all(callback::PAGE)).await;
+            let _ = timeout(READ_TIME, stream.write_all(callback.page())).await;
             let _ = stream.shutdown().await;
             Some(callback)
         }

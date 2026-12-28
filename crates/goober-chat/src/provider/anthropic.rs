@@ -256,8 +256,9 @@ fn goes_back(step: &Step) -> Option<Content<'_>> {
     })
 }
 
-/// The state of one reply.
-struct Events {
+/// The state of one reply. The program that answers for a plan passes the same
+/// events on.
+pub(super) struct Events {
     usage: Usage,
     stop: Option<StopReason>,
     gathering: Gathering,
@@ -266,7 +267,7 @@ struct Events {
 }
 
 impl Events {
-    fn new(request: &ProviderRequest) -> Self {
+    pub(super) fn new(request: &ProviderRequest) -> Self {
         Self {
             usage: Usage::default(),
             stop: None,
