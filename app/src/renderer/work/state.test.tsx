@@ -74,6 +74,9 @@ test("everything else that waits is answered on the list", () => {
   expect(two?.words).toBe("The title of run_asks");
   expect(two?.more).toBe("And 1 more");
   expect(two?.way).toEqual({ kind: "coding_run", id: "a" });
+  const ended = (kind: InboxKind) => state({ items: [item(kind, "b")] })?.words;
+  expect(ended("run_cut_off")).toBe("Claude Code: ended early");
+  expect(ended("run_finished")).toBe("Claude Code: finished");
   const quiet = state({
     items: [item("run_finished", "a"), item("run_cut_off", "b")],
   });
