@@ -146,8 +146,9 @@ fn abilities_with_documents_say_it_plainly() {
                 assert_eq!(system[at + 1], text);
                 assert!(at + 2 < system.len());
             }
-            take_back_documents(&mut system);
+            take_back(&mut system);
             let off = Viewer {
+                files: FileAccess::Off,
                 documents: DocumentAccess::Off,
                 ..viewer
             };

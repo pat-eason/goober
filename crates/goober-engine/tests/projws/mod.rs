@@ -98,6 +98,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
         limits.git.work = Duration::from_millis(times.work_ms);
         limits.git.changes = Duration::from_millis(times.changes_ms);
         limits.git.marks = Duration::from_millis(times.marks_ms);
+        limits.git.list = limits.git.marks;
         limits.git.output = times.output;
         limits.repository = Duration::from_millis(times.repository_ms);
         limits.setup_minute = Duration::from_millis(times.setup_minute_ms);
@@ -447,6 +448,15 @@ impl Scene {
         let data = self.engine.data_dir().canonicalize().expect("exists");
         data.join("workspaces")
     }
+}
+
+/// Say something in a session. There is no key for any provider here, so it is
+/// stored and nobody is asked.
+pub fn say(app: &mut Follower, session: &str) {
+    let limits = json!({"burst_ask": "off", "daily_stop": "off"});
+    app.call("limits.set", limits);
+    let message = json!({"session_id": session, "text": "Look at the cart."});
+    app.value("session.send_message", message);
 }
 
 pub fn state(project: &Value) -> String {

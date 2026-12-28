@@ -45,6 +45,17 @@ export const FOLDER = {
   forget: "Forget it",
 } as const;
 
+/** A folder that git could not make, or did not finish. */
+export const UNMADE = {
+  title: "Goober couldn't make this workspace",
+  half: "Git didn't finish this workspace",
+  safe: "Your own checkout is as it was.",
+  said: "What git said",
+  unknown: "Goober can't tell why.",
+  again: "Try again",
+  trash: `There is something in its folder, so Goober leaves it alone. Move it to the Trash, and then choose ${FOLDER.rebuild}.`,
+} as const;
+
 /** When Goober can't get it out of the Trash itself. */
 export const DRAG_IT_BACK = `Drag it back to where it was, and choose ${FOLDER.rebuild}. Goober then takes it as it is.`;
 

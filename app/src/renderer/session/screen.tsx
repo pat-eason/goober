@@ -5,7 +5,7 @@
 import type { Project, Session } from "@goober/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { WithDrawer } from "../drawer/drawer.tsx";
-import { Name, SessionName } from "../identifiers/names.tsx";
+import { isNamesake, Name, SessionName } from "../identifiers/names.tsx";
 import { placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { call } from "../shell/engine.ts";
@@ -17,6 +17,7 @@ import "../workarea/kinds/all.ts";
 import { KIND_WORDS } from "../workarea/kinds/icon.tsx";
 import { fullName, useFacts } from "../workarea/kinds/kinds.ts";
 import { frontOf, stackOf } from "../workarea/layout/tree.ts";
+import { CopyLine } from "../workspaces/copy-line.tsx";
 import { useAddress } from "./address.ts";
 import "./session.css";
 
@@ -50,12 +51,14 @@ export function SessionWork({
         <Trail
           parts={[
             nameOf(project),
-            tab === undefined
-              ? { name: <SessionName of={session} /> }
-              : {
-                  name: <SessionName of={session} />,
-                  href: placeOf.thread(id),
-                },
+            ...(isNamesake(session, project)
+              ? []
+              : [
+                  {
+                    name: <SessionName of={session} />,
+                    ...(tab !== undefined && { href: placeOf.thread(id) }),
+                  },
+                ]),
             ...(tab === undefined ? [] : [{ name: tab }]),
           ]}
         />
@@ -120,6 +123,7 @@ function Work({
     <div className="workspace">
       <h1 className="unseen">{title}</h1>
       <Crumbs place={place} crumbs={crumbs} />
+      <CopyLine project={project} />
       {session === undefined ? (
         work(false)
       ) : (

@@ -25,6 +25,8 @@ export interface Kind<T> {
   one(id: string): Promise<{ seq: number; value: T | undefined }>;
   /** The id of the one that an event is about, if it is about one. */
   about(event: Event): string | undefined;
+  /** The same for what is said live, because it is in no event. */
+  told?(live: Extract<Delivery, { push: "live" }>): string | undefined;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: each kind has a type of its own.
@@ -231,6 +233,11 @@ export class Mirror<K extends Kinds> {
         if (id !== undefined) this.refresh(name, id);
       }
     }
+    if (message.push === "live")
+      for (const [name, kind] of Object.entries(this.#kinds)) {
+        const id = kind.told?.(message);
+        if (id !== undefined) this.refresh(name, id);
+      }
     if (message.push === "resync_required") {
       this.#unfollow = undefined;
       // After a power cut the numbers of the last events are given out again.

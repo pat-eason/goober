@@ -15,8 +15,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWordsFor } from "../chat/bars.tsx";
+import { Out, useWordsFor } from "../chat/bars.tsx";
 import {
+  isNamesake,
   marked,
   plainName,
   SessionName,
@@ -29,12 +30,7 @@ import {
   focusAfterOpening,
   toast,
 } from "../settings/parts/messages.ts";
-import {
-  Button,
-  ButtonLink,
-  Problem,
-  useAction,
-} from "../settings/parts/parts.tsx";
+import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
@@ -261,31 +257,39 @@ function From({ item }: { item: InboxItem }) {
   const { problem, run } = useAction();
   const isDecision = "decision" in detail;
   const toQuestion = wayToQuestion(item);
+  const project = useOne("projects", project_id ?? "");
+  // Then the name of the project leads there, and is not said twice.
+  const isItself = names.thread === null && isNamesake(session, project);
   const place =
     names.thread !== null ? (
       <bdi className="name">{marked(names.thread)}</bdi>
     ) : (
-      session && <SessionName of={session} quoted />
+      session && !isItself && <SessionName of={session} quoted />
     );
+  const wayThere = session_id !== null && {
+    href: placeOf.thread(session_id, thread_id ?? undefined),
+    onClick(event: MouseEvent) {
+      if (toQuestion === undefined) return;
+      event.preventDefault();
+      void run(toQuestion);
+    },
+  };
   return (
     <>
       <p className="soft waiting-from">
-        <ProjectOf id={project_id} />
+        {isItself && wayThere ? (
+          <a {...wayThere}>
+            <ProjectOf id={project_id} />
+          </a>
+        ) : (
+          <ProjectOf id={project_id} />
+        )}
         <span>
           {isDecision && <AskedBy decision={detail.decision} />}
-          {place && session_id !== null ? (
+          {place && wayThere ? (
             <>
               {isDecision ? " in " : tool !== null && "In "}
-              <a
-                href={placeOf.thread(session_id, thread_id ?? undefined)}
-                onClick={(event: MouseEvent) => {
-                  if (toQuestion === undefined) return;
-                  event.preventDefault();
-                  void run(toQuestion);
-                }}
-              >
-                {place}
-              </a>
+              <a {...wayThere}>{place}</a>
             </>
           ) : (
             isDecision &&
@@ -318,7 +322,8 @@ function Actions({
   const held = useHeld(item);
   const way = wayTo(item);
   // Where the reason is dealt with, if that is somewhere else.
-  const link = item.kind === "burst_held" ? held?.link : undefined;
+  const isHeld = item.kind === "burst_held";
+  const link = isHeld || item.kind === "plan_used_up" ? held?.link : undefined;
   const isDecision = "decision" in detail;
   const isMain = answers.length === 0 && link === undefined;
   const go = way && (
@@ -336,11 +341,7 @@ function Actions({
   return (
     <>
       <Answers item={item} answering={answering}>
-        {link && (
-          <ButtonLink weight="main" href={link.href}>
-            {link.label}
-          </ButtonLink>
-        )}
+        {link && <Out way={link} weight={isHeld ? "main" : "second"} />}
         {go}
         {children}
       </Answers>

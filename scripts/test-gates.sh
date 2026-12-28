@@ -136,6 +136,14 @@ seed_fail "~/.claude.json" $G scripts/x.sh 'cat ~/.claude.json'
 seed_fail "~/.claude/settings.json" $G app/src/a.ts 'read("~/.claude/settings.json")'
 seed_pass "doc may mention them" $G docs/a.md 'Goober never reads auth.json or ~/.claude.json.'
 seed_pass "oauth.json is not auth.json" $G crates/x/src/a.rs 'open("oauth.json")'
+KEPT='const NAMES: [&str; 2] = [
+    "auth.json",
+    ".claude.json",
+];'
+seed_pass "the names that no agent is given" $G crates/goober-files/src/secrets.rs "$KEPT"
+seed_fail "one of them beside that list" $G crates/goober-files/src/secrets.rs "$KEPT
+fn read() { open(\"auth.json\"); }"
+seed_fail "the same list in another file" $G crates/goober-files/src/list.rs "$KEPT"
 seed_fail "Codex's own folder" $G crates/x/src/a.rs 'let p = "~/.codex/config.toml";'
 seed_fail "Codex's own folder by variable" $G scripts/x.sh 'ls "$HOME/.codex"'
 seed_fail "the variable that moves it" $G crates/x/src/a.rs 'env("CODEX_HOME", dir)'

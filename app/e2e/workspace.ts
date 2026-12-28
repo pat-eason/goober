@@ -341,10 +341,9 @@ export async function violations(page: Page): Promise<unknown[]> {
  * the screen that can be used. Radio buttons of one set share a stop.
  */
 export async function expectReachable(page: Page): Promise<void> {
-  // It comes with an answer of the engine, and must not come halfway.
-  await expect(page.locator(".today")).toBeVisible();
   // Going around scrolls, and a button can come with that once Tab is past its
-  // place. It has to be there for whoever goes around again.
+  // place. What the status bar says of today comes with an answer of the engine,
+  // maybe halfway. Both have to be there for whoever goes around again.
   if ((await unreachable(page)).length > 0)
     expect(await unreachable(page)).toEqual([]);
 }

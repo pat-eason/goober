@@ -5,6 +5,7 @@ import type {
   CloseTerminal,
   Terminal,
   TerminalActivity,
+  TerminalTitled,
 } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { type Kind, Mirror } from "../nav/data/mirror.ts";
@@ -50,6 +51,9 @@ const terminals: Kind<Terminal> = {
   },
   about: (event) =>
     event.entity_type === "terminal" ? event.entity_id : undefined,
+  // It has another title.
+  told: ({ kind, payload }) =>
+    kind === "terminal.titled" ? (payload as TerminalTitled).id : undefined,
 };
 
 const mirror = new Mirror({ terminals }, follow);
@@ -106,6 +110,19 @@ export async function openShell({
     ...(project === undefined ? {} : { project_id: project }),
     ...(cwd === undefined ? {} : { cwd }),
     ...(inPlaceOf === undefined ? {} : { in_place_of: inPlaceOf }),
+  });
+  mirror.put("terminals", answer.value.id, answer);
+  return answer.value.id;
+}
+
+/**
+ * Run a program of the user's in the home folder, instead of their shell. `argv`
+ * is a constant of the app, and never anything that somebody wrote.
+ */
+export async function runInTerminal(argv: readonly string[]): Promise<string> {
+  const answer = await call("terminal.spawn", {
+    ...usualSize,
+    argv: [...argv],
   });
   mirror.put("terminals", answer.value.id, answer);
   return answer.value.id;

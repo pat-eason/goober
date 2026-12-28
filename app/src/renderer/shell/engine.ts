@@ -49,6 +49,16 @@ export const follow = (
 ): (() => void) => window.goober.subscribe(sinceSeq, handler);
 
 /**
+ * The same, and what the page asks to watch is told here and nowhere else. Only
+ * one part of the page can have that, and hands it to whoever asks: see `listen`
+ * in nav/data/workspace.ts.
+ */
+export const hear = (
+  sinceSeq: number,
+  handler: (message: Delivery) => void,
+): (() => void) => window.goober.subscribe(sinceSeq, handler, true);
+
+/**
  * Look at a terminal, with `credit` bytes of live output to begin with. The
  * port's messages are `TerminalMessage`, which says what to do with them.
  */

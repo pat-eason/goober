@@ -8,8 +8,11 @@ import type { TabKind } from "@goober/protocol";
 import { useCallback, useSyncExternalStore } from "react";
 import { tailOf } from "../../drawer/tail.ts";
 import { fileBy, pathOf, watchFiles } from "../../files/data/known.ts";
+import { openFile } from "../../files/open.ts";
 import { FileTab, useFile } from "../../files/tab.tsx";
 import { marked } from "../../identifiers/names.tsx";
+import { explain } from "../../nav/data/problems.ts";
+import { toast } from "../../settings/parts/messages.ts";
 import { areaOf } from "../data/areas.ts";
 import { tabFor } from "../layout/tree.ts";
 import { type PanelProps, registerKind, type TabFacts } from "./kinds.ts";
@@ -39,8 +42,27 @@ function Panel({ id, place, project, turned }: PanelProps) {
     area.watch,
     () => area.state().drawer?.compare,
   );
+  const session =
+    place !== "home" && "session" in place ? place.session : undefined;
+  const goOn = useCallback(
+    (folder: string, path: string) => {
+      if (session === undefined) return;
+      const next = async () => {
+        const at = { session, folder, path };
+        const ref = await openFile(area, at, "diff", { keyboard: true });
+        if (ref !== undefined) await area.changeDrawer({ selection: ref });
+      };
+      next().catch((error) => toast({ text: explain(error) }));
+    },
+    [area, session],
+  );
   if (!file || !view || !compare || project === undefined) return null;
-  return <FileTab {...{ file, project, view, compare, turned }} />;
+  return (
+    <FileTab
+      {...{ file, project, view, compare, turned }}
+      goOn={session === undefined ? undefined : goOn}
+    />
+  );
 }
 
 registerKind({

@@ -127,6 +127,13 @@ export type Decision = {
    * Milliseconds since 1970, UTC.
    */
   created_at: number;
+  /**
+   * An agent asked it after it or another one had read files in the same
+   * burst, so it can hold what somebody has put into a file. Choosing takes a
+   * click then and no key. No change of the texts takes that away. Left out
+   * when it is false.
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -339,6 +346,10 @@ export type HandoffDecided = {
    * Its position, for the record of the build.
    */
   position: number;
+  /**
+   * As in [`Decision`].
+   */
+  after_reading?: boolean;
 };
 
 /**
@@ -367,6 +378,10 @@ export type HandoffOpen = {
   revision: number;
   question: string;
   asked_by: DecisionWriter;
+  /**
+   * As in [`Decision`].
+   */
+  after_reading?: boolean;
 };
 
 /**

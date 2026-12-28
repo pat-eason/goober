@@ -28,6 +28,10 @@ pub enum Refused {
     Changed,
     /// The system could not say what changes in a folder.
     Unwatchable,
+    /// It usually holds secrets, and an agent asked for it.
+    Kept,
+    /// In a repository inside of the folder, and an agent asked for it.
+    Nested,
 }
 
 impl Refused {
@@ -44,6 +48,8 @@ impl Refused {
             Self::NotDownloaded => "file_not_downloaded",
             Self::Changed => "folder_changed",
             Self::Unwatchable => "watch_failed",
+            Self::Kept => "file_kept_from_agents",
+            Self::Nested => "file_in_other_repository",
         }
     }
 
@@ -60,6 +66,8 @@ impl Refused {
             Self::NotDownloaded => "this folder is only online; open it in the Finder to fetch it",
             Self::Changed => "the folder of the workspace is gone, or was moved or replaced",
             Self::Unwatchable => "macOS could not say what changes in this folder",
+            Self::Kept => "no agent gets this file",
+            Self::Nested => "this is in a repository of its own, which no agent gets",
         }
     }
 }

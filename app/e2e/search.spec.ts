@@ -12,9 +12,11 @@ import {
 import type { Locator, Page } from "@playwright/test";
 import { TEST_ENGINE } from "./goober.ts";
 import { readNetworkLog } from "./leaks.ts";
+import { installTool, Run, TOOL } from "./tools.ts";
 import {
   checkout,
   expect,
+  git,
   test,
   toSize,
   violations,
@@ -81,11 +83,12 @@ const setting = async (ws: Workspace, key: SettingKey): Promise<unknown> =>
 test("search_open_close: from every screen, and back to where one was", async ({
   ws,
 }) => {
-  const { session } = await ws.talk();
+  // With an answer Home has a field to write in, and not what is left to do.
+  const { session } = await ws.answered();
   const { page } = ws;
   const places: [string[], () => Locator][] = [
-    [["home"], () => page.locator(".home-card textarea")],
     [["projects", "session", session], () => composer(page)],
+    [["home"], () => page.locator(".home-card textarea")],
     [["settings", "appearance"], () => page.getByRole("radio").first()],
     [["agents"], () => page.getByRole("link", { name: "New agent" }).first()],
   ];
@@ -215,6 +218,7 @@ test("search_results_grouping: the best first, then by kind, in the same order t
     "Sessions",
     "Projects",
     "Messages",
+    "Actions",
   ]);
   // What Return does is on the button and at the bottom, in the same words.
   await expect(does(page)).toHaveText("Open channel");
@@ -258,8 +262,10 @@ test("search_settings_synonyms: a setting by the word that people use", async ({
   // A limit of money has its own page with its own words, also from where it is.
   for (const _ of ["from elsewhere", "from there"]) {
     await openSearch(page);
-    await type(page, "stop for the day");
-    await expect(chosen(page)).toContainText("Stop for the day");
+    await type(page, "dollars a day");
+    await expect(chosen(page)).toContainText(
+      "Stop after so many dollars a day",
+    );
     await expect(does(page)).toHaveText("Open in Settings");
     await page.keyboard.press("Enter");
     await expect(search(page)).toHaveCount(0);
@@ -270,7 +276,13 @@ test("search_settings_synonyms: a setting by the word that people use", async ({
       .toBe(true);
   }
 
-  // There is nothing to sign in to, and this is what somebody means by it.
+  // The same words lead there as before the page had this name.
+  await openSearch(page);
+  await type(page, "spending limits");
+  await expect(chosen(page)).toContainText("Limits");
+  await page.keyboard.press("Escape");
+
+  // Where somebody signs in with a plan, and where a key goes.
   await openSearch(page);
   await type(page, "sign in");
   await expect(chosen(page)).toContainText("Models and keys");
@@ -307,8 +319,8 @@ test("search_flip_toggle: Return turns a small switch on and off, and nothing el
 
   // Whether Goober tells somebody that it stopped is more than a look.
   const before = await setting(ws, "notify.limit");
-  await type(page, "spending limit is reached");
-  await expect(chosen(page)).toContainText("A spending limit is reached");
+  await type(page, "limit is reached");
+  await expect(chosen(page)).toContainText("A limit is reached");
   await expect(chosen(page).locator(".search-switch")).toHaveCount(0);
   await expect(does(page)).toHaveText("Open in Settings");
   await page.keyboard.press("Enter");
@@ -398,10 +410,259 @@ test("search_preview_pane: each kind shows what it is", async ({ ws }) => {
     "file",
     "refund-policy.md",
     "docs",
-    "doesn't show what is in them yet",
+    "No session is open in this project",
   );
   await expect(does(page)).toHaveText("Open its project");
   await shows("interface size", "setting", "Interface size", "Appearance");
+});
+
+/** A project with a file that the search knows. */
+async function withFile(ws: Workspace, margo: string) {
+  const folder = await checkout(ws, "docs");
+  const file = join(folder, "refund-policy.md");
+  await writeFile(file, "Thirty days\n");
+  const { id: channel } = await ws.call("channel.create", {
+    name: "Writing",
+    agents: [margo],
+  });
+  const { id: project, workspace } = await ws.call("project.create", {
+    channel_id: channel,
+    name: "docs",
+    workspace: { kind: "folder", path: folder },
+  });
+  await ws.goober.call("workspace.changes", {
+    workspace_id: workspace.id,
+    compare: "uncommitted",
+  });
+  // The list of what there is gets to the index after the answer.
+  await expect
+    .poll(
+      async () =>
+        (await ws.call("search.query", { text: "refund-policy" })).groups,
+    )
+    .toHaveLength(1);
+  return { file, project };
+}
+
+test("search_opens_file_tab: in the session one is in, or in the one used last", async ({
+  ws,
+}) => {
+  const { session: other, margo } = await ws.talk("Payment step");
+  const { project } = await withFile(ws, margo);
+  const { page } = ws;
+  const tabs = page.locator(".tab-bar [role=tab]");
+  const find = async (words: string) => {
+    await openSearch(page);
+    await type(page, words);
+    await expect(chosen(page)).toHaveAttribute("data-kind", "file");
+  };
+
+  // There is no session for its tab yet, so it leads to the project and says so.
+  await find("refund-policy");
+  await expect(does(page)).toHaveText("Open its project");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => hash(page))
+    .toContain(`#/projects/project/${project}`);
+
+  const make = async (title: string) =>
+    (await ws.call("session.create", { project_id: project, title })).id;
+  const [first, second] = [await make("Used last"), await make("Newer")];
+  await ws.open("projects", "session", first);
+  await expect(tabs).toHaveCount(1);
+  await ws.open("projects", "session", other);
+  await expect(tabs).toHaveCount(1);
+  await find("refund-policy");
+  await expect(does(page)).toHaveText("Open file");
+  await expect(beside(page)).toContainText(
+    "Goober finds files by their name, and not by what is in them.",
+  );
+  await page.keyboard.press("Enter");
+  await expect(search(page)).toHaveCount(0);
+  await expect(tabs.nth(1)).toContainText("refund-policy.md");
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Thirty days")).toBeVisible();
+  expect(await hash(page)).toContain(`#/projects/session/${first}/file/`);
+
+  // In the session of the same project that is on the screen, and once.
+  await ws.open("projects", "session", second);
+  await expect(page.locator("main h1")).toHaveText("Newer");
+  for (const _ of ["opens it", "goes to it"]) {
+    await find("refund-policy");
+    await page.keyboard.press("Enter");
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    expect(await hash(page)).toContain(`#/projects/session/${second}/file/`);
+    await tabs.first().click();
+  }
+});
+
+test("search_finds_files: at once, and first those of the project one is in", async ({
+  ws,
+}) => {
+  const { margo } = await ws.onboard();
+  const folder = await checkout(ws, "shop");
+  await writeFile(join(folder, "refund-policy.md"), "Thirty days\n");
+  await git(folder, "add", ".");
+  await git(folder, "commit", "-qm", "policy");
+  const { repository } = await ws.call("repository.add", {
+    main_path: folder,
+  });
+  const { id: channel } = await ws.call("channel.create", {
+    name: "Writing",
+    agents: [margo],
+  });
+  const sessions: string[] = [];
+  for (const name of ["First copy", "Second copy"]) {
+    const { id: project } = await ws.call("project.create", {
+      channel_id: channel,
+      name,
+      workspace: {
+        kind: "worktree",
+        repository_id: repository.id,
+        setup: "skip",
+      },
+    });
+    const made = { project_id: project, title: `Work on ${name}` };
+    sessions.push((await ws.call("session.create", made)).id);
+  }
+  // Nobody has looked at a change in either of them.
+  const { page } = ws;
+  for (const [at, name] of ["First copy", "Second copy"].entries()) {
+    await ws.open("projects", "session", sessions[at] ?? "");
+    await expect(page.locator("main h1")).toHaveText(`Work on ${name}`);
+    await openSearch(page);
+    await type(page, "refund pol");
+    await expect(chosen(page)).toHaveAttribute("data-kind", "file");
+    await expect(beside(page)).toContainText(name);
+    await expect(does(page)).toHaveText("Open file");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Thirty days")).toBeVisible();
+  }
+
+  await openSearch(page);
+  await tab(page, "Files").click();
+  await type(page, "zebra");
+  await expect(search(page)).toContainText(
+    "Goober looks in Second copy first, then in other projects where you have searched.",
+  );
+});
+
+test("search_opens_file_tab: one that is gone since is said to be gone", async ({
+  ws,
+}) => {
+  const { margo } = await ws.onboard();
+  const { file, project } = await withFile(ws, margo);
+  await ws.call("session.create", { project_id: project, title: "Refunds" });
+  const { page } = ws;
+  await openSearch(page);
+  await type(page, "refund-policy");
+  await expect(does(page)).toHaveText("Open file");
+  await rm(file);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText(
+    "refund-policy.md isn't there any more.",
+  );
+  await expect(page.locator(".tab-bar [role=tab]")).toHaveCount(1);
+});
+
+test("search_actions: a tool, a terminal and a project begin where they are named", async ({
+  ws,
+}) => {
+  await installTool(ws);
+  await ws.onboard();
+  const { id: channel } = await ws.call("channel.create", { name: "Growth" });
+  const folder = await checkout(ws, "shop");
+  const { repository } = await ws.call("repository.add", { main_path: folder });
+  const { repository: docs } = await ws.call("repository.add", {
+    main_path: await checkout(ws, "docs"),
+  });
+  const { id: project } = await ws.call("project.create", {
+    channel_id: channel,
+    name: "Gift cards",
+    workspace: {
+      kind: "worktree",
+      repository_id: repository.id,
+      setup: "skip",
+    },
+  });
+  await expect
+    .poll(
+      async () =>
+        (await ws.call("project.get", { id: project })).workspace.state,
+    )
+    .toBe("ready");
+  const { page } = ws;
+  const runs = async () => (await ws.call("coding_run.list", {})).items;
+
+  await openSearch(page);
+  await type(page, "gift");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "project");
+  await expect(row(page, `Start ${TOOL} in Gift cards`)).toContainText(
+    "On the branch goober/gift-cards.",
+  );
+  await expect(row(page, "New terminal in Gift cards")).toHaveCount(1);
+  expect(await violations(page)).toEqual([]);
+
+  await type(page, "start claude gift");
+  await expect(chosen(page)).toContainText(`Start ${TOOL} in Gift cards`);
+  await expect(does(page)).toHaveText(`Start ${TOOL}`);
+  expect(await runs()).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(search(page)).toHaveCount(0);
+  await expect.poll(async () => (await runs()).length).toBe(1);
+  const [run] = await runs();
+  expect(run?.project_id).toBe(project);
+  await expect
+    .poll(() => hash(page))
+    .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+
+  // What runs is found by what it says that it works on, and by its tool.
+  await ws.open("home");
+  await expect.poll(async () => (await runs())[0]?.terminal_id).toBeTruthy();
+  const [started] = await runs();
+  if (started === undefined) throw new Error("nothing runs");
+  const tool = await new Run(ws, started).ready();
+  await tool.print("\u001b]0;\u2733 Codes that nobody can guess\u0007");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await expect(chosen(page)).toContainText("Codes that nobody can guess");
+  await expect(chosen(page)).toContainText(`${TOOL} in Gift cards`);
+  await expect(does(page)).toHaveText("Go to it");
+  expect(await violations(page)).toEqual([]);
+  await type(page, TOOL);
+  await expect(row(page, "Codes that nobody can guess")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await openSearch(page);
+  await type(page, "codes guess");
+  await expect(chosen(page)).toHaveAttribute("data-kind", "running");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => hash(page))
+    .toBe(`#/projects/session/${run?.session_id}/run/${run?.id}`);
+  await expect(page.locator(".tab-bar [role=tab]")).toHaveCount(2);
+
+  // The terminal goes where the tool is.
+  await openSearch(page);
+  await type(page, "terminal gift");
+  await expect(does(page)).toHaveText("Open a terminal");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".tab-bar [role=tab]")).toHaveCount(3);
+  await expect
+    .poll(() => hash(page))
+    .toContain(`#/projects/session/${run?.session_id}/terminal/`);
+
+  // Another project asks for its name first.
+  await openSearch(page);
+  await type(page, "new project docs");
+  await expect(chosen(page)).toContainText("New project in docs");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".page h1")).toHaveText("New project");
+  await expect(page.getByLabel("Repository", { exact: true })).toHaveValue(
+    docs.id,
+  );
+  expect((await ws.call("project.list", {})).items).toHaveLength(1);
 });
 
 test("search_preview_pane: a palette from the preview is the real one", async ({

@@ -108,6 +108,24 @@ pub fn says(text: &str, usage: Value) -> String {
     events + "data: [DONE]\n\n"
 }
 
+/// A reply that asks for these tools, each with its arguments.
+pub fn calls(calls: &[(&str, Value)]) -> String {
+    let calls = calls.iter().enumerate().map(|(at, (name, arguments))| {
+        json!({
+            "index": at, "id": format!("call_{at}"), "type": "function",
+            "function": {"name": name, "arguments": arguments.to_string()},
+        })
+    });
+    let calls: Vec<_> = calls.collect();
+    let events = [
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": calls}}]}),
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
+        json!({"choices": [], "usage": usual()}),
+    ];
+    let events: String = events.iter().map(|it| format!("data: {it}\n\n")).collect();
+    events + "data: [DONE]\n\n"
+}
+
 /// 100 tokens in and 10 out, like the scripted providers.
 pub fn usual() -> Value {
     json!({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110})

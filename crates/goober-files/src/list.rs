@@ -1,6 +1,7 @@
 //! What is in one directory.
 
 use std::collections::BinaryHeap;
+use std::os::fd::OwnedFd;
 
 use rustix::fs::{AtFlags, Dir, FileType, statat};
 
@@ -48,58 +49,67 @@ impl Root {
     }
 
     fn list_up_to(&self, path: &str, most: usize, look_at: usize) -> Result<Listing, Refused> {
-        let directory = self.open_directory(path)?;
-        let mut names = First::new(most);
-        let mut unnamed = 0;
-        for (number, entry) in Dir::read_from(&directory)?.enumerate() {
-            if number == look_at {
-                names.left_out = true;
-                break;
-            }
-            match entry?.file_name().to_str() {
-                Ok("." | "..") => {}
-                Ok(name) if is_git(name) => {}
-                Ok(name) => names.add(name),
-                Err(_) => unnamed += 1,
-            }
-        }
-        let truncated = names.left_out;
-        let itself = AtFlags::SYMLINK_NOFOLLOW;
-        // Under another spelling of its name.
-        let git = statat(&directory, ".git", itself).ok().map(|it| id(&it));
-        let entries = names
-            .names
-            .into_sorted_vec()
-            .into_iter()
-            .filter_map(|name| {
-                // One that went meanwhile is not there.
-                let stat = statat(&directory, &*name, itself).ok()?;
-                if git == Some(id(&stat)) {
-                    return None;
-                }
-                let kind = match FileType::from_raw_mode(stat.st_mode) {
-                    FileType::RegularFile => Kind::File,
-                    FileType::Directory => Kind::Folder,
-                    FileType::Symlink => Kind::Link,
-                    _ => Kind::Other,
-                };
-                Some(Entry {
-                    secrets_hint: kind != Kind::Folder && may_hold_secrets(&below(path, &name)),
-                    name,
-                    kind,
-                    size: u64::try_from(stat.st_size).unwrap_or(0),
-                })
-            });
-        Ok(Listing {
-            entries: entries.collect(),
-            truncated,
-            unnamed,
-        })
+        entries_of(&self.open_directory(path)?, path, most, look_at)
     }
 }
 
+/// The entries of an open directory, which has this path.
+pub(crate) fn entries_of(
+    directory: &OwnedFd,
+    path: &str,
+    most: usize,
+    look_at: usize,
+) -> Result<Listing, Refused> {
+    let mut names = First::new(most);
+    let mut unnamed = 0;
+    for (number, entry) in Dir::read_from(directory)?.enumerate() {
+        if number == look_at {
+            names.left_out = true;
+            break;
+        }
+        match entry?.file_name().to_str() {
+            Ok("." | "..") => {}
+            Ok(name) if is_git(name) => {}
+            Ok(name) => names.add(name),
+            Err(_) => unnamed += 1,
+        }
+    }
+    let truncated = names.left_out;
+    let itself = AtFlags::SYMLINK_NOFOLLOW;
+    // Under another spelling of its name.
+    let git = statat(directory, ".git", itself).ok().map(|it| id(&it));
+    let entries = names
+        .names
+        .into_sorted_vec()
+        .into_iter()
+        .filter_map(|name| {
+            // One that went meanwhile is not there.
+            let stat = statat(directory, &*name, itself).ok()?;
+            if git == Some(id(&stat)) {
+                return None;
+            }
+            let kind = match FileType::from_raw_mode(stat.st_mode) {
+                FileType::RegularFile => Kind::File,
+                FileType::Directory => Kind::Folder,
+                FileType::Symlink => Kind::Link,
+                _ => Kind::Other,
+            };
+            Some(Entry {
+                secrets_hint: kind != Kind::Folder && may_hold_secrets(&below(path, &name)),
+                name,
+                kind,
+                size: u64::try_from(stat.st_size).unwrap_or(0),
+            })
+        });
+    Ok(Listing {
+        entries: entries.collect(),
+        truncated,
+        unnamed,
+    })
+}
+
 /// The path of something in the directory `path`.
-fn below(path: &str, name: &str) -> String {
+pub(crate) fn below(path: &str, name: &str) -> String {
     match path {
         "" => name.to_owned(),
         path => format!("{path}/{name}"),

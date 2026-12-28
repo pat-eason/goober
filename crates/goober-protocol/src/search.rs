@@ -87,6 +87,19 @@ pub struct SearchQuery {
     /// How many of each kind.
     #[serde(default)]
     pub limit: Option<u32>,
+    /// The project that the user is in. Copies of one repository have the same
+    /// files, so of those that match as well, the ones of this project come first.
+    #[serde(default)]
+    pub near: Option<String>,
+}
+
+/// Parameters of `search.add_files`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "search.ts"))]
+pub struct AddFiles {
+    /// The workspace, or a worktree that a build has for itself.
+    pub workspace_id: String,
 }
 
 /// Where to look. Agents belong to no channel and no project, so they are found

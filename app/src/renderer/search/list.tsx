@@ -12,6 +12,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { ago, onDay } from "../home/when.ts";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import {
+  isNamesake,
   plainName,
   plainSession,
   SessionName,
@@ -177,11 +178,14 @@ function RowView({ row, around }: { row: Row; around: Around }) {
         />
       );
     case "setting":
-    case "action": {
+    case "action":
+    case "running": {
       const isOn = around.isOn(row);
+      const own = ownOf(row);
+      const sign = row.kind === "setting" ? <SettingsIcon /> : <GoIcon />;
       return (
         <Line
-          mark={row.kind === "setting" ? <SettingsIcon /> : <GoIcon />}
+          mark={own?.mark ?? sign}
           name={<Marked of={row.name} />}
           about={
             <>
@@ -195,13 +199,15 @@ function RowView({ row, around }: { row: Row; around: Around }) {
             </>
           }
           end={
-            ownOf(row)?.flip && (
+            own?.flip ? (
               <span className="search-switch" data-on={isOn}>
                 {isOn ? "On" : "Off"}
                 <span className="unseen">
                   , Return turns it {isOn ? "off" : "on"}
                 </span>
               </span>
+            ) : (
+              own?.now
             )
           }
         />
@@ -256,7 +262,10 @@ function Thing({
           }
           about={
             <>
-              Session{project && ` in ${plainName(project.name)}`}
+              Session
+              {project &&
+                !isNamesake(known.sessions.get(hit.id), project) &&
+                ` in ${plainName(project.name)}`}
               {goesOn && `, ${goesOn}`}
               {/* Only those that were used last are known to be that. Two can
                   begin with the same words, and the day tells them apart. */}

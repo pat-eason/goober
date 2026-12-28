@@ -7,11 +7,15 @@ use goober_protocol::chat::{
     Question, ReplyEnd, UsageSession, UsageToday,
 };
 use goober_protocol::claude_plan::PlanTrouble;
+use goober_protocol::plan_documents::ReplyDocument;
+use goober_protocol::reading::ReplySoFar;
 use goober_protocol::search::AgentToday;
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Id, Row, StoreError};
 
-use super::till::{Counted, Today, paid_by};
+use super::reading::kept::{AFTER_READING, READING, reading};
+use super::reading::{Written, was_read};
+use super::till::{Counted, PLAN_OR_CREDITS, Today, paid_by};
 use super::{Chat, ChatError, Place, history, lock, merges, send, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
@@ -23,15 +27,21 @@ const PAGE_BYTES: i64 = 512 * 1024;
 /// A reply with fewer characters than this is short.
 const SHORT: i64 = 200;
 
-const MESSAGE: &str = "
-    SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
-      m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
-      m.context_tokens, m.context_window, u.cost_micro_usd, u.cost_basis, m.via, e.ts,
-      m.placed_seq, u.provider
-    FROM message AS m
-      JOIN events AS e ON e.seq = m.created_seq
-      LEFT JOIN content AS c ON c.id = m.body_content_id
-      LEFT JOIN usage_event AS u ON u.message_id = m.id";
+/// One row for each message, however many requests its text took.
+fn message_sql(rest: &str) -> String {
+    format!(
+        "SELECT m.id, m.session_id, m.thread_id, m.burst_id, m.kind, m.author, m.agent_id,
+           m.body_content_id, c.body, m.state, m.note, m.end_code, m.end_status, m.retry_at,
+           m.context_tokens, m.context_window,
+           (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis, u.provider))
+            FROM usage_event AS u WHERE u.message_id = m.id),
+           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}, {WRITTEN}
+         FROM message AS m
+           JOIN events AS e ON e.seq = m.created_seq
+           LEFT JOIN content AS c ON c.id = m.body_content_id
+         {rest}"
+    )
+}
 
 /// How often to read again because a reply was finished in between. Once is
 /// enough for that; the rest is for the next one that begins. A reply whose end
@@ -57,10 +67,8 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         tokens: tokens.unsigned_abs(),
         window,
     });
-    let basis: Option<String> = row.get(17)?;
-    let provider: Option<String> = row.get(21)?;
-    let provider = provider.and_then(|name| ProviderId::from_name(&name));
-    let spent = number(16)?.map(i64::unsigned_abs);
+    let costs: String = row.get(16)?;
+    let read: String = row.get(20)?;
     Ok(Message {
         id: row.get(0)?,
         session_id: row.get(1)?,
@@ -84,17 +92,82 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         }),
         // While the reply is being written the books hold the most it can cost,
         // which is not what it costs.
-        cost: basis.filter(|_| state != "streaming").map(|basis| Cost {
-            micro_usd: spent,
-            basis: paid_by(provider, basis),
-        }),
+        cost: cost(&costs).filter(|_| state != "streaming"),
         state,
-        via_assistant: row.get::<_, Option<String>>(18)?.is_some(),
-        created_at: row.get(19)?,
-        place: number(20)?.map(i64::unsigned_abs),
+        via_assistant: row.get::<_, Option<String>>(17)?.is_some(),
+        created_at: row.get(18)?,
+        place: number(19)?.map(i64::unsigned_abs),
+        reading: reading(&read),
+        after_reading: row.get(21)?,
+        documents: documents(&row.get::<_, String>(22)?),
+        // See `so_far`.
+        round: None,
         // See `with_notices`.
         merge: None,
         decision: None,
+    })
+}
+
+/// Column of a message `m`: the plan documents that were written in for it. What
+/// waits for the user has no version, also after they took it: that is a version
+/// of theirs.
+const WRITTEN: &str = "
+    (SELECT json_group_array(json_array(d.document_id, t.body, d.version) ORDER BY d.began) FROM (
+       SELECT w.document_id, max(w.version) AS version, min(w.created_seq) AS began FROM (
+         SELECT document_id, version, created_seq FROM plan_document_version
+           WHERE source_message_id = m.id AND proposal_id IS NULL
+         UNION ALL
+         SELECT document_id, NULL, created_seq FROM plan_document_proposal
+           WHERE source_message_id = m.id) AS w
+       GROUP BY w.document_id) AS d
+     JOIN plan_document AS p ON p.id = d.document_id
+     JOIN plan_document_version AS v ON v.document_id = p.id AND v.version = p.current_version
+     LEFT JOIN content AS t ON t.id = v.title_content_id)";
+
+/// What [`WRITTEN`] says.
+fn documents(found: &str) -> Vec<ReplyDocument> {
+    let found: Vec<(String, Option<String>, Option<u32>)> =
+        serde_json::from_str(found).unwrap_or_default();
+    let all = found.into_iter().map(|(id, title, version)| ReplyDocument {
+        id,
+        title: title.map_or(StoredText::Purged, StoredText::Text),
+        version,
+    });
+    all.collect()
+}
+
+/// What all requests for one message have cost together. It is known only as well
+/// as the least known one of them: with one that nobody knows the price of there is
+/// no amount, because the sum of the others would look like all of it.
+///
+/// The same for who paid: it was the plan only if that is so for each of them. The
+/// user can change an agent while its reply waits for an answer, so a plan and a key
+/// can both have paid for a part. Then nobody can say in a word what it has cost.
+fn cost(costs: &str) -> Option<Cost> {
+    type Round = (Option<u64>, String, Option<String>);
+    // What a reply is when it has no other rounds than these. The first that fits.
+    const KNOWN: [(&str, &[&str]); 4] = [
+        ("plan", &["plan"]),
+        (PLAN_OR_CREDITS, &["plan", PLAN_OR_CREDITS]),
+        ("measured", &["measured"]),
+        ("estimated", &["measured", "estimated"]),
+    ];
+    let rounds: Vec<Round> = serde_json::from_str(costs).unwrap_or_default();
+    if rounds.is_empty() {
+        return None;
+    }
+    let mut whole = Some(0_u64);
+    let mut paid = Vec::new();
+    for (amount, basis, provider) in rounds {
+        whole = whole.and_then(|sum| Some(sum.saturating_add(amount?)));
+        let provider = provider.and_then(|name| ProviderId::from_name(&name));
+        paid.push(paid_by(provider, basis));
+    }
+    let fits = |of: &[&str]| paid.iter().all(|it| of.contains(&it.as_str()));
+    let known = KNOWN.into_iter().find(|(_, of)| fits(of));
+    Some(Cost {
+        micro_usd: known.and(whole),
+        basis: known.map_or("unknown", |(basis, _)| basis).to_owned(),
     })
 }
 
@@ -123,6 +196,15 @@ fn with_notices(db: &impl Rows, session: &Id, messages: &mut [Message]) -> Resul
     let mut found = merges::read(db, &names, &ids, false)?;
     for message in messages {
         message.merge = found.remove(&message.id).map(merges::Found::notice);
+        if let Some(merge) = &message.merge {
+            // An agent wrote it from what was said there, or it is all of that.
+            // For the first message of a new session that is in another one.
+            let of = "SELECT session_id FROM thread WHERE id = ?1";
+            let there = db.one(of, [&merge.thread_id], |row| row.get::<_, String>(0))?;
+            let there = there.unwrap_or_else(|| session.to_string());
+            let thread = Place::stored(&there, Some(&merge.thread_id))?;
+            message.after_reading = was_read(db, Written::From(&thread))?;
+        }
     }
     Ok(())
 }
@@ -144,10 +226,8 @@ pub(in crate::services) fn stored(
     db: &impl Rows,
     id: &Id,
 ) -> Result<Versioned<Message>, ChatError> {
-    let sql = format!(
-        "{MESSAGE} JOIN session AS s ON s.id = m.session_id
-         WHERE m.id = ?1 AND s.kind = 'chat'"
-    );
+    let sql =
+        message_sql("JOIN session AS s ON s.id = m.session_id WHERE m.id = ?1 AND s.kind = 'chat'");
     let value = db.one(&sql, [id.as_str()], message)?;
     let mut value = value.ok_or_else(no_message)?;
     let session = Id::parse(&value.session_id)?;
@@ -161,8 +241,12 @@ pub(in crate::services) fn stored(
 const BURST: &str = "
     SELECT b.id, b.session_id, b.thread_id, b.message_id, b.state, b.hops, b.question_seq,
       b.question_code, b.question_reason, b.question_agent_id, b.question_reserve,
-      b.question_spent, b.question_limit, b.question_requests, b.question_requests_limit,
-      b.question_requests_more, b.question_resets_at
+      b.question_spent, b.question_limit, b.question_answer, b.question_message_id,
+      b.question_files,
+      (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis, u.provider))
+       FROM usage_event AS u WHERE u.message_id = b.question_message_id),
+      b.question_requests, b.question_requests_limit, b.question_requests_more,
+      b.question_resets_at
     FROM burst AS b JOIN session AS s ON s.id = b.session_id AND s.kind = 'chat'";
 
 /// The questions about a plan that have numbers with them, or a time.
@@ -178,11 +262,22 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
         let amount = row.get::<_, Option<i64>>(column)?;
         Ok::<_, rusqlite::Error>(amount.map(i64::unsigned_abs))
     };
+    let costs: String = row.get(16)?;
+    let reply = match row.get::<_, Option<u32>>(15)? {
+        Some(files) => Some(ReplySoFar {
+            message_id: row.get(14)?,
+            files,
+            spent_micro_usd: cost(&costs).map_or(Some(0), |it| it.micro_usd),
+            answer_micro_usd: amount(13)?,
+        }),
+        // It is about one request.
+        None => None,
+    };
     let plan = PlanQuestion {
-        used: amount(13)?,
-        limit: amount(14)?,
-        more: amount(15)?,
-        resets_at: row.get(16)?,
+        used: amount(17)?,
+        limit: amount(18)?,
+        more: amount(19)?,
+        resets_at: row.get(20)?,
     };
     let question = match (amount(6)?, row.get::<_, Option<String>>(7)?) {
         (Some(id), Some(code)) => Some(Question {
@@ -194,6 +289,7 @@ fn burst(row: &Row<'_>) -> rusqlite::Result<Burst> {
             reserve_micro_usd: amount(10)?,
             spent_micro_usd: amount(11)?,
             limit_micro_usd: amount(12)?,
+            reply,
         }),
         _ => None,
     };
@@ -248,6 +344,7 @@ impl Chat {
                     return false;
                 };
                 message.body = Some(StoredText::Text(reply.text.clone()));
+                message.round = Some(reply.round).filter(|round| *round > 0);
                 true
             })
     }
@@ -373,9 +470,8 @@ fn page(
     let session = line.session.as_str();
     let thread = line.thread.as_ref().map(Id::as_str);
     // Newest first, as many as fit, and always one.
-    let sql = format!(
-        "{MESSAGE}
-         WHERE m.id IN (
+    let sql = message_sql(
+        "WHERE m.id IN (
            SELECT id FROM (
              SELECT id, row_number() OVER newest AS number, sum(size) OVER newest AS size FROM (
                SELECT i.id, i.placed_seq, i.created_seq,
@@ -385,7 +481,7 @@ fn page(
                ORDER BY i.placed_seq DESC, i.created_seq DESC LIMIT ?4)
              WINDOW newest AS (ORDER BY placed_seq DESC, created_seq DESC))
            WHERE number = 1 OR size <= ?5)
-         ORDER BY m.placed_seq, m.created_seq"
+         ORDER BY m.placed_seq, m.created_seq",
     );
     let mut messages = db.rows(&sql, (session, thread, before, limit, PAGE_BYTES), message)?;
     with_notices(db, &line.session, &mut messages)?;
@@ -399,10 +495,10 @@ fn page(
         )?,
         None => None,
     };
-    let waiting = format!(
-        "{MESSAGE} WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
+    let waiting = message_sql(&format!(
+        "WHERE m.session_id = ?1 AND m.thread_id IS ?2 AND {WAITING}
          ORDER BY m.created_seq LIMIT ?3"
-    );
+    ));
     let mut waiting = match last {
         true => db.rows(&waiting, (session, thread, limit), message)?,
         false => Vec::new(),
@@ -419,4 +515,59 @@ fn page(
         waiting,
         burst: db.one(&going_on, (session, thread), burst)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cost;
+
+    /// Rounds of one reply, each with its amount, how well that is known, and who was
+    /// asked.
+    #[test]
+    fn a_reply_is_known_as_well_as_its_least_known_round() {
+        let told = |rounds: &str| cost(rounds).map(|it| (it.micro_usd, it.basis));
+        let is = |amount: Option<u64>, basis: &str| Some((amount, basis.to_owned()));
+        assert_eq!(told("[]"), None);
+        let measured = r#"[[7,"measured","openai"],[5,"measured","openai"]]"#;
+        assert_eq!(told(measured), is(Some(12), "measured"));
+        let guessed =
+            r#"[[7,"measured","openai"],[5,"estimated","openai"],[1,"measured","openai"]]"#;
+        assert_eq!(told(guessed), is(Some(13), "estimated"));
+        for plan in [
+            r#"[[null,"plan","claude_plan"],[null,"plan","claude_plan"]]"#,
+            r#"[[null,"plan","chatgpt"]]"#,
+        ] {
+            assert_eq!(told(plan), is(None, "plan"), "{plan}");
+        }
+        for either in [
+            r#"[[null,"unknown","chatgpt"]]"#,
+            r#"[[null,"unknown","chatgpt"],[null,"unknown","chatgpt"]]"#,
+            // One round that is certain says nothing about the others.
+            r#"[[null,"unknown","chatgpt"],[null,"plan","chatgpt"]]"#,
+            r#"[[null,"plan","chatgpt"],[null,"unknown","chatgpt"]]"#,
+            r#"[[null,"plan","claude_plan"],[null,"unknown","chatgpt"]]"#,
+        ] {
+            assert_eq!(told(either), is(None, "plan_or_credits"), "{either}");
+        }
+        for unknown in [
+            r#"[[null,"unknown","openai"]]"#,
+            r#"[[null,"unknown","openai"],[5,"measured","openai"]]"#,
+            r#"[[7,"measured","openai"],[null,"unknown","openai"],[5,"estimated","openai"]]"#,
+            r#"[[null,"plan","claude_plan"],[null,"unknown","claude_plan"]]"#,
+            r#"[[null,"unknown","claude_plan"],[null,"unknown","chatgpt"]]"#,
+            // Whatever is written beside it.
+            r#"[[7,"measured","openai"],[5,"unknown","openai"]]"#,
+            // Dollars for a part of it, and a plan for the rest, in any order.
+            r#"[[null,"plan","claude_plan"],[5,"measured","anthropic"]]"#,
+            r#"[[5,"measured","anthropic"],[null,"plan","claude_plan"]]"#,
+            r#"[[null,"unknown","chatgpt"],[5,"measured","openai"]]"#,
+            r#"[[5,"estimated","openai"],[null,"unknown","chatgpt"]]"#,
+            // Nobody here knows what these are.
+            r#"[[5,"new","openai"]]"#,
+            r#"[[null,"unknown","new"]]"#,
+            r#"[[null,"unknown",null]]"#,
+        ] {
+            assert_eq!(told(unknown), is(None, "unknown"), "{unknown}");
+        }
+    }
 }

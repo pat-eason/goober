@@ -14,6 +14,7 @@ use changes::Changes;
 use chat::Chat;
 use chatgpt_tokens::ChatGptTokens;
 use decisions::Decisions;
+use editors::Editors;
 use files::Files;
 use handoff::Handoffs;
 use inbox::Inbox;
@@ -39,6 +40,7 @@ pub mod chat;
 mod chatgpt_auth;
 pub mod chatgpt_tokens;
 pub mod decisions;
+pub mod editors;
 mod engine;
 mod events;
 pub mod files;
@@ -80,6 +82,7 @@ pub struct Context {
     pub chatgpt: ChatGptTokens,
     pub search: Search,
     pub files: Files,
+    pub editors: Editors,
     pub changes: Changes,
     pub project_workspaces: ProjectWorkspaces,
     pub removal: Removal,
@@ -128,6 +131,7 @@ impl Context {
         let changes = Changes::new(database.clone(), project_workspaces.clone(), search.clone());
         let files = Files::new(database.clone(), subscriptions.clone());
         files.provide_ignored(Arc::new(changes.clone()));
+        chat.provide_ignored(Arc::new(changes.clone()));
         let agents = Agents::new(
             database.clone(),
             terminals.clone(),
@@ -195,6 +199,7 @@ impl Context {
             litellm: LiteLlmSettings::new(database.clone(), secrets.clone(), chat.clone()),
             chatgpt,
             chat,
+            editors: Editors::new(files.clone(), data_dir),
             files,
             changes,
             removal: Removal::new(project_workspaces.clone(), trash),
@@ -232,6 +237,7 @@ pub(crate) fn all(context: &Context) -> Registry {
     project_workspace::register(&mut registry, &context.project_workspaces);
     project_workspace_removal::register(&mut registry, &context.removal);
     files::register(&mut registry, &context.files);
+    editors::register(&mut registry, &context.editors);
     changes::register(&mut registry, &context.changes);
     work_layout::register(&mut registry, context);
     inbox::register(&mut registry, context);

@@ -177,6 +177,29 @@ describe("making sure that no change got lost", () => {
     });
   });
 
+  test("what was gone can be back, without anybody saying so", async () => {
+    refuses = true;
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(50);
+    expect(look.seen().problem).toBeDefined();
+    await pass(OLD);
+    look.makeSure(OLD);
+    await pass(1_000);
+    // It isn't back, and that is known without asking twice.
+    expect(asked).toBe(2);
+    expect(look.seen().problem).toBeDefined();
+    refuses = false;
+    await pass(OLD);
+    look.makeSure(OLD);
+    await pass(50);
+    expect(look.seen()).toEqual({
+      answer: 3,
+      problem: undefined,
+      isSlow: false,
+    });
+  });
+
   test("an answer that takes long is asked for less often", async () => {
     takes = 3_000;
     const look = new Look(ask);

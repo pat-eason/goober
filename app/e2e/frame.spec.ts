@@ -102,20 +102,22 @@ test("talk_in_one_column: the field is below what was said, and both are in the 
   const { page } = ws;
   for (const width of [1440, 2200, 1000]) {
     await toSize(ws, width, 900);
-    const [log, field, message] = await Promise.all(
-      [".log", ".talk-end", ".message"].map(async (part) => {
-        const box = await page.locator(part).first().boundingBox();
-        if (box === null) throw new Error(`no ${part}`);
-        return box;
-      }),
-    );
-    if (!log || !field || !message) throw new Error("they are gone");
-    const middle = (box: typeof log) => box.x + box.width / 2;
-    expect(Math.abs(middle(log) - middle(field)), `${width}`).toBeLessThan(2);
-    expect(field.width).toBeLessThanOrEqual(760);
-    expect(message.x).toBeGreaterThan(field.x);
-    expect(message.x + message.width).toBeLessThanOrEqual(
-      field.x + field.width,
-    );
+    // All three at one moment, and until the last of them has its new size.
+    const places = () =>
+      page.evaluate(() => {
+        const [log, field, message] = [".log", ".talk-end", ".message"].map(
+          (part) => document.querySelector(part)?.getBoundingClientRect(),
+        );
+        if (!log || !field || !message) return "they are gone";
+        const middle = (box: DOMRect) => box.x + box.width / 2;
+        return {
+          isInTheMiddle: Math.abs(middle(log) - middle(field)) < 2,
+          isNarrow: field.width <= 760,
+          isAsWide: message.left > field.left && message.right <= field.right,
+        };
+      });
+    await expect
+      .poll(places, `${width}`)
+      .toEqual({ isInTheMiddle: true, isNarrow: true, isAsWide: true });
   }
 });

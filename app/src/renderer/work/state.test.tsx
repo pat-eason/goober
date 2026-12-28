@@ -70,8 +70,39 @@ test("everything else that waits is answered on the list", () => {
     items: [item("run_asks", "a"), item("decision_open")],
     runs: [run("a", "needs_you")],
   });
-  expect(two?.words).toBe("2 things are waiting for you".replace("2", "Two"));
-  expect(two?.way).toEqual({ kind: "item", id: "the run_asks" });
+  // Work has stopped for the first one, so that is the one to go to.
+  expect(two?.words).toBe("The title of run_asks");
+  expect(two?.more).toBe("And 1 more");
+  expect(two?.way).toEqual({ kind: "coding_run", id: "a" });
+  const quiet = state({
+    items: [item("run_finished", "a"), item("run_cut_off", "b")],
+  });
+  expect(quiet?.words).toBe("Two things are waiting for you");
+  expect(quiet?.way).toEqual({ kind: "item", id: "the run_finished" });
+});
+
+test("a tool that says what it works on is known by that", () => {
+  const titled = { ...run("a", "working"), title: "Round fees" };
+  expect(state({ runs: [titled] })).toMatchObject({
+    words: "At work, 6 min",
+    more: "Round fees",
+  });
+  expect(
+    state({ items: [item("run_asks", "a")], runs: [titled] }),
+  ).toMatchObject({ words: "Asking you something, 6 min", more: "Round fees" });
+});
+
+test("what waits doesn't hide what is at work", () => {
+  const items = [item("run_cut_off", "gone")];
+  const [a, b] = [run("a", "working"), run("b", "working")];
+  const more = (goesOn: Partial<GoesOn>) => state({ items, ...goesOn })?.more;
+  expect(state({ items, runs: [a] })?.words).toBe("The title of run_cut_off");
+  expect(more({ runs: [a] })).toBe("At work: Claude Code");
+  expect(more({ runs: [{ ...a, title: "Round fees" }] })).toBe(
+    "At work: Round fees",
+  );
+  expect(more({ runs: [a, b, run("c", "idle")] })).toBe("2 at work");
+  expect(more({ runs: [run("c", "idle")] })).toBeUndefined();
 });
 
 test("of several, the one that is at work is what the line leads to", () => {

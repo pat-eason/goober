@@ -362,6 +362,7 @@ impl Stand {
         let session = self.app.session(&project);
         self.app.subscribe(0);
         Room {
+            project,
             session,
             agents,
             _dir: dir,
@@ -419,6 +420,7 @@ impl Stand {
 
 /// A session, and the agents in it in the order they were named.
 pub struct Room {
+    pub project: String,
     pub session: String,
     pub agents: Vec<String>,
     _dir: TempDir,

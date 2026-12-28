@@ -281,7 +281,8 @@
 
 .project-choice select {
   min-width: 0;
-  max-width: 240px;
+  /* Names begin with a number from a tracker, and that is not what they are about. */
+  max-width: clamp(240px, 26vw, 340px);
   min-height: var(--size-control);
   padding: 0;
   padding-inline: calc(var(--space-3) + 23px)
@@ -375,8 +376,16 @@
   padding-block: 26px var(--pad-screen);
 }
 
-.home-work h2 {
+.home-work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
   padding-block-end: var(--space-2);
+}
+
+.home-work h2 {
   font-size: var(--text-body);
   font-weight: var(--weight-strong);
 }

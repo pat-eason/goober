@@ -429,6 +429,22 @@ export type ReplaceInPlanDocument = {
 };
 
 /**
+ * A plan document that an agent has written in for a reply.
+ */
+export type ReplyDocument = {
+  id: string;
+  /**
+   * The one that it has now. Purged when the document is.
+   */
+  title: StoredText;
+  /**
+   * The last version that the reply made. Null when all that it wanted to
+   * change waits for the user, or did.
+   */
+  version: number | null;
+};
+
+/**
  * Parameters of `docs.restore`: the text and the title of an older version again,
  * as a new one. Nothing is deleted, so there is a way back from this too. If
  * both are as they are now, there is no new version.
@@ -481,3 +497,11 @@ export type SeenPlanDocument = {
    */
   read_it?: boolean;
 };
+
+/**
+ * Parameters of `agent.set_plan_documents`: whether this agent can read and
+ * write the plan documents of a session while it replies there. It is off for a
+ * new agent. From then on it counts for every reply that is not finished, also
+ * for one that is being written.
+ */
+export type SetAgentPlanDocuments = { id: string; on: boolean };

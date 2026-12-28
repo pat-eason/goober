@@ -210,21 +210,36 @@ impl ProviderRequest {
         self
     }
 
-    /// Makes it one that never had tools for plan documents, for a model that
-    /// takes none.
-    pub(crate) fn take_back_documents(&mut self) {
-        abilities::take_back_documents(&mut self.system);
-        if self.has_list {
-            self.blocks.pop();
-            self.has_list = false;
-        }
-    }
-
     /// The request that goes on after a round.
     #[must_use]
     pub fn after(mut self, round: Round) -> Self {
         self.rounds.push(round);
         self
+    }
+
+    /// The same without what the agent read last, for a request that is too
+    /// long. None when nothing is left of what it read. What it wrote stays, see
+    /// [`Round::without_read`].
+    #[must_use]
+    pub fn without_the_last_read(mut self) -> Option<Self> {
+        let at = self.rounds.iter().rposition(Round::has_read)?;
+        let rest = self.rounds.remove(at).without_read();
+        self.rounds.splice(at..at, rest);
+        Some(self)
+    }
+
+    /// The same without anything that the agent read, for a request that is kept
+    /// for a long time.
+    #[must_use]
+    pub fn without_all_read(mut self) -> Self {
+        let rounds = std::mem::take(&mut self.rounds);
+        self.rounds = rounds.into_iter().filter_map(Round::without_read).collect();
+        self
+    }
+
+    /// Whether the agent has written something for this reply.
+    pub fn has_written(&self) -> bool {
+        self.rounds.iter().any(Round::has_written)
     }
 
     /// Asks for the answer now: the agent has the same tools, may use none of
@@ -251,11 +266,29 @@ impl ProviderRequest {
     /// words of the refusal don't matter: each proxy has others. Only for the
     /// first request of a reply, because a later one refers to calls.
     ///
+    /// Also when the model is said to be missing: a router says so when nobody who
+    /// runs the model takes tools. If it is really missing, that shows the second
+    /// time, and neither try costs anything.
+    ///
     /// Also for a model that has used tools before. Some want something back
     /// with every later message that Goober does not keep, and refuse only then.
     pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        let refused = matches!(error, ProviderError::Rejected { status: 400 | 422 });
+        let refused = matches!(
+            error,
+            ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
+        );
         refused && self.tools.is_some() && self.rounds.is_empty()
+    }
+
+    /// Makes it one that never had tools. What the agent is told matches what it
+    /// has, also then, and it gets no list of documents that it can't open.
+    pub(crate) fn take_back_tools(&mut self) {
+        self.tools = None;
+        abilities::take_back(&mut self.system);
+        if self.has_list {
+            self.blocks.pop();
+            self.has_list = false;
+        }
     }
 
     /// Where Anthropic is to cache up to: the end of the last round, for the next

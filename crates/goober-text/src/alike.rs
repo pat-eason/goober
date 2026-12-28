@@ -22,6 +22,12 @@ pub fn plain(text: &str) -> String {
     words.join(" ")
 }
 
+/// The same name with each accent as a part of its letter. The names on a drive
+/// can have them apart, and a rule about a name most likely has not.
+pub fn composed(name: &str) -> String {
+    name.nfc().collect()
+}
+
 /// The same also for two texts with letters of different scripts that look
 /// alike, such as a Cyrillic and a Latin `c`. Only for comparing: it is no text
 /// that anybody should read.
@@ -53,6 +59,12 @@ mod tests {
         for other in ["fix the logins", "fixthelogin", "fix the log in", ""] {
             assert_ne!(plain(other), same);
         }
+    }
+
+    #[test]
+    fn a_name_with_its_accents_in_place() {
+        assert_eq!(composed("Cafe\u{301}/a.md"), "Caf\u{e9}/a.md");
+        assert_eq!(composed("Caf\u{e9} \u{ff26}"), "Caf\u{e9} \u{ff26}");
     }
 
     #[test]

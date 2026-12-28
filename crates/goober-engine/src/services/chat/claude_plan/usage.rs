@@ -100,6 +100,13 @@ impl Usage {
         }
     }
 
+    /// The user has deleted what they said yes to in this session.
+    pub(super) fn forget(&mut self, session: &Id) {
+        if let Some(it) = &mut self.used_up {
+            it.yes.remove(session);
+        }
+    }
+
     pub(super) fn began(&mut self, now: i64) -> Began {
         Began {
             credits: self.look(now).is_some_and(|it| it.credits),
@@ -212,6 +219,12 @@ mod tests {
         usage.allow(NOW, ask, there.clone());
         assert_eq!(usage.asks(NOW, Some(&there)), None);
         assert_eq!(usage.asks(NOW, None), Some(ask));
+        // What is said in one of them is deleted.
+        usage.forget(&here);
+        assert_eq!(usage.asks(NOW, Some(&here)), Some(ask));
+        assert_eq!(usage.asks(NOW, Some(&there)), None);
+        // Nothing is known about any yes when the plan is not used up.
+        Usage::default().forget(&here);
     }
 
     /// A plan can have more than one limit. When another one is reached meanwhile it

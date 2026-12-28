@@ -15,8 +15,9 @@
 use std::collections::HashMap;
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use goober_files::may_hold_secrets;
 use goober_protocol::changes::{
@@ -24,17 +25,20 @@ use goober_protocol::changes::{
     DiffSideKind, DiffState, FileDiff, GetDiff, HiddenFromGit, LineCount, ListChanges,
 };
 use goober_protocol::files::FileMark;
-use goober_protocol::message::ErrorBody;
+use goober_protocol::message::{Empty, ErrorBody};
+use goober_protocol::search::AddFiles;
 use goober_store::Id;
+use goober_text::alike::composed;
 use goober_worktree::changes::{Changed, Changes as Found, Compare, Hidden, Kind};
 use goober_worktree::diff::{Diff, Hunk, Part, PartKind, Side, SideKind, State, Wanted};
 use goober_worktree::git::TOO_SLOW;
 use goober_worktree::{Base, Checkout, Mark, Refused};
-use tokio::sync::{Mutex as Turn, Semaphore, SemaphorePermit};
+use tokio::sync::{Mutex as Turn, Notify, Semaphore, SemaphorePermit};
 use tokio::time::timeout;
 
 use super::files::{
-    self, ANSWER, IgnoreProvider, Ignored, Marks, find_ready, fit, json_size, number,
+    self, ANSWER, IgnoreProvider, Ignored, Marks, SurelyIgnored, SurelyListed, find_ready, fit,
+    json_size, number,
 };
 use super::project_workspace::ProjectWorkspaces;
 use super::search::Search;
@@ -45,6 +49,10 @@ use crate::registry::Registry;
 
 /// Workspaces that git looks at, at the same time.
 const AT_ONCE: usize = 8;
+
+/// So long the search index knows the files of a workspace well enough. Somebody
+/// who opens the search several times in a row does not wait for git each time.
+const STILL_NEW: Duration = Duration::from_secs(10);
 
 const NO_REPOSITORY: Refused = Refused::new(
     "repository_removed",
@@ -78,6 +86,8 @@ struct Inner {
     folders: Arc<Semaphore>,
     /// Only of workspaces that something goes on in.
     turns: Mutex<HashMap<Id, Weak<Turns>>>,
+    /// When git was asked last for the files of a workspace, for the search index.
+    added: Mutex<HashMap<Id, Instant>>,
 }
 
 /// What goes on in one workspace.
@@ -88,6 +98,8 @@ struct Turns {
     /// Held by whoever runs `git diff`.
     diff: Turn<()>,
     paths: Mutex<Paths>,
+    /// Told when they are all handed over.
+    handed_over: Notify,
 }
 
 /// The last answer, for those who asked before git began.
@@ -155,6 +167,7 @@ impl Changes {
                 places: Semaphore::new(AT_ONCE),
                 folders: Arc::new(Semaphore::new(AT_ONCE)),
                 turns: Mutex::default(),
+                added: Mutex::default(),
             }),
         }
     }
@@ -178,6 +191,37 @@ impl Changes {
         // It is asked for again and again. The search index gets the files when
         // somebody looks at them.
         Ok(Summary::of(&*self.seen(&found, compare, false).await?))
+    }
+
+    /// Read which files there are in a folder, so that they can be found by their
+    /// paths. Answers when that is so.
+    async fn add_files(&self, params: AddFiles) -> Result<(), WorkspaceError> {
+        let found = self.find(&params.workspace_id).await?;
+        let began = Instant::now();
+        {
+            let mut added = lock(&self.inner.added);
+            added.retain(|_, at| at.elapsed() < STILL_NEW);
+            if added.contains_key(&found.id) {
+                return Ok(());
+            }
+        }
+        let compare = match found.base {
+            Some(_) => Compare::SinceBase,
+            None => Compare::Uncommitted,
+        };
+        self.seen(&found, compare, true).await?;
+        let turns = self.turns(&found.id);
+        loop {
+            let mut handed_over = pin!(turns.handed_over.notified());
+            // Before it is looked at, so that the end is not missed.
+            handed_over.as_mut().enable();
+            if !lock(&turns.paths).is_busy {
+                break;
+            }
+            handed_over.await;
+        }
+        lock(&self.inner.added).insert(found.id, began);
+        Ok(())
     }
 
     async fn seen(
@@ -238,6 +282,7 @@ impl Changes {
             old_path: params.old_path,
             as_text: params.as_text,
             show_anyway: params.show_anyway,
+            all_lines: params.all_lines,
         };
         let base = base(&found);
         let _place = self.place().await?;
@@ -311,7 +356,10 @@ impl Changes {
                     waiting.is_busy = next.is_some();
                     next
                 };
-                let Some(paths) = next else { return };
+                let Some(paths) = next else {
+                    turns.handed_over.notify_waiters();
+                    return;
+                };
                 // The workspace went meanwhile, or the index is being made again.
                 // Then the next list tells it.
                 if let Err(err) = search.replace_files(workspace.clone(), paths).await {
@@ -349,6 +397,57 @@ impl IgnoreProvider for Changes {
             let _place = self.place().await?;
             let git = self.inner.workspaces.git();
             Ok(git.ignored(&checkout, &paths).await?)
+        })
+    }
+
+    fn surely_ignored(&self, workspace: &Id, mut paths: Vec<String>) -> SurelyIgnored<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            // Git compares letter by letter, so a rule with an accent does not
+            // fit a name that has it apart. It is asked about both.
+            let count = paths.len();
+            let mut also = Vec::new();
+            for index in 0..count {
+                let composed = composed(&paths[index]);
+                if composed != paths[index] {
+                    also.push(index);
+                    paths.push(composed);
+                }
+            }
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let mut ignored = git.surely_ignored(&checkout, &paths).await?;
+            let composed = ignored.split_off(count);
+            for (index, is_ignored) in also.into_iter().zip(composed) {
+                ignored[index] |= is_ignored;
+            }
+            Ok(Some(ignored))
+        })
+    }
+
+    fn surely_listed(&self, workspace: &Id, path: String) -> SurelyListed<'_> {
+        let workspace = workspace.to_string();
+        Box::pin(async move {
+            let found = self.find(&workspace).await?;
+            let Some(checkout) = in_a_repository(self.checkout(&found).await)? else {
+                return Ok(None);
+            };
+            let _place = self.place().await?;
+            let git = self.inner.workspaces.git();
+            let listed = git.surely_listed(&checkout, &path).await?;
+            // As above. Most repositories have no such name, and then git is not
+            // started for them.
+            let is_apart = |path: &String| composed(path) != *path;
+            let (apart, mut listed): (Vec<_>, Vec<_>) = listed.into_iter().partition(is_apart);
+            let asked: Vec<_> = apart.iter().map(|path| composed(path)).collect();
+            let ignored = git.surely_ignored(&checkout, &asked).await?;
+            let apart = apart.into_iter().zip(ignored);
+            listed.extend(apart.filter(|it| !it.1).map(|it| it.0));
+            Ok(Some(listed))
         })
     }
 
@@ -517,6 +616,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Everything the app can ask this service for. None of it changes a file.
 pub(super) fn register(registry: &mut Registry, changes: &Changes) {
+    let it = changes.clone();
+    registry.method("search.add_files", move |_: AppOrigin, params: AddFiles| {
+        let it = it.clone();
+        async move {
+            let done = it.add_files(params).await;
+            done.map(|()| Empty {}).map_err(ErrorBody::from)
+        }
+    });
     let it = changes.clone();
     registry.method(
         "workspace.changes",

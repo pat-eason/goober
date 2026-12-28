@@ -65,7 +65,11 @@ test("drawer_folder_states: which folder it is comes from one answer of the engi
 });
 
 test("drawer_not_a_mode: the lists are in the drawer, and nowhere else", () => {
-  expect(using(/"files\.list"/)).toEqual(["drawer/data/open.ts"]);
+  // The other one only looks whether a file is there that a program named.
+  expect(using(/"files\.list"/)).toEqual([
+    "drawer/data/open.ts",
+    "files/printed.ts",
+  ]);
   expect(using(/"workspace\.changes"/)).toEqual(["drawer/data/changes.ts"]);
   const kinds = using(/\bregisterKind\(/).filter((it) => it !== KINDS);
   expect(kinds).toEqual([
@@ -136,4 +140,10 @@ test("row_click_opens_link_safely: there is one link in it, and nothing else ope
     expect(code, path).not.toMatch(
       /window\.open|location\b|openLink|openExternal|ButtonLink|\.click\(/,
     );
+});
+
+test("one subscription of the page hears what is watched, and it is the shared one", () => {
+  // The engine tells it to no other, so with two of them one would be deaf.
+  expect(using(/(?<!#)\bhear\(/)).toEqual(["nav/data/workspace.ts"]);
+  expect(using(/goober\.subscribe\(/)).toEqual(["shell/engine.ts"]);
 });

@@ -1,6 +1,7 @@
 // Where a click on a project leads: to the session that was used last in it. One
-// without a session shows where the first one begins. The page of the project is
-// for when there is something to see or to do about its folder.
+// without a session shows where the first one begins, also while its folder is
+// still being made: the line above the tabs says so. The page of the project is
+// for when there is something to do about its folder.
 
 import type { Project, WorkspaceState } from "@goober/protocol";
 import { useEffect } from "react";
@@ -8,9 +9,7 @@ import { placeOf } from "../nav/places.ts";
 import { lastSessionOf } from "./last.ts";
 
 /** A new session here could talk, but nothing could run beside it. */
-const NOT_YET: ReadonlySet<WorkspaceState> = new Set([
-  "creating",
-  "setup_running",
+const NO_FOLDER: ReadonlySet<WorkspaceState> = new Set([
   "missing",
   "removing",
   "trashed",
@@ -22,7 +21,7 @@ async function whereFrom({ id, state, workspace }: Project): Promise<string> {
     return placeOf.projectPage(id);
   const session = await lastSessionOf(id);
   if (session !== undefined) return placeOf.session(session);
-  return NOT_YET.has(workspace.state)
+  return NO_FOLDER.has(workspace.state)
     ? placeOf.projectPage(id)
     : placeOf.newIn(id);
 }

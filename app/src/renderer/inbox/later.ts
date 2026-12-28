@@ -82,3 +82,7 @@ export function comingAt(then: number, now: number): string {
   const day = days < 7 ? weekday.format(then) : date.format(then);
   return `on ${day} at ${time}`;
 }
+
+/** "until 3:40 PM", or "until tomorrow at 9:00 AM". */
+export const untilAt = (then: number, now: number): string =>
+  `until ${comingAt(then, now).replace(/^(?:at|on) /, "")}`;

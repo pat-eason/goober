@@ -23,6 +23,11 @@
 //! `estimated`. Only a power cut can undo step 2 after step 3, because the
 //! database does not wait for the drive at each commit.
 //!
+//! An agent that looks at files makes one request for each time it does, and
+//! each goes through here like any other. What it is for stays in one place
+//! ([`Same`](super::reading::access::Same)), and that is checked here because
+//! here is where a request gets its address.
+//!
 //! # Plans
 //!
 //! What a request costs that a monthly plan pays for nobody can say. So such
@@ -69,13 +74,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use goober_chat::call::{Call, ContextUse, CostBasis, Refusal, Settlement, Terms, check_plan};
+use goober_chat::call::{
+    Call, ContextUse, CostBasis, Refusal, Settlement, Terms, check_plan, quote, reply_ceiling,
+};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
     StopReason,
 };
-use goober_chat::spend::{Approval, Ledger, Pays};
+use goober_chat::rounds::Asked;
+use goober_chat::spend::{Approval, Ask, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
 use goober_protocol::models::ListedModel;
@@ -88,6 +96,7 @@ use tokio::time::Instant;
 use super::clock::Clock;
 use super::drafts::Shown;
 use super::providers::{Providers, Proxy};
+use super::reading::access::{Changed, Leave};
 use super::{lock, look_up, settings};
 use crate::Secrets;
 use crate::database::Database;
@@ -221,6 +230,8 @@ pub(super) trait Errand: Send {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum How {
     Done(StopReason),
+    /// The agent wants to look at something first. See [`Done::asked`].
+    Asked,
     Failed(ProviderError),
     /// By the user, or by the engine itself as it shuts down.
     Stopped(Actor),
@@ -247,9 +258,29 @@ pub(super) enum Held {
     /// It can cost more than the user was shown, or is paid for in another way:
     /// this much, or nobody knows.
     Dearer(Pays, Option<MicroUsd>),
+    /// The user has to say yes first, and is asked once for all the rest of the
+    /// reply.
+    Rest(Rest),
+    /// With tools it would leave the model too little room for the answer.
+    Full,
+    /// What the agent has read is not for where this would go, or not any more.
+    Changed(Changed),
     Stopped,
     Store(StoreError),
 }
+
+/// What the rest of a reply can cost.
+#[derive(Debug)]
+pub(super) struct Rest {
+    pub ask: Ask,
+    /// The most for all of it.
+    pub most: MicroUsd,
+    /// The most for an answer without looking at anything more.
+    pub answer: MicroUsd,
+}
+
+/// What came out of a transaction before a request, if that was to leave.
+type Before = Option<Changed>;
 
 impl From<StoreError> for Held {
     fn from(err: StoreError) -> Self {
@@ -295,21 +326,30 @@ pub(super) struct Belongs {
 
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
-    pub request: ProviderRequest,
-    /// `reply`, `recap`, `handoff`, `tasks` or `test`.
+    pub request: &'a ProviderRequest,
+    /// `reply`, `recap`, `handoff`, `tasks` or `test`, and `reply_round` for all
+    /// but the first request of a reply.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
     pub known: Option<&'a KnownPrefix>,
-    pub approval: Option<Approval>,
+    /// Taken once the request is held against the limits.
+    pub approval: &'a mut Option<Approval>,
     /// For something the user was shown a price for and that is not asked about
     /// again: what they were shown.
     pub shown: Option<Shown>,
+    /// For a reply that began with tools. Without it an agent that asks for
+    /// something is a fault of the provider.
+    pub leave: Option<&'a Leave>,
 }
 
 pub(super) struct Done {
     pub how: How,
     pub known: Option<KnownPrefix>,
+    /// What the agent wants to look at. There when it ended with [`How::Asked`].
+    pub asked: Option<Asked>,
+    /// What is left of the user's yes to all of the reply.
+    pub approval: Option<Approval>,
 }
 
 /// Where one request goes, and what it brings along. Made once and never looked
@@ -419,7 +459,7 @@ pub(super) fn paid_by(provider: Option<ProviderId>, basis: String) -> String {
 }
 
 /// Only for whoever reads the books. It is never stored.
-const PLAN_OR_CREDITS: &str = "plan_or_credits";
+pub(super) const PLAN_OR_CREDITS: &str = "plan_or_credits";
 
 /// What rows without an amount are counted as. The same request can be both.
 #[derive(Debug, Clone, Copy, Default)]
@@ -542,6 +582,7 @@ impl Till {
             known,
             approval,
             shown,
+            leave,
         } = order;
         let model = request.model().to_owned();
         let token = Value::token(&model)?;
@@ -553,12 +594,20 @@ impl Till {
             }
             None => None,
         };
-        let (limits, prices, route) = look_up(&self.database, move |r| {
+        let same = leave.map(|leave| leave.same.clone());
+        // In one go with where it is sent to: what an agent has read for one
+        // place is never sent to another.
+        let its = same.clone();
+        let (limits, prices, route, changed) = look_up(&self.database, move |r| {
             let prices = settings::prices(r, id, &model)?;
             let route = Route::read(r, id, Some(&model))?;
-            Ok((settings::limits(r)?, prices, route))
+            let changed = its.as_ref().map(|it| it.changed(r)).transpose()?.flatten();
+            Ok((settings::limits(r)?, prices, route, changed))
         })
         .await?;
+        if let Some(changed) = changed {
+            return Err(Held::Changed(changed));
+        }
         // Also refused by `admit`, but that is after a new day has begun, and
         // no day begins with a request that is not sent.
         if limits.unset(id.pays()) {
@@ -571,6 +620,10 @@ impl Till {
             (None, None) => (self.providers.get(id), None),
         };
         let provider: Arc<dyn ChatProvider> = provider.ok_or(Held::NoProvider)?;
+        let may_ask = leave.filter(|_| request.has_tools());
+        if may_ask.is_some() && quote(id, request, &prices, known).context.nearly_full() {
+            return Err(Held::Full);
+        }
         let day = self.today().await?;
         let terms = Terms {
             prices: &prices,
@@ -578,9 +631,23 @@ impl Till {
             day: &day,
             burst,
             known,
-            approval,
+            approval: approval.take(),
         };
-        let call = Call::admit(&*provider, request, terms).map_err(Held::Refused)?;
+        let call = Call::admit(&*provider, request.clone(), terms).map_err(|refusal| {
+            let Some(leave) = may_ask else {
+                return Held::Refused(refusal);
+            };
+            let most = reply_ceiling(id, request, &prices, known, leave.room);
+            let answer = quote(id, &request.clone().last(), &prices, known).reserve;
+            match (refusal, most, answer) {
+                (Refusal::Ask(ask), Some(most), Some(answer)) => Held::Rest(Rest {
+                    most: ask.up_to(most),
+                    ask,
+                    answer,
+                }),
+                (refusal, ..) => Held::Refused(refusal),
+            }
+        })?;
         if shown.is_some_and(|shown| !shown.covers(id.pays(), call.reserve())) {
             return Err(Held::Dearer(id.pays(), call.reserve()));
         }
@@ -601,13 +668,25 @@ impl Till {
         let started = errand.started(call.context());
         let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
         let books = opened(&row, id, token, purpose, &belongs, call.reserve());
-        self.write(move |tx| {
-            started(tx)?;
-            tx.append(books).map(drop)
-        })
-        .await?;
+        // The key can have taken a while, so this is looked at once more. After
+        // this it leaves.
+        let its = same.clone();
+        let before = self.database.run(move |store| {
+            store.write(move |tx| -> Result<Before, StoreError> {
+                if let Some(changed) = its.map(|it| it.changed(tx)).transpose()?.flatten() {
+                    return Ok(Some(changed));
+                }
+                started(tx)?;
+                tx.append(books)?;
+                Ok(None)
+            })
+        });
+        if let Some(changed) = before.await?.value {
+            return Err(Held::Changed(changed));
+        }
 
         let mut reply = call.start(&key);
+        let mut asked = None;
         let mut save_at = Instant::now() + SAVE_EVERY;
         let how = loop {
             let chunk = tokio::select! {
@@ -633,8 +712,11 @@ impl Till {
                     }
                 }
                 Some(Chunk::Usage(_)) => {}
-                // No agent is given a tool, so none can ask for one.
+                // The end comes right after this.
+                Some(Chunk::Asks(it)) if may_ask.is_some() => asked = Some(it),
+                // Nobody gave it a tool that it could use.
                 Some(Chunk::Asks(_)) => break How::Failed(ProviderError::BadResponse),
+                Some(Chunk::Done(StopReason::ToolUse)) if asked.is_some() => break How::Asked,
                 Some(Chunk::Done(reason)) => break How::Done(reason),
                 Some(Chunk::Error(err)) => break How::Failed(err),
                 None => break How::Failed(ProviderError::Interrupted),
@@ -642,17 +724,25 @@ impl Till {
         };
         // Before the text is written, so that a slow disk does not keep the
         // connection open.
-        let settlement = reply.finish();
-        let known = settlement.known.clone();
+        let mut settlement = reply.finish();
+        let (known, approval) = (settlement.known.clone(), settlement.approval.take());
         let ended = errand.ended(how);
         // Before anybody can be told of its end, and ask what it has cost.
         drop(under_way);
         self.write(move |tx| {
             ended(tx)?;
+            if let Some((same, takes)) = same.zip(settlement.takes_tools) {
+                same.learn(tx, takes)?;
+            }
             tx.append(settled(&row, &settlement)).map(drop)
         })
         .await?;
-        Ok(Done { how, known })
+        Ok(Done {
+            how,
+            known,
+            asked: asked.filter(|_| how == How::Asked),
+            approval,
+        })
     }
 
     /// Wait until a request to a plan may go, or find out why it may not. Nothing is

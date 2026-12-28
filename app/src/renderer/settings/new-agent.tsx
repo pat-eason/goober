@@ -17,13 +17,13 @@ import {
 } from "../nav/data/workspace.ts";
 import { AGENTS, goTo, placeOf } from "../nav/places.ts";
 import { BackLink, type Joins, useWayBack } from "../nav/way-back.tsx";
+import { ModelList } from "../providers/model-list.tsx";
 import {
   type Chosen,
-  ModelList,
   useOffer,
   useUsual,
   wrongModel,
-} from "../providers/model-list.tsx";
+} from "../providers/offer.ts";
 import { handlesOf, sayHandle, suggestHandle, unlessTaken } from "./handle.ts";
 import { CreateForm, type Problems } from "./parts/form.tsx";
 import { announce, toast } from "./parts/messages.ts";
@@ -49,6 +49,9 @@ const EMPTY: Draft = {
   persona: "",
 };
 
+/** The first one can be added as it is. The name is marked, to type over it. */
+const FIRST: Draft = { ...EMPTY, name: "Planner" };
+
 /** Longer names would make the button too wide. */
 const SHORT = 24;
 
@@ -62,7 +65,10 @@ export function NewAgent({
 }) {
   const way = useWayBack(from);
   const channels = useAll("channels");
-  const [draft, change] = useKept<Draft>(FORM, EMPTY);
+  const [draft, change] = useKept<Draft>(
+    FORM,
+    agents.size === 0 ? FIRST : EMPTY,
+  );
   const offer = useOffer();
   const usual = useUsual(offer);
   const { name, persona } = draft;
@@ -154,6 +160,7 @@ export function NewAgent({
               value={persona}
               onText={(persona) => change({ persona })}
               problem={problem("persona")}
+              data-optional
             />
             <p data-joins={way?.joins?.what ?? "nothing"}>
               {sayJoins(who ?? "The agent", handle, way?.joins, {

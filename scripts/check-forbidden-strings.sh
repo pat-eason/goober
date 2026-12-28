@@ -11,8 +11,14 @@ gate_init "${1:-}"
 exempt='(\.md$|^docs/|^__plans__/|(^|/)pnpm-lock\.yaml$|(^|/)Cargo\.lock$|^scripts/(check-forbidden-strings|test-gates)\.sh$)'
 patterns='(^|[^[:alnum:]_])auth\.json|\.credentials|Claude Code-credentials|\.claude\.json|\.claude/settings\.json|CODEX_HOME|(~|\$HOME|\$\{HOME\})/\.codex'
 
+# The list of names that no agent is given, wherever in a project they are. It
+# keeps such a file from being read, and leads to none.
+exceptions=$(
+  echo 'crates/goober-files/src/secrets.rs|    "auth.json",'
+  echo 'crates/goober-files/src/secrets.rs|    ".claude.json",'
+)
 gate_fail_if_output "forbidden string found" \
-  "$(gate_grep -E "$patterns" . "$exempt")"
+  "$(gate_grep -E "$patterns" . "$exempt" | gate_except "$exceptions")"
 
 # Goober has no sign-in for Claude and takes no token of one: the user's own
 # program has it. Tests may set such a variable to see that it goes nowhere.

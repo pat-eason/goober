@@ -239,7 +239,7 @@ pub enum InboxDetail {
     /// What a coding run asks. It is answered in its terminal.
     Question(InboxQuestion),
     /// What agents want to spend, or what they miss.
-    Spending(InboxSpending),
+    Spending(Box<InboxSpending>),
     Setup(InboxSetup),
     Folder(InboxFolder),
     Day(InboxDay),
@@ -325,6 +325,10 @@ pub struct InboxTask {
     pub change: SuggestionKind,
     /// The name of the agent that suggests it.
     pub agent: Option<String>,
+    /// As in `Task`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub after_reading: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

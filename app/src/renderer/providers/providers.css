@@ -24,8 +24,22 @@
   min-width: 0;
 }
 
-.model-group > .note {
+.model-group > :is(.note, legend) {
   padding-block-end: var(--space-1);
+}
+
+.model-unlisted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* The place, and who pays there. */
+.model-place {
+  padding-inline-end: 6px;
+  font-size: var(--text-interface);
+  font-weight: var(--weight-strong);
 }
 
 .model-group > .button-quiet {

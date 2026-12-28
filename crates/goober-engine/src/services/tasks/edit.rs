@@ -655,7 +655,14 @@ fn take_effect(
         .row(version.row())
         .row(change(
             &target,
-            [("current_revision", i64::from(revision).into())],
+            [
+                ("current_revision", i64::from(revision).into()),
+                // It is where the words come from, and once there it stays.
+                (
+                    "after_reading",
+                    (old.after_reading || now.after_reading).into(),
+                ),
+            ],
         ));
     tx.append(replaced)?;
     Ok(target)

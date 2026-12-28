@@ -51,6 +51,7 @@ export function Composer({
   buttons,
   action,
   nobody = "Nobody here can answer.",
+  after,
   ref,
 }: {
   line: Line;
@@ -74,6 +75,8 @@ export function Composer({
   action?: { name: string; busy: boolean; ready: boolean };
   /** Said when there is nobody to answer. */
   nobody?: string;
+  /** More about the answers, after who gives them. */
+  after?: ReactNode;
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
@@ -175,6 +178,7 @@ export function Composer({
               />
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
+              {after}
             </p>
             <Button
               type="submit"
@@ -301,12 +305,13 @@ function useMentions(
     /** True when the key was for the list. */
     keyDown: (event: KeyboardEvent): boolean => {
       if (!isOpen) return false;
-      const { key, shiftKey } = event;
+      const { key, shiftKey, ctrlKey } = event;
+      // With Control it leads to the next session.
+      const takes = key === "Enter" || (key === "Tab" && !ctrlKey);
       if (key === "ArrowDown") setAt((chosen + 1) % options.length);
       else if (key === "ArrowUp")
         setAt((chosen + options.length - 1) % options.length);
-      else if ((key === "Enter" || key === "Tab") && !shiftKey)
-        choose(options[chosen]);
+      else if (takes && !shiftKey) choose(options[chosen]);
       else if (key === "Escape") close();
       else return false;
       event.preventDefault();

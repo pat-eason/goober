@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hasTooManyWords, Searchable, typedWords } from "./words.ts";
+import { hasTooManyWords, lineIn, Searchable, typedWords } from "./words.ts";
 
 /** With brackets around what is marked. */
 function marked(text: string, typed: string): string {
@@ -85,4 +85,18 @@ test("no more is looked for than the engine looks for", () => {
   const long = `${"x".repeat(255)} late`;
   expect(typedWords(long)).toEqual(["x".repeat(255)]);
   expect(hasTooManyWords(long)).toBe(true);
+});
+
+test("the number of a line behind a file is no word to look for", () => {
+  expect(lineIn("src/pay.ts:12")).toEqual({ text: "src/pay.ts", line: 12 });
+  expect(lineIn(" pay.ts:12:5: ")).toEqual({ text: "pay.ts", line: 12 });
+  for (const text of [
+    "at 12:30",
+    "12:30",
+    "1.2:3",
+    "TODO:12",
+    "pay.ts",
+    "a.b:",
+  ])
+    expect(lineIn(text)).toEqual({ text });
 });

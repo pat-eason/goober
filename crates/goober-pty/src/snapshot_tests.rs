@@ -478,6 +478,35 @@ fn clipboard_requests_are_dropped() {
     assert_eq!(answer, b"");
 }
 
+/// `set_only_never_reported`, `window_state_off`.
+#[test]
+fn a_title_is_kept_and_never_sent_back() {
+    let mut session = Session::new(SIZE, GridMode::ScreenOnly);
+    let mut after = |output: &[u8]| {
+        let (answer, _) = session.output(output);
+        assert_eq!(answer, b"", "{output:?}");
+        session.new_title()
+    };
+    let title = |text: &str| Some(Some(text.to_owned()));
+    assert_eq!(after(b"no title"), None);
+    assert_eq!(after(b"\x1b]0;both\x07"), title("both"));
+    assert_eq!(after(b"only told once"), None);
+    assert_eq!(after(b"\x1b]2;fir"), None);
+    assert_eq!(
+        after(b"st\x1b\\\x1b]2;last; of two\x07"),
+        title("last; of two")
+    );
+    // The name of the icon, the folder, and questions for the title.
+    let others = b"\x1b]1;icon\x07\x1b]7;file://a/b\x07\x1b[20t\x1b[21t\x1b]0?\x07";
+    assert_eq!(after(others), None);
+    // Put aside and taken back.
+    assert_eq!(after(b"\x1b[22;0t\x1b]2;for now\x07"), title("for now"));
+    assert_eq!(after(b"\x1b[23;0t"), title("last; of two"));
+    let long = format!("\x1b]2;{}\x07", "\u{e9}".repeat(10_000));
+    let kept = after(long.as_bytes()).flatten().expect("a title");
+    assert_eq!(kept, "\u{e9}".repeat(1_024));
+}
+
 #[test]
 fn answers_keep_the_order_of_the_questions() {
     // Programs send a question with an optional answer followed by one every

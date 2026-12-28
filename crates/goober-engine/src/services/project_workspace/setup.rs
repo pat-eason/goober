@@ -576,11 +576,12 @@ impl ProjectWorkspaces {
 
     pub async fn setup_log(&self, params: GetSetupLog) -> Result<SetupLog, WorkspaceError> {
         let GetSetupLog { id, from } = params;
-        let (found, failure) = self
+        let (found, failure, unmade) = self
             .read(move |r| {
                 let found = state::find(r, &id)?;
                 let failure = state::last_failure(r, &found.id)?;
-                Ok((found, failure))
+                let unmade = state::unmade(r, &found.id)?;
+                Ok((found, failure, unmade.is_some()))
             })
             .await?;
         // An earlier attempt says nothing about this one.
@@ -594,6 +595,7 @@ impl ProjectWorkspaces {
         Ok(SetupLog {
             state: found.state,
             failure: failure.filter(|_| has_failed),
+            unmade: unmade && has_failed,
             text: part.text,
             next: part.next,
             size: part.size,

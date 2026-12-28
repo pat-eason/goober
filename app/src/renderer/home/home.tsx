@@ -11,12 +11,14 @@ import { written } from "../identifiers/names.tsx";
 import { NotCounted } from "../inbox/below.tsx";
 import { Waiting } from "../inbox/list.tsx";
 import { useList } from "../inbox/view.ts";
-import { usePhase, useProfile } from "../nav/data/workspace.ts";
+import { useAll, usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
 import { useSetup } from "../setup/data.ts";
+import { GoOn } from "../setup/go-on.tsx";
 import { SetupLeft, SetupNote } from "../setup/left.tsx";
 import { FirstLimits } from "../setup/limits.tsx";
+import { FirstModels } from "../setup/models.tsx";
 import { HomeIcon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { useIsBusy, YourWork } from "../work/your-work.tsx";
@@ -25,6 +27,7 @@ import "./home.css";
 import { NEW } from "./new-session.ts";
 import { HomePicture } from "./picture.tsx";
 import { Start } from "./start.tsx";
+import { WithTool } from "./with-tool.tsx";
 
 export function StartScreen({
   name,
@@ -88,6 +91,9 @@ export function StartScreen({
 function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
   const setup = useSetup();
   const list = useList(useDraft(NEW) !== "");
+  const hasWork = [...useAll("projects").values()].some(
+    ({ state }) => state === "open",
+  );
   if (setup.state === "asking" || !list.isKnown)
     return (
       <section className="home-card" aria-busy="true">
@@ -123,6 +129,8 @@ function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
           isAside={isAside}
         />
       )}
+      {/* Whoever has some begins the next beside the list of it, below. */}
+      {isLeft && !hasWork && <WithTool />}
       {setup.state !== "over" && <SetupNote setup={setup} />}
       <Below>
         <NotCounted />
@@ -138,12 +146,18 @@ const Below = ({ children }: { children?: ReactNode }) => (
   </div>
 );
 
-/** `#/home/limits` is a step on the way to the first answer. */
+/** `#/home/models` and `#/home/limits` are steps on the way to the first answer. */
 function Home({ rest: [step, ...from] }: { rest: readonly string[] }) {
-  if (step !== "limits") return <StartScreen name="Home" />;
+  if (step !== "models" && step !== "limits")
+    return (
+      <GoOn>
+        <StartScreen name="Home" />
+      </GoOn>
+    );
+  const Step = step === "models" ? FirstModels : FirstLimits;
   return (
     <Ready>
-      <FirstLimits key={from.join("/")} from={from} />
+      <Step key={from.join("/")} from={from} />
     </Ready>
   );
 }

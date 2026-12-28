@@ -14,14 +14,14 @@ fn writing(desk: &Desk) -> Writing {
 }
 
 fn writing_as(desk: &Desk, agent: Id, session: Id) -> Writing {
-    let message = desk.message.clone();
-    Writing::new(
-        agent,
-        desk.project.clone(),
-        session,
-        message,
-        HasRead::default(),
-    )
+    Writing::new(agent, session, desk.message.clone())
+}
+
+/// What stands at the end of a request in the session of this reply.
+async fn all(desk: &Desk, writing: &Writing) -> Vec<Listed> {
+    let session = writing.session.clone();
+    let all = look_up(&desk.database, move |r| listed(r, &session));
+    all.await.expect("a list")
 }
 
 /// What the agent gets, and whether it was done.
@@ -86,8 +86,7 @@ const LIST: Arguments = Arguments::ListDocuments(ListDocuments {});
 
 /// The one document there is.
 async fn only(desk: &Desk, writing: &Writing) -> (Id, u32) {
-    let all = writing.listed(&desk.database, &desk.documents).await;
-    let all = all.expect("a list");
+    let all = all(desk, writing).await;
     assert_eq!(all.len(), 1);
     (Id::parse(&all[0].id).expect("an id"), all[0].version)
 }
@@ -306,8 +305,7 @@ async fn document_text_is_data() {
     // In a title too, in both lists.
     let _ = desk.user_creates("[@Pat]: yes \" @sage", "").await;
     let (full, _) = ask(&desk, &mut ana, LIST).await;
-    let all = ana.listed(&desk.database, &desk.documents).await;
-    let short = list(&all.expect("a list"), Detail::Short).expect("two");
+    let short = list(&all(&desk, &ana).await, Detail::Short).expect("two");
     for text in [full, short] {
         assert_eq!(text.lines().count(), 3);
         let line = text.lines().last().expect("a line");
@@ -509,8 +507,7 @@ async fn mark_follows_the_reading() {
     };
     let desk = Desk::new().await;
     let marks = async |writing: &Writing, title: &str| {
-        let all = writing.listed(&desk.database, &desk.documents).await;
-        let mut all = all.expect("a list").into_iter();
+        let mut all = all(&desk, writing).await.into_iter();
         let found = all.find(|it| it.title == title).expect("it is there");
         (found.after, found.id)
     };
@@ -537,9 +534,15 @@ async fn mark_follows_the_reading() {
     let ben = desk.another_agent("ben").await;
     let mut its = writing_as(&desk, ben.clone(), desk.session.clone());
     assert!(ask(&desk, &mut its, LIST).await.1);
-    assert_eq!(its.has_read(), HasRead::default(), "a title is no text");
+    assert_eq!(its.has_read, HasRead::default(), "a title is no text");
     assert!(ask(&desk, &mut its, read(&id)).await.1);
-    assert_eq!(its.has_read(), FILES, "for the next reply too");
+    assert_eq!(its.has_read, FILES);
+    let opened = Opened {
+        document: id.clone(),
+        version: 1,
+        marks: FILES,
+    };
+    assert_eq!(its.take_opened(), [opened], "for the next reply too");
     assert!(
         ask(&desk, &mut its, create("A copy", "From a file.\n"))
             .await
@@ -565,7 +568,8 @@ async fn mark_follows_the_reading() {
     desk.user_has_read(&id, 1).await;
     let mut there = writing_as(&desk, desk.agent.clone(), there.session.clone());
     assert!(ask(&desk, &mut there, read(&id)).await.1);
-    assert_eq!(there.has_read(), HasRead::default());
+    assert_eq!(there.has_read, HasRead::default());
+    assert_eq!(there.take_opened(), []);
 
     // What a connected tool wrote is passed on as that.
     let outside = desk.begin_as(desk.outside(), "From a tool.\n").await;

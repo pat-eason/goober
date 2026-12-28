@@ -1,0 +1,14 @@
+⟦comment #!/bin/bash⟧
+⟦comment # What it does⟧
+⟦keyword set⟧ -euo pipefail
+⟦type NAME⟧=⟦string "it's ${USER:-nobody}"⟧ ⟦type DEBUG⟧=1 ⟦call pnpm⟧ test --run ⟦string "$1"⟧ 2>&1 | ⟦call tee⟧ out.log
+⟦keyword if⟧ ⟦call [⟧ -f ⟦string "$HOME/x"⟧ ] && ⟦keyword !⟧ ⟦call grep⟧ -q ⟦string 'a b'⟧ file; ⟦keyword then⟧
+  ⟦call echo⟧ done; ⟦keyword exit⟧ 1
+⟦keyword fi⟧
+⟦keyword for⟧ f ⟦keyword in⟧ $(⟦call ls⟧ *.ts); ⟦keyword do⟧ ⟦call rm⟧ -rf ⟦string "$f"⟧; ⟦keyword done⟧
+⟦call docker⟧ run \
+  --rm image
+⟦call cat⟧ ⟦string <<'EOF'⟧ > file
+⟦string if this is "text⟧
+EOF
+⟦comment $⟧ ⟦call git⟧ push origin main

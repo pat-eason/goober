@@ -60,6 +60,7 @@ pub const TEXTS: &[(&str, &str, Use)] = &[
     ("mcp_attempt", "name_content_id", Never("another program chose it")),
     ("mcp_pairing", "name_content_id", Never("another program chose it")),
     ("message", "body_content_id", Body(Message)),
+    ("message_read", "what_content_id", Never("it names files, and the message shows them")),
     ("plan_document_proposal", "edits_content_id", Never("changes that nobody took are among them")),
     // Of the newest version. An older one is in the history of its document.
     ("plan_document_version", "body_content_id", Body(PlanDocument)),

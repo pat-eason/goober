@@ -4,7 +4,13 @@
 import type { WaitingMark } from "@goober/protocol";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { ProjectMark } from "../identifiers/marks.tsx";
-import { marked, Name, SessionName, written } from "../identifiers/names.tsx";
+import {
+  isNamesake,
+  marked,
+  Name,
+  SessionName,
+  written,
+} from "../identifiers/names.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
@@ -23,7 +29,7 @@ import {
   useEverything,
 } from "./data.ts";
 import "./running.css";
-import { runWords, stoppedWords, sumWords } from "./words.ts";
+import { runWords, stoppedWords, sumWords, withTool } from "./words.ts";
 
 /** "6 min" is another one by then. */
 const A_WHILE = 30_000;
@@ -109,6 +115,9 @@ function Group({ name, children }: { name: string; children: ReactNode }) {
 
 function Project({ project, sessions }: InProject) {
   const { id, name, color, icon } = project;
+  const [one] = sessions;
+  // What runs is below its project then, and the name is there once.
+  const isOne = sessions.length === 1 && isNamesake(one?.session, project);
   return (
     <li>
       <a className="tree-item tree-project" href={placeOf.project(id)}>
@@ -122,6 +131,7 @@ function Project({ project, sessions }: InProject) {
             project={id}
             session={each.session}
             programs={each.programs}
+            isNamed={!isOne}
           />
         ))}
       </ul>
@@ -133,7 +143,12 @@ function InOne({
   project,
   session,
   programs,
-}: InSession & { project: string }) {
+  isNamed,
+}: InSession & {
+  project: string;
+  /** The session has a row of its own above them. */
+  isNamed: boolean;
+}) {
   const here = useMarks(
     session === undefined ? { new: project } : { session: session.id },
     project,
@@ -146,7 +161,7 @@ function InOne({
   const rows = programs.map((each) => (
     <Row key={each.id} program={each} mark={markOf(each)} />
   ));
-  if (session === undefined) return rows;
+  if (session === undefined || !isNamed) return rows;
   return (
     <li>
       <a
@@ -174,7 +189,7 @@ function Row({
     <Line
       kind={kind}
       name={fullName(facts)}
-      words={run && runWords(run, mark, now)}
+      words={run && withTool(runWords(run, mark, now), facts.given?.by)}
       asks={asks}
       mark={<StateMark mark={mark} works={facts.works} />}
       go={() => wayToProgram(kind, id, project)}

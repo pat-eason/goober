@@ -11,7 +11,7 @@
 //! | Fetching what a partial clone lacks, with `core.sshCommand`, `credential.helper`, `core.gitProxy` and other helpers | `GIT_NO_LAZY_FETCH`, and no protocol is allowed at all. A clone that lacks something is refused first |
 //! | Submodules, with commands and addresses of their own | Refused, and `submodule.recurse` is off |
 //! | `gc.auto` and `maintenance.auto` | Off |
-//! | Settings that a command writes: `branch.*` for a branch made from a remote one, `extensions.relativeWorktrees` | The branch is made from the id of a commit. `worktree.useRelativePaths` is off |
+//! | Settings that a command writes: `branch.*` for a branch made from a remote one, `extensions.relativeWorktrees` | The branch is made from the id of a commit. `worktree.useRelativePaths` is off. Only for a branch of a remote that the user wants to open does git write what the new branch follows |
 //! | The index of the user's checkout, which even `status` rewrites | `GIT_OPTIONAL_LOCKS=0`, and no command here writes it |
 //! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
 //! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |
@@ -67,7 +67,7 @@ const INHERITED: [&str; 5] = ["HOME", "LOGNAME", "TMPDIR", "USER", "XDG_CONFIG_H
 
 /// Goes before every command. These win over the settings of the repository and
 /// of the user, and reach the git commands that git starts.
-const SETTINGS: [&str; 9] = [
+const SETTINGS: [&str; 10] = [
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
     "core.protectHFS=true",
@@ -77,7 +77,13 @@ const SETTINGS: [&str; 9] = [
     "submodule.recurse=false",
     "worktree.guessRemote=false",
     "worktree.useRelativePaths=false",
+    // The empty file of grafts is from here. What git advises about it would hide
+    // what it has to say.
+    "advice.graftFileDeprecated=false",
 ];
+
+/// So much of what git printed is kept when something failed.
+const SAID_BYTES: usize = 16 * 1024;
 
 pub(crate) const TOO_LARGE: Refused = Refused::new(
     "repository_too_large",
@@ -103,8 +109,11 @@ pub struct GitLimits {
     /// For the marks beside the names of one folder, and for what git ignores.
     /// Somebody waits for these, and can do without them.
     pub marks: Duration,
-    /// What a command that looks something up may print. The others may print
-    /// eight times as much.
+    /// For the list of all files that git does not ignore. It goes into every
+    /// folder, and at first the drive has to look each of them up.
+    pub list: Duration,
+    /// What a command that looks something up may print. That list and the others
+    /// may be eight times as much.
     pub output: usize,
 }
 
@@ -115,6 +124,7 @@ impl Default for GitLimits {
             work: Duration::from_secs(15 * 60),
             changes: Duration::from_secs(10),
             marks: Duration::from_secs(3),
+            list: Duration::from_secs(10),
             output: 8 * 1024 * 1024,
         }
     }
@@ -187,6 +197,11 @@ impl Answer {
         self.code == Some(0)
     }
 
+    /// It printed a warning or an error, whatever its code says.
+    pub(crate) fn complained(&self) -> bool {
+        !self.errors.is_empty()
+    }
+
     /// The output as lines of text. None when it is not text.
     pub(crate) fn lines(&self) -> Option<Vec<&str>> {
         let text = std::str::from_utf8(&self.output).ok()?;
@@ -216,6 +231,15 @@ impl Answer {
         } else {
             otherwise
         }
+    }
+
+    /// The same, and what git printed, for the user to read. See
+    /// [`crate::Failure`] for where that may go.
+    pub(crate) fn failed(&self, otherwise: Refused) -> (Refused, String) {
+        // Git comes to the point at the end, after what a filter has printed.
+        let from = self.errors.len().saturating_sub(SAID_BYTES);
+        let said = String::from_utf8_lossy(&self.errors[from..]).into_owned();
+        (self.failure(otherwise), said)
     }
 }
 

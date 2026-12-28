@@ -129,3 +129,15 @@ test("an answer is fresh for as long as nothing can have changed it", async () =
   stop();
   expect(thing.isFresh()).toBe(false);
 });
+
+// Home decides then whether it is a quiet day, and is not told a second time.
+test("an answer is fresh by the time that a screen has drawn it", async () => {
+  const { thing, settle } = engine();
+  const drawn: boolean[] = [];
+  thing.watch(() => queueMicrotask(() => drawn.push(thing.isFresh())));
+  await settle();
+  hear(event("burst"));
+  await vi.advanceTimersByTimeAsync(TOGETHER_MS);
+  await settle();
+  expect(drawn).toEqual([true, true]);
+});

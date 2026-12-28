@@ -15,6 +15,7 @@ use chatgpt::{
     CHATGPT, OpenAi, Reply, Room, Stand, TOKEN, USED_UP, created, delta, failed, refuses, says,
 };
 use common::wait_for;
+use goober_chat::abilities::{WITH_DOCUMENTS, WITHOUT_FILES};
 use goober_chat::provider::{ChatGptFault, ProviderError};
 use serde_json::{Value, json};
 use workspace::{App, Canary, files_with};
@@ -75,6 +76,48 @@ fn chatgpt_answers_with_the_sign_in() {
     );
     assert_eq!(body["model"], chat::MODEL);
     stand.nobody_else_was_asked(&room);
+}
+
+/// The user has said yes to everything that agents can do in this project. An agent on
+/// this plan is told that it can't look at files, and hears nothing of documents. The
+/// app is told the same.
+#[test]
+fn chatgpt_agents_get_no_tools() {
+    let mut stand = Stand::with_keys();
+    let room = stand.room(&["ana"]);
+    let (ana, app) = (json!({"id": room.agents[0]}), &mut stand.app);
+    app.run("fake.reading", json!({"live": true, "call_ms": 120_000}));
+    let project = json!({"id": room.project, "on": true});
+    app.value("project.set_agent_reading", project);
+    let on = json!({"id": room.agents[0], "on": true});
+    app.value("agent.set_plan_documents", on);
+    let title = Canary::new();
+    let new = json!({"session_id": room.session, "title": title.0, "text": "One."});
+    app.value("docs.create", new);
+
+    stand.openai.reply(says("I can't."));
+    stand.talk(&room.session, "Can you look?");
+    assert_eq!(stand.last_line(&room.session), "agent: I can't.");
+    let seen = stand.openai.seen();
+    assert_eq!(seen.len(), 1);
+    let body = seen[0].body.as_object().expect("an object");
+    let fields: Vec<_> = body.keys().map(String::as_str).collect();
+    assert_eq!(
+        fields,
+        ["input", "instructions", "model", "store", "stream"]
+    );
+    let told = body["instructions"].as_str().expect("a text");
+    assert!(told.contains(WITHOUT_FILES), "{told}");
+    let all = seen[0].body.to_string();
+    assert!(!title.is_in(all.as_bytes()));
+    for word in ["read_file", "list_files", "list_documents", WITH_DOCUMENTS] {
+        assert!(!all.contains(word), "{word} in {all}");
+    }
+    for method in ["agent.file_access", "agent.try_files_again"] {
+        let access = stand.app.value(method, ana.clone());
+        let access = (&access["can_read"], &access["why_not"]);
+        assert_eq!(access, (&json!("no"), &json!("route")), "{method}");
+    }
 }
 
 /// AC5. One request, whatever else there would be to try.
