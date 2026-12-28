@@ -487,7 +487,7 @@ test("both_plans: who answers on which is said before the first message", async 
   }
   const all = (await ws.call("agent.list", {})).items;
   expect(all).toHaveLength(2);
-  await ws.project(all.map(({ id }) => id));
+  const { project } = await ws.project(all.map(({ id }) => id));
   await ws.open("home");
   const start = page.locator(".home-card");
   await expect(start).toContainText(`Using your Claude plan for ${MARGO}.`);
@@ -499,6 +499,15 @@ test("both_plans: who answers on which is said before the first message", async 
   await expect(start).toContainText("Using your Claude plan.");
   await expect(start).not.toContainText("ChatGPT");
   await expect(start.getByRole("link", { name: /usage/ })).toHaveCount(0);
+
+  // A new session of the project takes both, and says so as well.
+  await ws.open("projects", "project", project, "new");
+  const session = page.locator(".new-session");
+  await expect(session).toContainText(`Using your Claude plan for ${MARGO}.`);
+  await expect(session).toContainText(
+    "Using your ChatGPT plan for \u2068Finch\u2069.",
+  );
+  await expect(session.getByRole("link", { name: /usage/ })).toHaveCount(0);
 });
 
 // In the settings -------------------------------------------------------------------
