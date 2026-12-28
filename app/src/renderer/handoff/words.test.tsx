@@ -7,12 +7,14 @@ import * as words from "./words.ts";
 // Those that take more than a number or a name.
 const {
   comesAfter,
+  costOf,
   notTold,
   onBranch,
   nameOfFolder,
   outside,
   sizeOf,
   startedAt,
+  takenOff,
   workingSince,
   writtenOutWords,
   ...simple

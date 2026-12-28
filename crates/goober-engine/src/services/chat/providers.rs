@@ -11,6 +11,7 @@ pub(super) use real::Providers;
 use std::sync::{Arc, Mutex};
 
 use goober_chat::provider::{Address, BoxFuture, ChatGpt, ClaudePlan, LiteLlm, PlanModels};
+use goober_protocol::claude_plan::UsageCredits;
 use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_secrets::Secret;
 use goober_store::Id;
@@ -50,6 +51,10 @@ impl PlanRoute for ClaudeRoute {
 
     fn goes_on(&self, session: Option<Id>) -> BoxFuture<'_, Result<(), Held>> {
         Box::pin(self.0.goes_on(session))
+    }
+
+    fn credits(&self, session: Option<&Id>) -> UsageCredits {
+        self.0.credits(session)
     }
 }
 

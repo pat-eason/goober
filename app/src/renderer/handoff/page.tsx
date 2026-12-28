@@ -14,7 +14,8 @@ import { Bar, type Doing } from "./bar.tsx";
 import { CameFrom, Offered, Reading, Writing } from "./brief.tsx";
 import { factsChanged } from "./changes.ts";
 import { TaskCheck } from "./check.tsx";
-import type { Kept } from "./data/briefs.ts";
+import { doneWriting, type Kept } from "./data/briefs.ts";
+import { withText } from "./data/draft.ts";
 import type { HandoffState } from "./data/handoff.ts";
 import {
   beginWithLast,
@@ -31,6 +32,7 @@ import {
 import { type Piece, piecesOf } from "./data/pieces.ts";
 import { isAllRead } from "./data/reads.ts";
 import { OpenDecisions } from "./decisions.tsx";
+import { useDraft } from "./draft.tsx";
 import { Facts, ToolPicker } from "./facts.tsx";
 import { TextSoFar, WholeText } from "./text.tsx";
 import { useToolChoice } from "./tools.ts";
@@ -58,6 +60,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
   const isChecking = stage.is === "open_tasks";
   useEffect(() => noteSeen(id), [id]);
   const { hasOpen, problem, retry } = useBeginning(session, kept, isFixed);
+  const draft = useDraft(session, project, kept, isFixed);
 
   const text = brief?.text;
   const wish = {
@@ -83,19 +86,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
 
   const change = (kept: Partial<Kept>) => briefs.change(id, kept);
   const edit = () => change({ writing: text ?? "" });
-  const done = () => {
-    if (writing === undefined) return;
-    // Only the background of tasks can be nothing.
-    if (writing.trim() === "")
-      change({ brief: undefined, writing: undefined, isEmpty: true });
-    else if (writing === text) change({ writing: undefined });
-    else
-      change({
-        brief: { ...brief, text: writing, isChanged: true },
-        writing: undefined,
-        isEmpty: undefined,
-      });
-  };
+  const done = () => change(doneWriting(kept));
   const doing: Doing = {
     edit,
     look: () => {
@@ -151,7 +142,9 @@ export function HandoffPage({ session, project, back }: PanelProps) {
           <span>{PAGE.back}</span>
         </button>
         <h2 tabIndex={-1}>{started ? handedOff(started) : pageTitle(tool)}</h2>
-        <p className="plan-covers">{leadOf(state, isAll, isWriting)}</p>
+        <p className="plan-covers">
+          {leadOf(state, isAll && !draft.instead, isWriting)}
+        </p>
       </header>
       <div className="handoff-sides">
         {!isStarted && (
@@ -184,6 +177,8 @@ export function HandoffPage({ session, project, back }: PanelProps) {
               before={text}
               write={(writing) => change({ writing })}
               done={done}
+              brief={brief}
+              draft={draft.row}
             />
           ) : (
             <Reading
@@ -196,24 +191,39 @@ export function HandoffPage({ session, project, back }: PanelProps) {
               }
               // The heading of the page says as much, where this is all of it.
               isNamed={!isStarted && (isChecking || isBackground)}
-              from={brief && !isFixed && <CameFrom brief={brief} />}
+              from={
+                brief &&
+                !isFixed &&
+                !draft.instead && (
+                  <CameFrom
+                    session={id}
+                    brief={brief}
+                    hasTasks={hasOpen === true}
+                  />
+                )
+              }
               action={
-                isFixed || problem !== undefined
+                isFixed || problem !== undefined || draft.instead
                   ? undefined
                   : { label: editWord(isBackground, text), go: edit }
               }
             >
               {kept.offered && !isFixed && (
                 <Offered
+                  brief={brief}
                   choose={(isTaken) =>
-                    change({
-                      offered: undefined,
-                      ...(isTaken && { brief: kept.offered }),
-                    })
+                    change(
+                      isTaken
+                        ? withText(kept, kept.offered)
+                        : { offered: undefined },
+                    )
                   }
                 />
               )}
-              {isAll ? (
+              {draft.row}
+              {draft.instead ? (
+                draft.instead
+              ) : isAll ? (
                 <WholeText
                   pieces={pieces}
                   read={read}
@@ -266,6 +276,7 @@ export function HandoffPage({ session, project, back }: PanelProps) {
             ? { isEmpty: writing.trim() === "" && !isBackground, done }
             : undefined
         }
+        waits={draft.waits}
         isRead={isAllRead(pieces, read)}
         doing={doing}
       />

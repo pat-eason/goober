@@ -183,6 +183,8 @@ impl Context {
             tasks.clone(),
             changes.clone(),
             project_workspaces.clone(),
+            chat.clone(),
+            subscriptions.clone(),
         );
         let reviews = Reviews::new(
             database.clone(),

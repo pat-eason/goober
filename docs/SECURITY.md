@@ -166,11 +166,15 @@ of a thread that has not come back yet, and the text that a session is handed of
 - It is what the user has *not* said. So it is in no event, not in the search, in no log,
   and not in anything that an agent or a tool is given. Only the app can ask for it.
 - It goes when it was sent or when the field is emptied. The text of a handoff goes when
-  a build was started with it, and a recap or note when its thread ends.
+  a build was started with it, and a recap or note when its thread ends. The log of
+  the database can have what was in a field for a while after that, until something is
+  deleted for good or Goober is quit.
 - When something is deleted for good, everything goes that has its id in the name or in
   the text. That is a trigger in the database, so it is the same step as the deletion,
   and the text is written over like any other that is deleted. So the text of a handoff
   goes with the message or the session that it came from, and a draft with its session.
+  One that an agent wrote from the whole conversation can repeat any message of it. So it
+  is kept with the ids of all that the agent was shown, and goes with the first of them.
 - After Goober was quit nothing of it is sent, saved or started by itself, with one
   exception: what the user wrote into a plan document is saved there, as it is when the
   user stops to write. A message whose answer was lost is looked for in the conversation
@@ -420,6 +424,13 @@ build that starts from a plan:
 - **Open tasks are not forgotten.** When there are open tasks in the plan and you have not
   confirmed them, nothing starts before you have said that you want to start without
   them. The run says how many they were.
+- **A brief from an agent is a proposal.** An agent can write the text from what was said
+  in the conversation. It gets no file, no tool and nothing that somebody looked up, but
+  what it has read there it can repeat, and a text that was pasted into the conversation
+  can try to talk it into something. So it starts nothing and is stored nowhere, it comes
+  into a build only as a text that you were shown to the letter, and it says when files
+  were read in that conversation. It takes your click, for the price that you saw. No
+  agent, no outside tool and not the assistant can ask for one.
 - **Nothing is done to your work.** Goober makes no commit, pushes nothing and checks out
   no other branch. Nothing that the repository's own settings or hooks say is run.
 - **What cannot be checked:** Goober looks up a coding tool by its name each time. If

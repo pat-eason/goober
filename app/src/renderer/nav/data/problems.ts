@@ -110,7 +110,11 @@ const SENTENCES: Record<string, string> = {
   merge_stale:
     "Something in this thread has changed since you looked. Look again before you go on.",
   price_changed:
-    "By now this can cost more than you were shown, so nothing was sent. Look at the price again.",
+    "What this costs, who pays for it or who gets it has changed since you looked, so nothing was sent. Look at it again.",
+  nothing_said:
+    "Nobody has said anything here yet, so there is nothing to write from.",
+  draft_running:
+    "An agent is already writing a text for a coding tool from this conversation. Wait until it is done, or stop it.",
 
   // The plans of sessions.
   task_not_found: "This task isn't there any more.",
@@ -762,9 +766,18 @@ export const explainAside = (
   agent: string,
   orElse: string,
 ): string =>
-  hasCode(error, "plan_usage_credits")
-    ? `Your plan is used up, so nothing was sent. Send ${agent} a message in this session to use your usage credits, which cost money, or ${orElse}.`
+  error instanceof EngineError
+    ? explainCodeAside(error.code, agent, orElse)
     : explain(error);
+
+export const explainCodeAside = (
+  code: string,
+  agent: string,
+  orElse: string,
+): string =>
+  code === "plan_usage_credits"
+    ? `Your plan is used up, so nothing was sent. Send ${agent} a message in this session to use your usage credits, which cost money, or ${orElse}.`
+    : explainCode(code);
 
 /** The end of "Not finished yet, because ...". */
 export const explainBlock = (code: string | null): string =>

@@ -1,0 +1,90 @@
+/* A text that an agent writes, on the page of what a coding tool gets. */
+
+/* As high with an offer as while it is written, so that the text below stays. */
+.handoff-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--size-control);
+  margin-block-end: var(--space-3);
+  font-size: var(--text-interface);
+}
+
+.handoff-draft > .note {
+  flex-basis: 100%;
+}
+
+.handoff-draft[data-draft="going"] {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.handoff-draft-words {
+  min-width: 0;
+}
+
+/* It belongs to the button before it. */
+.button + .handoff-who {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+
+.handoff-who .button {
+  gap: var(--space-1);
+  color: inherit;
+}
+
+.handoff-draft > .button {
+  flex: none;
+}
+
+/* The words of a button that has no edge begin where the text does. */
+.handoff-draft[data-draft="offer"] > .button:first-child {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.handoff-sentence {
+  display: inline-block;
+}
+
+.handoff-sentence::first-letter {
+  text-transform: uppercase;
+}
+
+.handoff-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-interface);
+}
+
+/* Apart from what is said of the text that is there. */
+.handoff-notes + .handoff-ended,
+.plan-part-head:has(> .handoff-notes) + .handoff-ended {
+  margin-block-start: var(--space-2);
+}
+
+/* In a row of its own its words begin where the others do. */
+.handoff-ended > :not(p) {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.handoff-ended > p {
+  flex: 1 1 calc(340px * var(--text-scale));
+  min-width: 0;
+}
+
+/* However much there is to say, "Edit" stays beside the first of it. */
+.plan-part-head > .handoff-notes {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.plan-part-head:has(> .handoff-notes) {
+  align-items: baseline;
+}
+
+.handoff-notes > p + p {
+  margin-block-start: var(--space-1);
+}

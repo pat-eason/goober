@@ -8,14 +8,21 @@
 // came from. The engine finds the ids of both in what is kept here.
 
 import type { HandoffTasks } from "@goober/protocol";
+import type { Drafting, WrittenFrom } from "./draft.ts";
 
-/** The message that a text was taken from. */
+/** What a text was taken from. */
 export interface From {
-  message: string;
+  /** The message. Undefined for one that was written from all of them. */
+  message?: string | undefined;
   /** Undefined for the user's own. */
   agent?: string | undefined;
   /** Undefined in the main line. */
   thread?: string | undefined;
+  /**
+   * That agent wrote it from the whole conversation. It stays with the text when the
+   * user changes that, because what the agent had read can still be in it.
+   */
+  draft?: WrittenFrom | undefined;
 }
 
 export interface Brief {
@@ -41,6 +48,8 @@ export interface Kept {
   tasks?: HandoffTasks | undefined;
   /** The tasks are all that there is to say, so there is no text. */
   isEmpty?: boolean | undefined;
+  /** How far an agent is that writes the text, and what isn't on the page for it. */
+  draft?: Drafting | undefined;
 }
 
 /** The part of `Storage` that is used. */
@@ -52,10 +61,30 @@ export type Shelf = Pick<
 const PREFIX = "goober.brief/";
 const NOTHING: Kept = {};
 
-/** Whether something that the user has typed would be lost with it. */
+/** Whether something that the user has typed or paid for would be lost with it. */
 export const isWritten = ({ brief, writing }: Kept): boolean =>
   brief?.isChanged === true ||
+  brief?.from?.draft !== undefined ||
   (writing !== undefined && writing !== (brief?.text ?? ""));
+
+/** What there is once the user is done with the field, and with nothing else. */
+export function doneWriting({ brief, writing, draft }: Kept): Partial<Kept> {
+  if (writing === undefined || writing === brief?.text)
+    return { writing: undefined };
+  const rest = {
+    writing: undefined,
+    // Why there was no text from an agent has been read by then.
+    ...(draft?.end && { draft: { ...draft, end: undefined } }),
+  };
+  // Only the background of tasks can be nothing.
+  if (writing.trim() === "")
+    return { ...rest, brief: undefined, isEmpty: true };
+  return {
+    ...rest,
+    brief: { ...brief, text: writing, isChanged: true },
+    isEmpty: undefined,
+  };
+}
 
 export class Briefs {
   readonly #shelf: Shelf;
@@ -88,12 +117,29 @@ export class Briefs {
     this.#tell();
   }
 
-  /** Its text was deleted for good, and so is every copy of it. */
+  /**
+   * Its text was deleted for good, and so is every copy of it. What an agent wrote
+   * can repeat each message that it was made from. The engine has deleted its copy of
+   * all that is kept here by then, and gets what is left.
+   */
   forgetMessage(message: string): void {
-    for (const [session, { brief, offered }] of [...this.#all]) {
-      if (brief?.from?.message === message) this.forget(session);
-      else if (offered?.from?.message === message)
-        this.change(session, { offered: undefined });
+    const isGone = (it: Brief | undefined) =>
+      it?.from?.message === message ||
+      it?.from?.draft?.made_from.includes(message) === true;
+    for (const [session, { brief, offered, draft }] of [...this.#all]) {
+      const others = draft?.others?.filter((it) => !isGone(it.brief));
+      const [first, ...rest] = others ?? [];
+      const isWithout = others?.length !== draft?.others?.length;
+      if (isGone(brief)) {
+        // What the user had written themselves before is still theirs.
+        if (first?.brief)
+          this.change(session, { brief: first.brief, draft: { others: rest } });
+        else this.forget(session);
+      } else if (isWithout)
+        this.change(session, {
+          draft: { ...draft, others, isLate: undefined },
+        });
+      if (isGone(offered)) this.change(session, { offered: undefined });
     }
   }
 

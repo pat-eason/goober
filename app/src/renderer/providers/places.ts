@@ -14,6 +14,19 @@ export type PlaceId = (typeof PLACES)[number];
 export const placeOfProvider = (provider: string): PlaceId =>
   isPlan(provider) || provider === LITELLM ? provider : "keys";
 
+/** Whether an agent with this provider could answer, as far as anybody knows. */
+export function isWayTo(facts: Facts, provider: string): boolean {
+  const place = placeOfProvider(provider);
+  const { is, chosen } = facts[place];
+  if (is === "looking") return true;
+  if (is !== "ready" || !chosen) return false;
+  const { keys } = facts;
+  return (
+    place !== "keys" ||
+    (keys.is === "ready" && keys.companies.some((it) => it === provider))
+  );
+}
+
 /**
  * - `looking`: nobody knows yet.
  * - `ready`: agents can use it, once the user has chosen it.

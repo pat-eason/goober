@@ -178,9 +178,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 instruction: "Sum up this conversation.".to_owned(),
                 // These tests are about something else than the price.
                 shown: match params.on_plan {
-                    true => Shown::Plan,
+                    true => Shown::Plan { credits: None },
                     false => Shown::Money(Some(u64::MAX)),
                 },
+                model: None,
             };
             let done = chat.draft(draft).await.map_err(ErrorBody::from)?;
             Ok::<_, ErrorBody>(json!({

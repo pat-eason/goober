@@ -3,11 +3,18 @@
 
 import { useSyncExternalStore } from "react";
 
+export interface MessageLink {
+  label: string;
+  href: string;
+  /** Done before it goes there, for a place that can show one of several things. */
+  go?: () => void;
+}
+
 interface Message {
   text: string;
   undo?: () => Promise<unknown>;
   /** Where to go on, for those who want to. */
-  link?: { label: string; href: string };
+  link?: MessageLink;
 }
 
 /** Each has a number, so that the same words again are something new. */

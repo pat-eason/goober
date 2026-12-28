@@ -83,6 +83,7 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  * - `handoff.confirm` starts a coding tool with a text that anybody can have
  *   written some of.
  * - `review.send` and `review.send_now` give one a text, with lines of files in it.
+ * - `handoff.draft` spends the user's money, or their plan, on that text.
  * - `editors.open` starts another app, and that one can run what is set up in the
  *   folder it gets.
  * - `repository.fetch` asks the servers of a repository, with the user's own sign-in
@@ -90,6 +91,7 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  */
 const CLICKED = new Set<string>([
   "handoff.confirm",
+  "handoff.draft",
   "review.send",
   "review.send_now",
   "editors.open",

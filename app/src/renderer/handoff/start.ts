@@ -16,6 +16,7 @@ import {
   openTab,
   planOpening,
 } from "../workarea/open-tab.ts";
+import { draftOf } from "./data/drafts.ts";
 import { briefs, handoffOf } from "./data/handoffs.ts";
 import { AFTER } from "./words.ts";
 
@@ -48,6 +49,7 @@ export async function startShown(session: string): Promise<void> {
   const size = sizeIn(area, session);
   const run = await handoffOf(session).start(size, readRuns().keys());
   if (run === undefined) return;
+  draftOf(session).drop();
   // The text was used. The next build is about something else.
   briefs.forget(session);
   await openBeside(session, run);

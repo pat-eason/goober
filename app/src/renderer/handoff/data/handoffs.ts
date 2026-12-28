@@ -24,7 +24,7 @@ const all = new Map<string, Handoff>();
 /** Pages with a handoff on them, by session. */
 const seen = new Map<string, number>();
 
-const isSeen = (session: string): boolean =>
+export const isSeen = (session: string): boolean =>
   (seen.get(session) ?? 0) > 0 && document.visibilityState === "visible";
 
 export function handoffOf(session: string): Handoff {

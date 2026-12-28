@@ -6,6 +6,8 @@
 
 import type {
   CodingRun,
+  Cost,
+  DraftTakenOff,
   HandoffFolder,
   HandoffPreview,
   NotInBuild,
@@ -14,6 +16,7 @@ import type {
   WrittenOut,
 } from "@goober/protocol";
 import { marked, written } from "../identifiers/names.tsx";
+import { roundDollars, spentDollars } from "../settings/money.ts";
 import { momentOf } from "../tasks/when.ts";
 import { numberOf, suggestionsOf, tasksOf } from "../tasks/words.ts";
 import { nameOf } from "../tools/names.ts";
@@ -78,6 +81,9 @@ export const FROM = {
   /** The user came from another message, and has a text of their own here. */
   offered:
     "You came from another message. This is still the text that you wrote.",
+  /** The same when an agent wrote it, and the user has not changed it. */
+  offeredOver: (name: string) =>
+    `You came from another message. This is still the text from ${name}.`,
   take: "Use the message instead",
   keep: "Keep my text",
 } as const;
@@ -322,3 +328,120 @@ export const AFTER = {
   /** After why there is none. */
   noTab: 'What was started is under "+", with what runs elsewhere.',
 } as const;
+
+// A text that an agent writes --------------------------------------------------------------
+
+const wholeOf = (isThread: boolean): string =>
+  `the whole ${isThread ? "thread" : "conversation"}`;
+
+export const DRAFT = {
+  // The button, and beside it who writes and who pays.
+  write: (isThread: boolean) => `Write it from ${wholeOf(isThread)}`,
+  again: "Write it again",
+  retry: "Try again",
+  others: (name: string) => `${name} writes it. Choose somebody else.`,
+  whoWrites: "Who writes it",
+  onPlan: (plan: string) => `on ${plan}`,
+  upTo: "up to",
+  free: "free",
+  unknown: "cost unknown",
+  onCredits: "on usage credits. Cost unknown",
+  /** Nobody can say yes to them here, so there is no button. */
+  asksFirst: (name: string, isThread: boolean) =>
+    `${name} can write this from ${wholeOf(isThread)}, but your plan is used up. Send ${name} a message there to use your usage credits, which cost money.`,
+  cannot: (names: readonly string[]) =>
+    `${and.format(names)} can't write it, because there is no way to ${names.length === 1 ? "its model" : "their models"} yet.`,
+  moreWasSaid: "More was said since.",
+
+  // While it is written.
+  isWriting: (name: string, isThread: boolean) =>
+    `${name} is writing it from ${wholeOf(isThread)}`,
+  elsewhere: (name: string, isThread: boolean) =>
+    `${name} is writing a text from ${wholeOf(isThread)}, but not for this page.`,
+  goOn: "You can leave this page.",
+  stop: "Stop",
+  stopping: "Stopping",
+  showMine: "Show the text that is there",
+  hideMine: "Hide it again",
+  waits: (name: string) =>
+    `${name} is writing the text. You see all of it before anything starts.`,
+
+  // When it is there.
+  wrote: (name: string, messages: number, thread: string | undefined) =>
+    `${name} wrote this from ${messages.toLocaleString("en")} ${messages === 1 ? "message" : "messages"}${thread === undefined ? "" : ` in ${thread}`}.`,
+  leftOut: (of: number) =>
+    of === 1
+      ? "A message with something that was looked up is not in it."
+      : `${of.toLocaleString("en")} messages with something that was looked up are not in it.`,
+  isLate: (name: string) =>
+    `${name} has written it. This text has changed since you asked, so it is still here.`,
+  keep: "Keep this one",
+
+  // The way to what isn't on the page.
+  takeMine: "Use my text again",
+  takeMessage: "Use the message again",
+  takeTheirs: (name: string) => `Use the text from ${name}`,
+  takeNone: "Go on without a text",
+
+  // An end without one.
+  stopped: (name: string) => `${name} was stopped, so there is no text.`,
+  tooLong: (name: string) =>
+    `${name} wrote more than one reply can hold, so there is no whole text. Ask ${name} in the conversation what counts, and try again.`,
+  declined: (name: string) => `${name} declined to write it.`,
+  empty: (name: string) => `${name} wrote nothing.`,
+  onlyTasks: (name: string) =>
+    `${name} wrote only a list of tasks, and that has a place of its own in the plan.`,
+  onlyQuestion: (name: string) =>
+    `${name} had a question for you, and wrote no text. Answer it in the conversation, and try again.`,
+  failed: (name: string) => `${name} couldn't write it.`,
+  closed: (name: string) =>
+    `The window was closed while ${name} was writing, so there is no text.`,
+  lost: (name: string) =>
+    `The connection to Goober's engine was lost while ${name} was writing, so there is no text.`,
+
+  /** Nobody heard what it was. The engine has counted it. */
+  isCounted: "What it cost counts toward today.",
+
+  // The ways on from there.
+  toConversation: "Open the conversation",
+  limits: "Open limits",
+  chooseLimits: "Choose limits",
+  addKey: "Add a key",
+  keys: "Models and keys",
+  model: "Choose another model",
+  price: "Enter the price",
+  litellm: "Open LiteLLM",
+
+  // When the page isn't on the screen.
+  isThere: (name: string) =>
+    `${name} has written the text for your coding tool.`,
+  isWithout: (name: string) => `${name} wrote no text for your coding tool.`,
+  dropped: (name: string, cost: string) =>
+    `${name} stopped writing, because the build has started with the text that was there. ${cost}`,
+  show: "Show it",
+  why: "See why",
+} as const;
+
+/** What an agent put at the end of its text that is not on the page. */
+export function takenOff(
+  what: DraftTakenOff,
+  name: string,
+  hasTasks: boolean,
+): string {
+  if (what === "question")
+    return `${name} also asked you something. It isn't in this text, so look at it before you start: a coding tool can't ask ${name}.`;
+  return `${name} also wrote a list of tasks. It isn't in this text${hasTasks ? ", because your tasks go along by themselves" : ""}.`;
+}
+
+/** What it cost, as a sentence. Null when nothing was charged. */
+export function costOf(cost: Cost | null): string {
+  if (cost === null) return "It cost nothing.";
+  const { basis, micro_usd } = cost;
+  if (basis === "plan") return "Your plan paid for it.";
+  if (basis === "plan_or_credits")
+    return "Your plan or your usage credits paid for it.";
+  if (micro_usd === null) return "Goober can't see what it cost.";
+  return basis === "measured"
+    ? `It cost ${spentDollars(micro_usd)}.`
+    : `It cost ${roundDollars(micro_usd)} at most.`;
+}
