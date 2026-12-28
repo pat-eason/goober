@@ -119,8 +119,8 @@ when that makes more than 5.
 
 ## Deciding
 
-You choose one answer, on the page of the project, below the message, or in the
-[inbox](INBOX.md). It counts for exactly what you had in front of you. If the question,
+You choose one answer below the message that asked, in the plan of the session, or in
+the [inbox](INBOX.md). It counts for exactly what you had in front of you. If the question,
 an answer or the reason has changed or was deleted since then, or another window was
 faster, nothing happens and you see what there is now.
 
@@ -164,8 +164,20 @@ looks like one that is there already is refused too: then choose that one. Whate
 you write is a quote. `DECISION:` in it asks nothing, and `@sage` in it asks nobody to
 reply.
 
-The engine can do this, and what follows here, already. The buttons for it come with the
-screen for decisions.
+**Write your own answer** is below the message that asked and in the plan. So is **Drop
+it**. The inbox has a button that leads there.
+
+### In the plan
+
+The plan of a session has its decisions above its tasks: what waits for you, then what
+you decided, and below that what you dropped. **Write a decision** adds one of your own.
+**Edit**, **Move to...** and **Drop it** are in the menu of each. What you are writing
+stays while you look at something else. If somebody changes the question meanwhile, you
+see what it says now before you save over it.
+
+The settings of a project have the switch **Let agents ask for decisions**. It says what
+a change costs before you make it, because agents then read their open conversations
+again.
 
 ### Editing a question
 
