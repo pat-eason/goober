@@ -352,7 +352,7 @@ const SENTENCES: Record<string, string> = {
     "There's no room for more comments in this folder. Mark some as done first.",
   nothing_to_send: "There is nothing to send.",
   comment_not_draft:
-    "One of these comments was sent or deleted somewhere else. Close this, and press the button for all of them again.",
+    "One of these comments was sent or deleted in another window. Close this to see which ones are left.",
   review_too_long:
     "This is far more than a coding tool can get at once. Make some of it shorter.",
   prompt_too_long:

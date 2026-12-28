@@ -87,5 +87,13 @@
 .send-choice {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  gap: 0 var(--space-4);
+}
+
+.send-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-control);
+  cursor: pointer;
 }

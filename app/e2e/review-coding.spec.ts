@@ -1,9 +1,13 @@
 // Comments on a change, sent back to the coding tool that made it. The tool is the
 // stand-in of the engine's own tests, and says what it was started with.
 
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { CodingRun, ReviewPreview } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { Between } from "./between.ts";
 import { watchCopies } from "./copies.ts";
+import { Desk } from "./desk.ts";
 import { changeOf, put, toggle } from "./drawer.ts";
 import {
   bodiesIn,
@@ -52,6 +56,18 @@ async function made(ws: Workspace, more = ""): Promise<Change & { run: Run }> {
     lineWith(panelOf(change.desk.page, "cart.ts"), "item.count"),
   ).toBeVisible();
   return { ...change, run };
+}
+
+/** A tool that never says what goes on beside it, so nothing can be sent to it. */
+async function startCodex(ws: Workspace, project_id: string): Promise<Run> {
+  const installed = new Installed(ws);
+  await installed.shell("");
+  await installed.install("codex");
+  const params = { project_id, tool: "codex", cols: 80, rows: 24 };
+  const outcome = await ws.goober.call("coding_run.start", params);
+  if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
+  const { value } = outcome.result as { value: CodingRun };
+  return new Run(ws, value).ready();
 }
 
 const isDone = async (run: Run) => {
@@ -321,21 +337,9 @@ test("review_new_run: with nobody there, a new one begins with it", async ({
 test("review_fallback_copy: what Goober can't send is copied to the letter", async ({
   ws,
 }) => {
-  const change = await changeOfTwo(ws);
-  const { desk, folder } = change;
+  const { desk, folder } = await changeOfTwo(ws);
   const { page } = desk;
-  const installed = new Installed(ws);
-  await installed.shell("");
-  await installed.install("codex");
-  const outcome = await ws.goober.call("coding_run.start", {
-    project_id: desk.project,
-    tool: "codex",
-    cols: 80,
-    rows: 24,
-  });
-  if ("error" in outcome) throw new Error(JSON.stringify(outcome.error));
-  const { value } = outcome.result as { value: CodingRun };
-  await new Run(ws, value).ready();
+  await startCodex(ws, desk.project);
   const copies = await watchCopies(page);
   await toSize(ws, 1440, 900);
   await toggle(desk);
@@ -364,6 +368,92 @@ test("review_fallback_copy: what Goober can't send is copied to the letter", asy
   await expect(desk.terminal("Codex")).toBeVisible();
   await desk.tab("cart.ts").click();
   await expect(cardWith(page, FIRST)).toContainText("Copied for Codex");
+});
+
+test("review_sent_elsewhere: what another window has sent doesn't go twice", async ({
+  ws,
+}) => {
+  const { desk, run, folder } = await made(ws);
+  const { page } = desk;
+  await isDone(run);
+  await writeTwo(page);
+  await above(page, "2 comments").click();
+  const look = lookIn(page);
+  await expect(look).toContainText("Claude Code has finished its turn.");
+
+  // Nothing here has been pressed yet.
+  const ids = (await commentsIn(ws, folder)).map(({ id }) => id);
+  const other: ReviewPreview = await ws.call("review.preview", {
+    workspace_id: folder,
+    what: { kind: "comments", ids },
+    to: { kind: "run", run_id: run.id },
+  });
+  // The program that gets it won't say that it has read it.
+  await writeFile(join(ws.goober.dir, "home/quiet"), "");
+  const size = { cols: 80, rows: 24 };
+  await ws.call("review.send", { preview_id: other.preview_id, ...size });
+  await expect(look.locator(".send-says")).toHaveText(
+    "One of these comments was sent or deleted in another window. Close this to see which ones are left.",
+  );
+  await expect(
+    look.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
+  await desk.press("Escape");
+  await expect(look).toHaveCount(0);
+  await expect(above(page, "2 comments")).toHaveCount(0);
+  await expect(cardWith(page, FIRST)).toContainText("Sent to Claude Code");
+
+  // It ends, and nobody knows whether it has. Only the user sends it once more.
+  await (await nextOf(ws, run)).ends();
+  const waits = listIn(page).getByRole("status");
+  await expect(waits).toContainText(
+    "Claude Code ended right after it got 2 comments, so it may not have read them.",
+  );
+  await waits.getByRole("button", { name: "Send again" }).click();
+  await expect(look).toContainText(
+    "Claude Code isn't running. Goober starts it again in the same conversation, with this.",
+  );
+  expect(await wordsOf(look)).toBe(other.text);
+});
+
+test("review_copy_any_time: what the tool does meanwhile doesn't keep anybody from copying", async ({
+  ws,
+}) => {
+  const { desk: first } = await changeOfTwo(ws);
+  const run = await startCodex(ws, first.project);
+  const between = await Between.start(ws);
+  try {
+    const desk = new Desk(between.ws, first.project, first.session);
+    const { page } = desk;
+    await toSize(between.ws, 1440, 900);
+    await desk.show();
+    const copies = await watchCopies(page);
+    await toggle(desk);
+    await changeOf(page, "cart.ts").click();
+    await writeTwo(page);
+    await above(page, "2 comments").click();
+    const look = lookIn(page);
+    const copy = look.getByRole("button", { name: "Copy the exact text" });
+    await expect(copy).toBeEnabled();
+    const asked = between.asked("review.preview");
+    // The page asks again, and gets no answer for as long as this takes.
+    let go = () => {};
+    const answered = new Promise<void>((done) => {
+      go = done;
+    });
+    between.later = (method) =>
+      method === "review.preview" ? answered : undefined;
+    await run.works();
+    await expect
+      .poll(() => between.asked("review.preview"))
+      .toBeGreaterThan(asked);
+    await copy.click();
+    await expect(look).toContainText("Copied. Paste it into the terminal.");
+    expect(await copies()).toEqual([await wordsOf(look)]);
+    go();
+  } finally {
+    await between.end();
+  }
 });
 
 test("review_send_wraps: a long line of a file stays behind its bar, and the text is the same", async ({

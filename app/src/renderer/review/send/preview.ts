@@ -19,6 +19,11 @@ export interface Previewed {
   last: ReviewPreview | undefined;
   /** The text of the user's that this one was asked for with. */
   lastNote: string | undefined;
+  /**
+   * What the user can take to the tool themselves. It is the last one, unless the
+   * text or who gets it is another one now. What the run does changes nothing.
+   */
+  toCopy: ReviewPreview | undefined;
   problem: unknown;
   again: () => void;
 }
@@ -45,26 +50,31 @@ export function usePreview(
     preview?: ReviewPreview;
     problem?: unknown;
   }>();
-  const last = useRef<{ preview: ReviewPreview; note: string | undefined }>(
-    undefined,
-  );
-  const asked = useMemo(
+  const last = useRef<{
+    for: string;
+    preview: ReviewPreview;
+    note: string | undefined;
+  }>(undefined);
+  const wanted = useMemo(
     () =>
       JSON.stringify({
         params: { workspace_id: folder, what: wireOf(what, leftOut), to },
-        about: [times, run?.state, run?.live?.reason, run?.live?.running],
+        times,
       }),
-    [folder, what, leftOut, to, times, run],
+    [folder, what, leftOut, to, times],
   );
+  const { state, live } = run ?? {};
+  const asked = `${wanted} ${JSON.stringify([state, live?.reason, live?.running])}`;
   const isNote = what.kind === "note";
   useEffect(() => {
     let isOld = false;
-    const { params } = JSON.parse(asked);
+    const { params } = JSON.parse(wanted);
     const ask = () =>
       call("review.preview", params).then(
         ({ value }) => {
           if (isOld) return;
-          last.current = { preview: value, note: params.what.text };
+          const note = params.what.text;
+          last.current = { for: wanted, preview: value, note };
           setAnswer({ for: asked, preview: value });
         },
         (problem) => {
@@ -77,7 +87,7 @@ export function usePreview(
       isOld = true;
       clearTimeout(timer);
     };
-  }, [asked, isNote]);
+  }, [asked, wanted, isNote]);
 
   const now = answer?.for === asked ? answer : undefined;
   const shown = now?.preview;
@@ -93,6 +103,7 @@ export function usePreview(
     shown,
     last: last.current?.preview,
     lastNote: last.current?.note,
+    toCopy: last.current?.for === wanted ? last.current.preview : undefined,
     problem: now?.problem,
     again,
   };

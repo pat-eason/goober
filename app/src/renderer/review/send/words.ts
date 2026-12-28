@@ -76,6 +76,8 @@ export const LOOK = {
   cancel: "Cancel",
   close: "Close",
   copy: "Copy the exact text",
+  notCopied: "Nothing was copied. Press it again.",
+  copiedOld: "Something changed, so what you copied is old. Copy it again.",
   open: "Open terminal",
   edit: "Your text",
   /** Before the text as it goes, when that isn't what is in the field. */

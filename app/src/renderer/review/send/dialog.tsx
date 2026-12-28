@@ -57,6 +57,10 @@ const NOBODY: ReadonlySet<string> = new Set();
 
 const say = (error: unknown) => toast({ text: explain(error) });
 
+/** What was shown isn't so any more. */
+const isOld = (error: unknown): boolean =>
+  hasCode(error, "preview_stale") || hasCode(error, "preview_over");
+
 function LastLook({ project, folder, session, what: wanted, then }: Asking) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -75,7 +79,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
   const to = recipients.find((it) => idOf(it) === chosen) ?? recipients[0];
   const target = useMemo(() => targetOf(to, session), [to, session]);
   const run = to.kind === "run" ? to.run : undefined;
-  const { shown, last, lastNote, problem, again } = usePreview(
+  const { shown, last, lastNote, toCopy, problem, again } = usePreview(
     folder.id,
     what,
     leftOut,
@@ -100,9 +104,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
       then?.().catch(say);
       toast({ text: run === null ? SENT.waits(who) : SENT.now(who) });
     } catch (error) {
-      const isOld =
-        hasCode(error, "preview_stale") || hasCode(error, "preview_over");
-      const why = isOld ? LOOK.changed : explain(error);
+      const why = isOld(error) ? LOOK.changed : explain(error);
       // Whoever has closed the page meanwhile hears of it all the same.
       if (dialog.current?.open !== true) return void toast({ text: why });
       setRefused(why);
@@ -115,7 +117,13 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
   /** The user has it, and brings it to the tool. */
   const [isCopied, setIsCopied] = useState(false);
   const bringIt = async (preview: ReviewPreview) => {
-    await sayCopied(preview);
+    setRefused(undefined);
+    try {
+      await sayCopied(preview);
+    } catch (error) {
+      setRefused(isOld(error) ? LOOK.copiedOld : explain(error));
+      return again();
+    }
     then?.().catch(say);
     // The page stays for the way to where it is pasted.
     if (preview.run_id !== null) {
@@ -145,6 +153,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
     toButton();
   };
   const isTooLong = preview !== undefined && preview.size > preview.limit;
+  const cannotGo = !taken && (problem !== undefined || isTooLong);
   const wrong = taken
     ? undefined
     : (refused ??
@@ -206,7 +215,10 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
         </p>
       )}
       <div id={says} className="send-says">
-        {preview && <p>{isCopied ? SENT.copied : whatHappens(preview, who)}</p>}
+        {/* As it is now it can't go, so nothing is said of what happens when it does. */}
+        {preview && !cannotGo && (
+          <p>{isCopied ? SENT.copied : whatHappens(preview, who)}</p>
+        )}
         {preview && preview.without_quote.length > 0 && (
           <p>{noQuotes(preview.without_quote.length)}</p>
         )}
@@ -216,9 +228,10 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
         {preview && isByHand ? (
           <ByHand
             preview={preview}
-            isReady={shown !== undefined}
+            isReady={toCopy !== undefined}
             isCopied={isCopied}
-            copy={() => void bringIt(preview).catch(say)}
+            copy={() => void bringIt(preview)}
+            failed={() => setRefused(LOOK.notCopied)}
             open={() => showTerminal(preview.run_id, close)}
           />
         ) : (
@@ -293,6 +306,7 @@ function ByHand({
   isReady,
   isCopied,
   copy,
+  failed,
   open,
 }: {
   preview: ReviewPreview;
@@ -300,6 +314,8 @@ function ByHand({
   isCopied: boolean;
   /** Called once it is on the clipboard. */
   copy: () => void;
+  /** Called when it isn't. */
+  failed: () => void;
   /** Go to the terminal of the tool. */
   open: () => void;
 }): ReactNode {
@@ -325,7 +341,7 @@ function ByHand({
         weight="main"
         busy={!isReady}
         onClick={() => {
-          if (!copyField(field.current)) return;
+          if (!copyField(field.current)) return failed();
           announce(SENT.copied);
           copy();
         }}
