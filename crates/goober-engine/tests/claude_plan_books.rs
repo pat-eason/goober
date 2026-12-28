@@ -159,6 +159,22 @@ fn an_answer_after_a_refusal() {
     assert_eq!((stand.answered(), stand.counted()), (1, 1));
 }
 
+/// It does not have to be all of the answer: the model has begun, so something pays.
+#[test]
+fn half_an_answer_after_a_refusal() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let refused = limit(json!({"status": "rejected"}));
+    let half = [init(), json!(READ), refused, begins(), piece("Half")];
+    stand.reply(half.into_iter().chain([json!("@wait for ever")]));
+    stand.app.say(&room.session, "Hello.");
+    stand.app.until_text("Half");
+    stand.stop(&room.session);
+    assert_eq!(bases(&mut stand), ["unknown"]);
+    assert_eq!(stand.held(&room.session, "More?"), "plan_usage_credits");
+    assert_eq!((stand.answered(), stand.counted()), (1, 1));
+}
+
 /// That a request is allowed does not say who pays for it. Once credits were seen
 /// only the program's own word ends that, or the time that it has named.
 #[test]
