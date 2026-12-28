@@ -24,6 +24,7 @@ import {
 import { Amount } from "../chat/cost.tsx";
 import { Markdown } from "../chat/text/markdown.ts";
 import { Links, Plain, Text } from "../chat/text/text.tsx";
+import { Beginning } from "../files/beginning.tsx";
 import { ago, onDay } from "../home/when.ts";
 import { Avatar } from "../identifiers/marks.tsx";
 import {
@@ -402,11 +403,12 @@ function Thing({
           <p>
             <bdi className="code path">{marked(of.path)}</bdi>
           </p>
-          <p className="note">
-            {hasPlace({ project_id: of.project.id })
-              ? "Goober finds files by their name, and not by what is in them."
-              : "No session is open in this project, so this opens the project."}
-          </p>
+          {!hasPlace({ project_id: of.project.id }) && (
+            <p className="note">
+              No session is open in this project, so this opens the project.
+            </p>
+          )}
+          <Beginning folder={of.workspace_id} path={of.path} />
         </>
       );
   }

@@ -208,6 +208,29 @@
   unicode-bidi: isolate;
 }
 
+/* A few lines, only to see which file it is. What has no room isn't missed. */
+.file-begins {
+  font-size: var(--text-small);
+  line-height: var(--line-body);
+}
+
+.file-begins-line {
+  display: flex;
+  overflow: hidden;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.file-begins-line > .view-number {
+  padding-inline-start: 0;
+}
+
+.file-begins-line > .view-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .view-left {
   padding-inline-start: 1ch;
   color: var(--color-ink-soft);

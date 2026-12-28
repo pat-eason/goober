@@ -477,9 +477,8 @@ test("search_opens_file_tab: in the session one is in, or in the one used last",
   await expect(tabs).toHaveCount(1);
   await find("refund-policy");
   await expect(does(page)).toHaveText("Open file");
-  await expect(beside(page)).toContainText(
-    "Goober finds files by their name, and not by what is in them.",
-  );
+  // How it begins is there, so that nobody opens a file only to see which one it is.
+  await expect(beside(page)).toContainText("Thirty days");
   await page.keyboard.press("Enter");
   await expect(search(page)).toHaveCount(0);
   await expect(tabs.nth(1)).toContainText("refund-policy.md");
