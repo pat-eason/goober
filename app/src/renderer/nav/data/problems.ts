@@ -414,6 +414,8 @@ const SENTENCES: Record<string, string> = {
   run_not_in_workspace: "This coding agent doesn't work in this folder.",
   send_by_hand:
     "Goober can't send this by itself any more. Cancel it, and then send it again to copy the text.",
+  conversation_changed:
+    "The coding tool is in another conversation now, so nothing was sent. Look at it again.",
   send_not_found: "This isn't waiting any more.",
   send_is_over: "This was sent or cancelled already.",
   send_on_its_way: "This is being sent right now.",

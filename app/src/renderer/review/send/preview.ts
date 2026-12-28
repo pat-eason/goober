@@ -24,6 +24,8 @@ export interface Previewed {
    * text or who gets it is another one now. What the run does changes nothing.
    */
   toCopy: ReviewPreview | undefined;
+  /** The run is in another conversation than when the user first saw this. */
+  isElsewhere: boolean;
   problem: unknown;
   again: () => void;
 }
@@ -36,12 +38,15 @@ const wireOf = (what: What, leftOut: ReadonlySet<string>): ReviewWhat =>
     ? { kind: "note", text: what.text }
     : { kind: "comments", ids: what.ids.filter((id) => !leftOut.has(id)) };
 
-/** `run` is the one that is to get it. What it does decides what a send does. */
+/**
+ * Without anybody who gets it nothing is asked for. `run` is the one that is to get
+ * it. What it does decides what a send does.
+ */
 export function usePreview(
   folder: string,
   what: What,
   leftOut: ReadonlySet<string>,
-  to: ReviewTarget,
+  to: ReviewTarget | undefined,
   run: CodingRun | undefined,
 ): Previewed {
   const [times, setTimes] = useState(0);
@@ -54,7 +59,10 @@ export function usePreview(
     for: string;
     preview: ReviewPreview;
     note: string | undefined;
+    isElsewhere: boolean;
   }>(undefined);
+  /** The conversation of each run when it was first shown. */
+  const first = useRef(new Map<string | null, string>());
   const wanted = useMemo(
     () =>
       JSON.stringify({
@@ -69,12 +77,18 @@ export function usePreview(
   useEffect(() => {
     let isOld = false;
     const { params } = JSON.parse(wanted);
+    if (params.to === undefined) return;
     const ask = () =>
       call("review.preview", params).then(
         ({ value }) => {
           if (isOld) return;
           const note = params.what.text;
-          last.current = { for: wanted, preview: value, note };
+          const { run_id, conversation: now } = value;
+          const before = first.current.get(run_id) ?? now;
+          // A tool that has only just begun doesn't have one yet.
+          if (before !== null) first.current.set(run_id, before);
+          const isElsewhere = now !== null && now !== before;
+          last.current = { for: wanted, preview: value, note, isElsewhere };
           setAnswer({ for: asked, preview: value });
         },
         (problem) => {
@@ -104,6 +118,7 @@ export function usePreview(
     last: last.current?.preview,
     lastNote: last.current?.note,
     toCopy: last.current?.for === wanted ? last.current.preview : undefined,
+    isElsewhere: last.current?.isElsewhere ?? false,
     problem: now?.problem,
     again,
   };

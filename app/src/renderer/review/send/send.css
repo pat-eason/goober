@@ -84,6 +84,12 @@
   resize: none;
 }
 
+/* Which conversation it is, right below what the tool is called. */
+.dialog.send > .send-title {
+  margin-block-start: calc(-1 * var(--space-2));
+  overflow-wrap: anywhere;
+}
+
 .send-choice {
   display: flex;
   flex-wrap: wrap;

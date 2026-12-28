@@ -9,6 +9,7 @@ import type {
 } from "@goober/protocol";
 import { showRun } from "../../handoff/start.ts";
 import { explain } from "../../nav/data/problems.ts";
+import { listen } from "../../nav/data/workspace.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { call } from "../../shell/engine.ts";
 import { usualSize } from "../../terminal/emulator/view.ts";
@@ -50,6 +51,22 @@ export async function sendShown(
   learnRun({ seq, value: value.run });
   if (how === "starts" && area) await openBehind(area, value.run);
   return value;
+}
+
+/**
+ * Say that it waits, for as long as that is so. When it goes while somebody can
+ * still read that, they read that it has gone.
+ */
+export function sayItWaits({ id, reason }: ReviewSend, who: string): void {
+  const dismiss = toast({ text: SENT.waits(who, reason) });
+  const stop = listen((message) => {
+    const isAboutIt = message.push === "event" && message.entity_id === id;
+    // An engine that was started again sends nothing that waited before.
+    if (!isAboutIt && message.push !== "subscribed") return;
+    stop();
+    const hasGone = isAboutIt && message.kind === "review_send.sent";
+    if (dismiss() && hasGone) toast({ text: SENT.now(who) });
+  });
 }
 
 /** A text that waits, although the tool didn't finish by itself. */

@@ -493,9 +493,9 @@ test("review_list_long: what a group is called stays in sight, and nothing is be
     });
   await toSize(ws, 1440, 900);
   await toggle(desk);
-  const rows = listIn(page).getByRole("listbox");
+  const rows = listIn(page).locator(".review-rows");
   await expect(rows.getByRole("option")).toHaveCount(20);
-  await rows.focus();
+  await rows.getByRole("listbox").focus();
   await desk.press("End");
   await expect.poll(() => rows.evaluate((it) => it.scrollTop)).not.toBe(0);
   // How far the chosen one is below the name, and the name below the edge.

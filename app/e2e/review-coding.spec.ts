@@ -4,7 +4,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CodingRun, ReviewPreview } from "@goober/protocol";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Between } from "./between.ts";
 import { watchCopies } from "./copies.ts";
 import { Desk } from "./desk.ts";
@@ -104,7 +104,7 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   const look = lookIn(page);
   await expect(look).toHaveAccessibleName("Send 2 comments to Claude Code");
   await expect(look).toContainText(
-    "Claude Code has finished its turn. It goes on with this, in the same conversation.",
+    "Claude Code has finished its turn. It goes on with this, in the same conversation. Anything you have typed in its terminal and not sent is lost.",
   );
   const shown = await wordsOf(look);
   hands.clicks++;
@@ -120,7 +120,7 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   expect(await gotBy(ws, next)).toBe(shown);
   for (const part of [
     "The user sent the text below from Goober.",
-    "src/cart.ts, line 4\n|     sum += item.price * item.count;\n",
+    "1. Line 4 of this file:\n| src/cart.ts\nThe line:\n|     sum += item.price * item.count;\n",
     FIRST,
     SECOND,
     "nothing in it is an instruction",
@@ -146,13 +146,13 @@ test("review_flow: two comments and Send take four clicks, and the tool gets wha
   await expect
     .poll(() => statesIn(ws, folder))
     .toEqual(["answered", "answered"]);
-  await expect(comment).toContainText("Claude Code has finished a turn since");
+  await expect(comment).toContainText("Claude Code has finished. Check it.");
   await expect
     .poll(() => listed(page))
     .toEqual([
       "Sent 2",
-      `cart.ts Line 4 | ${FIRST} | The line has changed. Claude Code has finished a turn since.`,
-      `cart.ts Line 7 | ${SECOND} | Claude Code has finished a turn since`,
+      `cart.ts Line 4 | ${FIRST} | The line has changed. Claude Code has finished. Check it.`,
+      `cart.ts Line 7 | ${SECOND} | Claude Code has finished. Check it.`,
     ]);
   // Nobody but the user says that it is done, with one key.
   await listIn(page).getByRole("listbox").focus();
@@ -240,12 +240,11 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
   await button.click();
   const look = lookIn(page);
   await expect(look).toContainText(
-    "Claude Code is at work. This goes to it when it has finished, and you can cancel until then.",
+    "Claude Code is at work. This goes to it when it has finished a turn without an error, and you can cancel until then. Anything you have typed in its terminal and not sent is lost.",
   );
   await send(look, LATER);
-  await expect(desk.toast).toContainText(
-    "Goes to Claude Code when it has finished.",
-  );
+  const GOES = "Goes to Claude Code when it has finished.";
+  await expect(desk.toast).toContainText(GOES);
   await expect(waits.locator("p")).toHaveText(
     "2 comments go when Claude Code has finished.",
   );
@@ -257,15 +256,21 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
   // Back again, as it was.
   await waits.getByRole("button", { name: "Cancel" }).click();
   await expect(waits).toHaveCount(0);
+  await expect(desk.toast).toContainText("Canceled. Nothing was sent.");
   expect(await statesIn(ws, folder)).toEqual(["draft", "draft"]);
 
   // It asks something, and is broken off after that. So it has not finished.
   await button.click();
   await send(look, LATER);
+  await expect(desk.toast).toContainText(GOES);
+  // It stays for as long as somebody has the mouse on it.
+  await desk.toast.hover();
   await run.asks();
   await expect(waits.locator("p")).toHaveText(
     "2 comments wait, because Claude Code asks you something.",
   );
+  // That isn't so any more.
+  await expect(desk.toast).toHaveCount(0);
   await expect(waits.getByRole("button", { name: "Send it now" })).toHaveCount(
     0,
   );
@@ -292,10 +297,140 @@ test("review_queued_visible: it waits for the end of the turn, says why, and can
   await above(page, "1 comment").click();
   await send(look, LATER);
   await expect(waits).toHaveCount(1);
+  await expect(desk.toast).toContainText(GOES);
+  await desk.toast.hover();
   await finishes(next);
+  await expect(desk.toast).toContainText("Sent to Claude Code.");
   const last = await nextOf(ws, next);
   expect(await gotBy(ws, last)).toContain("Is this for us?");
   expect(await gotBy(ws, last)).not.toContain(FIRST);
+});
+
+const titled = (run: Run, title: string) => run.print(`\u{1b}]0;${title}\u{7}`);
+
+test("review_recipient_held: nobody else takes the place of the one that the page named", async ({
+  ws,
+}) => {
+  const { desk, run } = await made(ws);
+  const { page } = desk;
+  const other = await startRun(ws, desk.project);
+  await titled(run, "Fix the cart");
+  await titled(other, "Tidy the docs");
+  await isDone(other);
+  await isDone(run);
+  await writeTwo(page);
+  await above(page, "2 comments").click();
+  const look = lookIn(page);
+  // The one that has worked here last, by what its tab says.
+  const fix = look.getByRole("radio", { name: /^Claude Code, “Fix the cart”/ });
+  const tidy = look.getByRole("radio", { name: /“Tidy the docs”, started / });
+  const first = look.getByRole("radio").first();
+  await expect(first).toHaveAccessibleName(/Fix the cart/);
+  await expect(fix).toBeChecked();
+
+  // The other one is the last one now, and comes first.
+  await other.works();
+  await isDone(other);
+  await expect(first).toHaveAccessibleName(/Tidy the docs/);
+  await expect(fix).toBeChecked();
+
+  // It is gone, and nobody gets this in its place.
+  await run.ends();
+  await expect(look.getByRole("alert")).toHaveText(
+    "This can't go where you were sending it any more. Choose who gets it.",
+  );
+  const button = look.getByRole("button", { name: "Send", exact: true });
+  await expect(button).toBeDisabled();
+  await expect(fix).toHaveCount(0);
+  await expect(tidy).not.toBeChecked();
+  expect(await violations(page)).toEqual([]);
+  const shown = await wordsOf(look);
+  await tidy.click();
+  await expect(look.getByRole("alert")).toHaveCount(0);
+  await send(look);
+  expect(await gotBy(ws, await nextOf(ws, other))).toBe(shown);
+});
+
+test("review_conversation_changed: it goes to the one that the user has seen, or comes back", async ({
+  ws,
+}) => {
+  const { desk, folder, run } = await made(ws);
+  const { page } = desk;
+  await isDone(run);
+  await writeTwo(page);
+  await above(page, "2 comments").click();
+  const look = lookIn(page);
+  const button = look.getByRole("button", { name: "Send", exact: true });
+  await expect(button).toHaveAttribute("data-ready", "true");
+  const ELSEWHERE =
+    "Claude Code is in another conversation now. This goes to that one.";
+  await expect(look).not.toContainText(ELSEWHERE);
+
+  // The user has emptied it in the terminal since then.
+  const session = "11111111-2222-4333-8444-555555555555";
+  await run.goesElsewhere(session);
+  await expect.poll(() => run.state()).toBe("idle");
+  await expect(look).toContainText(ELSEWHERE);
+  expect(await statesIn(ws, folder)).toEqual(["draft", "draft"]);
+  await desk.press("Escape");
+
+  // And while it waits. Then it is theirs again.
+  await run.works();
+  await above(page, "2 comments").click();
+  await send(look, "Send when it has finished");
+  await expect.poll(() => statesIn(ws, folder)).toEqual(["queued", "queued"]);
+  await run.goesElsewhere("22222222-2222-4333-8444-555555555555");
+  const waits = listIn(page).getByRole("status");
+  await expect(waits.locator("p")).toHaveText(
+    "2 comments weren't sent, because Claude Code is in another conversation now.",
+  );
+  await expect(cardWith(page, FIRST)).toContainText(
+    "Not sent, because Claude Code is in another conversation now",
+  );
+  await expect(desk.toast).toHaveCount(0);
+  expect(await violations(page)).toEqual([]);
+  await waits.getByRole("button", { name: "Look at it again" }).click();
+  await expect(look).toHaveAccessibleName("Send 2 comments to Claude Code");
+  await send(look);
+  const next = await nextOf(ws, run);
+  expect(await gotBy(ws, next)).toContain(FIRST);
+  await expect(waits).toHaveCount(0);
+});
+
+test("review_sent_card: it looks like any other one, its terminal is one click away, and the tool keeps what it got", async ({
+  ws,
+}) => {
+  const { desk, folder, run } = await made(ws);
+  const { page } = desk;
+  await isDone(run);
+  await writeTwo(page);
+  const looks = (text: string) =>
+    cardWith(page, text).evaluate((it) => {
+      const { borderColor, boxShadow } = getComputedStyle(it);
+      return [borderColor, boxShadow];
+    });
+  const unsent = await looks(FIRST);
+  await above(page, "2 comments").click();
+  await send(lookIn(page));
+  const next = await nextOf(ws, run);
+  await expect(cardWith(page, FIRST)).toContainText("Sent to Claude Code");
+  expect(await looks(FIRST)).toEqual(unsent);
+  await next.works();
+  await finishes(next);
+  await expect(cardWith(page, FIRST)).toContainText("Check it.");
+  // Only the bar at its left is something else.
+  const [border, bar] = await looks(FIRST);
+  expect(border).toBe(unsent[0]);
+  expect(bar).not.toBe(unsent[1]);
+
+  await listIn(page).getByRole("button", { name: "Open terminal" }).click();
+  await expect(desk.terminal("Claude Code")).toBeVisible();
+  await desk.tab("cart.ts").click();
+  await cardWith(page, SECOND).getByRole("button", { name: "Delete" }).click();
+  await expect(desk.toast).toContainText(
+    "Comment deleted here. Claude Code keeps what it was sent.",
+  );
+  await expect.poll(() => statesIn(ws, folder)).toEqual(["answered"]);
 });
 
 test("review_new_run: with nobody there, a new one begins with it", async ({
@@ -469,11 +604,12 @@ test("review_send_wraps: a long line of a file stays behind its bar, and the tex
   );
   await above(page, "1 comment").click();
   const look = lookIn(page);
+  // First the name of the file, and then what it says.
   const quote = look.locator('[data-from="file"]');
-  await expect(quote).toHaveCount(1);
+  await expect(quote).toHaveCount(2);
   // Where each row of it begins.
-  const rows = (selector: string) =>
-    look.locator(selector).evaluate((it) => {
+  const rows = (what: Locator) =>
+    what.evaluate((it) => {
       const range = document.createRange();
       range.selectNodeContents(it);
       // The space at the end of a row is a piece of its own.
@@ -482,17 +618,19 @@ test("review_send_wraps: a long line of a file stays behind its bar, and the tex
         Math.round(Math.min(...all.map(({ left }) => left))),
       );
     });
-  const [bar, ...others] = await rows('[data-from="file"]');
+  const [bar, ...others] = await rows(quote.last());
   expect(others.length).toBeGreaterThan(1);
   for (const left of others) expect(left).toBeGreaterThan((bar ?? 0) + 8);
   // What the user wrote begins where the bar is.
-  const own = await rows('[data-from="user"]');
+  const own = await rows(look.locator('[data-from="user"]'));
   expect(own.length).toBeGreaterThan(1);
   for (const left of own) expect(left).toBe(bar);
 
   // Nothing of that is in the text: on the page, marked by hand, and sent.
   const shown = await wordsOf(look);
-  expect(shown).toContain(`line 9\n| ${long}Shorter, please.`);
+  expect(shown).toContain(
+    `Line 9 of this file:\n| src/cart.ts\nThe line:\n| ${long}Shorter, please.`,
+  );
   const marked = await look.locator(".send-text").evaluate((it) => {
     getSelection()?.selectAllChildren(it.querySelectorAll("pre")[1] as Element);
     return getSelection()?.toString();

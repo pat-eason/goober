@@ -86,6 +86,12 @@ export class Run {
     return this.#order({ print: text });
   }
 
+  /** As when the user empties the conversation, which begins another one. */
+  async goesElsewhere(session: string): Promise<void> {
+    await this.#order({ session });
+    await this.fire("SessionStart", { source: "clear" });
+  }
+
   /** Stopped as with Control and Z, so it can do nothing at all. */
   stops(): Promise<void> {
     return this.#order({ stop: true });

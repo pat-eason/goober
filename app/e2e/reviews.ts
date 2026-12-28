@@ -97,7 +97,7 @@ export const listIn = (page: Page): Locator =>
 /** As it reads, with one line for each comment or name of a group. */
 export const listed = (page: Page): Promise<string[]> =>
   listIn(page)
-    .locator(".review-group, .review-row")
+    .locator(".review-group > p, .review-row")
     .evaluateAll((all) =>
       all.map((it) => {
         const parts = it.matches(".review-row") ? [...it.children] : [it];

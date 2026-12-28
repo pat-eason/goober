@@ -22,7 +22,9 @@ import { copyField } from "../../settings/parts/copy.tsx";
 import { announce, keepFocus, toast } from "../../settings/parts/messages.ts";
 import { Button, Problem } from "../../settings/parts/parts.tsx";
 import { momentOf } from "../../tasks/when.ts";
+import { useTerminals } from "../../terminal/data.ts";
 import { nameOf } from "../../tools/names.ts";
+import { titleOfRun } from "../../workarea/kinds/coding-run.tsx";
 import { SOME_TOOL } from "../words.ts";
 import { type Asking, stopAsking, useAsking, type What } from "./asking.ts";
 import { usePreview } from "./preview.ts";
@@ -31,9 +33,9 @@ import {
   type Recipient,
   targetOf,
   toolOf,
-  useRecipients,
+  useHeldRecipient,
 } from "./recipient.ts";
-import { sayCopied, sendShown, showTerminal } from "./send.ts";
+import { sayCopied, sayItWaits, sendShown, showTerminal } from "./send.ts";
 import { CommentsText, NoteText } from "./text.tsx";
 import {
   BY_HAND,
@@ -44,6 +46,7 @@ import {
   SENT,
   STUCK,
   sendTo,
+  TYPED,
   tooMuch,
 } from "./words.ts";
 import "./send.css";
@@ -57,9 +60,14 @@ const NOBODY: ReadonlySet<string> = new Set();
 
 const say = (error: unknown) => toast({ text: explain(error) });
 
-/** What was shown isn't so any more. */
+/** What was shown isn't so any more. The page shows it as it is now. */
 const isOld = (error: unknown): boolean =>
-  hasCode(error, "preview_stale") || hasCode(error, "preview_over");
+  hasCode(error, "preview_stale") ||
+  hasCode(error, "preview_over") ||
+  hasCode(error, "conversation_changed");
+
+const whoIs = (tool: string | undefined): string =>
+  tool === undefined ? SOME_TOOL : nameOf(tool);
 
 function LastLook({ project, folder, session, what: wanted, then }: Asking) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -74,23 +82,17 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
 
   const [what, setWhat] = useState<What>(wanted);
   const [leftOut, setLeftOut] = useState(NOBODY);
-  const recipients = useRecipients(project, folder);
-  const [chosen, setChosen] = useState<string>();
-  const to = recipients.find((it) => idOf(it) === chosen) ?? recipients[0];
-  const target = useMemo(() => targetOf(to, session), [to, session]);
-  const run = to.kind === "run" ? to.run : undefined;
-  const { shown, last, lastNote, toCopy, problem, again } = usePreview(
-    folder.id,
-    what,
-    leftOut,
-    target,
-    run,
-  );
+  const { recipients, to, meant, choose } = useHeldRecipient(project, folder);
+  const target = useMemo(() => to && targetOf(to, session), [to, session]);
+  const run = to?.kind === "run" ? to.run : undefined;
+  const { shown, last, lastNote, toCopy, isElsewhere, problem, again } =
+    usePreview(folder.id, what, leftOut, target, run);
   /** On its way, or copied. It stays on the page, whatever changes because of it. */
   const [taken, setTaken] = useState<ReviewPreview>();
   const preview = taken ?? shown ?? last;
-  const tool = preview?.tool ?? toolOf(to);
-  const who = tool === undefined ? SOME_TOOL : nameOf(tool);
+  /** Nobody gets it before the user has chosen somebody else. */
+  const isGone = !taken && meant !== undefined && to === undefined;
+  const who = whoIs((meant && toolOf(meant)) ?? preview?.tool);
 
   const close = () => dialog.current?.close();
   const [refused, setRefused] = useState<string>();
@@ -99,10 +101,11 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
     setTaken(shown);
     setRefused(undefined);
     try {
-      const { run } = await sendShown(shown, session);
+      const { send } = await sendShown(shown, session);
       close();
       then?.().catch(say);
-      toast({ text: run === null ? SENT.waits(who) : SENT.now(who) });
+      if (send.state === "queued") sayItWaits(send, who);
+      else toast({ text: SENT.now(who) });
     } catch (error) {
       const why = isOld(error) ? LOOK.changed : explain(error);
       // Whoever has closed the page meanwhile hears of it all the same.
@@ -136,7 +139,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
 
   const isNote = what.kind === "note";
   const count = isNote ? 0 : what.ids.length - leftOut.size;
-  const isByHand = preview?.how === "by_hand";
+  const isByHand = !isGone && preview?.how === "by_hand";
   // Return sends what is shown, or copies it. Whoever writes here stays there.
   const buttons = useRef<HTMLDivElement>(null);
   const toButton = useCallback(
@@ -153,16 +156,20 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
     toButton();
   };
   const isTooLong = preview !== undefined && preview.size > preview.limit;
-  const cannotGo = !taken && (problem !== undefined || isTooLong);
+  const cannotGo = isGone || (!taken && (problem !== undefined || isTooLong));
   const wrong = taken
     ? undefined
-    : (refused ??
-      (problem !== undefined
-        ? explain(problem)
-        : isTooLong
-          ? tooMuch(who, preview, !isNote)
-          : undefined));
+    : isGone
+      ? LOOK.gone
+      : (refused ??
+        (problem !== undefined
+          ? explain(problem)
+          : isTooLong
+            ? tooMuch(who, preview, !isNote)
+            : undefined));
   const parts = preview?.parts ?? [];
+  useTerminals();
+  const title = run && titleOfRun(run);
   return (
     <dialog
       ref={dialog}
@@ -174,8 +181,18 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
       }}
     >
       <h2 id={id}>{isNote ? what.title : sendTo(count, who)}</h2>
-      {recipients.length > 1 && !taken && (
-        <Choice {...{ recipients, to }} choose={(it) => setChosen(idOf(it))} />
+      {(recipients.length > 1 || isGone) && !taken ? (
+        <Choice
+          {...{ recipients, to }}
+          choose={(it) => {
+            setRefused(undefined);
+            choose(it);
+          }}
+        />
+      ) : (
+        title !== undefined && (
+          <p className="send-title">{LOOK.titled(title)}</p>
+        )
       )}
       <p className="soft">{LOOK.lead}</p>
       <div className="send-text">
@@ -216,6 +233,9 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
       )}
       <div id={says} className="send-says">
         {/* As it is now it can't go, so nothing is said of what happens when it does. */}
+        {preview && isElsewhere && !isGone && !isCopied && (
+          <p>{LOOK.elsewhere(who)}</p>
+        )}
         {preview && !cannotGo && (
           <p>{isCopied ? SENT.copied : whatHappens(preview, who)}</p>
         )}
@@ -259,7 +279,8 @@ function whatHappens(
 ): string {
   if (how === "by_hand") return BY_HAND[by_hand ?? "conversation_unknown"](who);
   const stuck = reason === null ? undefined : STUCK[reason];
-  return (stuck ?? HOW[how])(who);
+  const words = (stuck ?? HOW[how])(who);
+  return how === "now" || how === "waits" ? `${words} ${TYPED}` : words;
 }
 
 /** One of several tools or conversations. */
@@ -269,18 +290,21 @@ function Choice({
   choose,
 }: {
   recipients: readonly Recipient[];
-  to: Recipient;
+  /** Undefined when the user has to choose one. */
+  to: Recipient | undefined;
   choose: (it: Recipient) => void;
 }) {
   const name = useId();
   const now = useTime();
   const labelOf = (it: Recipient) => {
-    const tool = toolOf(it);
-    const who = tool === undefined ? SOME_TOOL : nameOf(tool);
+    const who = whoIs(toolOf(it));
     if (it.kind === "new_run") return LOOK.anew(who);
-    return it.run.live === null
-      ? LOOK.goOn(who, momentOf(it.run.changed_at, now))
-      : LOOK.runs(who, momentOf(it.run.created_at, now));
+    const title = titleOfRun(it.run);
+    const when =
+      it.run.live === null
+        ? LOOK.goOn(momentOf(it.run.changed_at, now))
+        : LOOK.runs(momentOf(it.run.created_at, now));
+    return [who, title && LOOK.titled(title), when].filter(Boolean).join(", ");
   };
   return (
     <fieldset className="plain send-choice">
@@ -290,7 +314,7 @@ function Choice({
           <input
             type="radio"
             name={name}
-            checked={idOf(it) === idOf(to)}
+            checked={to !== undefined && idOf(it) === idOf(to)}
             onChange={() => choose(it)}
           />
           {labelOf(it)}

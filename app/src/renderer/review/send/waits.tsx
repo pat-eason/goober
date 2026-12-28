@@ -8,7 +8,7 @@ import { Button } from "../../settings/parts/parts.tsx";
 import { SOME_TOOL } from "../words.ts";
 import { askToSend, askToSendText, type Where } from "./asking.ts";
 import { cancelSend, sendNow, showTerminal } from "./send.ts";
-import { LOOK, NOTE_BACK, unheardWords, WAITS, waitingWords } from "./words.ts";
+import { backWords, LOOK, unheardWords, WAITS, waitingWords } from "./words.ts";
 import "./send.css";
 
 const say = (error: unknown) => toast({ text: explain(error) });
@@ -17,6 +17,7 @@ const say = (error: unknown) => toast({ text: explain(error) });
 const NEEDS_A_WORD: readonly unknown[] = [
   "interrupted",
   "run_ended",
+  "reopened",
   "not_taken",
 ];
 
@@ -36,12 +37,22 @@ const inIt = ({ comments }: ReviewList, { id }: ReviewSend): number =>
   comments.filter(({ send_id, state }) => send_id === id && state !== "done")
     .length;
 
+/**
+ * It came back, and nobody has done anything about it yet. After a restart comments
+ * are only drafts again. This one was sent to a conversation that the tool has left,
+ * which the user may not know.
+ */
+const isBack = (list: ReviewList, it: ReviewSend): boolean =>
+  it.state === "returned_to_draft" &&
+  (it.note !== null ||
+    (it.reason === "conversation_changed" && inIt(list, it) > 0));
+
 /** Those that the user has something to do about, or may want to stop. */
 export const openIn = (list: ReviewList): ReviewSend[] =>
   list.sends.filter(
     (it) =>
       it.state === "queued" ||
-      (it.state === "returned_to_draft" && it.note !== null) ||
+      isBack(list, it) ||
       (isUnheard(it) && inIt(list, it) > 0),
   );
 
@@ -60,9 +71,17 @@ export function Waits({
   const count = inIt(list, send);
   const back = () => cancelSend(send).catch(say);
   const { note } = send;
+  if (send.state === "returned_to_draft" && note === null)
+    return (
+      <Box words={backWords(count, send.reason, who)}>
+        <Button onClick={() => void askToSend(where).catch(say)}>
+          {WAITS.lookAgain}
+        </Button>
+      </Box>
+    );
   if (send.state === "returned_to_draft")
     return (
-      <Box words={NOTE_BACK}>
+      <Box words={backWords(0, send.reason, who)}>
         <Button
           onClick={() =>
             askToSendText(where, WAITS.note, note ?? "", () => cancelSend(send))

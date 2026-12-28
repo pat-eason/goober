@@ -31,7 +31,7 @@ export const HOW: Readonly<
   now: (who) =>
     `${who} has finished its turn. It goes on with this, in the same conversation.`,
   waits: (who) =>
-    `${who} is at work. This goes to it when it has finished, and you can cancel until then.`,
+    `${who} is at work. This goes to it when it has finished a turn without an error, and you can cancel until then.`,
   resumes: (who) =>
     `${who} isn't running. Goober starts it again in the same conversation, with this.`,
   starts: (who) => `Goober starts ${who} in this folder, with this.`,
@@ -44,12 +44,16 @@ export const STUCK: Readonly<
   interrupted: (who) =>
     `${who} was interrupted, so it may not have finished what it was doing. It goes on with this instead.`,
   needs_you: (who) =>
-    `${who} asks you something. This goes to it when it has finished after that, and you can cancel until then.`,
+    `${who} asks you something. This goes to it when it has finished after that without an error, and you can cancel until then.`,
   errored: (who) =>
     `${who} stopped with an error. This waits until it has finished a turn without one, and you can cancel until then.`,
   background_work: (who) =>
     `Something that ${who} started still runs. This waits until that has ended, and you can cancel until then.`,
 };
+
+/** Its program ends for a moment, and what is in its field ends with that. */
+export const TYPED =
+  "Anything you have typed in its terminal and not sent is lost.";
 
 export const BY_HAND: Readonly<Record<ReviewByHand, (who: string) => string>> =
   {
@@ -67,9 +71,15 @@ export const LOOK = {
   putBack: "Put back",
   to: "Send to",
   anew: (who: string) => `${who}, new conversation`,
+  /** What the tab of a conversation says, if that is more than the tool. */
+  titled: (title: string) => `“${title}”`,
   /** `when` is a time, such as "2:46 pm". */
-  goOn: (who: string, when: string) => `${who}, last used ${when}`,
-  runs: (who: string, when: string) => `${who}, started ${when}`,
+  goOn: (when: string) => `last used ${when}`,
+  runs: (when: string) => `started ${when}`,
+  /** Nobody else gets it before the user says so. */
+  gone: "This can't go where you were sending it any more. Choose who gets it.",
+  elsewhere: (who: string) =>
+    `${who} is in another conversation now. This goes to that one.`,
   asking: "Putting it together…",
   send: "Send",
   sendLater: "Send when it has finished",
@@ -108,7 +118,10 @@ export const NOTHING_TO_SEND = "There is nothing to send.";
 
 export const SENT = {
   now: (who: string) => `Sent to ${who}.`,
-  waits: (who: string) => `Goes to ${who} when it has finished.`,
+  waits: (who: string, reason: ReviewReason | null) =>
+    reason === null
+      ? `Goes to ${who} when it has finished.`
+      : `${waitsFor(reason, who)}.`,
   copied: "Copied. Paste it into the terminal.",
   canceled: "Canceled. Nothing was sent.",
 } as const;
@@ -134,9 +147,20 @@ const ofSeveral = (words: string): string =>
 export const unheardWords = (count: number, who: string): string =>
   `${who} ended right after it got ${comments(count)}, so it may not have read ${count === 1 ? "it" : "them"}.`;
 
-/** The engine has ended before it went. */
-export const NOTE_BACK =
-  "Your text wasn't sent, because Goober was restarted. It is still here.";
+/** Of what didn't go. Comments are to be sent again, and so is a note's text. */
+export const backWords = (
+  count: number,
+  reason: ReviewReason | null,
+  who: string,
+): string => {
+  const why =
+    reason === "conversation_changed"
+      ? `${who} is in another conversation now`
+      : "Goober was restarted";
+  if (count === 0)
+    return `Your text wasn't sent, because ${why}. It is still here.`;
+  return `${comments(count)} ${count === 1 ? "wasn't" : "weren't"} sent, because ${why}.`;
+};
 
 export const WAITS = {
   cancel: "Cancel",
