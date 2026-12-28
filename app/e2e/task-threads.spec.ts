@@ -270,7 +270,9 @@ test("suggestions_beside_question: neither is taken, and the message says why", 
     position: 1,
   });
   await ws.quiet(session);
-  const asked = page.locator(".log .message", { hasText: "Blue" }).last();
+  // It has folded up, and what the user didn't take isn't shown.
+  const asked = page.locator('.log .message[data-author="agent"]').last();
+  await expect(asked).toContainText("You decided: Which color?");
   await asked.hover();
   await button(asked, "Delete this message").click();
   const dialog = page.getByRole("dialog");
@@ -281,7 +283,7 @@ test("suggestions_beside_question: neither is taken, and the message says why", 
   ]);
   await button(dialog, "Delete these too").click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".log")).not.toContainText("Asked by");
+  await expect(page.locator(".log")).not.toContainText("You decided");
 
   // One without an answer that counts is named, too. The message only told of it.
   await say("DECISION: Which size?\n- Small\n- Large");
@@ -298,8 +300,8 @@ test("suggestions_beside_question: neither is taken, and the message says why", 
     state: "decided",
     position: 2,
   });
-  const told = page.locator(".log .message", { hasText: "Asked by" }).last();
-  await expect(told).toContainText("dropped");
+  const told = page.locator(".log .message").last();
+  await expect(told).toContainText("so no answer to it counts: Which size?");
   await told.hover();
   await button(told, "Delete this message").click();
   await button(dialog, "Delete it for good").click();
