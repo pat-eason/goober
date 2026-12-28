@@ -1049,6 +1049,8 @@ test("a11y: no violation with the strip on either side, connected or not", async
 }) => {
   const page = await goober.launch();
   await goober.connected();
+  // Nothing is drawn before it is known what there is, and no heading either.
+  await expect(page.locator(".home-coming")).toHaveCount(0);
   await page.evaluate(await readFile(axe, "utf8"));
   for (const strip of ["left", "right"])
     for (const names of ["icons", "names"]) {
