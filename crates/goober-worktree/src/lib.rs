@@ -10,6 +10,7 @@
 //!   copy, both made by the same call a moment before, and an empty directory
 //!   that an engine had just made for a worktree when it was stopped.
 //! - A repository is untrusted. [`git`] says what is done about that.
+//! - It uses no network, but for [`Git::fetch`], which the user asks for.
 //! - It starts no process itself. Whoever uses it brings a [`Runner`], and so
 //!   decides how programs are started and stopped.
 //! - Names, paths and what git prints are somebody's content. An error is a
@@ -23,6 +24,7 @@ mod checkout;
 mod copy;
 pub mod diff;
 mod error;
+mod fetch;
 mod filters;
 pub mod git;
 pub mod head;
@@ -34,6 +36,7 @@ mod look;
 mod marks;
 mod names;
 mod place;
+mod pull;
 mod record;
 mod recover;
 pub mod report;
@@ -48,6 +51,7 @@ pub use checkout::Checkout;
 pub use copy::{BadFile, CopyLimits, check_path as check_copy_path, check_sources, copy_files};
 pub use diff::{Diff, Wanted};
 pub use error::Refused;
+pub use fetch::{Address, Fetched, IsMeant};
 pub use git::{Git, GitLimits};
 pub use leave::{Cleared, Rescued, has_record};
 pub use linked::{Linked, Loose, Seen, look_at};
@@ -55,6 +59,7 @@ pub use locks::Locks;
 pub use marks::{Mark, Marks};
 pub use names::{BRANCH_BYTES, check_branch_name, check_ref_name, folder_name};
 pub use place::{Place, open_stored, real_path};
+pub use pull::{PullLink, host_of};
 pub use record::{Record, find_record};
 pub use recover::put_back;
 pub use report::{Head, Report};

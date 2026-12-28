@@ -85,12 +85,15 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  * - `review.send` and `review.send_now` give one a text, with lines of files in it.
  * - `editors.open` starts another app, and that one can run what is set up in the
  *   folder it gets.
+ * - `repository.fetch` asks the servers of a repository, with the user's own sign-in
+ *   there.
  */
 const CLICKED = new Set<string>([
   "handoff.confirm",
   "review.send",
   "review.send_now",
   "editors.open",
+  "repository.fetch",
 ] satisfies Method[]);
 const needsClick = (method: string, params: Record<string, unknown>): boolean =>
   CLICKED.has(method) ||

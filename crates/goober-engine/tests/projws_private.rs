@@ -69,7 +69,21 @@ fn worktrees_nothing_logged() {
     ] {
         ask(&mut scene, "repository.add", bad);
     }
-    for method in ["get", "refs", "list"] {
+    for params in [
+        json!({"link": format!("https://{word}.invalid/{word}/{word}/pull/7")}),
+        json!({"link": word}),
+        json!({word: word}),
+    ] {
+        ask(&mut scene, "repository.find_pull_request", params);
+    }
+    for params in [
+        json!({"id": repository, "hosts": [word]}),
+        json!({"id": repository, "pull_request": format!("https://{word}.invalid/{word}/{word}/pull/7")}),
+        json!({"id": repository, "pull_request": word}),
+    ] {
+        ask(&mut scene, "repository.fetch", params);
+    }
+    for method in ["get", "refs", "fetch", "list"] {
         let method = format!("repository.{method}");
         ask(&mut scene, &method, json!({"id": word}));
         ask(&mut scene, &method, json!({"id": repository}));

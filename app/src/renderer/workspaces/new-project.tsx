@@ -57,6 +57,7 @@ import { useRefs } from "./base-field.tsx";
 import { LOCAL, prefixOf } from "./branch.ts";
 import {
   BranchPart,
+  existingIn,
   existingProblem,
   GoToProject,
   newBranchProblem,
@@ -65,6 +66,8 @@ import {
 } from "./branch-part.tsx";
 import {
   checkSetup,
+  fetchPullRequest,
+  findPullRequest,
   noteAttempt,
   type RepositoryEntry,
   readRefs,
@@ -80,6 +83,7 @@ import {
   keepUnmade,
   takeUnmade,
 } from "./making.ts";
+import { type PullLink, pullLink } from "./pull-link.ts";
 import { RunChoice } from "./run-choice.tsx";
 import { useSetup } from "./setup-editor.tsx";
 import {
@@ -92,7 +96,7 @@ import {
 } from "./setup-fields.tsx";
 import { folderName, freeName, LONGEST_NAME, USUAL_PREFIX } from "./slug.ts";
 import { type Then, ThenOpen, useThen } from "./then-open.tsx";
-import { pasteTicket } from "./ticket.ts";
+import { nameFromLink, pasteTicket } from "./ticket.ts";
 import { BranchTrack } from "./track.tsx";
 import { forgetWork } from "./when-ready.ts";
 import { NOT_A_SANDBOX, NOT_ISOLATED, shortRef } from "./words.ts";
@@ -164,6 +168,15 @@ const KINDS = [
 /** For the first channel of somebody who has none. They can change it. */
 const FIRST_CHANNEL = "Work";
 
+/** What a project works on, when that isn't a new branch. */
+interface Opening {
+  /** The repository that this is about. */
+  repository: string;
+  way: Way;
+  /** The name of a branch, or the link of a pull request. */
+  typed: string;
+}
+
 interface Made {
   /** Its id. */
   project: string;
@@ -213,6 +226,38 @@ export function ProjectForm({
     channels.find(({ id }) => id === chosenChannel) ?? channels[0];
   const repository =
     repositories.find(({ id }) => id === chosenRepository) ?? repositories[0];
+  const [opening, setOpening] = useState<Opening | undefined>(
+    draft?.existing === undefined
+      ? undefined
+      : {
+          repository: draft.repository,
+          way: "existing",
+          typed: draft.existing,
+        },
+  );
+  /** The pull request that is of none of the repositories here. */
+  const [strange, setStrange] = useState<PullLink>();
+  /** The link that was pasted last. */
+  const link = useRef<string>(undefined);
+  const onLink = async (text: string) => {
+    const pull = pullLink(text);
+    link.current = pull?.link;
+    setStrange(undefined);
+    if (pull === undefined) return;
+    // It only helps. The name is there already, and the rest can be chosen.
+    const id = await findPullRequest(pull.link).catch(() => null);
+    if (id === null || link.current !== pull.link) return;
+    if (id === undefined) {
+      setStrange(pull);
+      return;
+    }
+    setRepository(id);
+    setOpening({ repository: id, way: "existing", typed: pull.link });
+  };
+  const choose = (id: string) => {
+    setStrange(undefined);
+    setRepository(id);
+  };
   const common: Common = {
     name,
     setName,
@@ -276,7 +321,20 @@ export function ProjectForm({
           {...common}
           repository={repository}
           repositories={repositories}
-          setRepository={setRepository}
+          setRepository={choose}
+          added={(id) => {
+            choose(id);
+            // It may have been added for that.
+            if (strange) void onLink(strange.link);
+          }}
+          opening={
+            opening?.repository === repository.id
+              ? opening
+              : { repository: repository.id, way: "new", typed: "" }
+          }
+          setOpening={setOpening}
+          onLink={(link) => void onLink(link)}
+          strange={strange}
           unmade={repository.id === draft?.repository ? unmade : undefined}
         />
       )}
@@ -323,7 +381,7 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
-const OR_A_LINK = "Or paste the link of a ticket.";
+const OR_A_LINK = "Or paste the link of a ticket or a pull request.";
 
 function tooLong(name: string): string | undefined {
   const { length } = [...name.trim()];
@@ -354,6 +412,8 @@ function nameAndChannel(
   wrong?: string,
   /** The project that has it. */
   taken?: Project,
+  /** Hears of a link that is pasted. */
+  onLink?: (link: string) => void,
 ) {
   const refused = problem("name");
   const about = problem("channel_id") ?? problem("channel");
@@ -364,7 +424,7 @@ function nameAndChannel(
           label="Project name"
           value={name}
           onText={common.setName}
-          onPaste={pasteTicket}
+          onPaste={(event) => pasteTicket(event, onLink)}
           note={note}
           problem={wrong ?? tooLong(name) ?? refused}
         />
@@ -504,12 +564,23 @@ function FromRepository({
   repository,
   repositories,
   setRepository,
+  added,
+  opening,
+  setOpening,
+  onLink,
+  strange,
   unmade,
   ...common
 }: Common & {
   repository: RepositoryEntry;
   repositories: readonly RepositoryEntry[];
   setRepository: (id: string) => void;
+  /** The same for one that wasn't in the list. */
+  added: (id: string) => void;
+  opening: Opening;
+  setOpening: (opening: Opening) => void;
+  onLink: (link: string) => void;
+  strange: PullLink | undefined;
   /** What was typed the last time, and why nothing came of it. */
   unmade: ReturnType<typeof takeUnmade>;
 }) {
@@ -528,17 +599,18 @@ function FromRepository({
   const draft = unmade?.draft;
   const [chosenThen, setThen] = useState(draft?.opens);
   const then = chosenThen ?? usual;
-  const [way, setWay] = useState<Way>(
-    draft?.existing === undefined ? "new" : "existing",
-  );
+  const { way, typed: typedExisting } = opening;
+  const setExisting = (typed: string) =>
+    setOpening({ ...opening, way: "existing", typed });
   const [ownBranch, setBranch] = useState(draft?.branch);
-  const [typedExisting, setExisting] = useState(draft?.existing ?? "");
   const existing = useExisting(typedExisting, id, refs);
   const [chosen, setBase] = useState(draft?.base);
   const [typed, setTyped] = useState<SetupText>();
   const [run, setRun] = useState<Setup>("run");
   /** The engine answers once git is done, which takes long in a large one. */
   const [making, setMaking] = useState(false);
+  /** Before that, for a branch that isn't here yet. */
+  const [getting, setGetting] = useState<PullLink>();
   const there = useRef(false);
   useEffect(() => {
     there.current = true;
@@ -583,7 +655,8 @@ function FromRepository({
   const suggestion =
     way === "existing" && existing.ref !== undefined
       ? existing.name.slice(existing.name.lastIndexOf("/") + 1)
-      : written(repository.name);
+      : (way === "existing" && nameFromLink(typedExisting)) ||
+        written(repository.name);
   const name =
     common.name ??
     freeName(suggestion, (name) => {
@@ -633,10 +706,38 @@ function FromRepository({
       !(wrong !== undefined && isFollowing) &&
       checkBranch()),
   });
-  const workspaceWith = async (setup: Setup): Promise<NewWorkspace> => {
+  /** Its name takes the place of the link, and is what the rest is about. */
+  const branchOf = async (pull: PullLink): Promise<string> => {
+    setGetting(pull);
+    try {
+      const full = await fetchPullRequest(id, pull.link);
+      const known = await readRefs(id);
+      const typed = shortRef(full);
+      const its = existingIn(typed, id, known, readAll("projects"));
+      const refs = { state: "answered", value: known } as const;
+      const problem = existingProblem(typed, its, refs);
+      // It was named after the link, and stays that.
+      common.setName(name);
+      setExisting(typed);
+      again();
+      if (problem !== undefined) throw new Refusal(problem);
+      return its.ref ?? full;
+    } catch (error) {
+      throw new Refusal(explain(error), "existing_branch");
+    } finally {
+      setGetting(undefined);
+    }
+  };
+  const workspaceWith = async (
+    setup: Setup,
+    fetched: string | undefined,
+  ): Promise<NewWorkspace> => {
     const all = { kind: "worktree", repository_id: id, setup } as const;
     if (way === "existing")
-      return { ...all, existing_branch: existing.ref ?? typedExisting.trim() };
+      return {
+        ...all,
+        existing_branch: fetched ?? existing.ref ?? typedExisting.trim(),
+      };
     const base_ref = base || ((await readRefs(id)).suggested ?? "");
     if (base_ref === "") throw new Refusal(NO_BASE, "base_ref");
     return { ...all, base_ref, branch: branch.trim() };
@@ -657,6 +758,23 @@ function FromRepository({
   const create = async () => {
     if (now === undefined || stored === undefined)
       throw new Refusal("Goober is still asking for the setup. Try again.");
+    const its = name.trim();
+    try {
+      await createWith(now, stored, its);
+    } catch (error) {
+      if (!there.current)
+        toast({ text: `${its} was not made. ${explain(error)}` });
+      throw error;
+    } finally {
+      setMaking(false);
+    }
+  };
+  const createWith = async (now: SetupText, stored: SetupText, its: string) => {
+    // First, because it takes the longest and most can go wrong with it.
+    const fetched =
+      way === "existing" && existing.pull !== undefined
+        ? await branchOf(existing.pull)
+        : undefined;
     const shown = { command: now.command, files: filesIn(now.files) };
     if (typed !== undefined && !sameSetup(typed, stored)) {
       await saveSetup(id, shown);
@@ -666,53 +784,44 @@ function FromRepository({
     }
     setTyped(undefined);
     const setup = hasCommand ? run : "skip";
-    const workspace = await workspaceWith(setup);
+    const workspace = await workspaceWith(setup, fetched);
     const channel_id = await common.channelId();
-    const its = name.trim();
     setMaking(true);
-    try {
-      const { id: project, made } = await beginProject({
-        name,
-        channel_id,
-        workspace,
-        agent_reading: common.reads,
-      });
-      // Where they go back to, a project that may yet fail is of no use.
-      if (common.isSent) await made;
-      learn();
-      noteAttempt(project, setup);
-      // Whoever has gone somewhere else stays there.
-      const isHere = there.current;
-      if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
-      const session =
-        isHere && !common.isSent
-          ? await sessionFor(project, then, made)
-          : undefined;
-      if (isHere) common.done({ project, name: its, then, session });
-      const asked: Draft = {
-        name: common.name,
-        channel: channel_id,
-        repository: id,
-        base: chosen,
-        branch: ownBranch,
-        existing: way === "existing" ? typedExisting : undefined,
-        opens: chosenThen,
-        reads: common.reads,
-        message: "",
-      };
-      made.then(
-        () => {
-          if (!isHere) tellMade(project, its);
-        },
-        (error) => takeBack({ project, name: its, session }, asked, error),
-      );
-    } catch (error) {
-      if (!there.current)
-        toast({ text: `${its} was not made. ${explain(error)}` });
-      throw error;
-    } finally {
-      setMaking(false);
-    }
+    const { id: project, made } = await beginProject({
+      name,
+      channel_id,
+      workspace,
+      agent_reading: common.reads,
+    });
+    // Where they go back to, a project that may yet fail is of no use.
+    if (common.isSent) await made;
+    learn();
+    noteAttempt(project, setup);
+    // Whoever has gone somewhere else stays there.
+    const isHere = there.current;
+    if (draft?.message) outbox.addToDraft(draftOfNew(project), draft.message);
+    const session =
+      isHere && !common.isSent
+        ? await sessionFor(project, then, made)
+        : undefined;
+    if (isHere) common.done({ project, name: its, then, session });
+    const asked: Draft = {
+      name: common.name,
+      channel: channel_id,
+      repository: id,
+      base: chosen,
+      branch: ownBranch,
+      existing: way === "existing" ? typedExisting : undefined,
+      opens: chosenThen,
+      reads: common.reads,
+      message: "",
+    };
+    made.then(
+      () => {
+        if (!isHere) tellMade(project, its);
+      },
+      (error) => takeBack({ project, name: its, session }, asked, error),
+    );
   };
 
   return (
@@ -740,23 +849,39 @@ function FromRepository({
               <AddRepository
                 label="Add another repository"
                 weight="quiet"
-                done={setRepository}
+                done={added}
               />
             </div>
-            {nameAndChannel(common, name, problem, OR_A_LINK, wrong, taken)}
+            {nameAndChannel(
+              common,
+              name,
+              problem,
+              OR_A_LINK,
+              wrong,
+              taken,
+              onLink,
+            )}
+            {strange !== undefined && (
+              <p className="note" role="status">
+                None of your repositories here is {strange.repository}. Add it,
+                and Goober opens the branch of the pull request.
+              </p>
+            )}
             <BranchPart
               id={id}
               isQuiet={wrong !== undefined && isFollowing}
               repository={plainName(repository.name)}
               way={way}
-              setWay={setWay}
+              setWay={(way) => setOpening({ ...opening, way })}
               refs={refs}
+              again={again}
               branch={branch}
               setBranch={setBranch}
               base={base}
               setBase={setBase}
               typed={typedExisting}
               setTyped={setExisting}
+              onLink={onLink}
               existing={existing}
               // Asked for here, for the form to hear who says it.
               problems={{
@@ -804,6 +929,12 @@ function FromRepository({
       />
       <aside className="made" aria-label="What Goober will make">
         <h2>What Goober will make</h2>
+        {getting !== undefined && (
+          <p role="status">
+            Goober is getting the branch of {getting.name}. You can leave this
+            page. It carries on.
+          </p>
+        )}
         {making && (
           <p role="status">
             Goober is making the branch and its folder. You can leave this page.

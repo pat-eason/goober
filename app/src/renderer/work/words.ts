@@ -35,6 +35,13 @@ export const files = (count: number, isAll = true): string => {
   return count === 1 ? "1 file" : `${number} files`;
 };
 
+/** On a button that leads to them. */
+export const changedFiles = (count: number, isAll: boolean): string => {
+  const number = count.toLocaleString("en");
+  if (!isAll) return `${number} or more changed files`;
+  return count === 1 ? "1 changed file" : `${number} changed files`;
+};
+
 /** "Checked 5 min ago", once that says something. */
 export function agedWords(then: number, now: number): string | undefined {
   if (now - then < OLD_MS) return undefined;

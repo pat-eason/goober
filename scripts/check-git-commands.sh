@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The code that makes and removes workspaces runs git next to work that people
 # have nowhere else. So it has no git command that changes a checkout, rewrites
-# history, deletes by force or uses the network. It deletes no files, and moves
+# history, deletes by force or uses the network, with one exception: a fetch that
+# the user asks for. It deletes no files, and moves
 # none over another one. Tests are exempt, in files that are only compiled for
 # tests and in `mod tests` blocks.
 # Usage: check-git-commands.sh [repo-root]
@@ -13,9 +14,20 @@ scope='^(crates/goober-(worktree|trash)/src/.*|crates/goober-engine/src/services
 code=$(gate_rust "$scope")
 
 # A word of a git command is a string of its own here, or the beginning of one.
-commands='push|fetch|pull|commit|checkout|switch|restore|reset|clean|rebase|merge|stash|cherry-pick|revert|am|rm|mv|prune|gc|repack|reflog|filter-branch|config --add|submodule'
+commands='push|fetch|ls-remote|pull|commit|checkout|switch|restore|reset|clean|rebase|merge|stash|cherry-pick|revert|am|rm|mv|prune|gc|repack|reflog|filter-branch|config --add|submodule'
+# The one that gets what is new at a remote, once, and the one that asks it for the
+# commit of a pull request. What comes goes to the branches of the remotes and to new
+# tags, and none of those is deleted: see the file.
+fetches=$(
+  echo 'crates/goober-worktree/src/fetch.rs|"fetch",'
+  echo 'crates/goober-worktree/src/fetch.rs|let question = ["ls-remote", "--quiet", "--", remote, &head];'
+)
 gate_fail_if_output "a git command that workspaces must not use" \
-  "$(printf '%s\n' "$code" | grep -E "\"($commands)(\"| )" || true)"
+  "$(printf '%s\n' "$code" | grep -E "\"($commands)(\"| )" | gate_except "$fetches" || true)"
+# No other command has a way out.
+gate_fail_if_output "a command that may reach a remote" \
+  "$(printf '%s\n' "$code" | grep -E 'Takes::Fetch|GIT_ALLOW_PROTOCOL' |
+    grep -vE '^crates/goober-worktree/src/(git|fetch)\.rs:' || true)"
 gate_fail_if_output "a force flag" \
   "$(printf '%s\n' "$code" | grep -E '"(-f|-ff|-B|-D|-fd|-fdx|--hard|--force[a-z-]*|--delete --force)("| )|[ "]--(hard|force)[ "]' || true)"
 

@@ -149,8 +149,66 @@ pub struct RepositoryRefs {
     /// current branch follows, then `origin`. When two have a branch of the same
     /// name, the first one is usually meant.
     pub remotes: Vec<String>,
+    /// The hosts that a fetch would reach, each once. Somebody else can have
+    /// chosen them, like the names.
+    pub hosts: Vec<String>,
     /// The branches in `names` that have a folder. Git gives each only one.
     pub checked_out: Vec<CheckedOut>,
+    /// When something was fetched the last time, by Goober or by anybody else. In
+    /// milliseconds since 1970. Null when nobody can say.
+    pub fetched_at: Option<i64>,
+}
+
+/// The parameters of `repository.fetch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+#[serde(deny_unknown_fields)]
+pub struct FetchRepository {
+    pub id: String,
+    /// The hosts that the user has seen. A remote at another one isn't asked. With a
+    /// link they don't count, because it has one in it.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// The link of a pull request whose branch is wanted. Then only its remote is
+    /// asked. It only says which one that is: nothing is fetched from a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub pull_request: Option<String>,
+}
+
+/// The answer of `repository.fetch`: the remotes, those that matter most first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct RepositoryFetched {
+    pub remotes: Vec<RemoteFetched>,
+    /// The full name of the branch that the pull request is from
+    /// (`refs/remotes/…`). Null when none was asked for.
+    pub branch: Option<String>,
+}
+
+/// The parameters of `repository.find_pull_request`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+#[serde(deny_unknown_fields)]
+pub struct FindPullRequest {
+    pub link: String,
+}
+
+/// Which of the repositories in the list a pull request is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct PullRequestFound {
+    /// Null when none of them has a remote that leads there.
+    pub repository_id: Option<String>,
+}
+
+/// How it went with one of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct RemoteFetched {
+    pub name: String,
+    /// Why nothing came, or null when everything did.
+    pub code: Option<String>,
 }
 
 /// A branch, and the folder of the worktree that it is checked out in.

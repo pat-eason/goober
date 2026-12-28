@@ -344,7 +344,7 @@ const SENTENCES: Record<string, string> = {
   repository_too_large:
     "This repository has more branches, tags or files than Goober can read.",
   repository_incomplete:
-    "This copy of the repository lacks some of its files. Fetch them with git first. Goober doesn't use the network for that.",
+    "This copy of the repository lacks some of its files. Run git fetch in a terminal first, because Goober can't get those.",
   repository_has_config_hooks:
     "The git settings of this repository, or your own, start programs by themselves, so Goober doesn't use it.",
   submodules_unsupported:
@@ -353,6 +353,29 @@ const SENTENCES: Record<string, string> = {
   repository_changed: "Another repository is in this one's folder now.",
   repository_busy:
     "Goober is making another workspace from this repository. Try again in a moment.",
+
+  // What is new at its remotes.
+  fetch_own_settings:
+    "This repository has its own settings for how git reaches its remotes. An agent could have written them, so Goober leaves this to you: run git fetch in a terminal.",
+  fetch_no_remote: "This repository has no remote to fetch from.",
+  fetch_running: "Goober is fetching this already. It can take a while.",
+  fetch_unreachable: "Goober couldn't reach it. Check your connection.",
+  fetch_no_access:
+    "It didn't let git in, or wanted to ask you something. Run git fetch in a terminal once.",
+  fetch_protocol:
+    "Goober only fetches over https and ssh. Run git fetch in a terminal.",
+  fetch_failed: "It didn't work. Run git fetch in a terminal to see why.",
+  fetch_left_out: "Goober fetches from ten remotes at most.",
+  fetch_changed:
+    "It leads to another place than a moment ago. Look at where it goes, and fetch again if that is right.",
+  fetch_linked:
+    "There is a link in the repository's git folder where new branches are written, and it could lead anywhere. Run git fetch in a terminal.",
+  link_not_pull_request:
+    "That isn't the link of a pull request. One looks like https://github.com/acme/shop/pull/12.",
+  pull_request_elsewhere:
+    "This pull request is of another repository. Choose that one above.",
+  pull_request_not_found:
+    "There is no pull request with this number, or you may not see it.",
 
   // What a worktree starts from, and what it is called.
   base_ref_invalid: "That can't be the name of a branch, a tag or a commit.",

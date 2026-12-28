@@ -1,0 +1,10 @@
+# Opening the branch of a pull request from its link. See schema.md.
+
+[[entry]]
+method = "repository.find_pull_request"
+class = 1
+group = "find"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Says which of your repositories a pull request is of, by its link."
+reads = true
+withheld = "Repositories are not part of a project that an outside tool was given."

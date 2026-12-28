@@ -11,6 +11,8 @@
 //!   computer, and the file it is in belongs to neither the workspace nor its
 //!   repository. Every other setting is the repository's: those in its own files,
 //!   in those of one worktree, and in files that these include.
+//!   Apple's git ships settings of its own, and of those it says `unknown`. They
+//!   count when the file is the system's.
 //! - When a repository names a filter that the user has too, the user's runs, if
 //!   it has a `process`. Git LFS does.
 //! - This goes into variables and not into arguments, because in an argument a
@@ -23,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::error::Refused;
@@ -59,33 +62,15 @@ impl Filters {
     /// `places` are the folders whose files are not the user's settings. Looks at
     /// the drive.
     pub(crate) fn read(answer: &[u8], places: &[PathBuf]) -> Result<Self, Refused> {
-        let mut parts: Vec<_> = answer.split(|byte| *byte == 0).collect();
-        // What comes after the last zero.
-        let ends_well = parts.pop().is_some_and(<[u8]>::is_empty);
-        // Goober's own settings are always in it.
-        if !ends_well || parts.is_empty() || parts.len() % 3 != 0 {
-            return Err(UNREADABLE);
-        }
-        let mut known = HashMap::new();
         let mut users: BTreeMap<&[u8], Set> = BTreeMap::new();
         let mut others: BTreeSet<&[u8]> = BTreeSet::new();
-        for setting in parts.chunks_exact(3) {
-            let [scope, origin, text] = setting else {
-                return Err(UNREADABLE);
-            };
-            let mut words = text.splitn(2, |byte| *byte == b'\n');
-            let (name, value) = (words.next().unwrap_or_default(), words.next());
-            check_no_hook(&String::from_utf8_lossy(name))?;
-            let Some((filter, part)) = filter_in(name) else {
+        for setting in listed(answer, places)? {
+            let Some((filter, part)) = filter_in(setting.name) else {
                 continue;
             };
-            let is_the_users = matches!(*scope, b"system" | b"global")
-                && *known
-                    .entry(*origin)
-                    .or_insert_with(|| is_elsewhere(origin, places));
-            if is_the_users {
+            if setting.of == Whose::Users {
                 // Without a value it says yes.
-                let value = value.unwrap_or(b"true").to_vec();
+                let value = setting.value.unwrap_or(b"true").to_vec();
                 users.entry(filter).or_default()[part] = Some(value);
             } else {
                 others.insert(filter);
@@ -119,6 +104,66 @@ impl Filters {
     }
 }
 
+/// Whose a setting is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whose {
+    Users,
+    Repositorys,
+    /// It came with the command. Goober's own do.
+    Commands,
+}
+
+pub(crate) struct Setting<'a> {
+    pub(crate) of: Whose,
+    pub(crate) name: &'a [u8],
+    /// None when there is only the name.
+    pub(crate) value: Option<&'a [u8]>,
+}
+
+/// All settings in the answer to [`QUESTION`]. Refused if hooks are among them.
+/// `places` are the folders whose files are not the user's settings. Looks at the
+/// drive.
+pub(crate) fn listed<'a>(
+    answer: &'a [u8],
+    places: &[PathBuf],
+) -> Result<Vec<Setting<'a>>, Refused> {
+    let mut parts: Vec<_> = answer.split(|byte| *byte == 0).collect();
+    // What comes after the last zero.
+    let ends_well = parts.pop().is_some_and(<[u8]>::is_empty);
+    // Goober's own settings are always in it.
+    if !ends_well || parts.is_empty() || parts.len() % 3 != 0 {
+        return Err(UNREADABLE);
+    }
+    let mut known = HashMap::new();
+    let mut all = Vec::with_capacity(parts.len() / 3);
+    for setting in parts.chunks_exact(3) {
+        let [scope, origin, text] = setting else {
+            return Err(UNREADABLE);
+        };
+        let mut words = text.splitn(2, |byte| *byte == b'\n');
+        let (name, value) = (words.next().unwrap_or_default(), words.next());
+        check_no_hook(&String::from_utf8_lossy(name))?;
+        let of = match *scope {
+            b"command" => Whose::Commands,
+            b"system" | b"global" | b"unknown" => {
+                let is_users = known.entry((*scope, *origin)).or_insert_with(|| {
+                    // Apple's git has a file of its own beside those of the user and
+                    // of the computer, and says of no other that it does not know.
+                    is_elsewhere(origin, places) && (*scope != b"unknown" || is_the_systems(origin))
+                });
+                if *is_users {
+                    Whose::Users
+                } else {
+                    Whose::Repositorys
+                }
+            }
+            _ => Whose::Repositorys,
+        };
+        all.push(Setting { of, name, value });
+    }
+    Ok(all)
+}
+
 /// Where `process` is in [`PARTS`].
 const PROCESS: usize = 2;
 
@@ -136,11 +181,20 @@ fn filter_in(name: &[u8]) -> Option<(&[u8], usize)> {
     Some((&name[..dot], part))
 }
 
+fn file_in(origin: &[u8]) -> PathBuf {
+    let path = origin.strip_prefix(b"file:").unwrap_or_default();
+    PathBuf::from(OsString::from_vec(path.to_vec()))
+}
+
+/// Whether nobody but the system can have written the file.
+fn is_the_systems(origin: &[u8]) -> bool {
+    fs::metadata(file_in(origin)).is_ok_and(|it| it.uid() == 0 && it.mode() & 0o022 == 0)
+}
+
 /// Whether the file that a setting is in belongs to nothing that somebody works
 /// in. The user's own file can be a link into a repository.
 fn is_elsewhere(origin: &[u8], places: &[PathBuf]) -> bool {
-    let path = origin.strip_prefix(b"file:").unwrap_or_default();
-    let path = PathBuf::from(OsString::from_vec(path.to_vec()));
+    let path = file_in(origin);
     let is_in = |path: &Path| places.iter().any(|place| path.starts_with(place));
     path.is_absolute() && !is_in(&path) && fs::canonicalize(&path).is_ok_and(|real| !is_in(&real))
 }
@@ -232,6 +286,26 @@ mod tests {
             ("local", &config, "filter.X Y.clean"),
         ]);
         assert_eq!(given(&found), [off(""), off("X Y")].concat());
+    }
+
+    #[test]
+    fn the_settings_that_come_with_git() {
+        let whose = |scope: &str, file: &str| {
+            let answer = listed(&[(scope, Path::new(file), "credential.helper\nx")]);
+            let all = super::listed(&answer, &["/repo".into()]).expect("reads");
+            all[0].of
+        };
+        // One that only the system can write.
+        assert_eq!(whose("unknown", "/etc/hosts"), Whose::Users);
+        assert_eq!(whose("local", "/etc/hosts"), Whose::Repositorys);
+        assert_eq!(whose("unknown", "/nowhere/gitconfig"), Whose::Repositorys);
+        let (_dir, real) = temp_dir();
+        let own = real.join("gitconfig");
+        fs::write(&own, "").expect("write");
+        let own = own.to_str().expect("text");
+        assert_eq!(whose("unknown", own), Whose::Repositorys);
+        assert_eq!(whose("global", own), Whose::Users);
+        assert_eq!(whose("command", own), Whose::Commands);
     }
 
     #[test]

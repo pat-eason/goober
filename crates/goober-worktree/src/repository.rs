@@ -85,6 +85,16 @@ pub struct Existing {
 }
 
 impl Repository {
+    #[cfg(test)]
+    pub(crate) fn at(common_dir: &Path) -> Self {
+        Self {
+            top: common_dir.to_owned(),
+            git_dir: common_dir.to_owned(),
+            common_dir: common_dir.to_owned(),
+            partial: false,
+        }
+    }
+
     pub(crate) fn about(&self) -> About<'_> {
         About::Pinned {
             git_dir: &self.git_dir,
@@ -189,7 +199,7 @@ impl Git {
         self.symbolic_ref(repository, "HEAD").await
     }
 
-    async fn symbolic_ref(
+    pub(crate) async fn symbolic_ref(
         &self,
         repository: &Repository,
         name: &str,

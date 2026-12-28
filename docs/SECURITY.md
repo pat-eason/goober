@@ -920,7 +920,7 @@ branch. That keeps the work of two projects apart.
 
 A repository can name programs for git to start. Goober starts git without hooks,
 without the filesystem monitor, without any `GIT_` variable from outside, and
-without a network protocol. It refuses a repository whose settings define hooks
+without a network protocol, except [when you ask it to fetch](#fetching). It refuses a repository whose settings define hooks
 (`hook.<name>.command`), one with submodules, and a partial clone that lacks
 files. Every command has a time limit and a limit on its output.
 `crates/goober-worktree/src/git.rs` has the whole list.
@@ -933,6 +933,47 @@ that you cloned brings no settings along; one that you copied or unpacked can.
 Before Goober removes a worktree it looks for work in it with all filters off. A
 file that only a filter knows to be unchanged may then be reported as changed.
 What it does when you look at changes is [further down](#looking-at-changes).
+
+### Fetching
+
+A new branch should start from what is there now, so you can have Goober fetch from
+the remotes of a repository. It never does so by itself: it takes a click each time.
+
+- Git signs in as it does in your terminal: with your keys for ssh, or with the
+  helper that your own git settings name. Goober reads none of it, and stores
+  nothing of it. The variable that says where your ssh agent is (`SSH_AUTH_SOCK`) is
+  passed on for this one command.
+- An agent can write to the settings of a repository, and those can name programs,
+  a proxy or another address. When a repository has a setting of its own about how a
+  remote is reached, Goober does not start git at all and says so. The settings that
+  it takes for harmless are listed in `crates/goober-worktree/src/fetch.rs`. A new
+  one of git's is not among them. They are looked at again before each remote.
+- The button names the hosts that git will ask. When a remote is at another one by
+  the time of the click, it isn't asked.
+- Git is told what to fetch and where that goes. It knows other things by the name
+  of a remote too, such as groups and files of an old format, and those don't count.
+- Only https and ssh are allowed.
+- Nothing asks you for a password or whether a host is right. Then it fails, and you
+  fetch once in a terminal.
+- What comes in goes to the branches of the remotes and to new tags. A repository
+  that wants it to go to your own branches is refused. No branch of a remote is
+  deleted, also when it is gone there.
+- Git follows links when it writes, and one in its folder could lead to any file of
+  yours. So Goober refuses when there is one where a fetch writes. What git adds to
+  its logs has no words of a repository in it, and it writes no `FETCH_HEAD`.
+- The link of a pull request only says which remote is meant, and the number. It is
+  fetched from the remote as your settings have it, by the click that makes the
+  project.
+- What git printed is not kept, not logged and not shown, because it can have
+  addresses and names in it.
+
+What stays open: the address of a remote is a setting of the repository too, so an
+agent can change where git goes, and all you see of it is the host. A server that
+you didn't mean learns which public keys you have, as it would from a terminal. If
+your own settings pass your ssh agent on to every host (`ForwardAgent`), it can use
+your keys while it is connected. And an address can have a text in it, so an agent
+that has no network can send one through your click. A program can also change the
+settings in the moment between the look at them and the command.
 
 ### The setup command
 

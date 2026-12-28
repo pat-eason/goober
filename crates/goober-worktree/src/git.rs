@@ -16,6 +16,7 @@
 //! | Names in a commit that macOS takes for `.git` | `core.protectHFS` and `core.protectNTFS` are on |
 //! | A ref that looks like an option | Refused by its shape. Git gets full names and ids |
 //! | File names that are patterns | `GIT_LITERAL_PATHSPECS`, wherever a command takes a name. For `check-ignore`, which does not know that, they are refused before or begin with `./` |
+//! | Reaching a remote, when the user asks for what is new there | Only `https` and `ssh`, and only with programs that the user's own settings name: see `fetch` |
 //! | Editors, pagers, aliases, signature checks | Nothing here uses them. An alias cannot replace a command |
 //! | Diff drivers (`diff.external`, `diff.<name>.command`, `.textconv`) | `--no-ext-diff` and `--no-textconv` |
 //! | Other contents in the place of a commit or a file (`refs/replace`, `info/grafts`), so that a change does not show | `GIT_NO_REPLACE_OBJECTS`, and there is no file of grafts |
@@ -65,6 +66,21 @@ const MORE_PROGRAMS: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr
 /// Nothing of these belongs to one repository, and none is a `GIT_` variable.
 const INHERITED: [&str; 5] = ["HOME", "LOGNAME", "TMPDIR", "USER", "XDG_CONFIG_HOME"];
 
+/// Where the agent of ssh is, which has the keys that are open. Only for a command
+/// that reaches a remote.
+const INHERITED_BY_FETCH: [&str; 6] = [
+    "HOME",
+    "LOGNAME",
+    "SSH_AUTH_SOCK",
+    "TMPDIR",
+    "USER",
+    "XDG_CONFIG_HOME",
+];
+
+/// What asks nobody. A question of git or ssh would come up in no window, and
+/// whoever started the engine in a terminal would get it there.
+const ASKS_NOBODY: &str = "/usr/bin/false";
+
 /// Goes before every command. These win over the settings of the repository and
 /// of the user, and reach the git commands that git starts.
 const SETTINGS: [&str; 10] = [
@@ -109,6 +125,8 @@ pub struct GitLimits {
     /// For the marks beside the names of one folder, and for what git ignores.
     /// Somebody waits for these, and can do without them.
     pub marks: Duration,
+    /// For what is new at one remote.
+    pub fetch: Duration,
     /// For the list of all files that git does not ignore. It goes into every
     /// folder, and at first the drive has to look each of them up.
     pub list: Duration,
@@ -124,6 +142,7 @@ impl Default for GitLimits {
             work: Duration::from_secs(15 * 60),
             changes: Duration::from_secs(10),
             marks: Duration::from_secs(3),
+            fetch: Duration::from_secs(3 * 60),
             list: Duration::from_secs(10),
             output: 8 * 1024 * 1024,
         }
@@ -155,6 +174,8 @@ pub(crate) enum About<'a> {
 pub(crate) enum Takes {
     Look,
     Work,
+    /// For a command that reaches a remote. No other can.
+    Fetch,
     /// This long, and this many bytes. What it has printed by then is kept.
     UpTo(Duration, usize),
 }
@@ -195,6 +216,12 @@ impl Answer {
 
     pub(crate) fn worked(&self) -> bool {
         self.code == Some(0)
+    }
+
+    /// Whether one of these is in what it printed about an error.
+    pub(crate) fn says(&self, any: &[&str]) -> bool {
+        let has = |words: &[u8]| self.errors.windows(words.len()).any(|it| it == words);
+        any.iter().any(|words| has(words.as_bytes()))
     }
 
     /// It printed a warning or an error, whatever its code says.
@@ -305,11 +332,16 @@ impl Git {
         {
             all.extend(["-c".into(), setting.into()]);
         }
+        let is_fetch = takes == Takes::Fetch;
         let mut set: Vec<Variable> = vec![
             ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
             ("GIT_NO_LAZY_FETCH".into(), "1".into()),
-            // Every protocol that is in this list is allowed. None is.
-            ("GIT_ALLOW_PROTOCOL".into(), "".into()),
+            // Every protocol that is in this list is allowed, and no other. None is
+            // for a command that has no business with a remote.
+            (
+                "GIT_ALLOW_PROTOCOL".into(),
+                if is_fetch { "https:ssh" } else { "" }.into(),
+            ),
             // An id stands for what was stored under it, and for nothing else.
             ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
             ("GIT_GRAFT_FILE".into(), "/dev/null".into()),
@@ -318,6 +350,17 @@ impl Git {
             ("LC_ALL".into(), "en_US.UTF-8".into()),
             ("PATH".into(), programs()),
         ];
+        if is_fetch {
+            set.extend([
+                ("GIT_ASKPASS".into(), ASKS_NOBODY.into()),
+                ("SSH_ASKPASS".into(), ASKS_NOBODY.into()),
+                ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
+                // What is in the log of a branch then has nobody's words in it.
+                ("GIT_COMMITTER_NAME".into(), "Goober".into()),
+                ("GIT_COMMITTER_EMAIL".into(), "goober@localhost".into()),
+                ("GIT_REFLOG_ACTION".into(), "goober".into()),
+            ]);
+        }
         set.extend(variables);
         let dir = match about {
             About::Folder(dir) => {
@@ -341,12 +384,16 @@ impl Git {
             label: "git",
             program: program.to_owned(),
             args: all,
-            inherit: &INHERITED,
+            inherit: if is_fetch {
+                &INHERITED_BY_FETCH
+            } else {
+                &INHERITED
+            },
             set,
             dir: dir.to_owned(),
             input,
             most: match takes {
-                Takes::Look => self.limits.output,
+                Takes::Look | Takes::Fetch => self.limits.output,
                 // A line for each file of a checkout.
                 Takes::Work => self.limits.output.saturating_mul(8),
                 Takes::UpTo(_, most) => most,
@@ -354,6 +401,7 @@ impl Git {
             time: match takes {
                 Takes::Look => self.limits.look,
                 Takes::Work => self.limits.work,
+                Takes::Fetch => self.limits.fetch,
                 Takes::UpTo(time, _) => time,
             },
             long: takes != Takes::Look,
