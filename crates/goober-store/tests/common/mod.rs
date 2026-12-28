@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use goober_store::{
     Actor, ContentId, ContentKind, Id, InboxKey, InboxVersion, LayoutPlace, LayoutProgram,
-    NewEvent, RowChange, Store, StoreError, Value, WriteTx,
+    NewEvent, RowChange, Store, StoreError, Unsent, Value, WriteTx,
 };
 use rusqlite::Connection;
 pub use testing::{Canary, crash_copy, data_dir, read_raw};
@@ -181,6 +181,7 @@ pub fn seed(store: &Store) -> World {
     let world = seed_plans(store, world);
     let world = seed_layout(store, world);
     let world = seed_inbox(store, world);
+    let world = seed_unsent(store, world);
     let world = seed_decisions(store, world);
     let world = seed_documents(store, world);
     let world = seed_plan_use(store, world);
@@ -273,6 +274,18 @@ pub fn seed_inbox(store: &Store, world: World) -> World {
         };
         let put_off = scene.tx.put_off(&key, &version, 1_000, Some(2_000));
         put_off.expect("puts off");
+    })
+}
+
+/// A message that nobody has sent yet. It is not in the log either.
+pub fn seed_unsent(store: &Store, world: World) -> World {
+    play(store, 0, world, |scene| {
+        let text = Unsent {
+            name: format!("goober.draft/{}", scene.world.id("session")),
+            text: "What about".to_owned(),
+        };
+        let kept = scene.tx.keep_unsent(&text, 12, 100);
+        assert!(kept.expect("keeps"));
     })
 }
 

@@ -131,7 +131,7 @@ test("merge_recap_edit: a draft at the price that was shown, changed and confirm
 test("merge_draft_visible: not yet means nothing has happened, and the text stays", async ({
   ws,
 }) => {
-  const { id, page, bringBack } = await setUp(ws);
+  const { session, id, page, bringBack } = await setUp(ws);
   await recap(page).fill("Half of a thought");
   await page.keyboard.press("Escape");
   await expect(form(page)).toHaveCount(0);
@@ -155,6 +155,12 @@ test("merge_draft_visible: not yet means nothing has happened, and the text stay
   await expect(recap(page)).toHaveValue("Half of a thought");
   await button(form(page), "Not yet").click();
   expect(await status(ws, id)).toBe("open");
+
+  // The app is quit.
+  await ws.restart();
+  await ws.open("projects", "session", session);
+  await button(thread(ws.page), "Bring it back").click();
+  await expect(recap(ws.page)).toHaveValue("Half of a thought");
 });
 
 test("merge_full_handoff_match: everything, and a session of its own", async ({

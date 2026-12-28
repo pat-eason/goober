@@ -291,7 +291,11 @@ function Row({
           draft={draft}
           leave={() => {
             const at = row.current;
-            requestAnimationFrame(() => buttonIn(at)?.focus());
+            requestAnimationFrame(() => {
+              // The form had it, unless the user has gone on already.
+              const { activeElement: now } = document;
+              if (now === null || now === document.body) buttonIn(at)?.focus();
+            });
           }}
         />
       </li>

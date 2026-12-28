@@ -3,11 +3,12 @@
 import type { Task } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { written } from "../../identifiers/names.tsx";
+import { unsent } from "../../nav/data/unsent.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { type Draft, type Drafted, Drafts, type Words } from "./drafts.ts";
 import type { Plan } from "./lists.ts";
 
-export const drafts = new Drafts(localStorage);
+export const drafts = new Drafts(unsent);
 
 window.addEventListener("storage", ({ key }) => drafts.changed(key));
 

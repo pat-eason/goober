@@ -9,9 +9,9 @@
 // texts stay, and the user says which one counts. Whatever they choose, the other
 // one is a version too, so none of the two can get lost.
 //
-// What isn't saved yet is also in the storage of the page, for when the page is
-// loaded again or crashes. Chromium keeps that in memory, as with a message that was
-// not sent.
+// What isn't saved yet is also in the storage of the page, with a copy in the engine
+// (see nav/data/unsent-texts.ts), for when the page is loaded again or crashes, and
+// for when the app does.
 
 import type { DecisionWriter } from "@goober/protocol";
 
@@ -108,7 +108,7 @@ export class Papers {
     this.#keeper = keeper;
     this.#shelf = shelf;
     this.#newId = newId;
-    this.#comeBack();
+    this.comeBack();
   }
 
   readonly watch = (changed: () => void): (() => void) => {
@@ -268,14 +268,22 @@ export class Papers {
       if (problem !== undefined && LOST.has(problem)) void this.save(key);
   }
 
+  /** Save everything that the page before this one didn't get to save. */
+  saveAll(): void {
+    for (const { key } of [...this.#all.values()]) void this.save(key);
+  }
+
   /**
    * The page goes away. Nobody can be asked any more which of two texts counts, and
    * only one of them is a version already. So the user's becomes the one after it.
+   *
+   * Nobody will hear either what a new document is called by the engine, and the next
+   * page would make it once more. So that is left to the next one, which has its text.
    */
-  saveAll(): void {
-    for (const paper of [...this.#all.values()])
-      if (paper.theirs !== undefined) void this.keepMine(paper.key);
-      else if (isUnsaved(paper)) void this.save(paper.key);
+  goAway(): void {
+    for (const { key, id, theirs } of [...this.#all.values()])
+      if (theirs !== undefined) void this.keepMine(key);
+      else if (id !== undefined) void this.save(key);
   }
 
   #inTurn<T>(key: string, job: () => Promise<T>): Promise<T> {
@@ -414,8 +422,8 @@ export class Papers {
     if (this.#all.delete(key)) this.#tell();
   }
 
-  /** What was not saved when the page went away. */
-  #comeBack(): void {
+  /** Take up what an earlier page has left. What this one has is newer. */
+  comeBack(): void {
     const keys = Array.from({ length: this.#shelf.length }, (_, at) =>
       this.#shelf.key(at),
     );
@@ -424,6 +432,7 @@ export class Papers {
       const kept = JSON.parse(this.#shelf.getItem(at) ?? "null");
       if (kept === null) continue;
       const key = at.slice(SHELF.length);
+      if (this.#all.has(key)) continue;
       this.#all.set(key, {
         id: undefined,
         isNew: false,
@@ -435,7 +444,7 @@ export class Papers {
         problem: undefined,
       });
     }
-    this.#list = [...this.#all.values()];
+    this.#tell();
   }
 
   #tell(): void {

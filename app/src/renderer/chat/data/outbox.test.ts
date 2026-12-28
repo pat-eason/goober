@@ -152,6 +152,32 @@ test("it begins the same way again for as long as the user leaves it there", () 
   expect(outbox.draft(THREAD)).toBe("");
 });
 
+test("it knows in which sessions a text of the user's was left", async () => {
+  const outbox = new Outbox("one", shelf, post);
+  expect([...outbox.written()]).toEqual([]);
+  outbox.setDraft({ session: "a" }, "Half");
+  outbox.setDraft({ session: "b", thread: "t" }, "Half");
+  outbox.setDraft({ session: "blank" }, "  \n");
+  // The app has put that there, and nobody has gone on from it.
+  outbox.begin({ session: "begun", thread: "t" }, "@finch ");
+  expect([...outbox.written()]).toEqual(["a", "b"]);
+  // The same thing while nothing changes, or it is drawn again and again.
+  expect(outbox.written()).toBe(outbox.written());
+
+  fate = ["refuse", "ok", "never"];
+  await outbox.send({ session: "refused" }, "No");
+  await outbox.send({ session: "sent" }, "Yes");
+  void outbox.send({ session: "on its way" }, "Soon");
+  outbox.setDraft({ session: "a" }, "");
+  expect([...outbox.written()]).toEqual(["b", "refused"]);
+  outbox.forget("b");
+  expect([...outbox.written()]).toEqual(["refused"]);
+  // Another window did it.
+  shelf.all.clear();
+  outbox.changed(null);
+  expect([...outbox.written()]).toEqual([]);
+});
+
 test("a draft that does not fit is still there in this window", () => {
   const outbox = new Outbox("one", shelf, post);
   outbox.setDraft(LINE, "short");

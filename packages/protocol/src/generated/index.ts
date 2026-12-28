@@ -32,6 +32,7 @@ export * from "./tasks_confirm.js";
 export * from "./terminal.js";
 export * from "./thread_merge.js";
 export * from "./threads.js";
+export * from "./unsent.js";
 export * from "./work_layout.js";
 export * from "./work_overview.js";
 export * from "./workspace.js";

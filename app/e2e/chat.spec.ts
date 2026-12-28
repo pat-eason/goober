@@ -1310,7 +1310,7 @@ test("sending: an answer that never came is looked for", async ({ ws }) => {
   await expect(unsent).toHaveCount(0);
 });
 
-test("drafts: one is there again until it is sent or the app quits, and never on the drive", async ({
+test("drafts: one is there again until it is sent, also after the app was quit or was killed", async ({
   ws,
 }) => {
   const { session, project } = await ws.talk();
@@ -1341,20 +1341,48 @@ test("drafts: one is there again until it is sent or the app quits, and never on
     location.hash = address;
   }, address);
   await expect(field(page)).toHaveValue(draft);
-  expect(await filesWith(ws.goober.dir, "draft-9b27e1")).toEqual([]);
 
-  // Sending takes it away, and so does quitting.
+  // The app is quit, a moment after the last key.
+  await field(page).fill(`${draft} new`);
+  await ws.restart();
+  page = await open(ws, session);
+  await expect(field(page)).toHaveValue(`${draft} new`);
+  // The page still keeps nothing on the drive. The engine does.
+  const files = await filesWith(ws.goober.dir, "draft-9b27e1");
+  for (const file of files) expect(file).toMatch(/goober\.db(-wal)?$/);
+
+  // It takes another way out, so nobody tells the engine. That is a second behind.
+  await field(page).fill(`${draft} newer`);
+  const copies = async () => {
+    const { items } = await ws.call("unsent.list", {});
+    return items.map(({ text }) => text);
+  };
+  await expect.poll(copies).toEqual([`${draft} newer`]);
+  const gone = ws.goober.app.waitForEvent("close");
+  ws.goober.app.process().kill("SIGKILL");
+  await gone;
+  await ws.goober.stopEngine("SIGKILL");
+  await ws.launch();
+  page = await open(ws, session);
+  await expect(field(page)).toHaveValue(`${draft} newer`);
+
+  // Sending takes it away. The key that the test had set went with the engine.
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await ws.script([{ text: ["ok"] }]);
   await field(page).press("Enter");
   await expect(page.locator("[data-unsent]")).toHaveCount(0);
   await ws.quiet(session);
   await page.reload();
   await expect(field(page)).toHaveValue("");
-  await field(page).fill("left behind");
+  await expect.poll(copies).toEqual([]);
+  // So does emptying the field.
+  await field(page).fill("Never mind");
+  await expect.poll(copies).toEqual(["Never mind"]);
+  await field(page).fill("");
   await ws.restart();
   page = await open(ws, session);
   await expect(field(page)).toHaveValue("");
-  expect(await filesWith(ws.goober.dir, "left behind")).toEqual([]);
+  expect(await copies()).toEqual([]);
 });
 
 test("left waiting: after the engine has ended the user decides", async ({

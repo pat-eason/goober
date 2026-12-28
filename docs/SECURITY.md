@@ -155,16 +155,26 @@ number, with a word about it at the button. Nothing that is copied ends with a l
 break, because pasted into a terminal that would run its last line. A text of several
 lines still has the breaks between them.
 
-**What the user is still writing** is kept in the memory of the app and in no
-file: drafts, messages that the engine has not confirmed, the recap or note of a
-thread that has not come back yet, and the text that a session is handed off with. It
-is there again when the window was closed or has crashed, for as long as the app runs.
-The text of a handoff is deleted when a build was started with it, and with the message
-or the session that it came from. A draft is
-deleted when it is sent, when the field is emptied, when the text of its session
-is deleted, and when the app quits. A message whose answer was lost is looked for
-in the conversation and is not sent again unless the user says so.
-A recap or note is deleted when its thread ends and with the text of its session.
+**What the user is still writing** is there again when the window was closed, when it
+has crashed, and when Goober was quit: drafts of messages and tasks, messages that the
+engine has not confirmed, what was not saved yet of a plan document, the recap or note
+of a thread that has not come back yet, and the text that a session is handed off with.
+
+- The page has it in its storage, which is in memory and in no file. The engine has a
+  copy in the database, in the table `unsent`, a second behind. When the app starts, it
+  gives that back, before anything of it is shown.
+- It is what the user has *not* said. So it is in no event, not in the search, in no log,
+  and not in anything that an agent or a tool is given. Only the app can ask for it.
+- It goes when it was sent or when the field is emptied. The text of a handoff goes when
+  a build was started with it, and a recap or note when its thread ends.
+- When something is deleted for good, everything goes that has its id in the name or in
+  the text. That is a trigger in the database, so it is the same step as the deletion,
+  and the text is written over like any other that is deleted. So the text of a handoff
+  goes with the message or the session that it came from, and a draft with its session.
+- After Goober was quit nothing of it is sent, saved or started by itself, with one
+  exception: what the user wrote into a plan document is saved there, as it is when the
+  user stops to write. A message whose answer was lost is looked for in the conversation
+  and is not sent again unless the user says so.
 
 **What comes back from a thread** can repeat anything that was said in it. It goes
 nowhere before the user has confirmed it as it stands in the field, where characters

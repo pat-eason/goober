@@ -301,8 +301,9 @@ shown. The tasks are one such part, in `app/src/renderer/tasks`.
   only once the title, the details and "done when" have been on the page in full. A
   longer text is cut, with a button that shows the rest, and "Add" waits for that.
   A change of a task is never cut and shows both versions.
-- **What is being written** in a task is kept by task, in the memory of the app and in
-  no file. It is still there after going to another tab or session. When the task says
+- **What is being written** in a task is kept by task, like a message that was not sent:
+  see [SECURITY.md](SECURITY.md). It is still there after going to another tab or
+  session, and after Goober was quit. When the task says
   something else by then, the app shows both and saves nothing until the user has
   chosen. When the task is off the list or in another plan, what was written stays on
   the page with a way to keep it.

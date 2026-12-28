@@ -368,11 +368,13 @@ test("handoff_draft_kept: what somebody wrote is there after everything they can
   // This one is as it was left.
   await it.show("plan");
   await isThere();
-  // The page is loaded again.
-  await page.reload();
-  await it.show("plan");
-  await it.fromPlan.click();
-  await isThere();
+  // The page is loaded again, and the app is quit.
+  for (const again of [() => page.reload(), () => ws.restart()]) {
+    await again();
+    await it.show("plan");
+    await it.fromPlan.click();
+    await isThere();
+  }
 
   // It is done, and then the tool is gone.
   await it.field.fill("A whole sentence.");

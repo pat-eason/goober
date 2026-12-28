@@ -183,6 +183,13 @@ export const REVIEW_LIMITS = {
   comments: 500,
 } as const;
 
+/** The most that is kept of what the user is still writing. `text` and `all` are bytes, as they stand in an answer. */
+export const UNSENT_LIMITS = {
+  name: 200,
+  text: 1048576,
+  all: 3145728,
+} as const;
+
 /** From the first character to the second, with both, as code points. */
 export type CharacterRange = readonly [first: number, last: number];
 
