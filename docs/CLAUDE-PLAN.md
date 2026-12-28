@@ -115,6 +115,10 @@ or while it was written. Every other one is "unknown": one that was stopped befo
 program had said a word, for example, or that a crash of the engine has ended. All of
 them count for the limits in requests, also after a new start.
 
+When the plan refuses a reply and that is the end of it, nothing was answered and nothing
+was paid for. So it stays with the plan, as long as nobody has seen credits. Once the
+model has begun after a refusal, or nobody knows what came of it, the cost is "unknown".
+
 > [!NOTE]
 > The message about credits was never seen. Its names are from the texts in the program:
 > `rate_limit_event` with `isUsingOverage` or `overageInUse`. Until it was seen once,

@@ -196,8 +196,12 @@ fn used_up_is_typed() {
         stand.stop(&room.session);
     }
     // One start for each and no key instead. It had read what it was given, so each
-    // counts.
+    // counts. Nothing was answered, so nobody is told that it can have cost something.
     assert_eq!((stand.answered(), stand.counted()), (4, 4));
+    let bases = stand.app.query("SELECT cost_basis FROM usage_event");
+    assert_eq!(bases, [["plan"]; 4]);
+    let today = stand.app.call("usage.today", json!({}));
+    assert_eq!(today["unpriced"], 0);
     assert_eq!(stand.app.requests("anthropic").len(), 0);
 
     // The user can always try. A whole answer says that there is more.

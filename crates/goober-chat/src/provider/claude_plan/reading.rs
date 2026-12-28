@@ -51,6 +51,8 @@ pub(super) struct Reading {
     trouble: Option<Trouble>,
     /// The plan has refused this, until then.
     refused: Option<Option<SystemTime>>,
+    /// That was the end of it, and the model never began.
+    is_turned_away: bool,
     /// It has said who pays, or that nothing is left.
     knows_limits: bool,
     has_result: bool,
@@ -121,6 +123,7 @@ impl Reading {
             opening: Opening::new(request.me.as_deref()),
             trouble: None,
             refused: None,
+            is_turned_away: false,
             knows_limits: false,
             has_result: false,
             chunks: VecDeque::new(),
@@ -138,9 +141,10 @@ impl Reading {
     }
 
     /// As far as this one knows. Before the program has said how it is set up nobody
-    /// does.
+    /// does. One that the plan has refused can only have been paid for in another way,
+    /// unless nothing was answered: then there was nothing to pay for.
     pub(super) fn is_paid_by_plan(&self) -> bool {
-        self.is_checked && self.refused.is_none()
+        self.is_checked && (self.refused.is_none() || self.is_turned_away)
     }
 
     /// Whether it has said the last thing that matters.
@@ -367,10 +371,11 @@ impl Reading {
         let is_error = message.get("is_error").and_then(Value::as_bool) != Some(false);
         if is_error || how != "success" || self.trouble.is_some() {
             let error = self.why(message);
-            if let ProviderError::PlanUsedUp { resets_at } = error
-                && self.refused.is_none()
-            {
-                self.news.push(News::UsedUp { resets_at });
+            if let ProviderError::PlanUsedUp { resets_at } = error {
+                self.is_turned_away = self.answer == Answer::NotBegun;
+                if self.refused.is_none() {
+                    self.news.push(News::UsedUp { resets_at });
+                }
             }
             return Err(error);
         }

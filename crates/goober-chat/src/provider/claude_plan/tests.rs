@@ -623,6 +623,51 @@ async fn used_up_is_typed() {
         assert_eq!(told.log.learned, [News::UsedUp { resets_at }]);
         assert_eq!(told.log.orders.len(), 1, "asked again");
     }
+    // Nothing was answered, so nothing was paid beside the plan. It is another matter
+    // when the model had begun after all, or when nobody knows what came of it.
+    let rejected = || limits(json!({"status": "rejected"}));
+    let own = || {
+        let mut own = whole("You've hit your limit");
+        own["error"] = json!("rate_limit");
+        let mut end = result();
+        end["is_error"] = json!(true);
+        [own, end]
+    };
+    let ends = |before: &[Value]| lines([before, &own()].concat());
+    let (plan, unknown) = (CostBasis::Plan, CostBasis::Unknown);
+    let paid_by_key = {
+        let mut first = init();
+        first["apiKeySource"] = json!("ANTHROPIC_API_KEY");
+        first
+    };
+    for (what, says, credits, basis) in [
+        ("nothing came", ends(&[init(), rejected()]), false, plan),
+        ("on credits", ends(&[init(), rejected()]), true, unknown),
+        ("by key", ends(&[paid_by_key, rejected()]), false, unknown),
+        ("not checked", ends(&[rejected()]), false, unknown),
+        (
+            "it had begun",
+            ends(&[init(), rejected(), begins()]),
+            false,
+            unknown,
+        ),
+        (
+            "it had said something",
+            ends(&[init(), begins(), piece("Half"), rejected()]),
+            false,
+            unknown,
+        ),
+        ("no end", lines([init(), rejected()]), false, unknown),
+    ] {
+        let log = Log {
+            credits,
+            ..Log::default()
+        };
+        let (told, end) = read(log, hello(), Vec::new(), says, usize::MAX).await;
+        assert!(matches!(end, Some(Err(_))), "{what}");
+        let paid = (told.settlement.billed, told.settlement.basis);
+        assert_eq!(paid, (true, basis), "{what}");
+    }
     // Nobody can be told a time that no clock has.
     let never = limits(json!({"status": "rejected", "resetsAt": u64::MAX}));
     after(lines([init(), never, begins(), result()])).await;
