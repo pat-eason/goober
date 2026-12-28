@@ -293,6 +293,7 @@ fn folders_of_project() {
             "id": id, "kind": if id == own { "project" } else { "build" },
             "repository_id": shop.repository, "run_id": run, "state": "ready",
             "name": {"text": name}, "path": text(path), "branch": {"text": branch},
+            "base": {"text": "refs/heads/main"},
         })
     };
     let branch = git(&shop.folder, &["branch", "--show-current"]);
@@ -323,6 +324,7 @@ fn folders_of_project() {
     assert_eq!(list[0]["id"], *shed_folder);
     assert_eq!(list[0]["repository_id"], Value::Null);
     assert_eq!(list[0]["branch"], Value::Null);
+    assert_eq!(list[0]["base"], Value::Null);
     let unknown = json!({"project_id": new_id()});
     let code = yard.scene.app.code("workspace.folders", unknown);
     assert_eq!(code, "project_not_found");

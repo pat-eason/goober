@@ -19,19 +19,21 @@ pub(in crate::services) fn list(
 ) -> Result<Vec<ProjectFolder>, StoreError> {
     db.rows(
         "SELECT f.id, f.of_build, f.repository_id, f.coding_run_id, f.state,
-           f.name_content_id, n.body, f.path_content_id, p.body, f.branch_content_id, b.body
+           f.name_content_id, n.body, f.path_content_id, p.body, f.branch_content_id, b.body,
+           f.base_ref_content_id, s.body
          FROM (
              SELECT id, 0 AS of_build, repository_id, NULL AS coding_run_id, state,
-               name_content_id, path_content_id, branch_content_id, created_seq
+               name_content_id, path_content_id, branch_content_id, base_ref_content_id, created_seq
              FROM workspace WHERE project_id = ?1 AND state <> 'forgotten'
              UNION ALL
              SELECT id, 1, repository_id, coding_run_id, state,
-               name_content_id, path_content_id, branch_content_id, created_seq
+               name_content_id, path_content_id, branch_content_id, base_ref_content_id, created_seq
              FROM build_worktree WHERE project_id = ?1 AND state <> 'forgotten'
            ) AS f
            LEFT JOIN content AS n ON n.id = f.name_content_id
            LEFT JOIN content AS p ON p.id = f.path_content_id
            LEFT JOIN content AS b ON b.id = f.branch_content_id
+           LEFT JOIN content AS s ON s.id = f.base_ref_content_id
          ORDER BY f.of_build, f.created_seq",
         [project],
         folder,
@@ -52,6 +54,7 @@ fn folder(row: &Row<'_>) -> rusqlite::Result<ProjectFolder> {
         name: some_text(row, 5, 6)?,
         path: some_text(row, 7, 8)?,
         branch: text(row, 9, 10)?,
+        base: text(row, 11, 12)?,
     })
 }
 

@@ -37,6 +37,7 @@ import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { useComments } from "../review/comments.tsx";
+import { CommitButton } from "../review/commit-button.tsx";
 import { SendButton, useSending } from "../review/send-button.tsx";
 import { Button } from "../settings/parts/parts.tsx";
 import {
@@ -324,7 +325,16 @@ function View({
         {content && isSlow && <span className="soft">Looking again…</span>}
         <div className="view-acts">
           {change?.review?.isViewed && change.review.isLast && (
-            <span className="soft">{ALL_VIEWED}</span>
+            <>
+              <span className="soft">{ALL_VIEWED}</span>
+              {/* What the user has to say about it comes first. */}
+              {!sending && (
+                <CommitButton
+                  {...{ open, project, folder, session }}
+                  hasChanges
+                />
+              )}
+            </>
           )}
           {content?.isAll && content.state === "ok" && (
             <StepButtons step={(by) => step.current?.(by)} />

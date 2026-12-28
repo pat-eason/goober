@@ -81,7 +81,11 @@ test("nothing opens the page for a text but what the user presses", () => {
     "review/send/waits.tsx",
   ]);
   // A text that is there already, to be changed and sent.
-  expect(using(/\baskToSendText\(/)).toEqual(["review/send/waits.tsx"]);
+  expect(using(/\baskToSendText\(/)).toEqual([
+    // "Commit and open a pull request", in the drawer and above the last file.
+    "review/commit-button.tsx",
+    "review/send/waits.tsx",
+  ]);
 });
 
 test("the page stores nothing of it, and what a file says is only text", () => {

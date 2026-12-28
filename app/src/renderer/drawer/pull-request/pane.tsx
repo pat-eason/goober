@@ -11,7 +11,10 @@ import type {
 import type { KeyboardEvent, ReactNode } from "react";
 import { marked } from "../../identifiers/names.tsx";
 import { explain } from "../../nav/data/problems.ts";
+import { useOne } from "../../nav/data/workspace.ts";
+import { CommitPart } from "../../review/commit-button.tsx";
 import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
+import { useOpenFolder } from "../data/open.ts";
 import { Nothing } from "../notes.tsx";
 import { type PartProps, registerDrawerPart } from "../parts.ts";
 import { Checks } from "./checks.tsx";
@@ -35,7 +38,9 @@ import {
 } from "./words.ts";
 import "./pull-request.css";
 
-function Pane({ folder, project }: PartProps) {
+function Pane({ folder, project, session }: PartProps) {
+  const open = useOpenFolder(folder.id);
+  const about = useOne("projects", project);
   const [known, status] = usePullRequest(folder.id, true);
   const now = useNow();
   const { status: answer, problem } = known;
@@ -83,6 +88,7 @@ function Pane({ folder, project }: PartProps) {
     <WayQuestion>
       {other}
       <Read reading={reading} known={known} now={now} />
+      {about && <CommitPart project={about} {...{ open, folder, session }} />}
       <p className="drawer-foot pr-foot">
         {/* An old one says it above, where it says why. */}
         {reading.isFresh && (

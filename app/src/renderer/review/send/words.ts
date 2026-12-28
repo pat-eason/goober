@@ -67,6 +67,8 @@ export const BY_HAND: Readonly<Record<ReviewByHand, (who: string) => string>> =
 
 export const LOOK = {
   lead: "This is all of it, word for word.",
+  /** For a text of the user's. */
+  leadNote: "This is all of it, word for word. You can change it.",
   leaveOut: "Leave out",
   /** The same for a screen reader. They are numbered in the text. */
   leaveOutOf: (nth: number) => `Leave out comment ${number(nth)}`,

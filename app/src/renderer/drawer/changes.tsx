@@ -10,6 +10,8 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
 import { openInEditor, useEditor } from "../editors/editors.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
+import { useOne } from "../nav/data/workspace.ts";
+import { CommitPart } from "../review/commit-button.tsx";
 import { CommentList } from "../review/list.tsx";
 import { Icon } from "../shell/icons.tsx";
 import { counted } from "../workspaces/words.ts";
@@ -67,7 +69,8 @@ function ChangesMark(props: MarkProps) {
 }
 
 function Changes(props: PartProps) {
-  const { folder, drawer, choose, instead } = props;
+  const { folder, drawer, choose, instead, session } = props;
+  const project = useOne("projects", props.project);
   const { open, compare, look, seen } = useChanges(props);
   const inFront = useInFront(props);
   const { problem, isSlow } = seen;
@@ -142,6 +145,12 @@ function Changes(props: PartProps) {
       </List>
       <NotWatching folder={open} />
       <CommentList props={props} open={open} changed={changed} />
+      {project && (
+        <CommitPart
+          {...{ open, project, folder, session }}
+          hasChanges={answer.list.count > 0}
+        />
+      )}
       <p className="drawer-foot">
         Files that git ignores aren't listed.{" "}
         <button

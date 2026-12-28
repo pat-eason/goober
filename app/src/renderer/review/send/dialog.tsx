@@ -198,7 +198,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
           <p className="send-title">{LOOK.titled(title)}</p>
         )
       )}
-      <p className="soft">{LOOK.lead}</p>
+      <p className="soft">{isNote ? LOOK.leadNote : LOOK.lead}</p>
       <div className="send-text">
         {isNote ? (
           <NoteText
