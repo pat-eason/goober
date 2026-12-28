@@ -1526,7 +1526,7 @@ one with `price.set`.
 did not report everything and the amount is the most it can have been; or
 `unknown`, without an amount, because the model has no price. It is `plan`, also
 without one, when a monthly plan of the user's has paid, and nobody has seen
-otherwise. A reply for a plan that something else can have paid for is `unknown`: it
+otherwise, or when the plan has refused it and nothing was answered. A reply for a plan that something else can have paid for is `unknown`: it
 can have cost money, and nobody knows how much. What a LiteLLM proxy reports is
 `estimated` as well when it is more than the request could have used, and then no
 tokens are stored.
