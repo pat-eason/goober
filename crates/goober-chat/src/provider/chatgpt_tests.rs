@@ -980,6 +980,38 @@ async fn chatgpt_refused_is_free() {
     assert_eq!(settlement.basis, CostBasis::Unknown);
 }
 
+/// The three codes that make a request free or have it sent once more do neither when the
+/// model had begun. That it only thinks is no chunk, and counts all the same.
+#[tokio::test]
+async fn chatgpt_thinking_counts() {
+    let long = "context_length_exceeded";
+    let unsupported = "subscription_sharing_unsupported_capability";
+    let thought = json!({"type": "reasoning", "id": "rs_1", "encrypted_content": "sealed"});
+    for (code, tries) in [(long, 1), (unsupported, 2), ("model_not_found", 2)] {
+        for sign in [
+            item("reasoning"),
+            whole(thought.clone()),
+            json!({"type": "response.reasoning_summary_text.delta", "delta": "Hm."}),
+        ] {
+            let events = sse(&[created(), in_progress(), sign.clone(), failed(code)]);
+            let stub = Stub::start(vec![Answer::events(&events); 2]).await;
+            let (chunks, settlement) = books_on(&plan_of(&stub), offering()).await;
+            assert!(matches!(chunks[..], [Chunk::Error(_)]), "{chunks:?}");
+            assert_eq!(stub.count(), 1, "{code} after {sign}");
+            assert!(settlement.billed, "{code} after {sign}");
+            assert_eq!(settlement.basis, CostBasis::Unknown);
+        }
+        // Nothing came of it at all.
+        let events = sse(&[created(), in_progress(), failed(code)]);
+        let stub = Stub::start(vec![Answer::events(&events); 2]).await;
+        let (_, settlement) = books_on(&plan_of(&stub), offering()).await;
+        assert_eq!(stub.count(), tries, "{code}");
+        // As before: one that is too long was read by nobody. Any other error in an
+        // answer that had begun well counts.
+        assert_eq!(settlement.billed, code != long, "{code}");
+    }
+}
+
 /// A code of OpenAI's that nobody here knows is only in the log, and only if it can
 /// be nothing but a code.
 #[tokio::test]

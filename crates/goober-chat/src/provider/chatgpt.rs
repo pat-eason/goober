@@ -289,6 +289,10 @@ impl PlanStream {
     pub(super) fn on_plan(&self) -> bool {
         self.reply.on_plan()
     }
+
+    pub(super) fn may_have_begun(&self) -> bool {
+        self.reply.may_have_begun()
+    }
 }
 
 /// These and no other. Most of what else there is OpenAI refuses here.
@@ -615,6 +619,10 @@ impl Decoder for Events {
 
     fn end(&mut self, out: &mut VecDeque<Chunk>) {
         out.push_back(Chunk::Error(ProviderError::Interrupted));
+    }
+
+    fn may_have_begun(&self) -> bool {
+        self.may_have_begun
     }
 
     /// It begins as not known. The plan has turned this away, and nothing in any event

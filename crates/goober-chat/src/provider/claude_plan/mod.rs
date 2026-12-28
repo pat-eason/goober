@@ -477,6 +477,12 @@ impl PlanStream {
         self.program.as_ref().map_or(0, Program::further)
     }
 
+    /// See [`ChatStream::may_have_begun`]. One that waits has ended with an answer.
+    pub(super) fn may_have_begun(&self) -> bool {
+        let program = self.program.as_ref();
+        program.is_none_or(|it| it.reading.has_worked())
+    }
+
     /// Whether the plan has paid for this, now that nobody wants more of it.
     pub(super) fn on_plan(&mut self) -> bool {
         let Some(program) = &mut self.program else {

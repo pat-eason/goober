@@ -203,6 +203,74 @@ async fn tools_refused_is_free() {
     }
 }
 
+/// A model that had begun is paid for, whatever the provider says then, and nothing is
+/// sent once more. Thinking is enough for that, and so is anything else that nobody has
+/// seen. When nothing came at all, it is free as before.
+#[tokio::test]
+async fn a_model_that_has_only_thought_is_paid_for() {
+    let piece = |delta: Value| json!({"choices": [{"index": 0, "delta": delta}]});
+    let thinks = |delta: Value| {
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "thinking_delta", "thinking": delta}})
+    };
+    // No text and no numbers. What each says before its model does anything is first.
+    let quiet = |id| match id {
+        ProviderId::Anthropic => json!({"type": "ping"}),
+        _ => piece(json!({"role": "assistant", "content": "", "tool_calls": null})),
+    };
+    let signs = |id| match id {
+        ProviderId::Anthropic => vec![
+            json!({"type": "message_start", "message": {"id": "m"}}),
+            thinks(json!("Hm.")),
+        ],
+        _ => vec![
+            piece(json!({"role": "assistant", "reasoning_content": "Hm."})),
+            piece(json!({"thinking_blocks": [{"type": "thinking", "thinking": "Hm."}]})),
+            // Of a company that nobody here knows.
+            piece(json!({"reasoning": "Hm."})),
+            piece(
+                json!({"tool_calls": [{"index": 0, "id": "a", "type": "function",
+                "function": {"name": "read_file", "arguments": ""}}]}),
+            ),
+        ],
+    };
+    let too_long = json!({"type": "error", "error": {"code": "context_length_exceeded"}});
+    // Only a proxy says a status by then, and that could be about tools.
+    let refused = json!({"type": "error", "error": {"message": "x", "code": "400"}});
+    for id in ProviderId::WITH_KEY {
+        let is_proxy = id == ProviderId::LiteLlm;
+        let errors = [(&too_long, false), (&refused, is_proxy)];
+        for (error, is_tried_again) in errors {
+            for sign in signs(id) {
+                let answers = vec![sse(&[quiet(id), sign.clone(), error.clone()]), beans(id)];
+                let stub = Stub::start(answers).await;
+                let day = Ledger::default();
+                let request = question("Which beans?", model_of(id));
+                let (chunks, settlement) = go(&*provider(id, &stub), request, &day).await;
+                assert!(matches!(chunks[..], [Chunk::Error(_)]), "{chunks:?}");
+                assert_eq!(stub.count(), 1, "{id:?}: {sign}");
+                assert!(settlement.billed, "{id:?}: {sign}");
+                assert_ne!(settlement.cost, Some(MicroUsd::ZERO));
+                assert_eq!(settlement.takes_tools, None);
+            }
+            if is_tried_again {
+                let stub = Stub::start(vec![sse(&[quiet(id), error.clone()]), beans(id)]).await;
+                let request = question("Which beans?", model_of(id));
+                let (chunks, settlement) =
+                    go(&*provider(id, &stub), request, &Ledger::default()).await;
+                assert_eq!(text_of(&chunks), "Beans.");
+                assert_eq!((stub.count(), settlement.takes_tools), (2, Some(false)));
+            }
+        }
+        let stub = Stub::start(vec![sse(&[quiet(id), too_long.clone()])]).await;
+        let request = question("Which beans?", model_of(id));
+        let (chunks, settlement) = go(&*provider(id, &stub), request, &Ledger::default()).await;
+        assert_eq!(chunks, [Chunk::Error(ProviderError::ContextFull)]);
+        assert!(!settlement.billed, "{id:?}");
+        assert_eq!(settlement.cost, Some(MicroUsd::ZERO));
+    }
+}
+
 /// The same for every set there is. An agent that has no tools after all is not
 /// told that it has some, and not which plan documents there are.
 #[tokio::test]

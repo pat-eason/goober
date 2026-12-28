@@ -389,6 +389,8 @@ pub(super) fn body(id: ProviderId, request: &ProviderRequest) -> Vec<u8> {
 
 /// The state of one reply.
 struct Events {
+    /// Something shows that the model is at work, or could be.
+    may_have_begun: bool,
     proxy: bool,
     stop: Option<StopReason>,
     refused: bool,
@@ -402,12 +404,27 @@ impl Events {
     fn new(id: ProviderId, request: &ProviderRequest) -> Self {
         let proxy = id == ProviderId::LiteLlm;
         Self {
+            may_have_begun: false,
             proxy,
             stop: None,
             refused: false,
             gathering: Gathering::for_request(request, !proxy),
             calls: Vec::new(),
         }
+    }
+
+    /// Look for a sign of the model, in every event and before anything else. A piece
+    /// that only says whose turn it is can come from a proxy that has not asked anybody
+    /// yet. Any other word in one is a sign, whatever it is called: each company has
+    /// another name for what its model thinks.
+    fn watch(&mut self, event: &Value) {
+        let choices = event.get("choices").and_then(Value::as_array);
+        self.may_have_begun |= choices.into_iter().flatten().any(|choice| {
+            let delta = choice.get("delta").and_then(Value::as_object);
+            let mut delta = delta.into_iter().flatten();
+            delta.any(|(name, value)| name != "role" && says_something(value))
+        });
+        self.may_have_begun |= event.get("usage").is_some_and(says_something);
     }
 
     /// Everything of a piece that is not text.
@@ -508,8 +525,21 @@ impl Events {
     }
 }
 
+/// Whether there is anything in it but empty texts, zeros and the like.
+fn says_something(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => false,
+        Value::Bool(true) => true,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(list) => list.iter().any(says_something),
+        Value::Object(fields) => fields.values().any(says_something),
+    }
+}
+
 impl Decoder for Events {
     fn event(&mut self, event: &Value, out: &mut VecDeque<Chunk>) {
+        self.watch(event);
         if event.get("error").is_some_and(|error| !error.is_null()) {
             out.push_back(Chunk::Error(if self.proxy {
                 in_stream_of_a_proxy(event)
@@ -567,6 +597,10 @@ impl Decoder for Events {
             Some(stop) => out.extend(self.done(stop)),
             None => out.push_back(Chunk::Error(ProviderError::Interrupted)),
         }
+    }
+
+    fn may_have_begun(&self) -> bool {
+        self.may_have_begun
     }
 }
 

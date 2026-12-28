@@ -377,7 +377,7 @@ pub struct Reply<'a> {
     key: &'a Secret,
     stage: Stage<'a>,
     usage: Usage,
-    /// Something of the reply was there.
+    /// Something of the reply was there, or shows that the model had begun.
     came: bool,
     /// It was sent once more without marks.
     refused_marks: bool,
@@ -420,6 +420,9 @@ impl Reply<'_> {
                 Stage::Streaming(stream) => {
                     let mut chunk = stream.next().await;
                     if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
+                        // Before anything is said to be free. A model that has only
+                        // thought is paid for too.
+                        self.came |= stream.may_have_begun();
                         self.on_plan = stream.on_plan();
                         self.further = stream.further();
                     }

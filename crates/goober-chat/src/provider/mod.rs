@@ -246,6 +246,12 @@ impl ProviderRequest {
         self
     }
 
+    /// Whether it brings along what the agent has looked at or written for this
+    /// reply, and what it thought about it.
+    pub fn has_rounds(&self) -> bool {
+        !self.rounds.is_empty()
+    }
+
     /// Whether the agent has written something for this reply.
     pub fn has_written(&self) -> bool {
         self.rounds.iter().any(Round::has_written)
@@ -679,6 +685,18 @@ impl ChatStream {
             Source::SignedIn(stream) => stream.on_plan(),
             #[cfg(any(test, feature = "fake-provider"))]
             Source::Fake(stream) => stream.on_plan,
+        }
+    }
+
+    /// Whether a model may have begun on this one, whatever became of it. Beside what
+    /// the chunks show: they have no word of what a model only thinks.
+    pub(crate) fn may_have_begun(&self) -> bool {
+        match &self.0 {
+            Source::Http(stream) => stream.may_have_begun(),
+            Source::SignedIn(stream) => stream.may_have_begun(),
+            Source::Program(stream) => stream.may_have_begun(),
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(_) => false,
         }
     }
 

@@ -28,7 +28,8 @@ doesn't say that it may.
 5. **The reply.** The program starts with the arguments below and gets the conversation
    on its standard input, as one message. Its first message has to say that no key pays
    (`apiKeySource` is `none`) and that it has no tools, servers or plugins. Only
-   [Goober's own tools](#goobers-tools) can be there, and then exactly those.
+   [Goober's own tools](#goobers-tools) can be there, and then exactly those. When it
+   names a `permissionMode`, that has to be `dontAsk`, as it was told.
 6. **The end.** The reply is complete when the program says so and ends with 0. After
    that it is gone, with everything that it has started. An answer that could be no
    longer is the end too, see [below](#an-answer-that-could-be-no-longer).

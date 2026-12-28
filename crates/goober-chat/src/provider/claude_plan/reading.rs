@@ -7,7 +7,8 @@
 //! What counts is short:
 //! 1. The message `system` with the subtype `init` says how the program is set up.
 //!    It has to come before any answer, and to say that no key pays and that there
-//!    are no tools and no servers but those of Goober's.
+//!    are no tools and no servers but those of Goober's. If it says which mode it is
+//!    in, that has to be the one that Goober asked for.
 //! 2. `stream_event` has the pieces of the answer. They are the only text, and the
 //!    only calls. The whole answer comes once more in `assistant`, which is not added
 //!    again. The program also writes such messages itself, for example that a limit is
@@ -46,6 +47,10 @@ use crate::rounds::{Asked, Round};
 /// Moments below this are in seconds since 1970, and in milliseconds from there
 /// on. In seconds it is a day in the year 5138.
 const SECONDS_BELOW: u64 = 100_000_000_000;
+
+/// The mode that Goober starts it in. It refuses every tool by itself that it was not
+/// allowed by name. In another one it would ask somebody, or nobody at all.
+const MODE: &str = "dontAsk";
 
 pub(super) struct Reading {
     /// Reads the pieces of an answer.
@@ -259,6 +264,11 @@ impl Reading {
         self.is_checked && (self.refused.is_none() || self.is_turned_away)
     }
 
+    /// Whether the model has worked on the request that is open now.
+    pub(super) fn has_worked(&self) -> bool {
+        self.has_worked
+    }
+
     /// Whether it has said the last thing that matters.
     pub(super) fn has_result(&self) -> bool {
         self.has_result
@@ -422,9 +432,11 @@ impl Reading {
             },
             _ => false,
         };
-        // Not every version may say this one.
+        // Not every version may say these two.
         let plugins = list("plugins").is_none_or(Vec::is_empty);
-        if !(is_ours && plugins) {
+        let mode = message.get("permissionMode");
+        let mode = mode.is_none_or(|it| it.as_str() == Some(MODE));
+        if !(is_ours && plugins && mode) {
             return Err(ProviderError::Plan(PlanFault::NotClean));
         }
         self.is_checked = true;

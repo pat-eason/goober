@@ -130,7 +130,7 @@ fn init() -> Value {
     json!({
         "type": "system", "subtype": "init", "apiKeySource": "none", "tools": [],
         "mcp_servers": [], "plugins": [], "slash_commands": ["compact"],
-        "agents": ["general-purpose"], "model": "claude-opus-5-6",
+        "agents": ["general-purpose"], "model": "claude-opus-5-6", "permissionMode": "dontAsk",
         "claude_code_version": "2.1.358", "cwd": "/canary-folder", "session_id": "s",
     })
 }
@@ -452,6 +452,10 @@ async fn what_the_program_says_it_has_is_nothing() {
         with("mcp_servers", server),
         with("mcp_servers", Value::Null),
         with("plugins", json!([{"name": "canary", "path": "/x"}])),
+        // It runs in another mode than the one that it was started in.
+        with("permissionMode", json!("bypassPermissions")),
+        with("permissionMode", json!("default")),
+        with("permissionMode", Value::Null),
         json!({"type": "system", "subtype": "hook_started", "hook_name": "canary"}),
         json!({"type": "system", "subtype": "hook_response"}),
     ] {
@@ -470,6 +474,15 @@ async fn what_the_program_says_it_has_is_nothing() {
     );
     let told = after(all).await;
     assert_eq!(told.error(), ProviderError::Plan(PlanFault::NotClean));
+
+    // Another version may say less about itself.
+    let mut first = init();
+    let said = first.as_object_mut().expect("one");
+    assert!(said.remove("permissionMode").is_some() && said.remove("plugins").is_some());
+    let mut all = good();
+    all[0] = line(&first);
+    let told = after(all).await;
+    assert_eq!(told.end, Ok(StopReason::EndTurn));
 }
 
 /// Only a finished answer of the model is what the agent said.
