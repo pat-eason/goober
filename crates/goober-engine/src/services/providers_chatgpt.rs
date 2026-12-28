@@ -13,8 +13,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use goober_chat::provider::{BoxFuture, PlanModel, PlanModels, SignIn};
-use goober_protocol::models::ListedModel;
+use goober_chat::provider::{BoxFuture, PlanModel, PlanModels, ProviderError, SignIn};
+use goober_protocol::chatgpt_tokens::ChatGptTrouble;
+use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_secrets::Secret;
 
 use super::chatgpt_tokens::{Access, ChatGptTokens, NoAccess};
@@ -104,9 +105,10 @@ impl Lists {
         self.kept(sign_in).map(|kept| kept.models)
     }
 
-    /// The same for somebody who wants to see it now, so OpenAI can be asked. Where there is one nobody waits for OpenAI: `ask`
-    /// then runs on its own, and only once the list is old. Where there is none,
-    /// several who want it at the same time ask once.
+    /// The same for somebody who wants to see it now, so OpenAI can be asked. Where
+    /// there is one nobody waits for OpenAI: `ask` then runs on its own, and only once
+    /// the list is old. Where there is none, several who want it at the same time ask
+    /// once.
     ///
     /// `ask` says for which sign-in it has got one. What it could not get is asked for
     /// again the next time.
@@ -114,16 +116,16 @@ impl Lists {
         self: &Arc<Self>,
         sign_in: u64,
         today: i64,
-        ask: impl Future<Output = Result<(u64, PlanModels), &'static str>> + Send + 'static,
-    ) -> Result<Vec<ListedModel>, &'static str> {
+        ask: impl Future<Output = Result<(u64, PlanModels), ModelsMissing>> + Send + 'static,
+    ) -> Result<Vec<ListedModel>, ModelsMissing> {
         if let Some(kept) = self.kept(sign_in) {
             if kept.at.elapsed() >= self.good_for
                 && let Ok(asking) = Arc::clone(&self.asking).try_lock_owned()
             {
                 let lists = Arc::clone(self);
                 tokio::spawn(async move {
-                    if let Err(code) = lists.fill(today, ask).await {
-                        tracing::debug!(code, "an old list of a chatgpt plan's models stays");
+                    if let Err(why) = lists.fill(today, ask).await {
+                        tracing::debug!(?why, "an old list of a chatgpt plan's models stays");
                     }
                     drop(asking);
                 });
@@ -146,8 +148,8 @@ impl Lists {
     async fn fill(
         &self,
         today: i64,
-        ask: impl Future<Output = Result<(u64, PlanModels), &'static str>>,
-    ) -> Result<Vec<ListedModel>, &'static str> {
+        ask: impl Future<Output = Result<(u64, PlanModels), ModelsMissing>>,
+    ) -> Result<Vec<ListedModel>, ModelsMissing> {
         let (sign_in, list) = ask.await?;
         let (models, left_out) = usable(list, &date(today));
         if left_out > 0 {
@@ -160,6 +162,21 @@ impl Lists {
         };
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(kept);
         Ok(models)
+    }
+}
+
+/// Why there is no list, after an error of the request for it. Nothing about it is a
+/// question to the user, so what only OpenAI can mend has one code.
+pub(super) fn no_list(err: &ProviderError) -> ModelsMissing {
+    let code = err.code();
+    match (err, ChatGptTrouble::of(code)) {
+        // One thing has one name here, wherever on the way it was.
+        (ProviderError::Unreachable, _) => ModelsMissing::ChatgptUnreachable,
+        (_, Some(why)) => why.into(),
+        (_, None) => {
+            tracing::info!(code, "no list of a chatgpt plan's models");
+            ModelsMissing::ChatgptFailed
+        }
     }
 }
 
@@ -212,9 +229,69 @@ fn date(day: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use goober_chat::provider::ChatGptFault;
+    use goober_protocol::chatgpt_tokens::SignInOver;
+
     use super::*;
+
+    const GONE: ModelsMissing = ModelsMissing::ChatgptUnreachable;
+
+    /// How a reply ends and what holds an agent back, as far as only this plan has it.
+    /// The app has words for what is in the protocol, so that has all of them, and none
+    /// that never comes.
+    #[test]
+    fn each_trouble_has_a_code_that_the_app_knows() {
+        let sign_in = [
+            NoAccess::Off,
+            NoAccess::SignedOut,
+            NoAccess::SignInAgain(SignInOver::Lapsed),
+            NoAccess::Unreachable,
+            NoAccess::Keychain,
+            NoAccess::Trouble,
+        ];
+        let openai = ChatGptFault::OF_OPENAI.map(ChatGptFault::code);
+        let codes = sign_in.map(NoAccess::code).into_iter().chain(openai);
+        let known = ChatGptTrouble::ALL.map(ChatGptTrouble::as_str);
+        assert_eq!(codes.collect::<BTreeSet<_>>(), BTreeSet::from(known));
+        for why in ChatGptTrouble::ALL {
+            assert_eq!(serde_json::json!(why), why.as_str());
+            assert_eq!(ChatGptTrouble::of(why.as_str()), Some(why));
+        }
+    }
+
+    #[test]
+    fn a_missing_list_has_a_reason_of_its_own() {
+        use ModelsMissing as Why;
+        let chatgpt = ProviderError::ChatGpt;
+        for (err, why) in [
+            (ProviderError::Unreachable, Why::ChatgptUnreachable),
+            (
+                chatgpt(ChatGptFault::NoToken(NoAccess::Unreachable.code())),
+                Why::ChatgptUnreachable,
+            ),
+            (
+                chatgpt(ChatGptFault::Ended(NoAccess::SignedOut.code())),
+                Why::ChatgptSignedOut,
+            ),
+            (chatgpt(ChatGptFault::NotEligible), Why::ChatgptNotEligible),
+            (chatgpt(ChatGptFault::Unavailable), Why::ChatgptUnavailable),
+            (chatgpt(ChatGptFault::Unsupported), Why::ChatgptUnavailable),
+            (chatgpt(ChatGptFault::UsageUnknown), Why::ChatgptFailed),
+            (
+                ProviderError::PlanUsedUp { resets_at: None },
+                Why::ChatgptFailed,
+            ),
+            (ProviderError::Server { status: 500 }, Why::ChatgptFailed),
+            (ProviderError::Interrupted, Why::ChatgptFailed),
+            (ProviderError::TimedOut, Why::ChatgptFailed),
+            (ProviderError::BadResponse, Why::ChatgptFailed),
+        ] {
+            assert_eq!(no_list(&err), why, "{err:?}");
+        }
+    }
 
     fn model(id: &str, name: Option<&str>) -> PlanModel {
         PlanModel {
@@ -297,7 +374,7 @@ mod tests {
         }
     }
 
-    type Answer = Result<&'static str, &'static str>;
+    type Answer = Result<&'static str, ModelsMissing>;
 
     /// The id of the one model in the list that somebody gets, when OpenAI would give
     /// this answer.
@@ -317,7 +394,7 @@ mod tests {
         let (lists, asked) = (Arc::default(), Arc::default());
         let get = |sign_in, to| get(&lists, &asked, sign_in, to);
         // What did not come is not kept.
-        assert_eq!(get(1, Err("gone")).await, Err("gone"));
+        assert_eq!(get(1, Err(GONE)).await, Err(GONE));
         assert_eq!(lists.known(1), None);
         let both = tokio::join!(get(1, Ok("a")), get(1, Ok("b")));
         assert_eq!(both, (Ok("a"), Ok("a")));
@@ -326,7 +403,7 @@ mod tests {
         // Somebody else has signed in, and never sees the old one.
         assert!(lists.known(1).is_some());
         assert_eq!(lists.known(2), None);
-        assert_eq!(get(2, Err("gone")).await, Err("gone"));
+        assert_eq!(get(2, Err(GONE)).await, Err(GONE));
         assert_eq!(get(2, Ok("c")).await, Ok("c"));
         assert_eq!(get(1, Ok("d")).await, Ok("d"));
         assert_eq!(asked.load(Ordering::SeqCst), 5);
@@ -352,9 +429,9 @@ mod tests {
         drop(lists.asking.lock().await);
         assert_eq!(asked.load(Ordering::SeqCst), 2);
         // OpenAI can't be reached: the last one stays.
-        assert_eq!(get(Err("gone")).await, Ok("b"));
+        assert_eq!(get(Err(GONE)).await, Ok("b"));
         drop(lists.asking.lock().await);
         assert_eq!(asked.load(Ordering::SeqCst), 3);
-        assert_eq!(get(Err("gone")).await, Ok("b"));
+        assert_eq!(get(Err(GONE)).await, Ok("b"));
     }
 }

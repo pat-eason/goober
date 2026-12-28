@@ -19,7 +19,7 @@ use goober_store::Id;
 
 use super::history::{self, Place, View};
 use super::messages::newest;
-use super::till::{Belongs, Errand, Held, How, Job, NoList, Order, Stop};
+use super::till::{Belongs, Errand, Held, How, Job, Order, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::connection::AppOrigin;
@@ -362,9 +362,9 @@ impl Chat {
                 models,
                 missing: None,
             },
-            Err(NoList(code)) => PlanModelList {
+            Err(why) => PlanModelList {
                 models: Vec::new(),
-                missing: Some(code.to_owned()),
+                missing: Some(why),
             },
         })
     }

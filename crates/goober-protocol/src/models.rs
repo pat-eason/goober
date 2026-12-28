@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::chat::ModelRates;
+use crate::chatgpt_tokens::ChatGptTrouble;
 
 /// Parameters of `models.list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,13 +32,59 @@ pub struct ListModels {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "models.ts"))]
 pub struct ModelList {
     pub models: Vec<ListedModel>,
-    /// Only for `chatgpt`, and only when there is no list: the code of why.
-    /// `chatgpt_not_asked` when nobody has asked OpenAI yet, one of those that hold back
-    /// an agent, such as `chatgpt_signed_out` or `plan_limits_not_set`, or that of an
-    /// error of the request.
+    /// Only for `chatgpt`, and only when there is no list: why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub missing: Option<String>,
+    pub missing: Option<ModelsMissing>,
+}
+
+/// Why there is no list of the models on a ChatGPT plan. What an agent is held back
+/// with too has the same code there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "models.ts"))]
+pub enum ModelsMissing {
+    /// Nobody has asked OpenAI since the sign-in or since Goober has started. `ask` does.
+    ChatgptNotAsked,
+    /// The user hasn't chosen the limits for plans, and nothing is sent before that.
+    PlanLimitsNotSet,
+    /// As in [`ChatGptTrouble`].
+    ChatgptOff,
+    ChatgptSignedOut,
+    ChatgptSignInAgain,
+    /// OpenAI could not be reached, to renew the sign-in or for the list.
+    ChatgptUnreachable,
+    ChatgptKeychain,
+    ChatgptSettingUnread,
+    ChatgptNotEligible,
+    ChatgptNotAllowed,
+    ChatgptUnavailable,
+    /// None came for another reason, and it can come the next time: OpenAI had an error
+    /// of its own or too much to do, the connection broke, or it wasn't a list.
+    ChatgptFailed,
+}
+
+impl From<ChatGptTrouble> for ModelsMissing {
+    fn from(why: ChatGptTrouble) -> Self {
+        match why {
+            ChatGptTrouble::ChatgptOff => Self::ChatgptOff,
+            ChatGptTrouble::ChatgptSignedOut => Self::ChatgptSignedOut,
+            ChatGptTrouble::ChatgptSignInAgain => Self::ChatgptSignInAgain,
+            ChatGptTrouble::ChatgptUnreachable => Self::ChatgptUnreachable,
+            ChatGptTrouble::ChatgptKeychain => Self::ChatgptKeychain,
+            ChatGptTrouble::ChatgptSettingUnread => Self::ChatgptSettingUnread,
+            ChatGptTrouble::ChatgptNotEligible => Self::ChatgptNotEligible,
+            ChatGptTrouble::ChatgptNotAllowed => Self::ChatgptNotAllowed,
+            // A list has no model and no text, so there is nothing else to change.
+            ChatGptTrouble::ChatgptUnsupported | ChatGptTrouble::ChatgptUnavailable => {
+                Self::ChatgptUnavailable
+            }
+            // That is about usage, which a list takes none of, or about a reply.
+            ChatGptTrouble::ChatgptUsageUnknown
+            | ChatGptTrouble::ChatgptFailed
+            | ChatGptTrouble::ChatgptIncomplete => Self::ChatgptFailed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1734,10 +1734,16 @@ the answer comes from memory, and a list that is over an hour old is renewed in 
 background. Without `ask` the answer is what is known by then, however old it is, and
 nothing leaves the Mac. For every other provider `ask` changes nothing.
 
-Where there is no list, `models` is empty and `missing` has the code of why:
-`chatgpt_not_asked` when nobody has asked OpenAI yet, `plan_limits_not_set` before the
-limits for plans are chosen, one of the others with `chatgpt_`, or an error of the request
-such as `unreachable`. It is never an error of `models.list`.
+Where there is no list, `models` is empty and `missing` says why. It is never an error of
+`models.list`.
+
+| `missing` | What it says |
+|---|---|
+| `chatgpt_not_asked` | Nobody has asked OpenAI since the sign-in or since the engine has started |
+| `plan_limits_not_set` | The limits for plans aren't chosen, and nothing is sent before that |
+| `chatgpt_off`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_keychain`, `chatgpt_setting_unread`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unavailable` | As in [Questions](#questions) |
+| `chatgpt_unreachable` | OpenAI could not be reached, to renew the sign-in or for the list |
+| `chatgpt_failed` | None came for another reason, and it can come the next time. The log of the engine has the code |
 
 The assistant can't set `ask`, and a tool outside of Goober gets no list for `chatgpt` at
 all, because the answer says whether somebody is signed in. Both are refused with

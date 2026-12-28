@@ -86,7 +86,7 @@ use goober_chat::rounds::Asked;
 use goober_chat::spend::{Approval, Ask, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
 use goober_protocol::chat::UsageToday;
-use goober_protocol::models::ListedModel;
+use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
 use goober_store::{Actor, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx};
@@ -136,14 +136,10 @@ pub(super) trait PlanRoute: Send + Sync {
         &self,
         _today: i64,
         _may_ask: bool,
-    ) -> BoxFuture<'_, Result<Vec<ListedModel>, NoList>> {
-        Box::pin(async { Err(NoList("provider_unavailable")) })
+    ) -> BoxFuture<'_, Result<Vec<ListedModel>, ModelsMissing>> {
+        Box::pin(async { Err(ModelsMissing::ChatgptFailed) })
     }
 }
-
-/// Why a plan gives no list of its models, as a stable code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct NoList(pub &'static str);
 
 pub(super) enum InLine {
     Now(Seat),
@@ -826,14 +822,14 @@ impl Till {
         &self,
         id: ProviderId,
         by: Option<AppOrigin>,
-    ) -> Result<Result<Vec<ListedModel>, NoList>, StoreError> {
+    ) -> Result<Result<Vec<ListedModel>, ModelsMissing>, StoreError> {
         let limits = look_up(&self.database, |r| settings::limits(r)).await?;
         if limits.unset(id.pays()) {
-            return Ok(Err(NoList(Refusal::not_set(id.pays()).code())));
+            return Ok(Err(ModelsMissing::PlanLimitsNotSet));
         }
         match self.providers.plan(id) {
             Some(plan) => Ok(plan.models(self.date(), by.is_some()).await),
-            None => Ok(Err(NoList("provider_unavailable"))),
+            None => Ok(Err(ModelsMissing::ChatgptFailed)),
         }
     }
 
