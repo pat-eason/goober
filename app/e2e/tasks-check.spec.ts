@@ -10,6 +10,7 @@ import { addTask, becomes, listed, Plan, suggest } from "./plan.ts";
 import { askDecision, asking } from "./waiting.ts";
 import {
   expect,
+  git,
   test,
   toSize,
   violations,
@@ -389,6 +390,33 @@ test("check_too_late: a click on Confirm that comes after a change confirms noth
   await it.is("started");
 });
 
+test("check_branch: another branch is told after another look at the tasks as well", async ({
+  ws,
+}) => {
+  await toSize(ws, 1440, 900);
+  const it = await planned(ws);
+  await toCheck(it, 3);
+  await it.readTasks();
+  await expect(it.confirm(3)).toHaveAttribute("data-ready");
+  await it.confirm(3).click();
+  await it.is("ready");
+  await expect(it.fact("Branch")).toHaveText("main");
+  // Somebody comes back to it after a while.
+  await git(it.folder, "switch", "-q", "-c", "other");
+  await addTask(ws, it.project, it.session, "Tell the shop");
+  await it.is("open_tasks");
+  await expect(it.news).toContainText(/The task #4 .+ is new\./);
+  await it.readTasks();
+  await expect(it.confirm(4)).toHaveAttribute("data-ready");
+  await it.confirm(4).click();
+  await it.is("ready");
+  await expect(it.news).toContainText("Something is different now.");
+  await expect(it.news).toContainText("other");
+  await expect(it.fact("Branch")).toContainText("Changed");
+  // That there is another task is what they have just confirmed.
+  await expect(it.fact("Tasks")).not.toContainText("Changed");
+});
+
 test("check_engine_new: after the engine was away the same tasks can be confirmed at once", async ({
   ws,
 }) => {
@@ -551,6 +579,40 @@ test("check_no_tool: that there is none is said before anybody reads all of it",
   await it.button("Look again").click();
   await it.isReady();
   expect(await it.text()).toContain("Send the refund");
+});
+
+test("check_not_started: when the tool can't be started the tasks stay open, and it says so", async ({
+  ws,
+}) => {
+  await toSize(ws, 1440, 900);
+  const it = await planned(ws);
+  await toCheck(it, 3);
+  await it.readTasks();
+  await expect(it.confirm(3)).toHaveAttribute("data-ready");
+  await it.confirm(3).click();
+  await it.readAll();
+  // It goes at the last moment.
+  await it.installed.remove(it.installed.place("claude"));
+  await it.start.click();
+  await expect(it.news).toContainText("Nothing was started.");
+  await expect(it.news).toContainText(
+    "Goober doesn't find Claude Code on this Mac.",
+  );
+  expect(await it.runs()).toEqual([]);
+  const { tasks } = await ws.call("tasks.list", {
+    project_id: it.project,
+    scope: "all",
+  });
+  expect(tasks.map(({ state }) => state)).toEqual(["open", "open", "open"]);
+
+  // It is there again. Nothing was used up, so there is nothing to confirm again.
+  await it.installed.install("claude");
+  await it.button("Look again").click();
+  await it.isReady();
+  await it.start.click();
+  await it.is("started");
+  const { text } = await it.given(await it.run());
+  expect(text).toContain("Send the refund");
 });
 
 test("check_decisions: open ones are named and lead to where they were asked, and keep nothing from starting", async ({

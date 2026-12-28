@@ -151,6 +151,20 @@ export const contentOf = ({
 const isAlike = (a: HandoffPreview, b: HandoffPreview): boolean =>
   contentOf(a) === contentOf(b);
 
+/**
+ * What the user has changed themselves is no news to them. Where it would start is
+ * nothing that they say on this page, so that is all that can be different.
+ */
+function elsewhere(
+  { folder }: HandoffPreview,
+  next: HandoffPreview,
+): HandoffPreview | undefined {
+  const { path, branch } = next.folder;
+  return folder.path === path && folder.branch === branch
+    ? undefined
+    : { ...next, folder };
+}
+
 export class Handoff {
   /** Whether somebody could be looking. Without that nothing is asked again. */
   isSeen: () => boolean = () => true;
@@ -411,13 +425,15 @@ export class Handoff {
   #put(next: HandoffPreview, wish: Wish): void {
     const { shown: before } = this.#state;
     const isSame = before !== undefined && isAlike(before, next);
-    const isOther = !isSame && before !== undefined && this.#shownFor === wish;
+    const isWish = this.#shownFor === wish;
     this.#shownFor = wish;
     // The tasks that were added are not open any more.
     const old = this.#state.news?.is === "added" ? undefined : this.#state.news;
+    const was =
+      before && !isSame && (isWish ? before : elsewhere(before, next));
     const news: News | undefined =
-      old === undefined && isOther
-        ? { is: "changed", tried: false, parts: [], before }
+      old === undefined && was
+        ? { is: "changed", tried: false, parts: [], before: was }
         : old;
     // Somebody has changed it back. After a click the user has to know all the
     // same why nothing was started.

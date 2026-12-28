@@ -212,6 +212,22 @@ test("what the user changed themselves is no news", async () => {
   handoff.want({ ...WISH, tool: "codex" });
   await show({ tool: { id: "codex", title: "Codex", version: "1" } });
   expect(handoff.state().news).toBeUndefined();
+  // Where it would start isn't what they have changed. Nothing else is named.
+  handoff.want({ ...WISH, text: "Build that." });
+  await show({ text: "Build that.", folder: OTHER_BRANCH });
+  expect(handoff.state().news).toMatchObject({
+    is: "changed",
+    tried: false,
+    before: {
+      text: "Build that.",
+      tool: { id: "claude" },
+      folder: { branch: "main" },
+    },
+  });
+  // They have seen it by the time that they change something again.
+  handoff.want(WISH);
+  await show({ folder: OTHER_BRANCH });
+  expect(handoff.state().news).toBeUndefined();
 });
 
 test("nobody is asked while nobody looks", async () => {
