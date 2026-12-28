@@ -92,6 +92,7 @@ import {
 } from "./setup-fields.tsx";
 import { folderName, freeName, LONGEST_NAME, USUAL_PREFIX } from "./slug.ts";
 import { type Then, ThenOpen, useThen } from "./then-open.tsx";
+import { pasteTicket } from "./ticket.ts";
 import { BranchTrack } from "./track.tsx";
 import { forgetWork } from "./when-ready.ts";
 import { NOT_A_SANDBOX, NOT_ISOLATED, shortRef } from "./words.ts";
@@ -322,6 +323,8 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
+const OR_A_LINK = "Or paste the link of a ticket.";
+
 function tooLong(name: string): string | undefined {
   const { length } = [...name.trim()];
   return length > LONGEST_NAME
@@ -361,6 +364,7 @@ function nameAndChannel(
           label="Project name"
           value={name}
           onText={common.setName}
+          onPaste={pasteTicket}
           note={note}
           problem={wrong ?? tooLong(name) ?? refused}
         />
@@ -739,7 +743,7 @@ function FromRepository({
                 done={setRepository}
               />
             </div>
-            {nameAndChannel(common, name, problem, undefined, wrong, taken)}
+            {nameAndChannel(common, name, problem, OR_A_LINK, wrong, taken)}
             <BranchPart
               id={id}
               isQuiet={wrong !== undefined && isFollowing}

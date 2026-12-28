@@ -110,6 +110,40 @@ async function openForm(ws: Workspace, { channel }: Made): Promise<void> {
   await expect(ws.page.getByLabel("Start from")).toHaveValue(/^refs\//);
 }
 
+test("name_from_a_ticket: a link that is pasted names the project and its branch", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  await openForm(ws, made);
+  const field = projectName(page);
+  // What the browser does with Command and V, without the clipboard of this Mac.
+  const paste = (text: string) =>
+    field.evaluate((field, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      const event = { clipboardData, bubbles: true, cancelable: true };
+      return field.dispatchEvent(new ClipboardEvent("paste", event));
+    }, text);
+  const before = await field.inputValue();
+  await field.focus();
+  await field.press("Meta+a");
+  const link =
+    "https://linear.app/acme/issue/ABC-455/dedupe-webhook-deliveries";
+  expect(await paste(link)).toBe(false);
+  await expect(field).toHaveValue("ABC-455 Dedupe webhook deliveries");
+  await expect(branchField(page)).toHaveValue(
+    "goober/abc-455-dedupe-webhook-deliveries",
+  );
+  await field.press("Meta+z");
+  await expect(field).toHaveValue(before);
+  // It is pasted as it is where it isn't all of the name, or no ticket.
+  await field.press("End");
+  expect(await paste(link)).toBe(true);
+  await field.press("Meta+a");
+  expect(await paste("https://example.com/")).toBe(true);
+});
+
 test("create_lands_in_work_area: a name and Enter, and the coding tool runs in its own copy", async ({
   ws,
 }) => {
