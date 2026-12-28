@@ -9,7 +9,7 @@ import type {
   ReviewWhat,
 } from "@goober/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "../../nav/data/workspace.ts";
+import { type AgentEntry, listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 import type { What } from "./asking.ts";
 
@@ -40,8 +40,9 @@ const wireOf = (what: What, leftOut: ReadonlySet<string>): ReviewWhat =>
     : { kind: "comments", ids: what.ids.filter((id) => !leftOut.has(id)) };
 
 /**
- * Without anybody who gets it nothing is asked for. `run` is the one that is to get
- * it. What it does decides what a send does.
+ * Without anybody who gets it nothing is asked for. `run` or `agent` is the one that
+ * is to get it. What a run does decides what a send does, and the model of an agent
+ * who else reads it.
  */
 export function usePreview(
   folder: string,
@@ -49,6 +50,7 @@ export function usePreview(
   leftOut: ReadonlySet<string>,
   to: ReviewTarget | undefined,
   run: CodingRun | undefined,
+  agent?: AgentEntry,
 ): Previewed {
   const [times, setTimes] = useState(0);
   const [answer, setAnswer] = useState<{
@@ -73,7 +75,8 @@ export function usePreview(
     [folder, what, leftOut, to, times],
   );
   const { state, live } = run ?? {};
-  const asked = `${wanted} ${JSON.stringify([state, live?.reason, live?.running])}`;
+  const now = [state, live?.reason, live?.running];
+  const asked = `${wanted} ${JSON.stringify([...now, agent?.provider, agent?.model])}`;
   const isNote = what.kind === "note";
   useEffect(() => {
     let isOld = false;
@@ -104,8 +107,8 @@ export function usePreview(
     };
   }, [asked, wanted, isNote]);
 
-  const now = answer?.for === asked ? answer : undefined;
-  const shown = now?.preview;
+  const answered = answer?.for === asked ? answer : undefined;
+  const shown = answered?.preview;
   const again = useCallback(() => setTimes((times) => times + 1), []);
   // Another conversation alone changes nothing that a run says about itself.
   const id = run?.id;
@@ -130,7 +133,7 @@ export function usePreview(
     lastNote: last.current?.note,
     toCopy: last.current?.for === wanted ? last.current.preview : undefined,
     isElsewhere: last.current?.isElsewhere ?? false,
-    problem: now?.problem,
+    problem: answered?.problem,
     again,
   };
 }

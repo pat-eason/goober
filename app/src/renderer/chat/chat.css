@@ -371,6 +371,13 @@
   white-space: pre-wrap;
 }
 
+/* A line of a file in comments on a change. */
+.as-written > .quoted {
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+}
+
 .message:is(.message-waiting, .message-unsent) .as-written {
   color: var(--color-ink-soft);
 }

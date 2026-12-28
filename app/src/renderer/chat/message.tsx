@@ -31,6 +31,7 @@ import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
 import { ReadLine } from "./read-line.tsx";
+import { ReviewText } from "./review.tsx";
 import { copiedPlain, copiedText } from "./text/copied.ts";
 import { AlwaysAsk } from "./text/link.tsx";
 import { Plain, Text } from "./text/text.tsx";
@@ -121,7 +122,12 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const isStreaming = state === "streaming";
   // Not the stored text: that of a reply comes only when it is over.
   const some = text !== undefined && text.trim() !== "";
-  const whole = blocks && blocks.length > 0 && <Text blocks={blocks} />;
+  const isReview = message.kind === "review" && typeof body === "object";
+  const whole = isReview ? (
+    <ReviewText text={written(body)} />
+  ) : (
+    blocks && blocks.length > 0 && <Text blocks={blocks} />
+  );
   const hasRead = (message.reading?.rounds ?? 0) > 0;
   return (
     <article
@@ -187,7 +193,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             <CopyButton
               label="Copy this message"
               what={() =>
-                message.merge
+                message.merge || isReview
                   ? copiedPlain(written(body))
                   : copiedText(blocks ?? [])
               }

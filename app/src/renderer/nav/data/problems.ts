@@ -433,12 +433,14 @@ const SENTENCES: Record<string, string> = {
   comment_not_draft:
     "One of these comments was sent or deleted in another window. Close this to see which ones are left.",
   review_too_long:
-    "This is far more than a coding tool can get at once. Make some of it shorter.",
+    "This is far more than can be sent at once. Make some of it shorter.",
   prompt_too_long:
     "This is more than a coding tool can get at once. Leave some of it out.",
   review_target_unknown:
     "Goober's engine doesn't know who this goes to, so it is older than this window. Quit Goober and open it again.",
   run_not_in_workspace: "This coding agent doesn't work in this folder.",
+  session_not_in_project:
+    "This session is about another project than the comments.",
   send_by_hand:
     "Goober can't send this by itself any more. Cancel it, and then send it again to copy the text.",
   conversation_changed:

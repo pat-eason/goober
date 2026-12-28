@@ -109,7 +109,14 @@ const LEFT: Readonly<Record<Unit, (limit: string) => string>> = {
 const OTHER = { dollars: "requests", requests: "dollars" } as const;
 const WHOSE = { dollars: "key", requests: "plan" } as const;
 
-function ofTheLimits({ limits, today, asked, from }: Known): Need | undefined {
+type Limited = Pick<Known, "limits" | "today" | "asked" | "from">;
+
+function ofTheLimits({
+  limits,
+  today,
+  asked,
+  from,
+}: Limited): Need | undefined {
   if (limits === undefined) return undefined;
   const units = unitsOf(asked.map(({ provider }) => provider));
   const [missing] = units.filter((unit) => !areChosen(limits, [unit]));
@@ -202,7 +209,14 @@ function ofAnAgent(
 
 /** Undefined when nothing is missing, as far as anybody knows. */
 export function needOf(known: Known): Need | undefined {
-  const first = ofTheWorkspace(known) ?? ofTheLimits(known);
+  return ofTheWorkspace(known) ?? needOfThose(known);
+}
+
+/** The same for agents who are there already, in a session that is open. */
+export function needOfThose(
+  known: Limited & Pick<Known, "troubles">,
+): Need | undefined {
+  const first = ofTheLimits(known);
   if (first) return first;
   for (const agent of known.asked) {
     const trouble = known.troubles.get(agent.id);
