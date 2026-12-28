@@ -539,6 +539,18 @@ test("GitHub is asked for a project only after a click", async () => {
   expect(asked).toHaveLength(1);
 });
 
+test("the servers of a repository are asked only after a click", async () => {
+  const params = { id: "r", hosts: ["github.com"] };
+  const fetch = () => send(CHANNEL.invoke, ["repository.fetch", params]);
+  const refused = { error: { code: "no_click" } };
+  expect(await fetch()).toMatchObject(refused);
+  expect(asked).toEqual([]);
+  click(page);
+  expect(await fetch()).toEqual({ result: "done" });
+  expect(asked).toEqual([["repository.fetch", params]]);
+  expect(await fetch()).toMatchObject(refused);
+});
+
 test("to stop asking GitHub takes no click, and uses none up", async () => {
   click(page);
   expect(

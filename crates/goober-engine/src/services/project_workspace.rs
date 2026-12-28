@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use goober_protocol::message::{Empty, ErrorBody};
 use goober_protocol::project_workspace::{
-    AddRepository, CheckCopyFiles, CheckWorkspaces, GetSetupLog, RetrySetup, SetSetup,
-    SetWorkspacesRoot, UpdateRepository, WorkspaceLimits,
+    AddRepository, CheckCopyFiles, CheckWorkspaces, FetchRepository, FindPullRequest, GetSetupLog,
+    RetrySetup, SetSetup, SetWorkspacesRoot, UpdateRepository, WorkspaceLimits,
 };
 use goober_protocol::workspace::{ById, ListAll};
 use goober_store::{Actor, Committed, Id, Reader, WriteTx};
@@ -226,7 +226,8 @@ pub(super) fn register(registry: &mut Registry, service: &ProjectWorkspaces) {
     on.add("repository.list", |it, _, p: ListAll| async move { it.repositories(p).await });
     on.add("repository.update", |it, _, p: UpdateRepository| async move { it.update_repository(USER, p).await });
     on.add("repository.refs", |it, _, p: ById| async move { it.repository_refs(p.id).await });
-    on.add("repository.fetch", |it, origin, p: ById| async move { it.fetch(&origin, p.id).await });
+    on.add("repository.fetch", |it, origin, p: FetchRepository| async move { it.fetch(&origin, p).await });
+    on.add("repository.find_pull_request", |it, _, p: FindPullRequest| async move { it.find_pull_request(p).await });
     on.add("repository.check_copy_files", |it, _, p: CheckCopyFiles| async move { it.check_copy_files(p).await });
     on.add("repository.set_setup", |it, origin, p: SetSetup| async move { it.set_setup(&origin, p).await });
     on.add("repository.remove", |it, _, p: ById| async move { it.remove_repository(USER, p.id).await });

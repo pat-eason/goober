@@ -9,8 +9,14 @@
 //! - When the repository has a setting of its own about how a remote is reached, git
 //!   isn't started at all. The user can still fetch in a terminal. A key for one
 //!   repository (`core.sshCommand`) is the usual reason.
+//! - Git gets what to fetch and where that goes from here, and not from the settings
+//!   that it finds: a group of remotes or a file from an old git can have the name of
+//!   a remote that was looked at, and lead somewhere else.
 //! - What comes in may only go to the branches of the remotes. A repository can ask
 //!   for its own branches to be overwritten, as a mirror does. That is refused too.
+//! - Git adds a line to the log of each branch that changes, and it follows links. One
+//!   there could lead to any file of the user's. So there may be none, no list of what
+//!   was fetched is written (`FETCH_HEAD`), and such a line has nobody's words in it.
 //! - No branch of a remote is deleted, also not when it is gone there: commits can be
 //!   on none but that.
 //! - Only `https` and `ssh`. Nobody is asked for a password or about a host: that
@@ -18,17 +24,19 @@
 //! - What git prints has addresses and names in it. It stays here.
 //!
 //! **Open:** a program can change the settings between the look at them and the
-//! command.
+//! command. That is a moment, for each remote anew.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use tokio::task::spawn_blocking;
 
 use crate::error::Refused;
-use crate::filters::{self, Whose, listed};
-use crate::git::{Answer, Git, Question, Takes};
+use crate::filters::{self, Setting, Whose, listed};
+use crate::git::{Answer, Git, Takes};
 use crate::repository::{REMOTES, Repository, UNREADABLE};
 
 /// The most remotes that are asked in one go.
@@ -68,10 +76,43 @@ const FAILED: Refused = Refused::new(
     "git could not fetch from this remote; run `git fetch` yourself to see why",
 );
 
+const CHANGED: Refused = Refused::new(
+    "fetch_changed",
+    "the address of this remote is another one than the user has seen; look at it again",
+);
+
+const LINKED: Refused = Refused::new(
+    "fetch_linked",
+    "in git's folder there is a link where a fetch writes, and it could lead anywhere; run \
+     `git fetch` yourself",
+);
+
+const NO_PULL_REQUEST: Refused = Refused::new(
+    "pull_request_not_found",
+    "the remote has no pull request with this number, or you may not see it",
+);
+
 const LEFT_OUT: Refused = Refused::new(
     "fetch_left_out",
     "this repository has more remotes than Goober fetches from in one go",
 );
+
+/// A remote that has an address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub remote: String,
+    /// As it stands in the settings. It can have a password in it.
+    pub address: String,
+    /// What is fetched from it, and where that goes.
+    what: Vec<String>,
+}
+
+/// Whether the user has agreed to ask the remote at this address. None when it can't
+/// be reached over https or ssh.
+pub type IsMeant<'a> = dyn Fn(&str) -> Option<bool> + Send + Sync + 'a;
+
+/// The settings, and the folders that a path in them can be from.
+type ReadsRemotes = fn(&[u8], &[PathBuf]) -> Result<Vec<Address>, Refused>;
 
 /// How it went with one remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,11 +123,108 @@ pub struct Fetched {
 }
 
 impl Git {
+    /// Where each of these remotes leads to. For looking only: before one is reached,
+    /// more has to be right.
+    pub async fn addresses(
+        &self,
+        repository: &Repository,
+        remotes: Vec<String>,
+    ) -> Result<Vec<Address>, Refused> {
+        let found = self.reach(repository, addresses).await?;
+        Ok(sorted(remotes, found))
+    }
+
     /// Fetch from the remotes, one after the other, those that matter most first. An
     /// error says that no remote was asked.
-    pub async fn fetch(&self, repository: &Repository) -> Result<Vec<Fetched>, Refused> {
-        // In the order in which they are offered.
+    pub async fn fetch(
+        &self,
+        repository: &Repository,
+        is_meant: &IsMeant<'_>,
+    ) -> Result<Vec<Fetched>, Refused> {
         let order = self.refs(repository).await?.remotes;
+        let there = sorted(order, self.reach(repository, check).await?);
+        if there.is_empty() {
+            return Err(NOWHERE);
+        }
+        let mut all = Vec::with_capacity(there.len());
+        for (index, Address { remote, .. }) in there.into_iter().enumerate() {
+            let problem = if index < REMOTES_AT_ONCE {
+                self.fetch_one(repository, &remote, is_meant, None).await?
+            } else {
+                Some(LEFT_OUT)
+            };
+            all.push(Fetched { remote, problem });
+        }
+        Ok(all)
+    }
+
+    /// Fetch from this remote, and find the branch that a pull request there is from.
+    /// Returns its full name here. When it is of another repository, or two branches
+    /// are at the same commit, the pull request gets a name among the branches of the
+    /// remote: `origin/pull/12`.
+    pub async fn fetch_pull_request(
+        &self,
+        repository: &Repository,
+        remote: &str,
+        number: u32,
+        is_meant: &IsMeant<'_>,
+    ) -> Result<String, Refused> {
+        let fetched = self.fetch_one(repository, remote, is_meant, None);
+        if let Some(why) = fetched.await? {
+            return Err(why);
+        }
+        // So the server has it, for as long as there is the pull request.
+        let head = format!("refs/pull/{number}/head");
+        if let Some(why) = self.why_not(repository, remote, is_meant).await? {
+            return Err(why);
+        }
+        let question = ["ls-remote", "--quiet", "--", remote, &head];
+        let asked = self.ask(repository.about(), Takes::Fetch, &question, Vec::new());
+        let answer = asked.await?;
+        if !answer.worked() {
+            return Err(why(&answer));
+        }
+        let commit = id_of(&answer, &head).ok_or(NO_PULL_REQUEST)?;
+        let own = format!("{REMOTES}{remote}/pull/{number}");
+        if let Some(branch) = self.only_at(repository, remote, commit, &own).await? {
+            return Ok(branch);
+        }
+        let what = format!("+{head}:{own}");
+        let fetched = self.fetch_one(repository, remote, is_meant, Some(what));
+        fetched.await?.map_or(Ok(own), Err)
+    }
+
+    /// The one branch of this remote that is at this commit, besides its usual one.
+    /// None when there are more. `own` is not a branch there.
+    async fn only_at(
+        &self,
+        repository: &Repository,
+        remote: &str,
+        commit: &str,
+        own: &str,
+    ) -> Result<Option<String>, Refused> {
+        let at = format!("--points-at={commit}");
+        let below = format!("{REMOTES}{remote}/");
+        let question = ["for-each-ref", &at, "--format=%(refname)", &below];
+        let asked = self.ask(repository.about(), Takes::Look, &question, Vec::new());
+        let answer = asked.await?;
+        let usual = format!("{below}HEAD");
+        let usual = self.symbolic_ref(repository, &usual).await?;
+        // Git fails when it doesn't have the commit, and then no branch is there.
+        let names = answer.worked().then(|| answer.lines()).flatten();
+        let mut names = names.unwrap_or_default().into_iter().filter(|name| {
+            *name != own && !name.ends_with("/HEAD") && Some(*name) != usual.as_deref()
+        });
+        let first = names.next().map(str::to_owned);
+        Ok(first.filter(|_| names.next().is_none()))
+    }
+
+    /// What the settings say about the remotes, read by `with`.
+    async fn reach(
+        &self,
+        repository: &Repository,
+        with: ReadsRemotes,
+    ) -> Result<Vec<Address>, Refused> {
         let asked = self.ask(
             repository.about(),
             Takes::Look,
@@ -98,31 +236,64 @@ impl Git {
             return Err(settings.failure(UNREADABLE));
         }
         let places = vec![repository.top.clone(), repository.common_dir.clone()];
-        let check = move || check(&settings.output, &places);
-        let there = spawn_blocking(check).await.map_err(|_| UNREADABLE)??;
-        let remotes: Vec<_> = order.into_iter().filter(|it| there.contains(it)).collect();
-        if remotes.is_empty() {
-            return Err(NOWHERE);
-        }
-
-        let mut all = Vec::with_capacity(remotes.len());
-        for (index, remote) in remotes.into_iter().enumerate() {
-            let problem = if index < REMOTES_AT_ONCE {
-                self.fetch_one(repository, &remote, index == 0).await?
-            } else {
-                Some(LEFT_OUT)
-            };
-            all.push(Fetched { remote, problem });
-        }
-        Ok(all)
+        let read = move || with(&settings.output, &places);
+        spawn_blocking(read).await.map_err(|_| UNREADABLE)?
     }
 
+    /// Why this remote can't be asked right now. None when it can.
+    async fn why_not(
+        &self,
+        repository: &Repository,
+        remote: &str,
+        is_meant: &IsMeant<'_>,
+    ) -> Result<Option<Refused>, Refused> {
+        let found = self.allowed(repository, remote, is_meant).await?;
+        Ok(found.err())
+    }
+
+    /// Look at the settings and at what is in git's folder once more, just before git
+    /// gets to it. What to fetch from this remote, or why nothing is.
+    async fn allowed(
+        &self,
+        repository: &Repository,
+        remote: &str,
+        is_meant: &IsMeant<'_>,
+    ) -> Result<Result<Vec<String>, Refused>, Refused> {
+        let there = match self.reach(repository, check).await {
+            Ok(there) => there,
+            Err(why) if why.code == OWN_SETTINGS.code => return Ok(Err(why)),
+            Err(other) => return Err(other),
+        };
+        let Some(it) = there.into_iter().find(|it| it.remote == remote) else {
+            return Ok(Err(NOWHERE));
+        };
+        match is_meant(&it.address) {
+            Some(true) => {}
+            Some(false) => return Ok(Err(CHANGED)),
+            None => return Ok(Err(NOT_THIS_WAY)),
+        }
+        let Repository {
+            git_dir,
+            common_dir,
+            ..
+        } = repository.clone();
+        let looked = spawn_blocking(move || check_links(&git_dir, &common_dir)).await;
+        Ok(looked.map_err(|_| UNREADABLE)?.map(|()| it.what))
+    }
+
+    /// `what` in place of what the settings say: a part of the remote, and where it
+    /// goes.
     async fn fetch_one(
         &self,
         repository: &Repository,
         remote: &str,
-        is_first: bool,
+        is_meant: &IsMeant<'_>,
+        what: Option<String>,
     ) -> Result<Option<Refused>, Refused> {
+        let usual = match self.allowed(repository, remote, is_meant).await? {
+            Ok(usual) => usual,
+            Err(why) => return Ok(Some(why)),
+        };
         let mut args = vec![
             "fetch",
             "--quiet",
@@ -130,18 +301,16 @@ impl Git {
             "--no-prune-tags",
             "--no-recurse-submodules",
             "--no-auto-maintenance",
+            "--no-write-fetch-head",
+            "--no-write-commit-graph",
+            // Only what follows counts, whatever the settings say by now.
+            "--refmap=",
+            "--",
+            remote,
         ];
-        if !is_first {
-            // Git keeps the time and what came in a file, which the next one would
-            // begin again.
-            args.push("--append");
-        }
-        args.extend(["--", remote]);
-        let command = Question {
-            args: &args,
-            ..Question::default()
-        };
-        let asked = self.ask_with(repository.about(), Takes::Fetch, command);
+        let what = what.map_or(usual, |it| vec![it]);
+        args.extend(what.iter().map(String::as_str));
+        let asked = self.ask(repository.about(), Takes::Fetch, &args, Vec::new());
         match asked.await {
             Ok(answer) if answer.worked() => Ok(None),
             Ok(answer) => Ok(Some(why(&answer))),
@@ -150,6 +319,100 @@ impl Git {
             Err(other) => Err(other),
         }
     }
+}
+
+/// Refuse when something in git's folder leads out of it, where a fetch writes: the
+/// branches of the remotes, tags, and the logs of both. A hard link is a file like any
+/// other but for having a second name, and git makes none there. Looks at the drive.
+fn check_links(git_dir: &Path, common_dir: &Path) -> Result<(), Refused> {
+    // This one gets a line when a branch of a remote is checked out.
+    if look(&git_dir.join("logs"))?.is_some_and(|it| !it.is_dir())
+        || look(&git_dir.join("logs/HEAD"))?.is_some_and(|it| is_link(&it))
+    {
+        return Err(LINKED);
+    }
+    for (top, kind) in [
+        ("refs", "remotes"),
+        ("refs", "tags"),
+        ("logs/refs", "remotes"),
+        ("logs/refs", "tags"),
+    ] {
+        let mut place = common_dir.to_owned();
+        let mut is_there = true;
+        for part in top.split('/').chain([kind]) {
+            place.push(part);
+            match look(&place)? {
+                Some(found) if found.is_dir() => {}
+                Some(_) => return Err(LINKED),
+                None => {
+                    is_there = false;
+                    break;
+                }
+            }
+        }
+        let mut next = if is_there { vec![place] } else { Vec::new() };
+        while let Some(dir) = next.pop() {
+            for entry in fs::read_dir(&dir).map_err(|_| UNREADABLE)? {
+                let path = entry.map_err(|_| UNREADABLE)?.path();
+                // Another git can have been here since.
+                let Some(found) = look(&path)? else {
+                    continue;
+                };
+                if found.is_dir() {
+                    next.push(path);
+                } else if is_link(&found) || (top == "refs" && leads_away(&path, kind)) {
+                    return Err(LINKED);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn look(path: &Path) -> Result<Option<fs::Metadata>, Refused> {
+    match fs::symlink_metadata(path) {
+        Ok(found) => Ok(Some(found)),
+        Err(why) if why.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(UNREADABLE),
+    }
+}
+
+fn is_link(found: &fs::Metadata) -> bool {
+    !found.is_file() || found.nlink() > 1
+}
+
+/// A branch can be another name for one, as `origin/HEAD` is. Then git writes to that.
+/// No tag is.
+fn leads_away(path: &Path, kind: &str) -> bool {
+    // Longer than any id, and enough of a name to see where it is.
+    let mut begins = Vec::new();
+    let read = fs::File::open(path).and_then(|it| it.take(200).read_to_end(&mut begins));
+    // Gone since, or nothing that git could read either.
+    if read.is_err() {
+        return false;
+    }
+    begins.strip_prefix(b"ref:").is_some_and(|it| {
+        kind != "remotes" || !it.trim_ascii_start().starts_with(REMOTES.as_bytes())
+    })
+}
+
+/// In this order. Those that are not in it are left out.
+fn sorted(order: Vec<String>, mut all: Vec<Address>) -> Vec<Address> {
+    let place = |it: &Address| order.iter().position(|name| *name == it.remote);
+    all.retain(|it| place(it).is_some());
+    all.sort_by_key(place);
+    all
+}
+
+/// The commit of `name` in an answer such as `<id>\t<name>`.
+fn id_of<'a>(answer: &'a Answer, name: &str) -> Option<&'a str> {
+    let lines = answer.lines()?;
+    let mut ids = lines.iter().filter_map(|line| {
+        let (id, its) = line.split_once('\t')?;
+        let is_id = matches!(id.len(), 40 | 64) && id.bytes().all(|it| it.is_ascii_hexdigit());
+        (its == name && is_id).then_some(id)
+    });
+    ids.next()
 }
 
 /// Why it failed. Git speaks English here.
@@ -194,38 +457,76 @@ fn why(answer: &Answer) -> Refused {
 
 /// The remotes that have an address. Refused when a setting that is not the user's
 /// says how they are reached, or when what comes in would go elsewhere.
-fn check(answer: &[u8], places: &[PathBuf]) -> Result<Vec<String>, Refused> {
-    let mut there = Vec::new();
-    for setting in listed(answer, places)? {
-        if setting.of == Whose::Commands {
-            continue;
-        }
+fn check(answer: &[u8], places: &[PathBuf]) -> Result<Vec<Address>, Refused> {
+    let all = listed(answer, places)?;
+    for setting in all.iter().filter(|it| it.of != Whose::Commands) {
         let name = Name::of(setting.name);
         if name.short == "remote.fetch" && !goes_to_remotes(setting.value) {
+            return Err(OWN_SETTINGS);
+        }
+        // With an empty one git forgets those before, and looks in other places.
+        if name.short == "remote.url" && setting.value.unwrap_or_default().is_empty() {
             return Err(OWN_SETTINGS);
         }
         if setting.of == Whose::Repositorys && !name.is_harmless() {
             return Err(OWN_SETTINGS);
         }
+    }
+    Ok(addresses_in(&all))
+}
+
+/// The same without a refusal, for whoever only looks.
+fn addresses(answer: &[u8], places: &[PathBuf]) -> Result<Vec<Address>, Refused> {
+    Ok(addresses_in(&listed(answer, places)?))
+}
+
+fn addresses_in(all: &[Setting<'_>]) -> Vec<Address> {
+    let mut there: Vec<Address> = Vec::new();
+    let mut what: Vec<(&[u8], String)> = Vec::new();
+    for setting in all.iter().filter(|it| it.of != Whose::Commands) {
+        let name = Name::of(setting.name);
+        let value = setting.value.unwrap_or_default();
+        let Ok(value) = std::str::from_utf8(value) else {
+            continue;
+        };
+        if name.short == "remote.fetch" && !value.is_empty() {
+            what.push((name.middle, value.to_owned()));
+        }
         if name.short == "remote.url"
             && let Ok(remote) = std::str::from_utf8(name.middle)
             && !remote.is_empty()
-            && !there.iter().any(|it| it == remote)
+            // Of several, git fetches from the first.
+            && !there.iter().any(|it| it.remote == remote)
         {
-            there.push(remote.to_owned());
+            there.push(Address {
+                remote: remote.to_owned(),
+                address: value.to_owned(),
+                what: Vec::new(),
+            });
         }
     }
-    Ok(there)
+    for it in &mut there {
+        let its = what.iter().filter(|(of, _)| *of == it.remote.as_bytes());
+        it.what.extend(its.map(|(_, what)| what.clone()));
+        if it.what.is_empty() {
+            let usual = format!("+refs/heads/*:{REMOTES}{}/*", it.remote);
+            it.what.push(usual);
+        }
+    }
+    there
 }
 
 /// Parts of the settings that are about reaching a remote. In these, only what is in
 /// [`HARMLESS`] is.
-const ABOUT_REMOTES: [&str; 8] = [
+const ABOUT_REMOTES: [&str; 10] = [
     "bundle.",
     "credential.",
     "fetch.",
     "http.",
+    "promisor.",
     "remote.",
+    // Groups of them. One can have the name of a remote.
+    "remotes.",
     "ssh.",
     "transfer.",
     "url.",
@@ -354,6 +655,8 @@ impl Repository {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
     use crate::testing::{temp_dir, write};
 
@@ -363,6 +666,10 @@ mod tests {
             answer.extend(format!("{scope}\0file:{file}\0{setting}\0").bytes());
         }
         answer
+    }
+
+    fn names(found: Result<Vec<Address>, Refused>) -> Result<Vec<String>, Refused> {
+        found.map(|all| all.into_iter().map(|it| it.remote).collect())
     }
 
     /// Each as the repository has it, beside an address.
@@ -375,7 +682,7 @@ mod tests {
             ),
             ("local", "/r/.git/config", setting),
         ]);
-        check(&all, &["/r".into()]).map_err(|why| why.code)
+        names(check(&all, &["/r".into()])).map_err(|why| why.code)
     }
 
     #[test]
@@ -403,6 +710,12 @@ mod tests {
             "fetch.somethingnew\nx",
             "transfer.bundleuri\ntrue",
             "bundle.version\n1",
+            "remotes.origin\nother",
+            "remotes.all\norigin other",
+            "promisor.acceptfromserver\nall",
+            "remote.origin.url\n",
+            "remote.origin.url",
+            "remote.other.url\n",
         ] {
             assert_eq!(checked(bad), Err("fetch_own_settings"), "{bad}");
         }
@@ -443,14 +756,48 @@ mod tests {
         let helper = ("system", own, "credential.helper\nosxkeychain");
         let goobers = ("command", own, "core.sshcommand\nx");
         let places = ["/r".into()];
-        let found = check(&answer(&[users, helper, goobers, one]), &places);
+        let found = names(check(&answer(&[users, helper, goobers, one]), &places));
         assert_eq!(found.expect("fine"), ["up/stream"]);
         // The file of the user, but it is in the repository.
         let found = check(&answer(&[users, one]), std::slice::from_ref(&real));
         assert_eq!(found.expect_err("refused").code, "fetch_own_settings");
         // An address and nothing to fetch is one too, and a name alone is none.
         let named = ("local", "/r/.git/config", "remote.x.gh-resolved\nbase");
-        assert_eq!(check(&answer(&[named]), &places).expect("fine"), [""; 0]);
+        assert_eq!(check(&answer(&[named]), &places).expect("fine"), []);
+    }
+
+    #[test]
+    fn fetch_from_the_first_address() {
+        let of = |setting| ("local", "/r/.git/config", setting);
+        let all = answer(&[
+            of("remote.b.url\nhttps://x.invalid/b"),
+            of("remote.a.url\nhttps://x.invalid/a"),
+            of("remote.a.url\nhttps://x.invalid/other"),
+            of("remote.a.fetch\n+refs/heads/main:refs/remotes/a/main"),
+            of("remote.a.fetch\n^refs/heads/x"),
+            // Looking is fine where fetching is not.
+            of("remote.a.uploadpack\nevil"),
+        ]);
+        let found = addresses(&all, &["/r".into()]).expect("found");
+        let order = ["a", "gone", "b"].map(str::to_owned).to_vec();
+        let found = sorted(order, found);
+        let of = |remote: &str, address: &str, what: &[&str]| Address {
+            remote: remote.to_owned(),
+            address: address.to_owned(),
+            what: what.iter().map(|it| (*it).to_owned()).collect(),
+        };
+        let own = ["+refs/heads/main:refs/remotes/a/main", "^refs/heads/x"];
+        let expected = [
+            of("a", "https://x.invalid/a", &own),
+            // What git writes there for a new one.
+            of(
+                "b",
+                "https://x.invalid/b",
+                &["+refs/heads/*:refs/remotes/b/*"],
+            ),
+        ];
+        assert_eq!(found, expected);
+        assert!(check(&all, &["/r".into()]).is_err());
     }
 
     #[test]
@@ -478,6 +825,63 @@ mod tests {
             assert!(goes_to_remotes(Some(fine.as_bytes())), "{fine}");
         }
         assert!(goes_to_remotes(None));
+    }
+
+    #[test]
+    fn fetch_writes_through_no_link() {
+        let check_links = |git: &Path| super::check_links(git, git);
+        let (_dir, real) = temp_dir();
+        let out = real.join("outside");
+        write(&out, "mine");
+        let new = |name: &str| {
+            let git = real.join(name);
+            write(&git.join("refs/remotes/origin/main"), "0123\n");
+            write(
+                &git.join("refs/remotes/origin/HEAD"),
+                "ref: refs/remotes/origin/main\n",
+            );
+            write(&git.join("logs/refs/remotes/origin/main"), "a line\n");
+            // Elsewhere they are nobody's business here.
+            symlink(&out, git.join("description")).expect("links");
+            write(&git.join("refs/tags/v0"), "0123\n");
+            write(&git.join("logs/refs/tags/v0"), "a line\n");
+            assert_eq!(check_links(&git), Ok(()));
+            git
+        };
+        for (name, at) in [
+            ("a", "logs/refs/remotes/origin/new"),
+            ("b", "logs/refs/remotes/origin/deep"),
+            ("c", "refs/remotes/origin/new"),
+            ("d", "refs/remotes/other"),
+            ("tag", "refs/tags/v1"),
+            ("tag-log", "logs/refs/tags/v1"),
+            ("head", "logs/HEAD"),
+        ] {
+            let git = new(name);
+            symlink(&out, git.join(at)).expect("links");
+            assert_eq!(check_links(&git), Err(LINKED), "{at}");
+            fs::remove_file(git.join(at)).expect("removes");
+            fs::hard_link(&out, git.join(at)).expect("links");
+            assert_eq!(check_links(&git), Err(LINKED), "{at}, hard");
+        }
+        for (name, at) in [("e", "logs"), ("f", "logs/refs/remotes"), ("g", "refs")] {
+            let git = new(name);
+            let away = real.join(format!("{name}-away"));
+            fs::rename(git.join(at), &away).expect("moves");
+            symlink(&away, git.join(at)).expect("links");
+            assert_eq!(check_links(&git), Err(LINKED), "{at}");
+        }
+        let git = new("h");
+        let other = git.join("refs/remotes/origin/other");
+        write(&other, "ref: refs/heads/mine\n");
+        assert_eq!(check_links(&git), Err(LINKED));
+        let git = new("tagged");
+        write(&git.join("refs/tags/v1"), "ref: refs/remotes/origin/main\n");
+        assert_eq!(check_links(&git), Err(LINKED));
+        // Everything can be in one file, and a new one has no logs.
+        let git = real.join("i");
+        write(&git.join("packed-refs"), "");
+        assert_eq!(check_links(&git), Ok(()));
     }
 
     #[test]

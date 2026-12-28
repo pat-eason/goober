@@ -2,7 +2,7 @@
 // tool or a terminal. There is none before that, so whoever only looks leaves
 // nothing behind. It takes along what was opened and arranged before it was there.
 
-import type { Project } from "@goober/protocol";
+import type { Project, WorkspaceState } from "@goober/protocol";
 import { useMemo } from "react";
 import type { Participant } from "../chat/composer.tsx";
 import type { Line } from "../chat/data/conversation.ts";
@@ -103,24 +103,38 @@ export async function beginIn(
   return session;
 }
 
+/** Nothing can start without the folder. */
+export const NO_FOLDER: ReadonlySet<WorkspaceState> = new Set([
+  "missing",
+  "removing",
+  "trashed",
+  "forgotten",
+]);
+
 /** What it is called: like the project if it is the first one there. */
-function titleFor(project: string, work: Work): string {
+function titleFor(project: string, work: Work | undefined): string {
   const its = [...readAll("sessions").values()]
     .filter(({ project_id }) => project_id === project)
     .map(({ title }) => written(title));
   if (its.length === 0) return written(readAll("projects").get(project)?.name);
-  const usual = work === "terminal" ? "Terminal" : nameOf(work);
+  const usual =
+    work === undefined
+      ? "Changes"
+      : work === "terminal"
+        ? "Terminal"
+        : nameOf(work);
   return freeName(usual, (name) => !its.includes(name));
 }
 
 /**
  * Makes the session that a coding tool or a terminal runs in, so that its files,
  * its changes and what the user asks their agents about all that are beside it.
- * Nobody takes part yet, and nothing is sent to anybody.
+ * Without `work` it is for looking at those only. Nobody takes part yet, and nothing
+ * is sent to anybody.
  */
 export async function beginSessionFor(
   project: string,
-  work: Work,
+  work?: Work,
 ): Promise<string> {
   const session = await createSession({
     project_id: project,

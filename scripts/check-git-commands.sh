@@ -14,10 +14,14 @@ scope='^(crates/goober-(worktree|trash)/src/.*|crates/goober-engine/src/services
 code=$(gate_rust "$scope")
 
 # A word of a git command is a string of its own here, or the beginning of one.
-commands='push|fetch|pull|commit|checkout|switch|restore|reset|clean|rebase|merge|stash|cherry-pick|revert|am|rm|mv|prune|gc|repack|reflog|filter-branch|config --add|submodule'
-# The one that gets what is new at a remote, once. It goes to the branches of the
-# remotes and nowhere else, and deletes none of those: see the file.
-fetches=$(echo 'crates/goober-worktree/src/fetch.rs|"fetch",')
+commands='push|fetch|ls-remote|pull|commit|checkout|switch|restore|reset|clean|rebase|merge|stash|cherry-pick|revert|am|rm|mv|prune|gc|repack|reflog|filter-branch|config --add|submodule'
+# The one that gets what is new at a remote, once, and the one that asks it for the
+# commit of a pull request. What comes goes to the branches of the remotes and to new
+# tags, and none of those is deleted: see the file.
+fetches=$(
+  echo 'crates/goober-worktree/src/fetch.rs|"fetch",'
+  echo 'crates/goober-worktree/src/fetch.rs|let question = ["ls-remote", "--quiet", "--", remote, &head];'
+)
 gate_fail_if_output "a git command that workspaces must not use" \
   "$(printf '%s\n' "$code" | grep -E "\"($commands)(\"| )" | gate_except "$fetches" || true)"
 # No other command has a way out.

@@ -102,9 +102,17 @@ export const fetchedWords = (at: number | null, now: number): string =>
     ? "Fetch to see what others have pushed."
     : `Last fetched ${agoWords(at, now)}.`;
 
-export const fetchingFrom = (remotes: readonly string[]): string =>
-  remotes.length === 1
-    ? `Fetching from ${unhidden(remotes[0] ?? "", "")}.`
-    : `Fetching from ${counted(remotes.length, "remote", "remotes")}.`;
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/**
+ * On its button. All of the hosts, because an agent can have changed where it goes,
+ * and whoever clicks agrees to that. None is known when no remote can be reached.
+ */
+export const fetchFromWords = (hosts: readonly string[]): string =>
+  hosts.length === 0
+    ? "Fetch"
+    : `Fetch from ${LIST.format(hosts.map((host) => unhidden(host, "")))}`;
+
+export const FETCHING = "Fetching. It can take a while.";
 
 export const FETCHED = "Fetched what is new.";

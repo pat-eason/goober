@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { CodingRun, Project, Session } from "@goober/protocol";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { drawerOf } from "./drawer.ts";
 import { SlowGit } from "./slow-git.ts";
 import { Installed } from "./stand-ins.ts";
@@ -107,6 +107,15 @@ const pathOf = ({ workspace: { path } }: Project): string => {
 const stateOf = async (ws: Workspace, id: string) =>
   (await ws.call("project.get", { id })).workspace.state;
 
+/** What the browser does with Command and V, without the clipboard of this Mac. */
+const pasteInto = (field: Locator, text: string): Promise<boolean> =>
+  field.evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    const event = { clipboardData, bubbles: true, cancelable: true };
+    return field.dispatchEvent(new ClipboardEvent("paste", event));
+  }, text);
+
 async function openForm(ws: Workspace, { channel }: Made): Promise<void> {
   await ws.open("projects", "new-project", channel);
   await expect(ws.page.getByLabel("Start from")).toHaveValue(/^refs\//);
@@ -119,14 +128,7 @@ test("name_from_a_ticket: a link that is pasted names the project and its branch
   const { page } = ws;
   await openForm(ws, made);
   const field = projectName(page);
-  // What the browser does with Command and V, without the clipboard of this Mac.
-  const paste = (text: string) =>
-    field.evaluate((field, text) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData("text/plain", text);
-      const event = { clipboardData, bubbles: true, cancelable: true };
-      return field.dispatchEvent(new ClipboardEvent("paste", event));
-    }, text);
+  const paste = (text: string) => pasteInto(field, text);
   const before = await field.inputValue();
   await field.focus();
   await field.press("Meta+a");
@@ -447,13 +449,13 @@ async function serve(ws: Workspace, main: string, server: string) {
   await mkdir(join(home, "server"), { recursive: true });
   await writeFile(
     ssh,
-    `#!/bin/sh\n[ $# = 0 ] && exit\nwhile [ ! -e "${go}" ]; do sleep 0.05; done\nfor last; do :; done\nexec /bin/sh -c "$last"\n`,
+    `#!/bin/sh\n[ $# = 0 ] && exit\nwhile [ ! -e "${go}" ]; do sleep 0.05; done\nexec git-upload-pack '${server}'\n`,
     { mode: 0o755 },
   );
   // macOS looks at a new program before it starts for the first time.
   await promisify(execFile)(ssh);
   await writeFile(join(home, ".gitconfig"), `[core]\n\tsshCommand = ${ssh}\n`);
-  const address = `ssh://git@code.invalid${server}`;
+  const address = "git@code.invalid:acme/billing.git";
   await git(main, "remote", "add", "origin", address);
   return { go: () => writeFile(go, "") };
 }
@@ -466,7 +468,7 @@ test("fetch_new_branch: what somebody pushed a moment ago is one click away", as
   const { page } = ws;
   await openForm(ws, made);
   const line = page.locator(".fetch");
-  const fetch = button(page, "Fetch");
+  const fetch = button(page, /^Fetch/);
   const alert = page.locator("main").getByRole("alert");
   // Nobody to ask.
   await expect(fetch).toHaveCount(0);
@@ -485,8 +487,10 @@ test("fetch_new_branch: what somebody pushed a moment ago is one click away", as
     /There is no branch \W*feature\/later\W* here\. If somebody pushed it, fetch first\./,
   );
 
+  // Where it goes is said before.
+  await expect(fetch).toHaveText(/^Fetch from \W*code\.invalid\W*$/);
   await fetch.click();
-  await expect(line).toContainText(/Fetching from \W*origin\W*\./);
+  await expect(line).toContainText("Fetching. It can take a while.");
   expect(await violations(page)).toEqual([]);
   await remote.go();
   await expect(line).toContainText("Last fetched just now.");
@@ -504,6 +508,93 @@ test("fetch_new_branch: what somebody pushed a moment ago is one click away", as
   await fetch.click();
   await expect(alert).toContainText("run git fetch in a terminal");
   await expect(line).toContainText(/Last fetched (just now|\d+ min ago)\./);
+  expect(await violations(page)).toEqual([]);
+});
+
+test("pull_request_by_link: the work of a colleague is a pasted link and two clicks away", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { page } = ws;
+  const server = await checkout(ws, "server");
+  const main = await ws.folder("billing");
+  await git(main, "clone", "-q", server, ".");
+  await git(main, "remote", "remove", "origin");
+  await git(server, "checkout", "-q", "-b", "feature/totals");
+  await writeFile(join(server, "page.txt"), "two\n");
+  await writeFile(join(server, "total.txt"), "new\n");
+  await git(server, "add", "page.txt", "total.txt");
+  await git(server, "commit", "-q", "-m", "Add totals");
+  await git(server, "update-ref", "refs/pull/31/head", "HEAD");
+  const added = await ws.call("repository.add", { main_path: main });
+  const remote = await serve(ws, main, server);
+  const create = button(page, "Create project");
+  const link = "https://code.invalid/acme/billing/pull/31/files#diff-1";
+
+  // Another repository is chosen, and nobody has to look for the right one.
+  await openForm(ws, made);
+  const repository = page.getByLabel("Repository", { exact: true });
+  await expect(repository).toHaveValue(made.repository);
+  await projectName(page).press("Meta+a");
+  await pasteInto(projectName(page), link);
+  await expect(projectName(page)).toHaveValue("billing #31");
+  await expect(repository).toHaveValue(added.repository.id);
+  await expect(branchField(page)).toHaveValue(link);
+  await expect(page.locator(".branch-part")).toContainText(
+    '"Create project" gets the branch of acme/billing #31 from its remote.',
+  );
+  expect(await violations(page)).toEqual([]);
+  await page.getByRole("radio", { name: "Your agents" }).check();
+  await expect(button(page, /^Fetch/)).toHaveCount(0);
+  await create.click();
+  await expect(page.locator(".made")).toContainText(
+    "Goober is getting the branch of acme/billing #31.",
+  );
+  expect(await violations(page)).toEqual([]);
+  await remote.go();
+  const project = await projectCalled(ws, "billing #31");
+  await expect.poll(() => stateOf(ws, project.id)).toBe("ready");
+  expect((await git(pathOf(project), "branch", "--show-current")).trim()).toBe(
+    "feature/totals",
+  );
+
+  // What is in it can be read before anything starts, and nothing has.
+  await expect(page).toHaveURL(new RegExp(`/project/${project.id}/new$`));
+  await button(page, "2 changed files").click();
+  await expect(drawerOf(page)).toContainText("total.txt");
+  await expect(drawerOf(page)).toContainText("page.txt");
+  const session = await sessionOf(ws, project.id);
+  expect(await hash(page)).toBe(`#/projects/session/${session.id}`);
+  expect(session.agents).toEqual([]);
+  expect(await runs(ws)).toEqual([]);
+  // It has its pull request, and nobody is asked to open another one.
+  await expect(
+    drawerOf(page).getByRole("button", { name: "Commit and push" }),
+  ).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+
+  // It is there now, and both fields say so.
+  await openForm(ws, made);
+  await projectName(page).press("Meta+a");
+  await pasteInto(projectName(page), link);
+  const alert = page.locator("main").getByRole("alert");
+  await expect(alert).toContainText("already has a project with this name");
+  await projectName(page).fill("Once more");
+  await create.click();
+  await expect(alert).toContainText(
+    /The project \W*billing #31\W* has \W*feature\/totals\W* already\./,
+  );
+  await expect(branchField(page)).toHaveValue("origin/feature/totals");
+  await page.getByRole("link", { name: /^Go to \W*billing #31/ }).click();
+  await expect(page).toHaveURL(new RegExp(session.id));
+
+  await openForm(ws, made);
+  await projectName(page).press("Meta+a");
+  await pasteInto(projectName(page), "https://code.invalid/acme/else/pull/8");
+  await expect(page.locator("main")).toContainText(
+    "None of your repositories here is acme/else.",
+  );
+  await expect(repository).toHaveValue(made.repository);
   expect(await violations(page)).toEqual([]);
 });
 

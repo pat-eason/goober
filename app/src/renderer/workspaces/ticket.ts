@@ -52,18 +52,22 @@ export function nameFromLink(text: string): string | undefined {
   return repository && `${repository} #${parts[kind + 1]}`;
 }
 
-/** Only in the place of all that is in the field. Anything else is pasted as it is. */
+/**
+ * Only in the place of all that is in the field. Anything else is pasted as it is.
+ * `then` hears of the link.
+ */
 export function pasteTicket(
   event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  then?: (link: string) => void,
 ): void {
   const { currentTarget: field, clipboardData } = event;
   const isAll =
     field.selectionStart === 0 && field.selectionEnd === field.value.length;
-  const name = isAll
-    ? nameFromLink(clipboardData.getData("text/plain"))
-    : undefined;
+  const text = clipboardData.getData("text/plain");
+  const name = isAll ? nameFromLink(text) : undefined;
   if (name === undefined) return;
   event.preventDefault();
   // As if it was typed, so that it can be undone.
   document.execCommand("insertText", false, name);
+  then?.(text);
 }

@@ -10,17 +10,20 @@ import { explainCode } from "../nav/data/problems.ts";
 import { announce } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { fetchFrom } from "./data.ts";
-import { FETCHED, fetchedWords, fetchingFrom } from "./words.ts";
+import { FETCHED, FETCHING, fetchedWords, fetchFromWords } from "./words.ts";
 
 export function FetchLine({
   repository,
   remotes,
+  hosts,
   at,
   again,
 }: {
   /** Its id. */
   repository: string;
   remotes: readonly string[];
+  /** Where these are. */
+  hosts: readonly string[];
   /** When that was done the last time. */
   at: number | null;
   /** Ask for the branches again. */
@@ -32,7 +35,7 @@ export function FetchLine({
   const fetch = async () => {
     setFailed([]);
     try {
-      const failed = await fetchFrom(repository);
+      const failed = await fetchFrom(repository, hosts);
       setFailed(failed);
       if (failed.length === 0) announce(FETCHED);
     } finally {
@@ -45,12 +48,10 @@ export function FetchLine({
       <p className="fetch-line">
         <span className="note">
           {/* A clock that is behind by a moment says "just now" as well. */}
-          {busy
-            ? fetchingFrom(remotes)
-            : fetchedWords(at, Math.max(now, at ?? 0))}
+          {busy ? FETCHING : fetchedWords(at, Math.max(now, at ?? 0))}
         </span>
         <Button weight="quiet" busy={busy} onClick={() => void run(fetch)}>
-          Fetch
+          {fetchFromWords(hosts)}
         </Button>
       </p>
       {problem !== undefined && <Problem>{problem}</Problem>}

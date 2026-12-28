@@ -186,12 +186,37 @@ export const readRefs = (id: string): Promise<RepositoryRefs> =>
 
 /**
  * Get what is new from its remotes. It uses the network, so only after a click that
- * says so. Those that nothing came from are in the answer.
+ * says so. `hosts` is where it goes, as it was on the screen: an agent can have
+ * changed that since. Those that nothing came from are in the answer.
  */
-export const fetchFrom = async (id: string): Promise<RemoteFetched[]> =>
-  (await call("repository.fetch", { id })).remotes.filter(
+export const fetchFrom = async (
+  id: string,
+  hosts: readonly string[],
+): Promise<RemoteFetched[]> =>
+  (await call("repository.fetch", { id, hosts: [...hosts] })).remotes.filter(
     ({ code }) => code !== null,
   );
+
+/** The id of the repository that a pull request is of. Undefined if none is. */
+export const findPullRequest = async (
+  link: string,
+): Promise<string | undefined> =>
+  (await call("repository.find_pull_request", { link })).repository_id ??
+  undefined;
+
+/**
+ * Get the branch of a pull request from its remote, and say what it is called in
+ * full. It uses the network, so only after a click that says so.
+ */
+export async function fetchPullRequest(
+  id: string,
+  link: string,
+): Promise<string> {
+  const asked = { id, hosts: [], pull_request: link };
+  const { branch } = await call("repository.fetch", asked);
+  if (branch === null) throw new Refusal("The branch didn't come.");
+  return branch;
+}
 
 /** Why each file cannot be copied, or null. */
 export const checkFiles = async (

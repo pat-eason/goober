@@ -19,6 +19,7 @@ import {
   whyNotBranch,
 } from "./branch.ts";
 import { FetchLine } from "./fetch-line.tsx";
+import { type PullLink, pullLink } from "./pull-link.ts";
 import { shortRef } from "./words.ts";
 
 export type Refs = Answer<RepositoryRefs | undefined>;
@@ -41,6 +42,8 @@ export function newBranchProblem(
 
 /** The branch that was typed or picked, and what is known about it. */
 export interface Existing {
+  /** The pull request that it is from, when only that is known. */
+  pull: PullLink | undefined;
   /** Its full name. Undefined when there is none like that. */
   ref: string | undefined;
   /** What it is called in this repository. */
@@ -50,13 +53,24 @@ export interface Existing {
   project: Project | undefined;
 }
 
-export function useExisting(
+export const useExisting = (
   typed: string,
   repository: string,
   refs: Refs,
+): Existing =>
+  existingIn(
+    typed,
+    repository,
+    refs.state === "answered" ? refs.value : undefined,
+    useAll("projects"),
+  );
+
+export function existingIn(
+  typed: string,
+  repository: string,
+  known: RepositoryRefs | undefined,
+  projects: ReadonlyMap<string, Project>,
 ): Existing {
-  const projects = useAll("projects");
-  const known = refs.state === "answered" ? refs.value : undefined;
   const remotes = known?.remotes ?? NOTHING;
   const ref = branchMeant(typed, known?.names ?? NOTHING, remotes);
   const name = ref === undefined ? typed.trim() : localName(ref, remotes);
@@ -72,16 +86,19 @@ export function useExisting(
             workspace.repository_id === repository &&
             written(workspace.path) === folder,
         );
-  return { ref, name, folder, project };
+  const pull = ref === undefined ? pullLink(typed) : undefined;
+  return { pull, ref, name: pull?.name ?? name, folder, project };
 }
 
 /** Why this one can't be opened. Undefined when it can. */
 export function existingProblem(
   typed: string,
-  { ref, name, folder, project }: Existing,
+  { pull, ref, name, folder, project }: Existing,
   refs: Refs,
 ): string | undefined {
   if (typed.trim() === "") return "Choose the branch to open.";
+  // Nobody can say before it is fetched.
+  if (pull !== undefined) return undefined;
   if (refs.state !== "answered") return undefined;
   if (ref === undefined)
     // With a list that is cut off, the engine is the one that knows.
@@ -110,6 +127,15 @@ export const GoToProject = ({
   </a>
 );
 
+/** Below the field: what happens with what is in it. */
+function noteOn({ pull, ref, name }: Existing, repository: string): string {
+  if (pull !== undefined)
+    return `"Create project" gets the branch of ${pull.name} from its remote.`;
+  return ref === undefined || ref.startsWith(LOCAL)
+    ? `Any branch of ${repository}, also one that was only fetched.`
+    : `Makes ${marked(name)} here, and it follows ${marked(shortRef(ref))}.`;
+}
+
 export function BranchPart({
   id: repositoryId,
   isQuiet,
@@ -124,6 +150,7 @@ export function BranchPart({
   setBase,
   typed,
   setTyped,
+  onLink,
   existing,
   problems,
 }: {
@@ -143,9 +170,11 @@ export function BranchPart({
   setBranch: (name: string) => void;
   base: string;
   setBase: (base: string) => void;
-  /** Of one that is there. */
+  /** Of one that is there. Setting it chooses that way too. */
   typed: string;
   setTyped: (name: string) => void;
+  /** The link of a pull request was pasted in the place of its name. */
+  onLink: (link: string) => void;
   existing: Existing;
   /** What came of the last try. */
   problems: Readonly<
@@ -194,10 +223,7 @@ export function BranchPart({
                 <button
                   type="button"
                   className="button button-quiet"
-                  onClick={() => {
-                    setTyped(branch);
-                    setWay("existing");
-                  }}
+                  onClick={() => setTyped(branch)}
                 >
                   Open that one
                 </button>
@@ -217,13 +243,13 @@ export function BranchPart({
             label="Branch"
             value={typed}
             onText={setTyped}
+            onPaste={({ clipboardData }) => {
+              const pull = pullLink(clipboardData.getData("text/plain"));
+              if (pull) onLink(pull.link);
+            }}
             list={`${id}branches`}
-            placeholder="Type or paste its name"
-            note={
-              existing.ref === undefined || existing.ref.startsWith(LOCAL)
-                ? `Any branch of ${repository}, also one that was only fetched.`
-                : `Makes ${marked(existing.name)} here, and it follows ${marked(shortRef(existing.ref))}.`
-            }
+            placeholder="Its name, or the link of a pull request"
+            note={noteOn(existing, repository)}
             problem={
               problems.existing ??
               (existing.folder === undefined
@@ -241,13 +267,17 @@ export function BranchPart({
           {existing.project && <GoToProject project={existing.project} />}
         </div>
       )}
-      <FetchLine
-        key={repositoryId}
-        repository={repositoryId}
-        remotes={known?.remotes ?? NOTHING}
-        at={known?.fetched_at ?? null}
-        again={again}
-      />
+      {/* The link of a pull request says what to get, and "Create project" does. */}
+      {(way === "new" || existing.pull === undefined) && (
+        <FetchLine
+          key={repositoryId}
+          repository={repositoryId}
+          remotes={known?.remotes ?? NOTHING}
+          hosts={known?.hosts ?? NOTHING}
+          at={known?.fetched_at ?? null}
+          again={again}
+        />
+      )}
     </fieldset>
   );
 }

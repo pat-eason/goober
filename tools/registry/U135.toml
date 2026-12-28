@@ -8,3 +8,4 @@ exposure = { assistant = true, mcp_look = false, mcp_change = false }
 does = "Gets the branches that are new or have changed at the remotes of a repository."
 does_not = "Changes no branch of yours and no file."
 withheld = "It uses the network and your sign-in there. Repositories are not part of a project that an outside tool was given."
+note = "The card has to show the hosts of repository.refs, and the click sends exactly those. With a pull request it shows the link."

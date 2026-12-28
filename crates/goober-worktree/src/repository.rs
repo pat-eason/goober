@@ -199,7 +199,7 @@ impl Git {
         self.symbolic_ref(repository, "HEAD").await
     }
 
-    async fn symbolic_ref(
+    pub(crate) async fn symbolic_ref(
         &self,
         repository: &Repository,
         name: &str,

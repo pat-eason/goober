@@ -355,6 +355,10 @@ impl Git {
                 ("GIT_ASKPASS".into(), ASKS_NOBODY.into()),
                 ("SSH_ASKPASS".into(), ASKS_NOBODY.into()),
                 ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
+                // What is in the log of a branch then has nobody's words in it.
+                ("GIT_COMMITTER_NAME".into(), "Goober".into()),
+                ("GIT_COMMITTER_EMAIL".into(), "goober@localhost".into()),
+                ("GIT_REFLOG_ACTION".into(), "goober".into()),
             ]);
         }
         set.extend(variables);

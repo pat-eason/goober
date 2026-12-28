@@ -13,7 +13,7 @@ import { hasCode } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
 import { CommitPart } from "../review/commit-button.tsx";
 import { CommentList } from "../review/list.tsx";
-import { Icon } from "../shell/icons.tsx";
+import { ChangesIcon } from "../shell/icons.tsx";
 import { counted } from "../workspaces/words.ts";
 import { Cut } from "./cut.tsx";
 import {
@@ -34,12 +34,6 @@ import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { TickIcon } from "./tick-icon.tsx";
 import { useTicks } from "./ticks.ts";
 import { COMPARED_WITH, RENAMED_FROM, wordsFor } from "./words.ts";
-
-const ChangesIcon = () => (
-  <Icon>
-    <path d="M8 2.500v6.500M4.800 5.700h6.400M4.800 12.800h6.400" />
-  </Icon>
-);
 
 /** As many characters as git shows of a commit. */
 const SHORT_ID = 7;

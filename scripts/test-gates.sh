@@ -199,11 +199,13 @@ seed_pass "a longer name" $G scripts/x.sh "ls $LIVE-backup"
 # --- check-git-commands -----------------------------------------------------
 G=check-git-commands
 TREE=crates/goober-worktree/src/x.rs
-for word in push commit checkout switch clean reset prune fetch stash; do
+for word in push commit checkout switch clean reset prune fetch ls-remote stash; do
   seed_fail "git $word" $G $TREE "let args = [\"$word\", path];"
 done
 FETCH=crates/goober-worktree/src/fetch.rs
 seed_pass "the one fetch" $G $FETCH '"fetch",'
+seed_pass "the one question to a remote" $G $FETCH 'let question = ["ls-remote", "--quiet", "--", remote, &head];'
+seed_fail "another question to a remote" $G $FETCH 'let args = ["ls-remote", address];'
 seed_fail "another command where the fetch is" $G $FETCH 'let args = ["push", remote];'
 seed_fail "a fetch of another shape" $G $FETCH 'let args = ["fetch", "--prune", remote];'
 seed_fail "a fetch in the service" $G crates/goober-engine/src/services/project_workspace/x.rs '"fetch",'

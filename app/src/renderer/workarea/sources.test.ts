@@ -117,6 +117,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   expect(using(/\bbeginSessionFor\(/)).toEqual([
     "session/begin.ts",
     "session/start-in.ts",
+    // What has changed, where no session shows it yet.
+    "work/go.ts",
     "workspaces/new-project.tsx",
   ]);
   expect(using(/\bopenShell\(/)).toEqual([

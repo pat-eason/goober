@@ -568,7 +568,8 @@ Where the worktree of a project comes from. `project.create` makes it, with
 | `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
 | `repository.list` | `ListAll` | `Page<Repository>` |
 | `repository.refs` | `ById` | `RepositoryRefs` |
-| `repository.fetch` | `ById` | `RepositoryFetched` |
+| `repository.fetch` | `FetchRepository` | `RepositoryFetched` |
+| `repository.find_pull_request` | `FindPullRequest` | `PullRequestFound` |
 | `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
 | `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
 | `repository.remove` | `ById` | `Versioned<TextPurge>` |
@@ -616,16 +617,28 @@ what a branch of one would be called here. The one that the current branch follo
 comes first, and then `origin`. When two have a branch of the same name, a client
 should offer the one of the first. `fetched_at` is when something was fetched the
 last time, by whoever it was. It is null when nobody can say, and after a fetch
-that failed.
+that failed. `hosts` has the servers that a fetch would ask, each once and without
+anything else of their addresses.
 
 ### Fetching
 
 `repository.fetch` gets what is new from the remotes of a repository, with the
 user's own sign-in there. It uses the network, so call it only when the user has
-clicked something that says so. It answers when it is done, which can take minutes.
-Then ask for `repository.refs` again. No branch of the user's changes, no file, and
-no branch of a remote is deleted. The rules are in
-[SECURITY.md](SECURITY.md#fetching).
+clicked something that says so and names the `hosts` of `repository.refs`. They go
+along with the call, and a remote that is at another one by then isn't asked. It
+answers when it is done, which can take minutes. Then ask for `repository.refs`
+again. No branch of the user's changes, no file, and no branch of a remote is
+deleted. The rules are in [SECURITY.md](SECURITY.md#fetching). Once something came,
+the event `repository.fetched` says when that was.
+
+With `pull_request`, the link of one, only the remote is asked that the link is
+about, and `hosts` doesn't count. `branch` in the answer is then the branch that the
+pull request is from, by its full name. One from another repository, or one whose
+branch can't be told from others at the same commit, gets the name
+`refs/remotes/<remote>/pull/<number>`. Nothing is fetched from the link itself.
+`repository.find_pull_request` says before that which repository in the list has a
+remote where the link leads, and uses no network. Both know the links that GitHub
+has: `https://<host>/<owner>/<name>/pull/<number>`, and anything after that.
 
 `remotes` has at most one entry for each remote. The `code` of an entry says why
 nothing came from it:
@@ -636,6 +649,9 @@ nothing came from it:
 | `fetch_no_access` | It did not let git in, or git or ssh would have asked something |
 | `fetch_protocol` | It is reached by something else than https or ssh |
 | `fetch_left_out` | There are more than ten remotes |
+| `fetch_changed` | Its host is none of `hosts` |
+| `fetch_linked` | In git's folder there is a link where a fetch writes |
+| `fetch_own_settings` | The settings were changed while another remote was asked |
 | `fetch_failed`, `git_timed_out`, `disk_full` | |
 
 When no remote was asked, the call itself fails:
@@ -645,6 +661,14 @@ When no remote was asked, the call itself fails:
 | `fetch_own_settings` | The repository has settings of its own about reaching a remote, or its remotes write to other branches than those of remotes |
 | `fetch_no_remote` | There is none |
 | `fetch_running` | Somebody has asked for it already |
+
+With `pull_request` the call fails with any of the codes above, or with one of these:
+
+| Code | Meaning |
+|---|---|
+| `link_not_pull_request` | It is another link, or none |
+| `pull_request_elsewhere` | No remote of this repository is where the link leads |
+| `pull_request_not_found` | The remote has none with this number, or doesn't say so |
 
 ### From `creating` to `ready`
 

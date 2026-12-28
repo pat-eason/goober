@@ -9,7 +9,7 @@ import {
   DRAG_IT_BACK,
   FOLDER,
   fetchedWords,
-  fetchingFrom,
+  fetchFromWords,
   SETUP,
   WAYS_OUT,
 } from "./words.ts";
@@ -74,6 +74,16 @@ test("fetch_words: how old the branches of the remotes are", () => {
     /^Last fetched yesterday at 6:00.AM\.$/,
   );
   expect(fetchedWords(null, now)).toBe("Fetch to see what others have pushed.");
-  expect(fetchingFrom(["origin"])).toMatch(/^Fetching from \W*origin\W*\.$/);
-  expect(fetchingFrom(["origin", "fork"])).toBe("Fetching from 2 remotes.");
+});
+
+test("whoever fetches sees all of the hosts first", () => {
+  expect(fetchFromWords([])).toBe("Fetch");
+  expect(fetchFromWords(["github.com"])).toMatch(
+    /^Fetch from \W*github\.com\W*$/,
+  );
+  expect(fetchFromWords(["github.com", "a.example", "b.example"])).toMatch(
+    /^Fetch from \W*github\.com\W*, \W*a\.example\W*, and \W*b\.example\W*$/,
+  );
+  // One can be called anything in the settings of ssh.
+  expect(fetchFromWords(["git\u202ehub"])).toContain("U+202E");
 });

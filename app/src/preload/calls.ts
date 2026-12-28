@@ -58,11 +58,13 @@ import type {
   EditorList,
   EditTask,
   Empty,
+  FetchRepository,
   FileContent,
   FileDiff,
   FileList,
   FilesRead,
   FindProgram,
+  FindPullRequest,
   ForkThread,
   FoundLines,
   GetDiff,
@@ -152,6 +154,7 @@ import type {
   PrRefreshed,
   PrStatus,
   PrStatusSwitch,
+  PullRequestFound,
   PurgeSetting,
   PurgeText,
   PutOffInboxItem,
@@ -542,7 +545,8 @@ export interface Calls {
   "repository.list": Call<ListAll, Page<Repository>>;
   "repository.update": Call<UpdateRepository, Versioned<RepositoryDetails>>;
   "repository.refs": Call<ById, RepositoryRefs>;
-  "repository.fetch": Call<ById, RepositoryFetched>;
+  "repository.fetch": Call<FetchRepository, RepositoryFetched>;
+  "repository.find_pull_request": Call<FindPullRequest, PullRequestFound>;
   "repository.check_copy_files": Call<CheckCopyFiles, CopyFilesChecked>;
   "repository.set_setup": Call<SetSetup, Versioned<SetupSaved>>;
   "repository.remove": Call<ById, Versioned<TextPurge>>;

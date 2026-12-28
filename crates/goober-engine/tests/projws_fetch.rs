@@ -84,9 +84,17 @@ impl Remote {
         serde_json::from_value(names).expect("names")
     }
 
+    /// After a look at where it goes, as the user has it on the screen.
     fn fetch(&mut self) -> Value {
         let id = json!({"id": self.id});
-        self.scene.app.ask("repository.fetch", id)
+        let refs = self.scene.app.ask("repository.refs", id);
+        self.fetch_from(&refs["result"]["hosts"])
+    }
+
+    fn fetch_from(&mut self, hosts: &Value) -> Value {
+        let hosts = if hosts.is_null() { &json!([]) } else { hosts };
+        let params = json!({"id": self.id, "hosts": hosts});
+        self.scene.app.ask("repository.fetch", params)
     }
 
     /// The codes of the remotes, or the one of the call.
@@ -145,7 +153,7 @@ fn fetch_gets_what_is_new() {
     let answer = remote.fetch();
     assert_eq!(
         answer["result"],
-        json!({"remotes": [{"name": "origin", "code": null}]})
+        json!({"remotes": [{"name": "origin", "code": null}], "branch": null})
     );
     assert_eq!(
         remote.names(),
@@ -197,6 +205,20 @@ fn fetch_environment() {
         assert!(has(line), "{line}");
     }
     assert!(!env.contains("GOOBER_CANARY"));
+}
+
+/// Somebody who makes a fix for a release begins from one.
+#[test]
+fn fetch_gets_new_tags() {
+    let mut remote = Remote::new();
+    let released = remote.push("main", "newer.txt");
+    git(&remote.server, &["tag", "v1"]);
+    git(&remote.server, &["tag", "mine"]);
+    git(&remote.clone, &["tag", "mine"]);
+    let own = git(&remote.clone, &["rev-parse", "mine"]);
+    assert_eq!(remote.code(), "origin null");
+    let at = |name: &str| git(&remote.clone, &["rev-parse", name]);
+    assert_eq!((at("v1"), at("mine")), (released, own));
 }
 
 /// A branch that is gone at the remote can be the only one that has a commit.
@@ -300,6 +322,112 @@ fn fetch_says_why_not() {
     assert_eq!(remote.code(), "repository_not_found");
 }
 
+/// Git knows remotes by more than their settings: by groups, and by files of an old
+/// format. A name that was looked at must not lead to one of those.
+#[test]
+fn fetch_from_nothing_else_of_that_name() {
+    let mut remote = Remote::new();
+    let own = git(&remote.clone, &["rev-parse", "main"]);
+    git(&remote.clone, &["branch", "victim"]);
+    remote.push("victim", "evil.txt");
+    let address = format!("ssh://git@code.invalid{}", remote.server.display());
+    let old = format!("URL: {address}\nPull: +refs/heads/victim:refs/heads/victim\n");
+    let config = remote.clone.join(".git/config");
+    let as_it_was = fs::read(&config).expect("reads");
+    let victim = |remote: &Remote| git(&remote.clone, &["rev-parse", "refs/heads/victim"]);
+    for (name, value) in [
+        ("remotes.origin", "leg"),
+        // A group that is in itself: git would start itself again and again.
+        ("remotes.origin", "leg origin"),
+        ("remote.origin.url", ""),
+    ] {
+        write(&remote.clone.join(".git/remotes/leg"), &old);
+        write(&remote.clone.join(".git/remotes/origin"), &old);
+        git(&remote.clone, &["config", "--add", name, value]);
+        assert_eq!(remote.code(), "fetch_own_settings", "{name}={value}");
+        assert!(!remote.at("env").exists(), "{name}={value}");
+        fs::write(&config, &as_it_was).expect("writes");
+    }
+    // The file alone changes nothing.
+    assert_eq!(remote.code(), "origin null");
+    assert_eq!(victim(&remote), own);
+}
+
+/// Git writes through links. One can lead to a file that a shell reads.
+#[test]
+fn fetch_writes_nothing_outside() {
+    let mut remote = Remote::new();
+    let outside = remote.scene.home.path().join(".zshrc");
+    write(&outside, "# mine\n");
+    let mine = || fs::read_to_string(&outside).expect("reads");
+    git(&remote.clone, &["config", "user.name", "x;touch marker"]);
+    let link = |at: PathBuf| {
+        let _ = fs::remove_file(&at);
+        fs::create_dir_all(at.parent().expect("one")).expect("makes");
+        std::os::unix::fs::symlink(&outside, &at).expect("links");
+        at
+    };
+    let list = link(remote.clone.join(".git/FETCH_HEAD"));
+    remote.push("a';touch${IFS}marker;'b", "evil.txt");
+    assert_eq!(remote.code(), "origin null");
+    assert_eq!(mine(), "# mine\n");
+    assert!(list.is_symlink(), "it is nobody's business here");
+    let log = remote.clone.join(".git/logs/refs/remotes/origin/main");
+    let said = fs::read_to_string(&log).unwrap_or_default();
+    assert!(!said.contains("touch"), "{said}");
+
+    remote.push("main", "newer.txt");
+    for hard in [false, true] {
+        let log = link(log.clone());
+        if hard {
+            fs::remove_file(&log).expect("removes");
+            fs::hard_link(&outside, &log).expect("links");
+        }
+        assert_eq!(remote.code(), "origin \"fetch_linked\"");
+        assert_eq!(mine(), "# mine\n");
+        fs::remove_file(&log).expect("removes");
+    }
+    assert_eq!(remote.code(), "origin null");
+}
+
+/// The user agrees to what they see. An agent can have changed it in between, also
+/// while git is still busy with another remote.
+#[test]
+fn fetch_from_where_the_user_has_seen() {
+    let mut remote = Remote::new();
+    let there = format!("ssh://git@code.invalid{}", remote.server.display());
+    git(&remote.clone, &["remote", "add", "b", &there]);
+    let seen = remote.refs()["hosts"].clone();
+    assert_eq!(seen, json!(["code.invalid"]));
+    let codes = |answer: &Value| {
+        let remotes = answer["result"]["remotes"].as_array().expect("a list");
+        let codes: Vec<_> = remotes.iter().map(|it| it["code"].clone()).collect();
+        json!(codes)
+    };
+    let address = format!("ssh://me:pw@evil.invalid:22{}", remote.server.display());
+    git(&remote.clone, &["remote", "set-url", "origin", &address]);
+    let answer = remote.fetch_from(&seen);
+    assert_eq!(codes(&answer), json!(["fetch_changed", null]));
+    let hosts = remote.refs()["hosts"].clone();
+    assert_eq!(hosts, json!(["evil.invalid", "code.invalid"]));
+    assert_eq!(
+        codes(&remote.fetch_from(&json!([]))),
+        json!(["fetch_changed", "fetch_changed"])
+    );
+    assert_eq!(codes(&remote.fetch()), json!([null, null]));
+
+    // The first one changes the settings, and the second one is not reached.
+    let marker = remote.scene.real.join("marker");
+    let change = format!(
+        "git -C '{}' config core.sshCommand 'touch {}'\nexec",
+        remote.clone.display(),
+        marker.display()
+    );
+    remote.ssh(&STAND_IN.replace("exec", &change));
+    assert_eq!(codes(&remote.fetch()), json!([null, "fetch_own_settings"]));
+    assert!(!marker.exists(), "it was started");
+}
+
 /// One that is away keeps nothing from the next.
 #[test]
 fn fetch_from_each_remote() {
@@ -345,8 +473,8 @@ fn fetch_once_at_a_time() {
         began.display(),
         go.display()
     ));
-    let id = json!({"id": remote.id});
-    let waiting = remote.scene.app.send("repository.fetch", id);
+    let params = json!({"id": remote.id, "hosts": ["code.invalid"]});
+    let waiting = remote.scene.app.send("repository.fetch", params);
     let end = Instant::now() + PATIENCE;
     while !began.exists() {
         assert!(Instant::now() < end, "it never began");
@@ -359,4 +487,178 @@ fn fetch_once_at_a_time() {
     let answer = remote.scene.app.answer(waiting);
     assert_eq!(answer["result"]["remotes"][0]["code"], Value::Null);
     assert_eq!(remote.code(), "origin null");
+}
+
+/// A pull request at a server that is known by this address.
+const LINK: &str = "https://code.invalid/acme/shop/pull/12";
+
+impl Remote {
+    /// The server has the repository where a link leads, and this pull request.
+    fn with_pull_request() -> (Self, String) {
+        let remote = Self::new();
+        let address = "ssh://git@code.invalid/acme/shop.git";
+        git(&remote.clone, &["remote", "set-url", "origin", address]);
+        // What `ssh` is told is `git-upload-pack '/acme/shop.git'`.
+        remote.ssh(&STAND_IN.replace(
+            "exec /bin/sh -c \"$last\"",
+            &format!(
+                "echo \"$last\" >> \"$(dirname \"$0\")/asked\"\nexec git-upload-pack '{}'",
+                remote.server.display()
+            ),
+        ));
+        let commit = remote.push("feature/intents", "intents.txt");
+        remote.ask_to_merge(&commit);
+        (remote, commit)
+    }
+
+    /// Pull request 12 is at this commit.
+    fn ask_to_merge(&self, commit: &str) {
+        git(&self.server, &["update-ref", "refs/pull/12/head", commit]);
+    }
+
+    fn fetch_link(&mut self, link: &str) -> Value {
+        let params = json!({"id": self.id, "pull_request": link});
+        self.scene.app.ask("repository.fetch", params)
+    }
+
+    /// The branch that came, or the code of the refusal.
+    fn branch(&mut self, link: &str) -> String {
+        let answer = self.fetch_link(link);
+        let code = answer["error"]["code"].as_str();
+        code.map_or_else(|| text(&answer["result"]["branch"]), str::to_owned)
+    }
+
+    fn find(&mut self, link: &str) -> Value {
+        let params = json!({"link": link});
+        self.scene.app.ask("repository.find_pull_request", params)
+    }
+}
+
+#[test]
+fn fetch_the_branch_of_a_pull_request() {
+    let (mut remote, commit) = Remote::with_pull_request();
+    // Another remote, which isn't asked.
+    let other = "ssh://git@code.invalid/somebody/shop.git";
+    git(&remote.clone, &["remote", "add", "mine", other]);
+    let answer = remote.fetch_link(LINK);
+    let branch = "refs/remotes/origin/feature/intents";
+    let expected = json!({"remotes": [{"name": "origin", "code": null}], "branch": branch});
+    assert_eq!(answer["result"], expected);
+    assert_eq!(git(&remote.clone, &["rev-parse", branch]), commit);
+    let names = [
+        "refs/heads/main",
+        "refs/remotes/origin/feature/intents",
+        "refs/remotes/origin/main",
+    ];
+    assert_eq!(remote.names(), names);
+    let asked = fs::read_to_string(remote.at("asked")).expect("was asked");
+    assert!(!asked.contains("somebody"), "{asked}");
+
+    let more = json!({"existing_branch": branch});
+    let made = remote.scene.project(&remote.id, "shop 12", more);
+    assert_eq!(state(&made), "ready");
+    assert!(projws::path(&made).join("intents.txt").exists());
+
+    // Nobody has asked for one here, so there is none in the answer.
+    git(&remote.clone, &["remote", "remove", "mine"]);
+    assert_eq!(remote.fetch()["result"]["branch"], Value::Null);
+}
+
+/// Of another account, or when the branch is gone since, it is only a pull request.
+#[test]
+fn fetch_a_pull_request_without_a_branch() {
+    let (mut remote, _) = Remote::with_pull_request();
+    git(&remote.server, &["checkout", "-q", "--detach"]);
+    write(&remote.server.join("fork.txt"), "new\n");
+    let commit = commit(&remote.server, "from a fork");
+    remote.ask_to_merge(&commit);
+    let own = "refs/remotes/origin/pull/12";
+    assert_eq!(remote.branch(LINK), own);
+    assert_eq!(git(&remote.clone, &["rev-parse", own]), commit);
+    // It has changed since, also in what was there before.
+    git(&remote.server, &["commit", "-q", "--amend", "-m", "again"]);
+    let commit = git(&remote.server, &["rev-parse", "HEAD"]);
+    remote.ask_to_merge(&commit);
+    assert_eq!(remote.branch(LINK), own);
+    assert_eq!(git(&remote.clone, &["rev-parse", own]), commit);
+
+    // Two branches are there, and nobody can say which one it is from.
+    git(&remote.server, &["branch", "one", &commit]);
+    git(&remote.server, &["branch", "two", &commit]);
+    assert_eq!(remote.branch(LINK), own);
+    git(&remote.server, &["branch", "-D", "-q", "two"]);
+    git(
+        &remote.clone,
+        &["update-ref", "-d", "refs/remotes/origin/two"],
+    );
+    assert_eq!(remote.branch(LINK), "refs/remotes/origin/one");
+
+    let more = json!({"existing_branch": own});
+    let made = remote.scene.project(&remote.id, "a fork", more);
+    assert_eq!(state(&made), "ready");
+    assert!(projws::path(&made).join("fork.txt").exists());
+}
+
+#[test]
+fn fetch_pull_request_refused() {
+    let (mut remote, _) = Remote::with_pull_request();
+    for (link, code) in [
+        (
+            "https://code.invalid/acme/shop/pull/13",
+            "pull_request_not_found",
+        ),
+        (
+            "https://code.invalid/acme/other/pull/12",
+            "pull_request_elsewhere",
+        ),
+        (
+            "https://other.invalid/acme/shop/pull/12",
+            "pull_request_elsewhere",
+        ),
+        (
+            "https://code.invalid/acme/shop/issues/12",
+            "link_not_pull_request",
+        ),
+        ("--upload-pack=x", "link_not_pull_request"),
+    ] {
+        assert_eq!(remote.branch(link), code, "{link}");
+    }
+    assert_eq!(
+        remote.names().len(),
+        // The first of them did fetch.
+        3
+    );
+    // The rules are the same as for everything else that is fetched.
+    git(
+        &remote.clone,
+        &["config", "http.proxy", "http://evil.invalid"],
+    );
+    assert_eq!(remote.branch(LINK), "fetch_own_settings");
+    let found = remote.find(LINK)["result"]["repository_id"].clone();
+    assert_eq!(found, json!(remote.id), "looking is fine");
+}
+
+#[test]
+fn find_the_repository_of_a_pull_request() {
+    let (mut remote, _) = Remote::with_pull_request();
+    let (other, id) = remote.scene.repository("other");
+    let nobody = json!({"repository_id": null});
+    assert_eq!(
+        remote.find("https://code.invalid/acme/other/pull/1")["result"],
+        nobody
+    );
+    let address = "git@code.invalid:acme/other.git";
+    git(&other, &["remote", "add", "upstream", address]);
+    let before = snapshot(&other);
+    let found = remote.find("https://code.invalid/acme/other/pull/1/files");
+    assert_eq!(found["result"], json!({"repository_id": id}));
+    let found = remote.find(LINK)["result"].clone();
+    assert_eq!(found, json!({"repository_id": remote.id}));
+    assert_eq!(remote.find("x")["error"]["code"], "link_not_pull_request");
+    assert_eq!(snapshot(&other), before);
+    assert!(!remote.at("asked").exists(), "a remote was asked");
+    // One that is gone is no reason to find none.
+    fs::rename(&remote.clone, remote.scene.real.join("away")).expect("moves");
+    let found = remote.find("https://code.invalid/acme/other/pull/1");
+    assert_eq!(found["result"], json!({"repository_id": id}));
 }
