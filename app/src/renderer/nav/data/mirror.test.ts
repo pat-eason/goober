@@ -129,6 +129,25 @@ test("an event makes it ask for that one thing again", async () => {
   expect(words()).toEqual({ a: "apricot", c: "corn" });
 });
 
+test("things are in the order they were made in, whichever is answered first", async () => {
+  await loaded();
+  const answers: (() => void)[] = [];
+  engine.held = answers;
+  for (const id of ["c", "d"]) {
+    engine.write(id, id);
+    engine.tell(id);
+  }
+  answers[1]?.();
+  await settle();
+  expect(Object.keys(words())).toEqual(["a", "b", "d"]);
+  answers[0]?.();
+  await settle();
+  expect(Object.keys(words())).toEqual(["a", "b", "c", "d"]);
+  // Nothing that is there already moves when it changes.
+  mirror.put("words", "a", engine.write("a", "apricot"));
+  expect(Object.keys(words())).toEqual(["a", "b", "c", "d"]);
+});
+
 test("what changes while it is asked for is asked for once more", async () => {
   await loaded();
   engine.held = [];
