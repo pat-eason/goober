@@ -56,7 +56,7 @@ import "./send.css";
 
 export function SendDialog() {
   const asking = useAsking();
-  return asking && <LastLook {...asking} />;
+  return asking && <LastLook key={asking.time} {...asking} />;
 }
 
 const NOBODY: ReadonlySet<string> = new Set();
@@ -72,7 +72,8 @@ const isOld = (error: unknown): boolean =>
 const whoIs = (tool: string | undefined): string =>
   tool === undefined ? SOME_TOOL : nameOf(tool);
 
-function LastLook({ project, folder, session, what: wanted, then }: Asking) {
+function LastLook({ what: wanted, then, time, ...where }: Asking) {
+  const { project, folder, session } = where;
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const says = `${id}-says`;
@@ -180,7 +181,7 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
       className="dialog send"
       aria-labelledby={id}
       onClose={() => {
-        stopAsking();
+        stopAsking(time);
         keepFocus();
       }}
     >
