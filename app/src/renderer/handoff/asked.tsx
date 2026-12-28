@@ -144,6 +144,7 @@ export function AskedPage({ run: id, session, project, back }: PageProps) {
   const whole = (text: Handed) => (
     <Whole
       of={text}
+      isBefore={text !== last}
       session={text.session ?? run?.session_id ?? session.id}
       project={project.id}
     />
@@ -230,10 +231,13 @@ const Note = ({ children }: { children: ReactNode }) => (
 
 function Whole({
   of: { send, kickoff, decisions },
+  isBefore,
   session,
   project,
 }: {
   of: Handed;
+  /** It is a part of the list of those, and the last one has the same parts. */
+  isBefore: boolean;
   /** In whose plan this is. */
   session: string;
   project: string;
@@ -264,7 +268,7 @@ function Whole({
       )}
       {!isWhole && <Note>{ASKED.notWhole}</Note>}
       {tasks.length > 0 && (
-        <Section title={ASKED.tasks(tasks.length)}>
+        <Section title={ASKED.tasks(tasks.length)} isInner={isBefore}>
           <ol className="handoff-asked">
             {tasks.map((task) => (
               <OneTask
@@ -279,7 +283,7 @@ function Whole({
         </Section>
       )}
       {told.length > 0 && (
-        <Section title={ASKED.decisions(decisions.length)}>
+        <Section title={ASKED.decisions(decisions.length)} isInner={isBefore}>
           <ul className="handoff-asked">
             {told.map((decision) => (
               <OneDecision key={decision.id} of={decision} />
@@ -288,7 +292,7 @@ function Whole({
         </Section>
       )}
       {isWhole && (
-        <Section title={ASKED.whole}>
+        <Section title={ASKED.whole} isInner={isBefore}>
           <p className="handoff-from">
             {send === undefined ? AFTER.lead : AFTER.leadSent}{" "}
             {kickoff.purged && ASKED.someDeleted}
@@ -300,8 +304,23 @@ function Whole({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  isInner = false,
+  children,
+}: {
+  title: string;
+  isInner?: boolean;
+  children: ReactNode;
+}) {
   const heading = useId();
+  if (isInner)
+    return (
+      <div className="handoff-what">
+        <h4>{title}</h4>
+        {children}
+      </div>
+    );
   return (
     <section className="handoff-what" aria-labelledby={heading}>
       <header className="plan-part-head">

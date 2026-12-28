@@ -520,20 +520,22 @@ test("handoff_one_at_a_time: another build is named, and when it ends the page k
   await it.hasStarted();
   const run = await it.run();
 
+  // Another tool can't be sent to that one, and can't start beside it.
+  await it.installed.install("codex");
   await other.show();
   await other.fromTop.click();
+  await other.tools.getByText("Codex").click();
   await expect(other.news).toContainText(
     /^Claude Code already works in this folder\.It was started .*, from .Refunds.\. Only one can at a time/,
   );
   await expect(other.start).toHaveCount(0);
   await expect(other.bar.getByRole("button")).toHaveText(["Show Claude Code"]);
 
-  // It ends, and nobody has to look again.
+  // It ends, and nobody has to look again. The text is the same, so there is nothing
+  // to read about it.
   await it.ends(run);
-  await expect(other.news).toContainText(
-    "Claude Code doesn't work in this folder any more.",
-  );
   await other.isReady();
+  await expect(other.news).toHaveText(/^Nothing has started yet\./);
   await other.start.click();
   await other.hasStarted();
   expect(await other.runs()).toHaveLength(2);

@@ -173,8 +173,16 @@ export class Handoff {
   get start(): Locator {
     return this.bar.getByRole("button", { name: /^Start / });
   }
+  /** To one that is open: now, when it's done, or now after all. */
+  get send(): Locator {
+    return this.bar.getByRole("button", { name: /^Send / });
+  }
   get readOn(): Locator {
     return this.bar.getByRole("button", { name: "Read on" });
+  }
+  /** Where another one is chosen, when there are several. */
+  get tools(): Locator {
+    return this.at.getByRole("group", { name: "Coding tool" });
   }
   button(name: string | RegExp): Locator {
     return this.at.getByRole("button", {
@@ -194,10 +202,10 @@ export class Handoff {
   async is(stage: string): Promise<void> {
     await expect(this.at).toHaveAttribute("data-stage", stage);
   }
-  /** The engine has answered, and Start counts if there is one. */
+  /** The engine has answered, and Start counts if there is one, and Send. */
   async isReady(): Promise<void> {
     await this.is("ready");
-    await expect(this.bar.locator("[data-ready]")).toHaveCount(1);
+    await expect(this.bar.locator("[data-ready]")).not.toHaveCount(0);
   }
   /** To the end of what is there. How often it took a click. */
   async readAll(): Promise<number> {

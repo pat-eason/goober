@@ -1,6 +1,6 @@
-// The button that starts a coding tool, or sends something to one that is open. It counts once it has been in view and in
-// its place for a moment, with what it is about on the page. So these start
-// nothing: a click that was meant for what was there before, the second half of a
+// The button that starts a coding tool, or sends something to one that is open. It
+// counts once it has been in view and in its place for a moment, with what it is about
+// on the page. So these start nothing: a click that was meant for what was there before, the second half of a
 // double click, a key that is held, and a click before the engine has answered.
 // The app's main process asks for a real click or key as well: see main/ipc.ts.
 

@@ -68,8 +68,11 @@ test("asked_again: what a build does later on is no reason to ask", () => {
 test("asked_again: until it has begun, or is known at all, its own events count", () => {
   const change = event("coding_run.changed", "r");
   expect(canChange("r", asked("starting"), change)).toBe(true);
-  // It wasn't handed off, and that stays so.
+  // Nothing was handed to it, and what it does changes nothing about that.
   expect(canChange("r", { is: "nothing" }, change)).toBe(false);
+  // It was open and has got a plan. The event has the name of that, and not of the run.
+  for (const known of [{ is: "nothing" }, asked("started")] as const)
+    expect(canChange("r", known, event("review_send.sent", "x"))).toBe(true);
   expect(canChange("r", undefined, event("tasks.kickoff", "r"))).toBe(true);
   expect(canChange("r", undefined, event("tasks.kickoff", "other"))).toBe(
     false,

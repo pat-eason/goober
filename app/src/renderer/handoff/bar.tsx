@@ -219,8 +219,9 @@ function ToStart({ session, state, choice, isRead, returned }: BarProps) {
   // What is different is known with the next preview. What came of a click is not
   // to wait for that.
   const isKnown = isReady || state.news?.is !== "changed";
+  const different = isKnown ? newsOf(state, choice) : undefined;
   const news =
-    (isKnown ? newsOf(state, choice) : undefined) ??
+    different ??
     (returned && {
       title: WAITING.returned,
       words: [WAITING.why(choice.tool, returned.reason)],
@@ -229,7 +230,7 @@ function ToStart({ session, state, choice, isRead, returned }: BarProps) {
   const canGo = offer === undefined || offer.another || Boolean(offer.send);
   const leadsOn = isReady && !isRead && canGo;
   // How it stands with a tool that is open has to be there beside what is different.
-  const says = news === undefined || !isReady || offer !== undefined;
+  const says = different === undefined || !isReady || offer !== undefined;
   const buttons = {
     what: isReady
       ? `${contentOf(shown)} ${shown.open?.run.id} ${shown.open?.how}`

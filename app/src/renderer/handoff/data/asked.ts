@@ -58,6 +58,8 @@ export function canChange(
   if (message.push !== "event") return false;
   if (isPurge(message)) return true;
   const { kind, entity_id: id } = message;
+  // It can be to this one, and the event names only what was sent.
+  if (kind === "review_send.sent") return true;
   // What it does later on changes nothing. Whether it has begun does.
   const texts = known?.is === "asked" ? known.texts : [];
   if (id === run)
