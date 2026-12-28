@@ -806,7 +806,8 @@ async fn credits_behind_an_error() {
         (vec![piece("more"), credits], vec![on_credits]),
         (vec![in_an_answer], vec![on_credits]),
         (vec![rejected], vec![used_up]),
-        (vec![begins(), whole("Hello"), result()], vec![]),
+        // Otherwise this would say that there is something left of the plan.
+        ([&stops("end_turn")[..], &[result()]].concat(), vec![]),
         (vec![json!("canary"), json!(null)], vec![]),
     ] {
         let begun = [init(), begins(), piece("Half"), bad.clone()];
