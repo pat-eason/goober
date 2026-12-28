@@ -30,10 +30,17 @@ export interface PlanPartProps {
   project: Project;
   /** Otherwise it can be read, and things can be taken out of it. */
   isOpen: boolean;
+  /**
+   * There is nothing in the plan that could be built. Then what fills it is what
+   * the page is for, and handing it off is not.
+   */
+  isBare: boolean;
 }
 
 export interface PlanGroupProps {
   project: Project;
+  /** In whose tab this is. */
+  here: Session;
   /** Whose plan it is. Undefined for what is in none. */
   session: Session | undefined;
   isOpen: boolean;
@@ -48,6 +55,10 @@ export interface PlanPart {
   /** What one and several of them are called, as in "7 tasks". */
   nouns: readonly [one: string, many: string];
   covers: (project: string, session: string) => Watched<Covers>;
+  /** What it has can be built, as it is. */
+  canBuild?: true;
+  /** It has headings of its own, and nothing around it. */
+  hasHeadings?: true;
   /** Beside its heading, such as the button that adds one. */
   Head?: ComponentType<PlanPartProps>;
   Panel: ComponentType<PlanPartProps>;
@@ -57,6 +68,13 @@ export interface PlanPart {
   Group: ComponentType<PlanGroupProps>;
   /** Of the whole project, below that list. */
   Rest?: ComponentType<{ project: Project }>;
+  /** One of its things on all of the tab, for which it has an address. */
+  Opened?: ComponentType<{
+    id: string;
+    session: Session;
+    project: Project;
+    back: () => void;
+  }>;
   /** Something is written there and not saved, so closing the tab asks. */
   unsaved?: {
     has: (session: string) => boolean;
@@ -70,7 +88,13 @@ export interface PlanPart {
  * everything in the project, because it is about one plan.
  */
 export interface HandoffStep {
-  Action: ComponentType<{ session: Session; project: Project; go: () => void }>;
+  Action: ComponentType<{
+    session: Session;
+    project: Project;
+    /** It is what the page is for, now that there is something in the plan. */
+    isMain: boolean;
+    go: () => void;
+  }>;
   Panel: ComponentType<{
     session: Session;
     project: Project;

@@ -42,6 +42,7 @@ import { Button } from "../settings/parts/parts.tsx";
 import { providerName } from "../settings/providers.ts";
 import { call, useEngineStatus } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
+import { Facts as PlanFacts } from "../workarea/plan/documents/facts.tsx";
 import type { Known } from "./data/known.ts";
 import { Latest } from "./data/latest.ts";
 import { KINDS, type Row } from "./data/results.ts";
@@ -403,6 +404,23 @@ function Thing({
         </>
       );
     }
+    case "plan_document": {
+      const { document, text, more, session } = of;
+      return (
+        <>
+          <h2>
+            <Name of={document.title} />
+          </h2>
+          <p className="note">
+            Plan{session && ` in ${plainSession(session)}`}
+            {session && <InProject session={session} known={known} />}
+          </p>
+          <PlanFacts of={document} />
+          <Written text={text} words={words} />
+          {more && <p className="note">The rest is in the plan.</p>}
+        </>
+      );
+    }
     case "file":
       return (
         <>
@@ -536,14 +554,8 @@ function Said({
   short?: boolean;
   words?: readonly string[];
 }) {
-  const body = useRef<HTMLDivElement>(null);
   const text = written(message.body);
   const most = short ? SHORT_TEXT : MOST_TEXT;
-  const blocks = useMemo(
-    () => new Markdown().append(cut(text, most)).end().blocks,
-    [text, most],
-  );
-  useFoundIn(body, blocks, words);
   return (
     <section className="search-said">
       <p className="search-by">
@@ -553,19 +565,34 @@ function Said({
         <span>{authorOf(message, known)}</span>
         <span className="soft">{ago(message.created_at, now)}</span>
       </p>
-      <div ref={body}>
-        {message.body === "purged" ? (
-          <i>What was said here was deleted for good.</i>
-        ) : text.trim() === "" ? (
-          <p className="note">Nothing yet.</p>
-        ) : (
-          <Text blocks={blocks} />
-        )}
-      </div>
+      {message.body === "purged" ? (
+        <i>What was said here was deleted for good.</i>
+      ) : (
+        <Written text={cut(text, most)} words={words} />
+      )}
       {!short && text.length > most && (
         <p className="note">The rest is in the session.</p>
       )}
     </section>
+  );
+}
+
+/** What somebody wrote, with the words in it that are looked for. */
+function Written({ text, words }: { text: string; words: readonly string[] }) {
+  const body = useRef<HTMLDivElement>(null);
+  const blocks = useMemo(
+    () => new Markdown().append(text).end().blocks,
+    [text],
+  );
+  useFoundIn(body, blocks, words);
+  return (
+    <div ref={body}>
+      {text.trim() === "" ? (
+        <p className="note">Nothing yet.</p>
+      ) : (
+        <Text blocks={blocks} />
+      )}
+    </div>
   );
 }
 

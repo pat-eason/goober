@@ -162,8 +162,11 @@ pub struct SearchHit {
     pub session_first_words: Option<String>,
     /// The thread that a message is in.
     pub thread_id: Option<String>,
-    /// Of a message, like [`Message::author`].
+    /// Of a message, like [`Message::author`]. Of a plan document who wrote its
+    /// newest version: `user`, `agent`, `assistant`, or `outside` for a tool that
+    /// is connected to Goober.
     pub author: Option<String>,
+    /// Which agent that is, if it is one.
     pub agent_id: Option<String>,
     /// Milliseconds since 1970. Null for a file.
     pub created_at: Option<i64>,

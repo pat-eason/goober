@@ -161,6 +161,26 @@ const SENTENCES: Record<string, string> = {
   answer_count: "A question needs two to four answers.",
   question_repeated: "This project has a question like this already.",
 
+  // The documents of a plan.
+  document_not_found: "This document isn't there any more.",
+  document_version_not_found: "This version isn't there any more.",
+  document_changed:
+    "Somebody else has changed this document in the meantime. Look at it again.",
+  document_archived:
+    "This document is in the archive. Take it out of there to change it.",
+  document_moved:
+    "This document is in another plan by now, so it wasn't moved. Look at it again.",
+  document_too_long:
+    "This is more text than one document can have. Put a part of it into another one.",
+  document_too_many_lines:
+    "These are more lines than one document can have. Put some of them into another one.",
+  too_many_documents:
+    "There is no room for another document in this project. Archive one that you don't need any more.",
+  proposal_not_found: "This suggested change isn't there any more.",
+  proposal_over: "This suggested change doesn't wait for you any more.",
+  proposal_stale:
+    "The text has changed since this was suggested, so the change doesn't fit it any more. Nothing was changed.",
+
   // On the way from a session to a coding tool.
   handoff_empty: "There is nothing to hand off yet.",
   handoff_too_large:

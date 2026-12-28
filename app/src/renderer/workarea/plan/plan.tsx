@@ -31,7 +31,7 @@ import {
   useRegistered,
 } from "./parts.ts";
 import { together } from "./together.ts";
-import { scrolled, showView, usePlanView } from "./view.ts";
+import { documentIn, scrolled, showView, usePlanView } from "./view.ts";
 import { type Counted, coversElsewhere, coversHere } from "./words.ts";
 import "./plan.css";
 
@@ -49,9 +49,16 @@ export function PlanTab({ session, project }: PlanProps) {
   const back = () => showView(id, "page");
   const covers = useCovers(parts, project.id, id);
   const files = useMemo(
-    () => filesIn(id, project.id, { kind: "plan", ref: id }),
+    () => filesIn({ session: id }, project.id, { kind: "plan", ref: id }),
     [id, project.id],
   );
+  // Until that is known no button is the main one, or it would change its color.
+  const isKnown = covers.length > 0;
+  const isBare = !parts.some(
+    ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
+  );
+  const opened = documentIn(view);
+  const Opened = parts.find((part) => part.Opened)?.Opened;
   const page = (
     <Sheet session={id} view={view}>
       {view === "everything" && (
@@ -65,6 +72,15 @@ export function PlanTab({ session, project }: PlanProps) {
       {view === "handoff" && step && (
         <step.Panel session={session} project={project} back={back} />
       )}
+      {opened !== undefined && Opened && (
+        <Opened
+          key={opened}
+          id={opened}
+          session={session}
+          project={project}
+          back={back}
+        />
+      )}
       {view === "page" && (
         <>
           <header className="plan-header">
@@ -76,6 +92,7 @@ export function PlanTab({ session, project }: PlanProps) {
               <step.Action
                 session={session}
                 project={project}
+                isMain={isKnown && !isBare}
                 go={() => showView(id, "handoff")}
               />
             )}
@@ -88,6 +105,7 @@ export function PlanTab({ session, project }: PlanProps) {
               session={session}
               project={project}
               isOpen={isOpen}
+              isBare={isKnown && isBare}
             />
           ))}
         </>
@@ -138,11 +156,12 @@ function Sheet({
 }
 
 function Part({
-  part: { label, Head, Panel },
+  part: { label, hasHeadings, Head, Panel },
   count,
   ...props
 }: PlanPartProps & { part: PlanPart; count: number | undefined }) {
   const heading = useId();
+  if (hasHeadings) return <Panel {...props} />;
   return (
     <section className="plan-part" aria-labelledby={heading}>
       <header className="plan-part-head">

@@ -14,6 +14,7 @@ import { useEffect } from "react";
 import { showInDrawer, takeKeys } from "../drawer/wanted.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import {
+  DOC,
   goTo,
   MAIN,
   NEW,
@@ -43,6 +44,13 @@ import {
   tabFor,
 } from "../workarea/layout/tree.ts";
 import { openTab } from "../workarea/open-tab.ts";
+import {
+  documentIn,
+  planView,
+  showView,
+  viewOfDocument,
+  watchViews,
+} from "../workarea/plan/view.ts";
 import { lastSessionOf } from "./last.ts";
 
 /** What a tab is called in an address, before its id. */
@@ -60,14 +68,23 @@ const KINDS = new Map(
 
 /** Where an address leads. `as_left` is also for one that nobody knows. */
 export type Wish =
-  "as_left" | "threads" | { kind: TabKind; ref: string | undefined };
+  | "as_left"
+  | "threads"
+  | {
+      kind: TabKind;
+      ref: string | undefined;
+      /** One of the documents of the plan. */
+      doc?: string;
+    };
 
 /** From what comes after the id of the session. */
-export function wishOf([word = "", ref]: readonly string[]): Wish {
+export function wishOf([word = "", ref, id]: readonly string[]): Wish {
   if (word === THREADS) return "threads";
   const kind = KINDS.get(word);
   if (kind === undefined) return "as_left";
   // There is one of each in a session, and it is the session's.
+  if (kind === "plan" && ref === DOC && id !== undefined)
+    return { kind, ref: undefined, doc: id };
   if (kind === "session" || kind === "plan") return { kind, ref: undefined };
   return ref === undefined ? "as_left" : { kind, ref };
 }
@@ -76,9 +93,13 @@ export function wishOf([word = "", ref]: readonly string[]): Wish {
 export function addressOfTab(
   session: string,
   { kind, ref }: { kind: TabKind; ref: string | null },
+  doc?: string,
 ): string {
   if (kind === "session" || ref === null) return placeOf.session(session);
-  if (kind === "plan") return placeOf.plan(session);
+  if (kind === "plan")
+    return doc === undefined
+      ? placeOf.plan(session)
+      : placeOf.document(session, doc);
   return addressOf(PROJECTS, "session", session, WORDS[kind], ref);
 }
 
@@ -138,12 +159,21 @@ function follow(area: Area, from: Element | null): () => void {
     at = navigation.currentEntry?.index ?? -1;
   };
 
+  /** What is on display, with the document that the plan shows. */
+  const sight = (seen = seenIn(area.state())): Seen | undefined => {
+    if (!seen || session === undefined || !hasPlan(seen)) return seen;
+    const doc = documentIn(planView(session));
+    return doc === undefined ? seen : { ...seen, doc };
+  };
+
   const note = (isStep: boolean) => {
-    const seen = seenIn(area.state());
+    const seen = sight();
     if (seen === undefined) return;
     last = seen;
     const address =
-      session === undefined ? location.hash : addressOfTab(session, seen.use);
+      session === undefined
+        ? location.hash
+        : addressOfTab(session, seen.use, seen.doc);
     const kept: Kept = { goober: seen };
     if (isStep) history.pushState(kept, "", address);
     else if (
@@ -154,15 +184,13 @@ function follow(area: Area, from: Element | null): () => void {
     noteStep();
   };
 
-  const changed = () => {
-    const now = area.state();
-    const hasTurned = now.turns > turns;
-    turns = now.turns;
+  const changed = (hasTurned = area.state().turns > turns) => {
+    turns = area.state().turns;
     // A step that nobody has looked at yet is not to be written over.
     const isThere =
       isMine(location.hash, area) && navigation.currentEntry?.id === step;
     if (isFollowing || !isThere) return;
-    const seen = seenIn(now);
+    const seen = sight();
     if (seen === undefined) return;
     const isStep = hasTurned && last !== undefined && !isSameSight(last, seen);
     if (hasTurned) way += 1;
@@ -204,6 +232,13 @@ function follow(area: Area, from: Element | null): () => void {
     const { layout, inUse } = area.state();
     return layout && frontOf(stackOf(layout, inUse));
   };
+  /** On the way back a document is there again, or it is not. */
+  const showSeen = ({ doc, ...seen }: Seen) => {
+    if (session === undefined || !hasPlan(seen)) return;
+    if (doc !== undefined) showView(session, viewOfDocument(doc));
+    else if (documentIn(planView(session)) !== undefined)
+      showView(session, "page");
+  };
   const asLeft = (start: Element | null) =>
     quietly(() => {
       const tab = front();
@@ -231,7 +266,11 @@ function follow(area: Area, from: Element | null): () => void {
         inUse: pane.id,
         filled: now.filled === pane.id ? pane.id : undefined,
       });
-    const isSame = last && then && isSameSight(last, then);
+    const { doc } = seen;
+    const isSame =
+      last &&
+      then &&
+      isSameSight(last, hasPlan(then) ? { ...then, doc } : then);
     if (!isFirst && (then === undefined || isSame)) {
       if (back ? navigation.canGoBack : navigation.canGoForward) {
         history.go(back ? -1 : 1);
@@ -240,6 +279,7 @@ function follow(area: Area, from: Element | null): () => void {
     }
     if (use === undefined) return asLeft(start);
     quietly(() => {
+      showSeen(seen);
       area.change((now) => bringBack(now, seen), { again: true }).catch(say);
       void area.goTo(use.id, isFree(start)).catch(say);
     });
@@ -267,7 +307,12 @@ function follow(area: Area, from: Element | null): () => void {
       });
       return;
     }
-    const { kind } = wish;
+    const { kind, doc } = wish;
+    // A document has an address of its own, so the one of the plan is its page.
+    if (doc !== undefined)
+      quietly(() => showView(session, viewOfDocument(doc)));
+    else if (kind === "plan" && documentIn(planView(session)) !== undefined)
+      quietly(() => showView(session, "page"));
     // Without one it is the session's own, or its plan.
     const ref = wish.ref ?? session;
     const { layout } = area.state();
@@ -313,17 +358,22 @@ function follow(area: Area, from: Element | null): () => void {
   window.addEventListener("hashchange", moved);
   window.addEventListener("pointerdown", wentOn, true);
   window.addEventListener("keydown", wentOn, true);
-  const stop = area.watch(changed);
+  const stop = area.watch(() => changed());
+  const stopViews = watchViews(() => changed(true));
   arrive(true);
   return () => {
     way += 1;
     stop();
+    stopViews();
     window.removeEventListener("pointerdown", wentOn, true);
     window.removeEventListener("keydown", wentOn, true);
     window.removeEventListener("popstate", moved);
     window.removeEventListener("hashchange", moved);
   };
 }
+
+const hasPlan = ({ tabs }: Pick<Seen, "tabs">): boolean =>
+  tabs.some(({ kind }) => kind === "plan");
 
 /** Whether the keyboard is where it was, and not with something else by now. */
 function isFree(start: Element | null): boolean {

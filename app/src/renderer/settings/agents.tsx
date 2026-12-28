@@ -24,6 +24,7 @@ import { switchInChannel } from "../reading/newcomers.ts";
 import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
+import { PlanDocumentsSwitch } from "../workarea/plan/documents/switch.tsx";
 import { AgentModel } from "./agent-model.tsx";
 import { unlessTaken } from "./handle.ts";
 import { useKey } from "./keys.tsx";
@@ -235,6 +236,7 @@ function AgentPage({
           <CantReadCard id={id} name={plainName(name)} />
         )}
       </div>
+      <PlanDocumentsSwitch of={agent} />
       <div className="stack">
         <SavedText
           label="Personality"

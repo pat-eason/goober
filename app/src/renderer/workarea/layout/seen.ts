@@ -21,6 +21,8 @@ export interface Seen {
   tabs: readonly SeenTab[];
   /** The one of them that the user was in. */
   use: SeenTab;
+  /** The document that the plan showed, if one of them was the plan. */
+  doc?: string | undefined;
 }
 
 const plain = ({ id, kind, ref }: LayoutTab): SeenTab => ({ id, kind, ref });
@@ -46,10 +48,11 @@ export function seenIn({
   return { tabs: fronts.map(plain), use: plain(use) };
 }
 
-/** Whether the same tabs are on display, wherever they are. */
+/** Whether the same tabs are on display, wherever they are, with the same in them. */
 export function isSameSight(one: Seen, other: Seen): boolean {
   const things = new Set(one.tabs.map(thingOf));
   return (
+    one.doc === other.doc &&
     one.tabs.length === other.tabs.length &&
     other.tabs.every((tab) => things.has(thingOf(tab)))
   );

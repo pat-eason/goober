@@ -7,7 +7,7 @@
 // Then it is the one file whose path ends like that. With two of them nobody knows
 // which one was meant, and the name stays text.
 
-import type { LayoutTab } from "@goober/protocol";
+import type { TabKind } from "@goober/protocol";
 import { foldersNow } from "../drawer/data/folders.ts";
 import { openFile } from "../files/open.ts";
 import { type FoundFile, findPrinted } from "../files/printed.ts";
@@ -16,6 +16,7 @@ import { toast } from "../settings/parts/messages.ts";
 import { call } from "../shell/engine.ts";
 import { areaOf } from "../workarea/data/areas.ts";
 import { tabFor } from "../workarea/layout/tree.ts";
+import type { Line } from "./data/conversation.ts";
 import { endsLike } from "./data/files-named.ts";
 import type { FindNamed } from "./text/text.tsx";
 
@@ -49,20 +50,28 @@ async function findByEnd(
     : undefined;
 }
 
+const tabOf = ({ session, thread }: Line): Beside =>
+  thread === undefined
+    ? { kind: "session", ref: session }
+    : { kind: "thread", ref: thread };
+
+/** The tab that names them. */
+type Beside = { kind: TabKind; ref: string };
+
 /** Paths are from the top of the project's own folder on, as agents see them. */
 export function filesIn(
-  session: string,
+  line: Line,
   project: string,
-  /** The tab in which they are named. */
-  tab: Pick<LayoutTab, "kind" | "ref">,
+  from: Beside = tabOf(line),
 ): FindNamed {
+  const { session } = line;
   const open = async (
     at: { folder: string; path: string },
     line: number | undefined,
   ) => {
     const area = areaOf({ session });
     const { layout } = area.state();
-    const here = layout && tabFor(layout, tab);
+    const here = layout && tabFor(layout, from);
     // What it says about the file stays there to be read.
     const how = { keyboard: true, beside: here?.id, line };
     await openFile(area, { session, ...at }, "whole", how);

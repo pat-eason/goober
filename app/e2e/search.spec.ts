@@ -10,6 +10,7 @@ import {
   type SettingKey,
 } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
+import { addDocument, creates, textOn } from "./documents.ts";
 import { TEST_ENGINE } from "./goober.ts";
 import { readNetworkLog } from "./leaks.ts";
 import { installTool, Run, TOOL } from "./tools.ts";
@@ -998,38 +999,81 @@ test("search_local_only: nothing found is said with what one can do", async ({
   await expect(search(page)).toContainText("Only the first 8 words count.");
 });
 
-test("search_local_only: what is only in a plan document is nothing found", async ({
+test("search_shows_plan_documents: by title and text, with the writer, until one is deleted for good", async ({
   ws,
 }) => {
-  const { session } = await ws.talk("Payment step");
-  const { goober, page } = ws;
-  const document = await goober.call("docs.create", {
+  const { session, margo } = await ws.talk("Payment step");
+  const { page } = ws;
+  const intro = "We begin with a few people, and then with all of them.\n";
+  const plan = await addDocument(
+    ws,
+    session,
+    "Rollout",
+    `${intro}\nThe **quagga** flag turns it on.\n`,
+  );
+  const old = await addDocument(ws, session, "First idea", "No quagga yet.\n");
+  await ws.call("docs.archive", { id: old.id });
+  const gone = await addDocument(ws, session, "Wrong", "A quagga, really.\n");
+  await ws.call("agent.set_plan_documents", { id: margo, on: true });
+  await ws.script([
+    creates("Support", "They ask for the quagga number.\n"),
+    { text: ["Done."] },
+  ]);
+  await ws.call("session.send_message", {
     session_id: session,
-    title: "Zebra crossing",
-    text: "Where the zebra walks\n",
+    text: "What does support need?",
   });
-  expect(document).toHaveProperty("result");
-  // The engine does find it. The window has no row for one.
-  expect(await goober.call("search.query", { text: "zebra" })).toMatchObject({
-    result: { groups: [{ kind: "plan_document" }] },
-  });
+  await ws.quiet(session);
+
+  await ws.open("home");
   await openSearch(page);
   const status = search(page).getByRole("status");
-  // The same words as for anything else that isn't there, and the same row.
-  await type(page, "zebra");
-  await expect(search(page)).toContainText('Nothing matches "zebra"');
-  await expect(status).toHaveText("No results.");
-  await expect(rows(page)).toHaveCount(2);
-  await expect(row(page, 'Start a session about "zebra"')).toHaveCount(1);
-  await expect(chosen(page)).toContainText('Find "zebra" in files');
+  await type(page, "quagga");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(status).toHaveText("4 results.");
+  await expect(row(page, "Rollout")).toContainText(
+    /Plan by you in \u2068Payment step\u2069: .*The quagga flag turns it on\./,
+  );
+  await expect(row(page, "Rollout").locator("mark")).toHaveText("quagga");
+  await expect(row(page, "Support")).toContainText(
+    "Plan by \u2068Margo\u2069 in \u2068Payment step\u2069: They ask for the quagga number.",
+  );
+  await expect(row(page, "First idea")).toContainText("Archived");
+  await expect(row(page, "Wrong")).toHaveCount(1);
+  expect(await violations(page)).toEqual([]);
 
-  // It doesn't count beside something that is found either.
-  await ws.call("session.rename", { id: session, title: "Zebra stripes" });
-  await type(page, "zebra s");
-  await expect(row(page, "Zebra stripes")).toHaveCount(1);
-  await type(page, "zebra");
-  await expect(row(page, "Zebra stripes")).toHaveCount(1);
-  await expect(status).toHaveText("1 result.");
+  // Deleted for good, it is gone while somebody looks for it.
+  await ws.call("docs.purge", { id: gone.id });
+  await type(page, "quagg");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(row(page, "Wrong")).toHaveCount(0);
+
+  await tab(page, "Plans").click();
+  await expect(status).toHaveText("3 plans.");
+  await type(page, "rollout");
+  await expect(chosen(page)).toContainText("Rollout");
+  await expect(does(page)).toHaveText("Open plan");
+  await expect(beside(page).getByRole("heading").first()).toHaveText("Rollout");
+  await expect(beside(page)).toContainText(
+    "Plan in \u2068Payment step\u2069 in \u2068checkout\u2069",
+  );
+  await expect(beside(page)).toContainText("Version 1 by you");
+  await expect(beside(page)).toContainText("The quagga flag turns it on.");
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(textOn(page)).toContainText("The quagga flag turns it on.");
+  expect(await hash(page)).toBe(
+    `#/projects/session/${session}/plan/doc/${plan.id}`,
+  );
+
+  // What is out of the way opens as well, and only to be read.
+  await openSearch(page);
+  await type(page, "first idea");
+  await expect(chosen(page)).toContainText("First idea");
+  await page.keyboard.press("Enter");
+  await expect(textOn(page)).toContainText("No quagga yet.");
+  await expect(page.locator(".plan")).toContainText("In the archive");
+  await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
 });
 
 /** Something of everything, and nothing of it can be read. */

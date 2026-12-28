@@ -364,6 +364,18 @@ export const setAgentArchived = (
     () => agentCall(archived ? "agent.archive" : "agent.restore", { id }),
   );
 
+/** Whether it gets to read and write the documents of a plan. */
+export const setPlanDocuments = (id: string, on: boolean): Promise<void> =>
+  mirror.change(
+    "agents",
+    id,
+    (now) => ({ ...now, plan_documents: on }),
+    async () => {
+      const { seq, value } = await call("agent.set_plan_documents", { id, on });
+      return { seq, value: { ...value.agent, persona: value.persona } };
+    },
+  );
+
 /** See `purgeAbout`. */
 export async function purgePersona(id: string): Promise<TextPurge> {
   await mirror.settled("agents", id);
