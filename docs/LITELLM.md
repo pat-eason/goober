@@ -50,14 +50,21 @@ than a request can have used, Goober doesn't believe it and counts the most the
 request could have cost. If it reports too little, Goober can't tell.
 
 If you leave out what cached text costs, Goober expects the dearest price that any
-company has: the full price for reading it, and twice that for storing it.
+company has: the full price for reading it, and twice that for storing it. For a model
+that your LiteLLM says is Anthropic's it takes what Anthropic asks: a tenth of the price
+for reading it, and a quarter more for storing it. What you enter goes first.
 
 ## What Goober sends
 
 - `POST /v1/chat/completions` with `model`, `messages`, `max_tokens`, `stream` and
   `stream_options: {"include_usage": true}`, and nothing else. LiteLLM refuses fields
   that the company behind a model does not know, unless `drop_params` is on.
+- For a model of Anthropic's also `cache_control: {"type": "ephemeral"}`, on at most four
+  messages: see [below](#text-that-anthropic-keeps).
 - `GET /v1/models`, when you ask for the list or test the key.
+- `GET /v1/model/info`, once before the first request of an agent, and once more after
+  you have asked for the list. Many keys may not ask that. Then Goober does without, and
+  asks again after five minutes at the earliest.
 
 What an agent reads goes to your LiteLLM, and from there to whichever company it
 asks. Goober doesn't know which one that is.
@@ -80,15 +87,33 @@ yes to that for this agent. This is what your LiteLLM gets then:
   the user tries again. Another address or model begins anew.
 - LiteLLM can also leave tools out without a word. Goober can't tell that from a model
   that did not need them, so such an agent is told that it may have none.
-- Goober doesn't ask LiteLLM to cache anything, so each request of a reply can cost its
-  full price.
-- `GET /v1/model/info` says which models support tools. Many keys may not ask that.
-  It is only a hint: what really happened goes first.
+- `GET /v1/model/info` also says which models support tools. It is only a hint: what
+  really happened goes first.
 
 Models that OpenAI made for its Responses API can't use tools with an OpenAI key in
 Goober, because Goober talks to OpenAI through Chat Completions, but the same model
 behind a LiteLLM proxy may be able to. `crates/goober-chat/prices.toml` lists them,
 with the page that says so and the day it was read.
+
+## Text that Anthropic keeps
+
+Each request holds the whole conversation, and so do the further requests of an agent
+that looks things up. Most companies notice by themselves what they had before, and take
+less for it. Anthropic has to be told up to where to keep the text. So Goober marks it,
+for five minutes each time.
+
+- **Only for models that are known to be Anthropic's.** `/v1/model/info` has to say so:
+  the provider is `anthropic` or `vertex_ai-anthropic_models`, or it is Amazon Bedrock and
+  the id of the model names Anthropic. If several models share a name, it has to be true
+  of each. The name alone proves nothing.
+- **If your key may not ask that**, nothing is marked, and each request costs its full
+  price. The person who runs LiteLLM can let it set the marks itself, with
+  `cache_control_injection_points`.
+- **If LiteLLM refuses the marks** with 400 or 422, Goober sends the request once more
+  without them. That costs nothing, nobody sees an error, and this model gets no more
+  marks until you ask for the list of models or start Goober again.
+- **If they are left out on the way**, nothing breaks. Goober counts what LiteLLM reports,
+  so it shows no saving that there was not.
 
 ## Where these facts come from
 
@@ -107,3 +132,10 @@ What it does with tools was read on 2026-12-22 in [its source](https://github.co
 and not tried with a real one either: that it refuses `tools` with 400 for a model
 that takes none, or leaves them out without a word when `drop_params` is on, where a
 model's thinking is, and what `/v1/model/info` says.
+
+About marks, read on 2026-12-27 and not tried with a real one: that they go through to
+Anthropic, on a part of a message or beside the text of a tool's result, and that other
+companies ignore them
+([Prompt caching](https://docs.litellm.ai/docs/completion/prompt_caching), and the
+source). What Anthropic asks for it is in
+[its documentation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
