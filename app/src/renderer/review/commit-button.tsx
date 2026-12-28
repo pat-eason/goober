@@ -13,6 +13,7 @@ import {
   commitText,
   hasWork,
   isAllThere,
+  isLooking,
   NO_BRANCH,
   whoCommits,
 } from "./commit.ts";
@@ -38,12 +39,16 @@ const waits = ({ source, state }: ReviewSend): boolean =>
 /** Undefined while there is nothing that could be committed or pushed. */
 function useCommit(props: CommitProps) {
   const { open, project, folder, session, hasChanges = false } = props;
-  const item = useOverview()?.items.find((it) => it.folder_id === folder.id);
+  const overview = useOverview();
+  const item = overview?.items.find((it) => it.folder_id === folder.id);
   const isAsked = useReviewList(open)?.sends.some(waits) ?? false;
   const who = useToolNames(project, folder)() ?? SOME_TOOL;
   const branch = branchOf(folder, item);
   const isNeeded = (hasChanges || hasWork(item)) && !isAllThere(item);
   if (!isNeeded || isAsked || branch === undefined) return undefined;
+  // The list of files can be there first. The text is fixed once it is open, and it
+  // has to name the branch.
+  if (isLooking(folder, overview && (item ?? "none"))) return undefined;
   if (branch === null) return { who, branch };
   const press = () =>
     askToSendText(

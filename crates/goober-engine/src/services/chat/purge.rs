@@ -26,6 +26,9 @@
 //! stays, also with the copies, because it is the work of more than one reply.
 //! Those in the plan of a session that is deleted are in no plan then.
 //!
+//! A message with comments on a change is one text with what was sent of them, so
+//! that goes. The comments themselves are listed, and stay.
+//!
 //! While a reply is being written, the conversation it belongs to is on its way
 //! to a provider, and will be again for the next reply of the same burst. So
 //! the purge of a message is refused while there is a burst or a draft in a
@@ -106,6 +109,17 @@ const WHOLE_THREAD: &str = "
     WHERE m.id = ?1 AND m.kind = 'merge' AND t.merge_mode = 'full'
       AND EXISTS (SELECT 1 FROM message AS s JOIN content AS c ON c.id = s.body_content_id
         WHERE s.session_id = t.session_id AND s.thread_id = t.id)";
+
+/// The comments on changes that are in message `?1`, or that went to session `?1`.
+/// They are the user's own notes on a file, and stay with it.
+const COMMENTS: &str = "
+    SELECT DISTINCT 'comment', c.id, NULL FROM review_send AS s
+      JOIN message AS m ON m.session_id = s.session_id AND m.thread_id = s.thread_id
+        AND m.body_content_id = s.message_content_id
+      JOIN review_send_comment AS i ON i.send_id = s.id
+      JOIN review_comment AS c ON c.id = i.comment_id
+      JOIN content AS said ON said.id = c.body_content_id
+    WHERE m.id = ?1 OR s.session_id = ?1 ORDER BY c.created_seq";
 
 /// What is to be deleted.
 enum Gone {
@@ -400,6 +414,7 @@ fn purge(
     };
     left.extend(kept);
     left.extend(unplaced(tx, &reach(seed, DOCUMENT_COPIES), of)?);
+    left.extend(unplaced(tx, COMMENTS, of)?);
     let its_own = match gone {
         Gone::Session(session) => Some(session),
         Gone::Message { .. } => None,

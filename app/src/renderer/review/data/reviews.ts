@@ -2,7 +2,12 @@
 // it. The engine looks at the files to say which lines have changed, so it is asked
 // again whenever something in the folder has, as for everything else about it.
 
-import type { ReviewComment, ReviewList, ReviewSend } from "@goober/protocol";
+import type {
+  ReviewComment,
+  ReviewInThread,
+  ReviewList,
+  ReviewSend,
+} from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { Look } from "../../drawer/data/look.ts";
 import { type OpenFolder, useLook } from "../../drawer/data/open.ts";
@@ -90,28 +95,32 @@ const folderOf = (comment: string): string =>
     look.seen().answer?.comments.some(({ id }) => id === comment),
   )?.[0] ?? "";
 
-async function deleteComment({ id }: ReviewComment): Promise<void> {
+/** It says in which threads it still is. */
+async function deleteComment({
+  id,
+}: ReviewComment): Promise<readonly ReviewInThread[]> {
   const { value } = await call("review.delete", { id });
   looks.get(folderOf(id))?.look.change((list) => ({
     ...list,
     comments: list.comments.filter((it) => it.id !== id),
   }));
   if (!value.finished) toast({ text: stillThere(value.blocked_by) });
+  return value.threads;
 }
 
 /**
- * The same with a way back. What comes back is a draft. `keeps` is what the tool is
- * called that has got it, which nobody can take back.
+ * The same with a way back. What comes back is a draft. `keeps` is what the tool or
+ * the agent is called that has got it, which nobody can take back.
  */
 export async function takeAway(
   comment: ReviewComment,
   folder: string,
   keeps: string | undefined,
 ): Promise<void> {
-  await deleteComment(comment);
+  const threads = await deleteComment(comment);
   const { place, quote, body } = comment;
   toast({
-    text: deleted(keeps),
+    text: deleted(keeps, threads.length > 0),
     undo: async () => {
       const again = { workspace_id: folder, place, body };
       const client_id = crypto.randomUUID();

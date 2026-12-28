@@ -1,11 +1,11 @@
-# Your comments and notes on their way back to a coding tool. See schema.md.
+# Your comments and notes on their way back to a coding tool or to an agent. See schema.md.
 
 [[entry]]
 method = "review.preview"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Shows the text that your coding tool would get, before anything is sent."
+does = "Shows the text that your coding tool or an agent would get, before anything is sent."
 screen = "projects/project"
 field = "comments"
 reason = "approval_itself"
@@ -17,11 +17,11 @@ method = "review.send"
 class = 3
 group = "go"
 exposure = { assistant = true, mcp_look = false, mcp_change = false }
-does = "Sends your coding tool exactly the text that you were shown, now or when it has finished what it is doing."
+does = "Sends your coding tool or an agent exactly the text that you were shown. A tool at work gets it when it has finished what it is doing."
 screen = "projects/project"
 field = "comments"
 reason = "approval_itself"
-withheld = "The text tells an agent on this Mac what to do, so only the user can send it, on the screen that shows all of it."
+withheld = "The text tells a coding tool on this Mac what to do, or an agent, so only the user can send it, on the screen that shows all of it."
 note = "It takes only what the preview gave and the size of the terminal. If anything is different by then it sends nothing and says so."
 
 [[entry]]

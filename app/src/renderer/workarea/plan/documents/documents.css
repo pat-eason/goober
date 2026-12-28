@@ -76,19 +76,11 @@
   line-height: var(--line-tight);
 }
 
-/* One after the other, with a dot in between. */
 .doc-facts {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 0;
+  margin-block: 0;
   padding-block-start: var(--space-1);
   color: var(--color-ink-soft);
   font-size: var(--text-small);
-}
-
-.doc-facts > span:not(:last-child)::after {
-  content: "\00b7";
-  margin-inline: 0.5em;
 }
 
 .doc-facts .plan-link {
@@ -396,8 +388,52 @@
 }
 
 .doc-wrote {
-  color: var(--color-ink-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
   font-size: var(--text-interface);
+}
+
+.doc-card {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  text-decoration: none;
+}
+
+.doc-card:hover {
+  background: var(--color-raised);
+}
+
+.doc-card .icon {
+  display: block;
+  flex: none;
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.doc-card-title {
+  min-width: 0;
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.doc-card-what {
+  flex: none;
+}
+
+.doc-gone {
+  margin: 0;
+  color: var(--color-ink-soft);
 }
 
 .doc-row {

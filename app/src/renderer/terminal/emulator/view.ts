@@ -468,6 +468,14 @@ export class TerminalView implements Drawer {
 
   // Links ---------------------------------------------------------------------------
 
+  /** Whether nothing was ever printed here, or nothing of it is left. */
+  isBlank(): boolean {
+    const { active } = this.term.buffer;
+    for (let at = 0; at < active.length; at += 1)
+      if (active.getLine(at)?.translateToString(true)) return false;
+    return true;
+  }
+
   /** Every address that is on the screen, and those behind a text. */
   links(): Link[] {
     const all = new Map<string, Link>();

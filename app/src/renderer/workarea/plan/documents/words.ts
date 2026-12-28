@@ -237,10 +237,16 @@ export const PLACE = {
 // In the conversation ------------------------------------------------------------
 
 export const WROTE = {
-  wrote: "Wrote plan document",
-  suggested: "Suggested a change to plan document",
-  gone: "a document that was deleted",
+  gone: "The plan document for this was deleted.",
 } as const;
+
+/** Beside the title of a document that a reply wrote in. */
+export const wroteIn = (version: number | null): string =>
+  version === null
+    ? "Suggests a change to this plan"
+    : version === 1
+      ? "New plan"
+      : `Plan, now version ${version}`;
 
 // On the page of an agent ----------------------------------------------------------
 

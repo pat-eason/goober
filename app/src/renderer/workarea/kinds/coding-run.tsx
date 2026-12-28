@@ -5,6 +5,7 @@
 
 import type { CodingRun, CodingRunState, TabKind } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
+import { atWords } from "../../home/when.ts";
 import { hasCode } from "../../nav/data/problems.ts";
 import { Confirm } from "../../settings/parts/confirm.tsx";
 import { Button, Problem, useAction } from "../../settings/parts/parts.tsx";
@@ -111,6 +112,25 @@ function facts(id: string | null): TabFacts {
     : { ...name, over: true, closes: "at_once" };
 }
 
+/**
+ * For one that has ended and has no screen any more, as after a restart. What
+ * matters then is that nothing is lost.
+ */
+export function goneOf(
+  run: Pick<CodingRun, "tool" | "state" | "changed_at" | "can_resume">,
+  now: number,
+): string {
+  const tool = nameOfTool(run.tool);
+  const ended =
+    // Nobody saw when that was.
+    run.state === "lost"
+      ? `${tool} ended when Goober's engine stopped`
+      : `${tool} ended ${atWords(run.changed_at, now)}`;
+  return run.can_resume
+    ? `${ended}. Its screen is gone, but the conversation is still there.`
+    : `${ended}, and its screen is gone.`;
+}
+
 /** For one that has ended and whose conversation Goober knows. */
 function GoOn({ id, place }: { id: string } & Pick<PanelProps, "place">) {
   const { busy, problem, run } = useAction();
@@ -133,7 +153,8 @@ function Panel(props: PanelProps) {
   const terminal = terminalOf(id);
   useSeen(id, shown);
   const readAsked = useWayToAsked(id);
-  const canGoOn = facts.over && readRuns().get(id ?? "")?.can_resume;
+  const run = readRuns().get(id ?? "");
+  const canGoOn = facts.over && run?.can_resume;
   const goOn = (
     <>
       {canGoOn && id !== null && <GoOn id={id} place={place} />}
@@ -160,6 +181,7 @@ function Panel(props: PanelProps) {
       held={held}
       turned={turned}
       files={filesFor(props, terminal)}
+      gone={run && goneOf(run, Date.now())}
       onClose={close}
     >
       {goOn}

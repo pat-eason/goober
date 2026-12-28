@@ -1,5 +1,5 @@
-// What is said before something is sent to a coding tool, and after that. `who` is
-// what the tool is called: see tools/names.ts.
+// What is said before something is sent to a coding tool or to an agent, and after
+// that. `who` is what they are called: for a tool see tools/names.ts.
 
 import type {
   ReviewByHand,
@@ -7,7 +7,15 @@ import type {
   ReviewKey,
   ReviewPreview,
   ReviewReason,
+  ReviewThread,
 } from "@goober/protocol";
+import {
+  BEHIND,
+  COMPANIES,
+  isPlan,
+  providerName,
+  yourPlan,
+} from "../../settings/providers.ts";
 import { unhidden } from "../../shell/hidden.ts";
 import { counted } from "../../workspaces/words.ts";
 import { linesOf, waitsFor } from "../words.ts";
@@ -28,7 +36,7 @@ export const sendThem = (count: number): string => `Send ${comments(count)}`;
 
 /** What Send does. For somebody who has never seen it happen. */
 export const HOW: Readonly<
-  Record<Exclude<ReviewHow, "by_hand">, (who: string) => string>
+  Record<Exclude<ReviewHow, "by_hand" | "asks">, (who: string) => string>
 > = {
   now: (who) =>
     `${who} has finished its turn. It goes on with this, in the same conversation.`,
@@ -38,6 +46,20 @@ export const HOW: Readonly<
     `${who} isn't running. Goober starts it again in the same conversation, with this.`,
   starts: (who) => `Goober starts ${who} in this folder, with this.`,
 };
+
+/** The same for somebody in the session, with who gets to read it because of that. */
+export const asks = (who: string, { title, agents }: ReviewThread): string => {
+  const places = new Set(agents.map(({ provider }) => placeOf(provider)));
+  return `${who} answers in a new thread of this session, “${title}”. This goes to ${together.format(places)}, with what was said in the session so far.`;
+};
+
+const together = new Intl.ListFormat("en");
+
+/** Such as "Anthropic, on your Claude plan". */
+const placeOf = (provider: string): string =>
+  isPlan(provider)
+    ? `${COMPANIES[BEHIND[provider]]} on ${yourPlan(provider)}`
+    : providerName(provider);
 
 /** The same for one that was opened and never asked anything. */
 export const BEGINS: Readonly<
@@ -75,6 +97,9 @@ export const BY_HAND: Readonly<Record<ReviewByHand, (who: string) => string>> =
       `Goober can't send this, because it isn't certain which conversation ${who} is in. Paste the text into its terminal yourself.`,
   };
 
+const capital = (words: string) =>
+  words.charAt(0).toUpperCase() + words.slice(1);
+
 export const LOOK = {
   lead: "This is all of it, word for word.",
   /** For a text of the user's. */
@@ -84,7 +109,9 @@ export const LOOK = {
   leaveOutOf: (nth: number) => `Leave out comment ${number(nth)}`,
   putBack: "Put back",
   to: "Send to",
-  anew: (who: string) => `${who}, new conversation`,
+  anew: (who: string) => `${capital(who)}, new conversation`,
+  /** Somebody in the session that the user is in. */
+  inThread: (who: string) => `${who}, new thread in this session`,
   /** What the tab of a conversation says, if that is more than the tool. */
   titled: (title: string) => `“${title}”`,
   /** `when` is a time, such as "2:46 pm". */
@@ -103,6 +130,7 @@ export const LOOK = {
   notCopied: "Nothing was copied. Press it again.",
   copiedOld: "Something changed, so what you copied is old. Copy it again.",
   open: "Open terminal",
+  openThread: "Open thread",
   edit: "Your text",
   /** Before the text as it goes, when that isn't what is in the field. */
   writtenOut:

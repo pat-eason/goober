@@ -98,8 +98,11 @@ export interface List {
   /** Goes up whenever the keyboard belongs into the item that is open. */
   turn: number;
   open: (id: string) => void;
-  /** Take in what came since. `open` is the item that stays open. */
-  update: (open: string | undefined) => void;
+  /**
+   * Take in what came since. `open` is the item that stays open, and `to` how it is
+   * after something that the user has just done, which the page may not know yet.
+   */
+  update: (open: string | undefined, to?: Inbox) => void;
   /** An item was answered, or it is over and the user has seen that. */
   goOn: (from: string, now: Inbox) => void;
 }
@@ -200,7 +203,7 @@ export function useList(isBusy: boolean): List {
     isShown: stays || (read?.items.length ?? 0) > 0,
     turn,
     open: (id) => show(read, id),
-    update: (id) => show(now, id),
+    update: (id, to = now) => show(to, id),
     goOn: (from, now) => show(now, read && nextAfter(from, read, now)),
   };
 }

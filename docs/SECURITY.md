@@ -43,7 +43,9 @@ enforced by:
   that there are stand in one closed list, `goober-chat/src/tools.rs`. They look at
   [files of the project](#agents-reading-files), or read and write
   [plan documents](#agents-and-plan-documents), which Goober keeps. An agent asks
-  for one in a field that its provider has for that, never in the text of a reply;
+  for one in a field that its provider has for that, never in the text of a reply.
+  The engine carries out only what was offered with that request, whatever a
+  provider's answer asks for;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
   has read the user's files could send them away;
@@ -478,8 +480,9 @@ And this for the tasks in it:
 ## Comments, and sending them to a coding tool
 
 You write comments on the lines of a file, or a note without any, and send them to a
-coding tool, which can run commands. The lines come from a file, and a file can say
-anything. The steps are in [PROTOCOL.md](PROTOCOL.md#sending-comments).
+coding tool, which can run commands, or to an agent in the session. The lines come from a
+file, and a file can say anything. The steps are in
+[PROTOCOL.md](PROTOCOL.md#sending-comments).
 
 What a line of a file can do on its way:
 
@@ -573,6 +576,22 @@ How it gets to the tool:
   programs can read it there. Whether you have pasted it, Goober doesn't know. It counts
   as sent.
 
+To an agent instead:
+
+- **A thread of its own.** You can choose an agent in the session that you are in. Then the
+  text is your first message in a new thread, and the agent answers there. It is a
+  conversation like any other, with the limits that you have set and with what the agent
+  may do there anyway. A review gives it nothing more. The thread, the message and that
+  the comments were sent are one transaction.
+- **Who you chose, and nobody else.** The text asks nobody. An agent whose name stands in a
+  line of a file, in the name of a file or in your own words doesn't answer because of it.
+- **You see who reads it.** The page names the company that gets the text, with what was
+  said in the session until then. When the agent has another model or provider by the time
+  of your click, nothing is sent.
+- **It has lines of files in it.** They stand behind the same bar as for a coding tool, and
+  so do the names of the file and the branch. As after any reading of files, a link that an
+  agent writes in that thread, or in one that comes out of it, asks you before it opens.
+
 What is kept:
 
 - **Texts, so that a purge finds them.** What you write, the lines, the name of the file
@@ -581,8 +600,12 @@ What is kept:
   With a project go its comments, its notes and what was sent. What the tool has got it
   still has, in files of its own that Goober doesn't touch. The app says so when you
   delete a comment that was sent.
-- **"Answered" is not "done".** It means that the run has finished a turn since then. Only
-  you say that something is done.
+- **In a thread it is a message.** What went to an agent is kept once, as that message.
+  Deleting a comment leaves it there, because the agent has answered it and other comments
+  can be in it. Deleting the message leaves the comments. Each time Goober says what is
+  still there. When you delete a project for good, both go.
+- **"Answered" is not "done".** It means that the run has finished a turn since then, or
+  that the agent has answered. Only you say that something is done.
 
 ## Decisions
 

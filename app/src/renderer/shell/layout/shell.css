@@ -56,6 +56,31 @@ a {
   color: var(--color-ink-soft);
 }
 
+/* One after the other, with a dot between two that are in the same row. Each has its
+   dot in front of it, and that of the first in a row is outside of what is shown. */
+.dotted {
+  --dot: 1.25em;
+
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: calc(-1 * var(--dot));
+  clip-path: inset(-4px -4px -4px calc(var(--dot) - 4px));
+}
+
+.dotted > * {
+  position: relative;
+  padding-inline-start: var(--dot);
+  text-wrap: balance;
+}
+
+.dotted > ::before {
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--dot);
+  text-align: center;
+  content: "\00b7";
+}
+
 .code {
   font-family: var(--font-code);
   font-size: var(--text-code);

@@ -184,6 +184,20 @@ pub struct ReviewList {
     pub sends: Vec<ReviewSend>,
 }
 
+/// The answer of `review.delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewPurge {
+    /// Like `TextPurge.finished`.
+    pub finished: bool,
+    /// Like `TextPurge.blocked_by`.
+    pub blocked_by: Option<String>,
+    /// The threads that still have it, in the message that they began with. Other
+    /// comments can be in there too, and agents have answered it. It goes when that
+    /// message is deleted.
+    pub threads: Vec<ReviewInThread>,
+}
+
 // Sending ---------------------------------------------------------------------
 
 /// A text that was sent, or that waits for that.
@@ -205,9 +219,21 @@ pub struct ReviewSend {
     /// What the user has written, for a note that waits or that did not go. Null for
     /// all others.
     pub note: Option<String>,
+    /// Where agents have it, when it went to some. Null for all others.
+    pub thread: Option<ReviewInThread>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
     pub sent_at: Option<i64>,
+}
+
+/// The thread of a session that began with a text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewInThread {
+    pub session_id: String,
+    pub thread_id: String,
+    /// Who was asked, in this order.
+    pub agent_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,6 +341,8 @@ pub enum ReviewTarget {
     Run(ReviewRun),
     /// A new one, which works in this folder.
     NewRun(ReviewNewRun),
+    /// Agents who take part in a session of the same project.
+    Chat(ReviewAgents),
     /// Whatever this engine does not know.
     #[serde(other)]
     #[cfg_attr(test, ts(skip))]
@@ -341,6 +369,15 @@ pub struct ReviewNewRun {
     pub session_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewAgents {
+    pub session_id: String,
+    /// They answer in this order. Nobody who is only named in the text is asked.
+    pub agent_ids: Vec<String>,
+}
+
 /// The answer of `review.preview`. Nothing was sent.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
@@ -353,7 +390,7 @@ pub struct ReviewPreview {
     /// The same in pieces, so that each comment can be found in it. Put together
     /// they are `text`.
     pub parts: Vec<ReviewPart>,
-    /// In bytes.
+    /// In bytes for a coding tool, and in characters for agents.
     pub size: u32,
     pub limit: u32,
     pub how: ReviewHow,
@@ -362,12 +399,14 @@ pub struct ReviewPreview {
     pub reason: Option<String>,
     /// Why `how` is `by_hand`. Null when it is something else.
     pub by_hand: Option<ReviewByHand>,
-    /// Such as `claude`.
-    pub tool: String,
+    /// Such as `claude`. Null when agents get it.
+    pub tool: Option<String>,
     pub run_id: Option<String>,
     /// Another text when the run is in another conversation. It says nothing else.
-    /// Null for a new run, and while nobody knows which one it is.
+    /// Null for a new run, for agents, and while nobody knows which one it is.
     pub conversation: Option<String>,
+    /// The thread that begins with it, when agents get it. Null for a coding tool.
+    pub thread: Option<ReviewThread>,
     /// Nothing was said in that conversation yet, so it begins with the text. False for
     /// a new run, and when nobody can say.
     pub begins: bool,
@@ -391,6 +430,27 @@ pub struct ReviewKey {
     /// In the file, and for what is written in a comment the last line that it is
     /// about. In a text of the user's own the line of that.
     pub line: u32,
+}
+
+/// A thread that a send would begin.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewThread {
+    pub session_id: String,
+    /// What it will be called. The name of a branch is in it.
+    pub title: String,
+    /// Who answers there. If one of them has another provider or model by then,
+    /// nothing is sent.
+    pub agents: Vec<ReviewAgent>,
+}
+
+/// An agent, and who gets everything that it is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewAgent {
+    pub id: String,
+    pub provider: String,
+    pub model: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +486,8 @@ pub enum ReviewHow {
     /// The program of the run has ended, and its conversation goes on.
     Resumes,
     Starts,
+    /// A thread begins with it in a session, and agents answer there.
+    Asks,
     /// Goober cannot send it. The user can copy the text and paste it.
     ByHand,
 }
@@ -448,6 +510,7 @@ pub enum ReviewByHand {
 #[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
 pub struct SendReview {
     pub preview_id: String,
+    /// Of the terminal of a coding tool. For agents it says nothing.
     pub cols: u16,
     pub rows: u16,
 }
@@ -506,6 +569,7 @@ prints_without_text!(
     ReviewNote,
     ReviewKey,
     ReviewPreview,
+    ReviewThread,
     ReviewPart,
     ReviewSend
 );

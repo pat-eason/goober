@@ -50,6 +50,19 @@ export type PreviewReview = {
 };
 
 /**
+ * An agent, and who gets everything that it is asked.
+ */
+export type ReviewAgent = { id: string; provider: string; model: string };
+
+export type ReviewAgents = {
+  session_id: string;
+  /**
+   * They answer in this order. Nobody who is only named in the text is asked.
+   */
+  agent_ids: Array<string>;
+};
+
+/**
  * Why only the user can take a text to a run.
  */
 export type ReviewByHand = "cannot_park" | "conversation_unknown";
@@ -106,7 +119,20 @@ export type ReviewCopied = { preview_id: string };
 /**
  * What `review.send` would do.
  */
-export type ReviewHow = "now" | "waits" | "resumes" | "starts" | "by_hand";
+export type ReviewHow =
+  "now" | "waits" | "resumes" | "starts" | "asks" | "by_hand";
+
+/**
+ * The thread of a session that began with a text.
+ */
+export type ReviewInThread = {
+  session_id: string;
+  thread_id: string;
+  /**
+   * Who was asked, in this order.
+   */
+  agent_ids: Array<string>;
+};
 
 /**
  * A line that looks like it has a key in it.
@@ -217,7 +243,7 @@ export type ReviewPreview = {
    */
   parts: Array<ReviewPart>;
   /**
-   * In bytes.
+   * In bytes for a coding tool, and in characters for agents.
    */
   size: number;
   limit: number;
@@ -231,15 +257,19 @@ export type ReviewPreview = {
    */
   by_hand: ReviewByHand | null;
   /**
-   * Such as `claude`.
+   * Such as `claude`. Null when agents get it.
    */
-  tool: string;
+  tool: string | null;
   run_id: string | null;
   /**
    * Another text when the run is in another conversation. It says nothing else.
-   * Null for a new run, and while nobody knows which one it is.
+   * Null for a new run, for agents, and while nobody knows which one it is.
    */
   conversation: string | null;
+  /**
+   * The thread that begins with it, when agents get it. Null for a coding tool.
+   */
+  thread: ReviewThread | null;
   /**
    * Nothing was said in that conversation yet, so it begins with the text. False for
    * a new run, and when nobody can say.
@@ -255,6 +285,26 @@ export type ReviewPreview = {
    * there can be others. It is sent all the same.
    */
   keys: Array<ReviewKey>;
+};
+
+/**
+ * The answer of `review.delete`.
+ */
+export type ReviewPurge = {
+  /**
+   * Like `TextPurge.finished`.
+   */
+  finished: boolean;
+  /**
+   * Like `TextPurge.blocked_by`.
+   */
+  blocked_by: string | null;
+  /**
+   * The threads that still have it, in the message that they began with. Other
+   * comments can be in there too, and agents have answered it. It goes when that
+   * message is deleted.
+   */
+  threads: Array<ReviewInThread>;
 };
 
 /**
@@ -300,6 +350,10 @@ export type ReviewSend = {
    */
   note: string | null;
   /**
+   * Where agents have it, when it went to some. Null for all others.
+   */
+  thread: ReviewInThread | null;
+  /**
    * Milliseconds since 1970, UTC.
    */
   created_at: number;
@@ -330,7 +384,25 @@ export type ReviewState = "draft" | "queued" | "sent" | "answered" | "done";
  * Who gets it.
  */
 export type ReviewTarget =
-  ({ kind: "run" } & ReviewRun) | ({ kind: "new_run" } & ReviewNewRun);
+  | ({ kind: "run" } & ReviewRun)
+  | ({ kind: "new_run" } & ReviewNewRun)
+  | ({ kind: "chat" } & ReviewAgents);
+
+/**
+ * A thread that a send would begin.
+ */
+export type ReviewThread = {
+  session_id: string;
+  /**
+   * What it will be called. The name of a branch is in it.
+   */
+  title: string;
+  /**
+   * Who answers there. If one of them has another provider or model by then,
+   * nothing is sent.
+   */
+  agents: Array<ReviewAgent>;
+};
 
 export type ReviewVia = "argv" | "chat" | "copied";
 
@@ -343,7 +415,14 @@ export type ReviewWhat =
 /**
  * Parameters of `review.send`.
  */
-export type SendReview = { preview_id: string; cols: number; rows: number };
+export type SendReview = {
+  preview_id: string;
+  /**
+   * Of the terminal of a coding tool. For agents it says nothing.
+   */
+  cols: number;
+  rows: number;
+};
 
 /**
  * Parameters of `review.send_now`: a send that waits, although nothing says that

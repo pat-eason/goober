@@ -11,6 +11,7 @@ import { Button } from "../settings/parts/parts.tsx";
 import { DownIcon } from "../shell/icons.tsx";
 import { HowMuch } from "./after-run.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
+import { DismissAll } from "./dismiss.tsx";
 import { GoOnWithAll } from "./go-on.tsx";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
@@ -64,10 +65,12 @@ function Items({ list }: { list: List }) {
   const open = items.find(({ item }) => item.id === list.opened);
   const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
   const entries = entriesOf(items, apart ? apart.alone : open?.item.id, going);
-  const cutOff = items.filter(
-    ({ item, isOver }) =>
-      item.kind === "run_cut_off" && (!isOver || going.has(item.id)),
-  );
+  const ofThem = items
+    .filter(
+      ({ item, isOver }) =>
+        item.kind === "run_cut_off" && (!isOver || going.has(item.id)),
+    )
+    .map(({ item }) => item);
   const hasOpen = ({ items }: Entry) =>
     open !== undefined && items.includes(open);
   const few = entries.filter((each, at) => at < FEW || hasOpen(each));
@@ -115,12 +118,17 @@ function Items({ list }: { list: List }) {
                       setApart(apart ? undefined : { alone: open?.item.id })
                     }
                     more={
-                      <GoOnWithAll
-                        items={cutOff.map(({ item }) => item)}
-                        list={list}
-                        going={going}
-                        setGoing={setGoing}
-                      />
+                      <>
+                        {apart !== undefined && going.size === 0 && (
+                          <DismissAll items={ofThem} list={list} />
+                        )}
+                        <GoOnWithAll
+                          items={ofThem}
+                          list={list}
+                          going={going}
+                          setGoing={setGoing}
+                        />
+                      </>
                     }
                   >
                     {row}

@@ -6,7 +6,7 @@ import type { Known, Trouble } from "./needs.ts";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { needOf } = await import("./needs.ts");
+const { needOf, needOfThose } = await import("./needs.ts");
 
 const NOT_CHOSEN = { burst_ask: null, daily_stop: null };
 const ON_PLAN = {
@@ -51,6 +51,18 @@ test("nothing is said when nothing is missing", () => {
   ).toBe(undefined);
   // What isn't known yet is not said to be missing.
   expect(need({ limits: undefined, today: undefined })).toBeUndefined();
+});
+
+test("who is in a session already needs limits and a key, and no more", () => {
+  const nothing = { channels: { all: 0, open: [] }, projects: none };
+  expect(need(nothing)).toBeDefined();
+  expect(needOfThose({ ...fine, ...nothing })).toBeUndefined();
+  const troubles = new Map<string, Trouble>([["margo", "no_key"]]);
+  expect(needOfThose({ ...fine, troubles })).toEqual(need({ troubles }));
+  const unset = { ...limits, burst_ask: null } as const;
+  expect(needOfThose({ ...fine, limits: unset })).toEqual(
+    need({ limits: unset }),
+  );
 });
 
 test("what comes first is said first, with the way to it and back", () => {

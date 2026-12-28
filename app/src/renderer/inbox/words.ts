@@ -173,14 +173,29 @@ export const CHANGED = {
     "This changed before your answer arrived, so nothing was answered. This is how it is now.",
   later:
     "This changed at the same moment, so it wasn't put off. This is how it is now.",
+  dismissed:
+    "This changed at the same moment, so it wasn't dismissed. This is how it is now.",
   read: "This has changed since you opened it. This is how it is now.",
 } as const;
 
 export const OVER = {
   tried: "Nothing was answered, because this doesn't wait any more.",
   later: "Nothing was put off, because this doesn't wait any more.",
+  dismissed: "This was over already, so there was nothing to dismiss.",
   read: "This doesn't wait any more. It was answered or put off somewhere else, or it ended.",
 } as const;
+
+export const dismissAll = (count: number): string =>
+  count === 2
+    ? "Dismiss both"
+    : `Dismiss all ${(NUMBERS[count - 1] ?? count.toLocaleString("en")).toLowerCase()}`;
+/** Once a coding tool that is over is off the list. `where` is its project. */
+export const dismissed = (where: string | undefined): string =>
+  where === undefined
+    ? "Dismissed."
+    : `Dismissed. What it did is still in ${where}.`;
+export const dismissedAll = (count: number): string =>
+  `${NUMBERS[count - 1] ?? count.toLocaleString("en")} dismissed. What they did is still in their projects.`;
 
 /** After "Back at 4:08 PM", once something is put off. */
 export const UNDER_LATER = "Until then it is under Later.";

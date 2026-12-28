@@ -147,7 +147,10 @@ fn setup_cancelled() {
     let now = scene.app.value("project.get", json!({"id": running["id"]}));
     assert_eq!(state(&now), "setup_failed");
     assert_eq!(scene.failure(&now)["code"], "setup_cancelled");
-    assert_eq!(group(&shell), [""; 0]);
+    // All of them were killed by then, and the system takes a moment to remove them.
+    wait_for("the group to be gone", || {
+        group(&shell).is_empty().then_some(())
+    });
     let child = Pid::from_raw(child.parse().expect("a pid"));
     wait_for("the child to be gone", || {
         kill(child, None).is_err().then_some(())

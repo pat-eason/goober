@@ -517,7 +517,8 @@ impl Reviews {
     }
 
     /// For the engine to call once. Sends what waits when its run has finished, and
-    /// says so of comments whose run has done a turn since it got them.
+    /// says so of comments whose run has done a turn since it got them, or that an
+    /// agent has answered.
     pub(crate) fn start(&self) {
         tokio::spawn(self.clone().follow());
     }
@@ -548,7 +549,11 @@ impl Reviews {
                 let runs = "SELECT DISTINCT entity_id FROM events
                             WHERE seq > ?1 AND entity_type = 'coding_run'";
                 let runs: Vec<String> = r.rows(runs, [last], |row| row.get(0))?;
-                let is_news = !runs.is_empty() && sends::is_news(r)?;
+                // An agent has answered, which is no run.
+                let replies = "SELECT 1 FROM events
+                               WHERE seq > ?1 AND kind = 'message.completed' LIMIT 1";
+                let has_moved = !runs.is_empty() || r.one(replies, [last], |_| Ok(()))?.is_some();
+                let is_news = has_moved && sends::is_news(r)?;
                 let purged = match is_waiting {
                     true => sends::purged(r)?,
                     false => Vec::new(),

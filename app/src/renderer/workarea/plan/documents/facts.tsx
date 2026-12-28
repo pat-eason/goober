@@ -25,7 +25,7 @@ export function Facts({
   const suggested = counted(waiting, "suggested change", "suggested changes");
   const isNews = version > (seen ?? 0) && written_by.kind !== "user";
   return (
-    <p className="doc-facts">
+    <p className="doc-facts dotted">
       <span>
         {versionOf(version)} by <Writer of={written_by} first={false} />,{" "}
         {momentOf(written_at, Date.now())}

@@ -9,8 +9,9 @@
 //! its names, its purpose, and the names, paths and branches of its workspace
 //! and build worktrees, the folders its runs and terminals worked in, what its
 //! terminals are called, the paths of the files that were open in tabs, the
-//! comments on its files, and the titles of the threads that reviews opened,
-//! which are made from a branch name. Texts that were replaced by newer ones
+//! comments on its files with the messages in which agents got them, and the
+//! titles of the threads that reviews opened, which are made from a branch name.
+//! Texts that were replaced by newer ones
 //! count as well. Its list of tasks goes too, with everything that was ever on
 //! it, and so do its decisions with the messages that told agents of them, and its
 //! plan documents with every version.
@@ -33,9 +34,9 @@ use serde_json::json;
 
 use super::rows::versioned;
 use super::{Rows, Workspace, WorkspaceError, projects, run_titles};
-use crate::services::chat::Chat;
+use crate::services::chat::{Chat, purge_told};
 use crate::services::decisions::{self, Origin};
-use crate::services::plan_documents;
+use crate::services::{plan_documents, review};
 
 impl Workspace {
     /// Only for a closed project. Doing it again is fine, and tells whether an
@@ -135,7 +136,12 @@ fn purge(
     check_closed(&now)?;
     let asked = decisions::concerned(tx, &Origin::Project(&project))?.all();
     chat.check_quiet(tx, &decisions::told_of(tx, &asked, None)?)?;
-    let mut texts = own_texts(tx, &project)?;
+    // Comments that agents have got are a message, and one text with it.
+    let sent = review::messages_of(tx, &project)?;
+    chat.check_quiet(tx, &sent)?;
+    let mut texts = BTreeSet::new();
+    purge_told(tx, actor, &sent, &mut texts)?;
+    texts.extend(own_texts(tx, &project)?);
     texts.extend(run_titles::forget(tx, actor, &project)?);
     decisions::forget(tx, actor, &asked, &mut texts)?;
     let documents = plan_documents::purge::of_project(tx, &project)?;

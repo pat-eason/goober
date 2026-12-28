@@ -547,6 +547,11 @@ impl ToolSet {
         self.tools().iter().any(|it| it.is_of_documents())
     }
 
+    /// Whether an agent with these may use this one.
+    pub fn has(self, tool: Tool) -> bool {
+        self.tools().contains(&tool)
+    }
+
     pub(crate) fn find(self, name: &str) -> Option<Tool> {
         self.tools().iter().copied().find(|it| it.name() == name)
     }

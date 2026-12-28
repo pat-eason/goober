@@ -25,7 +25,7 @@ use goober_chat::AgentId;
 use goober_chat::burst::Burst;
 use goober_chat::call::Refusal;
 use goober_chat::provider::{ProviderError, ProviderId, ProviderRequest, StopReason};
-use goober_chat::rounds::Asked;
+use goober_chat::rounds::{self, Asked};
 use goober_chat::spend::{Approval, Ledger};
 use goober_chat::tools::ROUNDS_PER_BURST;
 use goober_store::{Actor, Id, StoreError};
@@ -40,6 +40,9 @@ use super::turn::{Step, Turn};
 use super::{Chat, lock, look_up};
 use crate::services::plan_documents::HasRead;
 use crate::services::{decisions, tasks};
+
+/// For a call to a tool that didn't go with the request.
+const NOT_GIVEN: &str = "This was not done, because you don't have this tool here.";
 
 /// The burst that a reply is in.
 pub(super) struct Within<'a> {
@@ -396,6 +399,12 @@ impl Chat {
             let now = same.clone();
             if let Some(changed) = look_up(database, move |r| now.changed(r)).await? {
                 return Ok(Some(Over::Changed(changed)));
+            }
+            // Whoever reads what a provider sent takes a call only to a tool that went
+            // with the request. What the user has said no to doesn't hang on that.
+            if !same.set.has(asks.tool()) {
+                answers.push(rounds::Answer::failed(NOT_GIVEN));
+                continue;
             }
             // It takes no time, and it is done whether anybody waits for it or
             // not. So a stop comes after it, when what was written is stored.

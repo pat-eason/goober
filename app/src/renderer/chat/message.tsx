@@ -31,6 +31,7 @@ import { EndNote } from "./ends.tsx";
 import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
 import { ReadLine } from "./read-line.tsx";
+import { ReviewText } from "./review.tsx";
 import { copiedPlain, copiedText } from "./text/copied.ts";
 import { AlwaysAsk } from "./text/link.tsx";
 import { Plain, Text } from "./text/text.tsx";
@@ -48,11 +49,21 @@ export interface Extras {
   actions?: ((message: Message) => ReactNode) | undefined;
   /**
    * What an agent has said, when some of that is shown in another way than as a
-   * text. `whole` is all of it as a text.
+   * text. `whole` is all of it as a text, and `made` goes right after its words.
    */
   says?:
-    | ((message: Message, text: string, whole: ReactNode) => ReactNode)
+    | ((
+        message: Message,
+        text: string,
+        whole: ReactNode,
+        made: ReactNode,
+      ) => ReactNode)
     | undefined;
+  /**
+   * What it has made besides. It is what the reply was for, so it comes after the
+   * words and before anything that it asks of the user.
+   */
+  made?: ((message: Message) => ReactNode) | undefined;
   /** Below what it says, such as a thread that branches off there. */
   below?: ((message: Message) => ReactNode) | undefined;
 }
@@ -105,6 +116,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const { message, blocks, text } = view;
   const { id, author, agent_id, body, state, note } = message;
   const { actions, says, below } = props;
+  const made = props.made?.(message);
   const told = message.decision && {
     conversation: props.conversation,
     message,
@@ -121,7 +133,20 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const isStreaming = state === "streaming";
   // Not the stored text: that of a reply comes only when it is over.
   const some = text !== undefined && text.trim() !== "";
-  const whole = blocks && blocks.length > 0 && <Text blocks={blocks} />;
+  const isReview = message.kind === "review" && typeof body === "object";
+  const whole = isReview ? (
+    <ReviewText text={written(body)} />
+  ) : (
+    blocks && blocks.length > 0 && <Text blocks={blocks} />
+  );
+  /** Then what it has made is among what it says. */
+  const isPutIn =
+    says !== undefined &&
+    author === "agent" &&
+    text !== undefined &&
+    body !== "purged" &&
+    !message.merge &&
+    !told;
   const hasRead = (message.reading?.rounds ?? 0) > 0;
   return (
     <article
@@ -187,7 +212,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
             <CopyButton
               label="Copy this message"
               what={() =>
-                message.merge
+                message.merge || isReview
                   ? copiedPlain(written(body))
                   : copiedText(blocks ?? [])
               }
@@ -230,12 +255,13 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           />
         ) : told ? (
           <Told {...told} here={<Notice of={told.of} />} />
-        ) : says && author === "agent" && text !== undefined ? (
-          says(message, text, whole)
+        ) : isPutIn ? (
+          says(message, text, whole, made)
         ) : (
           whole
         )}
       </AlwaysAsk>
+      {!isPutIn && made}
       {/* Nothing moves while it is the user's turn. */}
       {isStreaming && !some && !asks && <Skeleton />}
       {!isStreaming && (

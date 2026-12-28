@@ -36,6 +36,7 @@ export function TerminalPane({
   held = false,
   turned = 0,
   files,
+  gone,
   onAgain,
   onClose,
   children,
@@ -52,6 +53,8 @@ export function TerminalPane({
   turned?: number;
   /** For the paths that a program prints. None of them opens without it. */
   files?: FindFile | undefined;
+  /** What to say when it has ended and nothing of its screen is left. */
+  gone?: string | undefined;
   /** Offered when nothing is left in it: start another one in its place. */
   onAgain?: (() => Promise<unknown>) | undefined;
   /** Offered when nothing is left in it. */
@@ -123,6 +126,8 @@ export function TerminalPane({
 
   const finishing = useFinishing(id, view, shown && state.is === "live");
   const note = noteOn(state, terminal, finishing);
+  // As after a restart. Then what there is to say is all that there is to see.
+  const isBare = state.is === "refused" && (view?.isBlank() ?? true);
   const again = useAction();
   // A dialog says a moment later that it was closed. The next one stays.
   const close = () => {
@@ -135,6 +140,7 @@ export function TerminalPane({
       className="terminal-pane"
       aria-label={name}
       data-state={state.is}
+      data-bare={isBare || undefined}
       aria-busy={state.is === "opening"}
     >
       <div className="terminal-tools">
@@ -163,7 +169,7 @@ export function TerminalPane({
       <div className="terminal-note" role="status">
         {note && (
           <>
-            <p>{note.text}</p>
+            <p>{(isBare && note.over && gone) || note.text}</p>
             <div className="terminal-offers">
               {note.offer === "resume" && (
                 <Button onClick={() => view?.type(RESUME)}>
