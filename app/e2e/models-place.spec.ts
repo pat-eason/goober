@@ -99,15 +99,6 @@ async function onPlan(ws: Workspace) {
   return { ...talk, plans };
 }
 
-/** As far as the page knows, Margo answers with ChatGPT. The engine has a key. */
-async function onChatGpt(ws: Workspace) {
-  const talk = await ws.answered();
-  const plans = await Plans.begin(ws.goober);
-  await plans.moves(talk.margo);
-  await plans.use("chatgpt");
-  return { ...talk, plans };
-}
-
 /** Say something in the session that is open. */
 async function send(page: Page, text: string) {
   await field(page).fill(text);
@@ -656,26 +647,7 @@ test("session_label: who answers on a plan, and who has a key", async ({
     "href",
     "https://claude.ai/settings/usage",
   );
-  await expect(page.locator('[data-bar="cant-read"]')).toHaveCount(0);
-});
-
-test("cant_read: said once for an agent on ChatGPT, and on its own page", async ({
-  ws,
-}) => {
-  const { page } = ws;
-  const { margo, session } = await onChatGpt(ws);
-  await ws.open("projects", "session", session);
-  const note = page.locator('[data-bar="cant-read"]');
-  await expect(note).toContainText(`${MARGO} can't read files yet.`);
-  await note.getByRole("button", { name: "Got it" }).click();
-  await expect(note).toHaveCount(0);
-  await ws.open("home");
-  await ws.open("projects", "session", session);
-  await expect(field(page)).toBeVisible();
-  await expect(note).toHaveCount(0);
-
-  await ws.open("agents", margo);
-  await expect(main(page)).toContainText(`${MARGO} can't read files yet.`);
+  await expect(main(page)).not.toContainText("can't read files");
 });
 
 test("plan_question: signing in elsewhere is seen, said once, and not looked for while hidden", async ({
@@ -739,45 +711,6 @@ test("plan_question: from the session to the sign-in, and back to it", async ({
   await expect(back).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(bar(page)).toContainText(`${MARGO} can answer now.`);
-});
-
-test("plan_got_it: after a notice is closed, the keyboard is in the field", async ({
-  ws,
-}) => {
-  const { page } = ws;
-  const { session, project } = await onChatGpt(ws);
-  const notice = page.locator('[data-bar="cant-read"]');
-  const gotIt = notice.getByRole("button", { name: "Got it" });
-  /** Each session says it once. */
-  const begin = async (id: string) => {
-    await ws.open("projects", "session", id);
-    await expect(notice).toContainText("can't read files yet");
-    await expect(field(page)).toBeFocused();
-  };
-  const another = async (title: string) =>
-    (await ws.call("session.create", { project_id: project, title })).id;
-  /** Nobody clicks into it, and what is typed next arrives. */
-  const goesOn = async (text: string) => {
-    await expect(notice).toHaveCount(0);
-    await expect(field(page)).toBeFocused();
-    await page.keyboard.type(text);
-    await expect(field(page)).toHaveValue(text);
-  };
-  await begin(session);
-  await gotIt.click();
-  await goesOn("With the mouse.");
-
-  await begin(await another("With keys only"));
-  await page.keyboard.press("Shift+Tab");
-  await expect(gotIt).toBeFocused();
-  await page.keyboard.press("Enter");
-  await goesOn("With Return.");
-
-  await begin(await another("With Escape"));
-  await page.keyboard.press("Shift+Tab");
-  await expect(gotIt).toBeFocused();
-  await page.keyboard.press("Escape");
-  await goesOn("With Escape.");
 });
 
 test("plan_used_up: until when, two ways, and never a key by itself", async ({

@@ -1,19 +1,11 @@
 // What a session says about agents who answer with a plan of the user's: that they
-// do, where the plan shows its own usage, and what an agent can't do yet on one.
-// Somebody with a key says nothing of this, because their replies have a price.
+// do, and where the plan shows its own usage. Somebody with a key says nothing of
+// this, because their replies have a price.
 
 import type { Message } from "@goober/protocol";
-import { useSyncExternalStore } from "react";
 import { plainName } from "../identifiers/names.tsx";
-import {
-  CANT_READ,
-  isUsedUpWords,
-  isWithoutTools,
-  USAGE_PAGES,
-} from "../providers/place-words.ts";
-import { Button } from "../settings/parts/parts.tsx";
+import { isUsedUpWords, USAGE_PAGES } from "../providers/place-words.ts";
 import { PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
-import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation } from "./data/conversation.ts";
 import { useShown } from "./data/talk.ts";
@@ -108,48 +100,5 @@ function InUse({
         </a>
       </span>
     </>
-  );
-}
-
-/** Sessions in which the user has read it. It is no news after that. */
-let read: ReadonlySet<string> = new Set();
-const watchers = new Set<() => void>();
-const watch = (changed: () => void): (() => void) => {
-  watchers.add(changed);
-  return () => watchers.delete(changed);
-};
-const wasRead = (session: string): void => {
-  read = new Set([...read, session]);
-  for (const watcher of [...watchers]) watcher();
-};
-
-/** Those who can't read files, as long as the user hasn't been told here. */
-export function useCantRead(
-  session: string,
-  participants: readonly Participant[],
-): readonly Participant[] {
-  const isKnown = useSyncExternalStore(watch, () => read.has(session));
-  return isKnown
-    ? []
-    : participants.filter(({ agent }) => isWithoutTools(agent.provider));
-}
-
-export function CantReadNotice({
-  session,
-  who,
-}: {
-  session: string;
-  who: readonly Participant[];
-}) {
-  const close = () => wasRead(session);
-  return (
-    <Bar kind="cant-read" close={close}>
-      <p>{CANT_READ(names.format(who.map(nameOf)))}</p>
-      <div className="buttons">
-        <Button weight="quiet" onClick={close}>
-          Got it
-        </Button>
-      </div>
-    </Bar>
   );
 }

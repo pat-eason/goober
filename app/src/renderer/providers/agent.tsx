@@ -16,18 +16,9 @@ import {
   useSetup,
 } from "./data.ts";
 import { useFacts } from "./place-facts.ts";
-import {
-  CANT_READ,
-  countsWords,
-  isWithoutTools,
-  planAway,
-  upper,
-} from "./place-words.ts";
+import { countsWords, planAway, upper } from "./place-words.ts";
 
-/**
- * On a plan nothing has a price, and there is no key to add. What an agent can't do
- * there yet is said here as well, before anybody asks it to.
- */
+/** On a plan nothing has a price, and there is no key to add. */
 export function PlanPays({
   name,
   plan,
@@ -50,9 +41,6 @@ export function PlanPays({
               ? `${away.text} So ${name} can't answer.`
               : countsWords(facts, plan)}
           </span>
-          {isWithoutTools(plan) && (
-            <span className="note">{CANT_READ(name)}</span>
-          )}
         </span>
         <ButtonLink href={placeOf.aPlan(plan, back)}>
           Models and keys

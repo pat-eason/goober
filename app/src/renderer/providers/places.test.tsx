@@ -177,7 +177,6 @@ describe("what is said about them", () => {
       ),
       words.creditsCost(true),
       words.STORES,
-      words.CANT_READ("Margo"),
     ].join("\n");
     expect(text).not.toMatch(
       /\bfree\b|no extra|provider|OAuth|\bCLI\b|headless|quota|allow|support|permit|sign in with (your )?Claude/i,
