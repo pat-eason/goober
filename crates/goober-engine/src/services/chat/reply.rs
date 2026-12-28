@@ -193,9 +193,6 @@ impl Chat {
                 ahead.last(turn);
             }
             loop {
-                if let Some(astray) = parked.strayed().await {
-                    return self.astray(within, agent, turn, astray).await;
-                }
                 let session = &within.place.session;
                 let known = ahead.recorded.as_ref();
                 let known = self.known(session, agent, &ahead.request, known);
