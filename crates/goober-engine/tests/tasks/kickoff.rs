@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use goober_engine::tasks::{Asks, Handoff, Kickoffs, TaskError};
+use goober_engine::tasks::{Asks, Handoff, KickoffBrief, Kickoffs, TaskError};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Value as Stored};
@@ -95,7 +95,7 @@ impl Start {
             session,
             tool: self.tool(),
             asks,
-            brief: self.brief.as_deref(),
+            brief: self.brief.as_deref().map(KickoffBrief::Text),
             decisions: &decisions.collect::<Vec<_>>(),
         })
     }

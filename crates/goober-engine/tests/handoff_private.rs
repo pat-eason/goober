@@ -138,3 +138,74 @@ fn a_handoff_stays_private() {
         assert_eq!(desk.app().call("test.rebuild", json!({})), true);
     }
 }
+
+/// The same for a plan document. And no copy of it is made for the build, so nothing of
+/// it is left in any file when the project is deleted for good.
+#[test]
+fn a_document_stays_private() {
+    for tool in TOOLS {
+        let mut desk = Desk::tracing(tool);
+        let all: [Canary; 3] = std::array::from_fn(|_| Canary::new());
+        let [title, first, second] = &all;
+        let written = json!({"session_id": desk.session, "title": title.0, "text": first.0});
+        let document = desk.app().value("docs.create", written);
+        let saved = json!({"id": document["id"], "base_version": 1, "text": second.0});
+        desk.app().value("docs.save", saved);
+        let of = |more: Value| {
+            let source = with(json!({"kind": "document", "id": document["id"]}), more);
+            json!({"brief_source": source, "session_id": desk.session, "tasks": {"kind": "none"}})
+        };
+        let (params, old) = (of(json!({})), of(json!({"version": 1})));
+        let unknown = of(json!({ "id": second.0 }));
+        let long = format!("{} {}", second.0, "a ".repeat(32 * 1024 - 20));
+        let mut failures = Vec::new();
+        for wrong in [old, unknown] {
+            failures.push(desk.app().ask("handoff.preview", wrong)["error"].to_string());
+        }
+        let shown = desk.preview_with(params.clone());
+        let saved = json!({"id": document["id"], "base_version": 2, "text": long});
+        desk.app().value("docs.save", saved);
+        failures.push(desk.confirm(&shown).to_string());
+        failures.push(desk.app().ask("handoff.preview", params.clone())["error"].to_string());
+        assert!(failures.iter().all(|it| it != "null"), "{failures:?}");
+        let saved = json!({"id": document["id"], "base_version": 3, "text": second.0});
+        desk.app().value("docs.save", saved);
+        let shown = desk.preview_with(params);
+        let (begun, mut at_work) = desk.begin(&shown);
+        failures.push(begun.to_string());
+        let whole = sent(&at_work);
+        assert!(title.is_in(whole.as_bytes()) && second.is_in(whole.as_bytes()));
+        let run = id(&begun["run"]);
+        desk.quit(&run, &mut at_work);
+
+        let events = desk
+            .app()
+            .query("SELECT kind || entity_id || payload FROM events");
+        failures.extend(events.concat());
+        let log = desk.yard.scene.engine.log();
+        assert!(log.contains("terminal started"), "the log was on");
+        failures.push(log);
+        for said in &failures {
+            for canary in &all {
+                assert!(!canary.is_in(said.as_bytes()), "{said}");
+            }
+        }
+
+        let project = desk.project.clone();
+        desk.app().value("project.close", json!({"id": project}));
+        let purged = desk.app().value("project.purge", json!({"id": project}));
+        assert_eq!(purged["kept"]["briefs"], 0, "{purged}");
+        let none: [String; 0] = [];
+        assert_eq!(
+            files_with(&desk.yard.scene.engine, &[title, first, second]),
+            none
+        );
+        let kickoff = desk.of_run(&run);
+        assert_eq!(kickoff["document"]["title"], "purged");
+        assert_eq!(
+            (&kickoff["document"]["version"], &kickoff["purged"]),
+            (&json!(4), &json!(true))
+        );
+        assert_eq!(desk.app().call("test.rebuild", json!({})), true);
+    }
+}

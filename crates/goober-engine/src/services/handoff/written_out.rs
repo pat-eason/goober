@@ -10,13 +10,13 @@ use goober_protocol::handoff::{WhyWrittenOut, WrittenOut};
 
 const BEGINS: &str = "<U+";
 
-/// Each of them once, the hidden ones first. What the user has typed in this form
-/// themselves was never a character.
-pub(super) fn written_out(text: &str, brief: Option<&str>, guard: Guard) -> Vec<WrittenOut> {
-    let typed: BTreeSet<_> = brief.map(marks).into_iter().flatten().collect();
-    let brief = brief.unwrap_or_default();
+/// Each of them once, the hidden ones first. What somebody has typed in this form
+/// themselves was never a character. `brief` is all that was typed.
+pub(super) fn written_out(text: &str, brief: &[&str], guard: Guard) -> Vec<WrittenOut> {
+    let typed: BTreeSet<_> = brief.iter().flat_map(|it| marks(it)).collect();
+    let was_there = |it: char| brief.iter().any(|part| part.contains(it));
     let found: BTreeSet<_> = marks(text)
-        .filter(|it| !typed.contains(it) || brief.contains(*it))
+        .filter(|it| !typed.contains(it) || was_there(*it))
         .filter_map(|it| Some((why(it, guard)?, it)))
         .map(|(why, it)| (why == WhyWrittenOut::ToolCommand, it))
         .collect();
@@ -59,7 +59,7 @@ mod tests {
         line_start: &['/', '!'],
     };
 
-    fn of(text: &str, brief: Option<&str>, guard: Guard) -> Vec<String> {
+    fn of(text: &str, brief: &[&str], guard: Guard) -> Vec<String> {
         let found = written_out(text, brief, guard).into_iter();
         found
             .map(|it| format!("{:?} {}", it.why, it.shown))
@@ -70,7 +70,7 @@ mod tests {
     fn each_once_and_why() {
         let text = "a<U+0040>b<U+202E>\n<U+0021>c<U+0040><U+E0041><U+0000>";
         assert_eq!(
-            of(text, None, GUARD),
+            of(text, &[], GUARD),
             [
                 "Hidden <U+0000>",
                 "Hidden <U+202E>",
@@ -79,20 +79,24 @@ mod tests {
                 "ToolCommand <U+0040>",
             ]
         );
-        assert_eq!(of("a@b and nothing else", None, GUARD), [""; 0]);
+        assert_eq!(of("a@b and nothing else", &[], GUARD), [""; 0]);
         // Not in a form that the engine writes, or of no such character.
         let others = "<U+40> <U+202e> <U+D800> <U+0000040> <U+0041> <U+202E <U+>";
-        assert_eq!(of(others, None, GUARD), [""; 0]);
+        assert_eq!(of(others, &[], GUARD), [""; 0]);
         // For another tool it was somebody who wrote it like this.
-        assert_eq!(of("a<U+0040>b", None, Guard::NONE), [""; 0]);
+        assert_eq!(of("a<U+0040>b", &[], Guard::NONE), [""; 0]);
     }
 
     #[test]
     fn what_somebody_typed_was_no_character() {
         let brief = "Write <U+202E> for it";
-        assert_eq!(of(brief, Some(brief), GUARD), [""; 0]);
+        assert_eq!(of(brief, &[brief], GUARD), [""; 0]);
         let brief = "Write <U+202E> for \u{202e}";
         let text = "Write <U+202E> for <U+202E>";
-        assert_eq!(of(text, Some(brief), GUARD), ["Hidden <U+202E>"]);
+        assert_eq!(of(text, &[brief], GUARD), ["Hidden <U+202E>"]);
+        // The title of a document counts too.
+        let title = "What <U+0040> is";
+        let text = "What <U+0040> is\nWrite <U+202E> for <U+202E>";
+        assert_eq!(of(text, &[title, brief], GUARD), ["Hidden <U+202E>"]);
     }
 }

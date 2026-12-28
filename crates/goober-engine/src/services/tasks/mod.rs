@@ -53,7 +53,7 @@ mod setting;
 mod suggest;
 
 pub(super) use confirm::start_of;
-pub use confirm::{Asks, Given, Handoff, Kickoffs, Tools, open_tasks};
+pub use confirm::{Asks, Given, Handoff, KickoffBrief, Kickoffs, Tools, open_tasks};
 pub(super) use follow::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone, thread_back,
     thread_let_go,

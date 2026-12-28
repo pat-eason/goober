@@ -102,6 +102,19 @@ export type ReviewedTask = {
   seen: boolean;
 };
 
+/**
+ * The version of a plan document that a run was given. The document can have a newer
+ * one by now.
+ */
+export type RunDocument = {
+  id: string;
+  version: number;
+  /**
+   * What it was called then.
+   */
+  title: StoredText;
+};
+
 export type RunKickoff = {
   start: KickoffStart;
   /**
@@ -113,12 +126,17 @@ export type RunKickoff = {
    */
   left_out: number;
   /**
-   * What it was given, to the letter, with a placeholder for what was deleted
-   * since. Only the fixed first line is missing that stands before every text
-   * of Goober's. Null when it cannot be told to the letter: a later Goober has
-   * written it, or there were `decisions` in it.
+   * All that it was given, to the letter, with a placeholder for what was deleted
+   * since. Null when it cannot be told to the letter: a later Goober has written
+   * it, or an earlier one that did not write down in which order the `decisions`
+   * stood.
    */
   text: string | null;
+  /**
+   * The plan document that was the brief. Null for a run with another brief or
+   * with none.
+   */
+  document: RunDocument | null;
   /**
    * How many decisions it was given beside the tasks.
    */

@@ -10,7 +10,7 @@ use goober_engine::agents::{Entered, Errand};
 use goober_engine::decisions::{
     Caller, Decisions, NewDecision, for_envelope, given, not_started, record, since_preview,
 };
-use goober_engine::tasks::{Asks, Handoff, TaskError};
+use goober_engine::tasks::{Asks, Handoff, KickoffBrief, TaskError};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::decisions::HandoffDecisions;
@@ -176,7 +176,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
                             session: &session,
                             tool: kickoff::TOOL,
                             asks: &Asks::Nothing,
-                            brief: Some(&it.brief),
+                            brief: Some(KickoffBrief::Text(&it.brief)),
                             decisions: &for_envelope(&given),
                         },
                     )?;

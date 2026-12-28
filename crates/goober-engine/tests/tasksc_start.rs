@@ -111,7 +111,7 @@ fn envelope_decisions_section() {
         "{got}"
     );
 
-    // Which ones they were is not known here, so the run does not say what was sent.
+    // Which ones they were was not stored here, so the run does not say what was sent.
     let kickoff = app.of_run(&begun["run"]);
     assert_eq!(
         (&kickoff["decisions"], &kickoff["text"], &kickoff["start"]),

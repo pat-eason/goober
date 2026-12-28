@@ -235,6 +235,7 @@ fn handoff_decisions_given_once() {
         }
         let of_run = desk.app().value("decisions.of_run", json!({"id": run}));
         assert_eq!(ids(&of_run["decisions"]), [id(&it.decision), id(&open)]);
+        assert_eq!(desk.of_run(&run)["text"], whole, "to the letter");
         assert_eq!(desk.count("decision_asked"), 2);
         assert_eq!(desk.count("events WHERE kind = 'decisions.given'"), 1);
     }

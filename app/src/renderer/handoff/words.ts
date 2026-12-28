@@ -333,8 +333,7 @@ export const ASKED = {
   tasks: (of: number) => `Asked for ${tasksOf(of)}`,
   decisions: (of: number) => `Told of ${decisionsOf(of)}`,
   whole: "The whole text",
-  wholeLead:
-    "This is what it was started with, word for word. Only Goober's first line is missing here, which says that you sent it.",
+  wholeLead: "This is what it was started with, word for word.",
   someDeleted: "Some of it was deleted for good since, and it says where.",
   /** In the place of one of these. */
   deleted: "This text was deleted for good.",
