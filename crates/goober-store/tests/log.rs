@@ -367,9 +367,9 @@ fn recover_orphans_marks_what_was_running() {
             .expect("reads")
     };
     // What had ended before stays that.
-    assert_eq!(states(), ["lost", "lost", "ended"]);
+    assert_eq!(states(), ["lost", "lost", "ended", "ended"]);
     store.rebuild_projections().expect("rebuilds");
-    assert_eq!(states(), ["lost", "lost", "ended"]);
+    assert_eq!(states(), ["lost", "lost", "ended", "ended"]);
 }
 
 /// A message typed during a burst belongs after the replies it waited for, and

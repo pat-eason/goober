@@ -408,13 +408,15 @@ fn a_start_knows_whether_the_index_is_good() {
              ALTER TABLE review_comment DROP COLUMN client_id;
              ALTER TABLE review_comment DROP COLUMN updated_seq;
              ALTER TABLE review_comment DROP COLUMN before_done;
-             DROP INDEX review_send_workspace;
-             DROP INDEX review_send_build_worktree;
-             DROP INDEX review_send_run;
-             ALTER TABLE review_send DROP COLUMN workspace_id;
-             ALTER TABLE review_send DROP COLUMN build_worktree_id;
-             ALTER TABLE review_send DROP COLUMN reason;
-             ALTER TABLE review_send DROP COLUMN updated_seq;
+             DROP TABLE decision_asked;
+             DROP TABLE task_asked;
+             DROP TABLE task_kickoff;
+             DROP TABLE review_send;
+             CREATE TABLE review_send (
+               id TEXT PRIMARY KEY NOT NULL, source TEXT, target_kind TEXT, sent_via TEXT,
+               session_id TEXT, thread_id TEXT, run_id TEXT, state TEXT,
+               rendered_content_id TEXT, message_content_id TEXT, brief_content_id TEXT,
+               created_seq INTEGER, sent_seq INTEGER) STRICT;
              DROP TABLE message_read_document;
              ALTER TABLE agent DROP COLUMN plan_documents;
              DROP TABLE message_read;
@@ -432,7 +434,6 @@ fn a_start_knows_whether_the_index_is_good() {
              DROP TABLE plan_document_proposal;
              DROP TABLE plan_document_version;
              DROP TABLE plan_document;
-             DROP TABLE decision_asked;
              DROP TABLE decision_told;
              DROP TABLE decision_block;
              DROP TABLE decision_option;
@@ -454,12 +455,10 @@ fn a_start_knows_whether_the_index_is_good() {
              ALTER TABLE coding_run DROP COLUMN tool_session_changed;
              DROP INDEX message_client;
              ALTER TABLE message DROP COLUMN client_id;
-             DROP TABLE task_kickoff;
              DROP TABLE task_confirmation_left_out;
              DROP TABLE task_confirmation_after;
              DROP TABLE task_confirmation_item;
              DROP TABLE task_confirmation;
-             DROP TABLE task_asked;
              DROP TABLE task_block;
              DROP TABLE task_dep;
              DROP TABLE task_version;
