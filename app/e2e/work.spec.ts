@@ -251,6 +251,7 @@ pullTest(
       ?.id as string;
     for (let at = 1; at <= 7; at++)
       await ws.call("project.create", {
+        agent_reading: false,
         channel_id,
         name: `Project ${at}`,
         workspace: { kind: "folder", path: await ws.folder(`folder-${at}`) },
@@ -267,7 +268,7 @@ pullTest(
     await expect(linesOn(page).locator(".work-pr[data-sure]")).toHaveCount(6);
     const rest = linesOn(page).locator(".work-pr:not([data-sure])");
     await expect(rest).toHaveCount(2);
-    await expect(rest.first()).toContainText(/failed at \d/);
+    await expect(rest.first()).toContainText(/failed (yesterday )?at \d/);
     const watched = between.calls
       .filter(({ method }) => method === "pr.watch")
       .map(({ params }) => params.folder_id);

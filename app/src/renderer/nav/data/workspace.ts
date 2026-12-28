@@ -463,6 +463,15 @@ export const updateProject = (change: UpdateProject): Promise<void> =>
     () => call("project.update", change),
   );
 
+/** Whether its agents may read its files. Who gets that is said before. */
+export const setAgentReading = (id: string, on: boolean): Promise<void> =>
+  mirror.change(
+    "projects",
+    id,
+    (now) => ({ ...now, agent_reading: on ? "on" : "off" }),
+    () => call("project.set_agent_reading", { id, on }),
+  );
+
 /** Whether its agents suggest tasks. What that costs is said before. */
 export const setTasksSuggest = (
   id: string,

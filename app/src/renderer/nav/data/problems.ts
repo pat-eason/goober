@@ -47,6 +47,8 @@ const SENTENCES: Record<string, string> = {
   nobody_to_answer:
     "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
   question_answered: "This question has been answered already.",
+  answer_not_offered:
+    "An answer with what was read so far isn't possible any more. The agent can go on, or stop.",
   session_busy:
     "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
   profile_text:

@@ -1797,7 +1797,7 @@ What the agent has read is kept for 30 minutes while the question is open. Then 
 
 An agent can look at the files of its project: it is given three tools, and one reply can
 take several requests. [SECURITY.md](SECURITY.md#agents-reading-files) says what the
-rules are. It is not turned on yet, except in [an engine for tests](#an-engine-for-tests).
+rules are.
 The types are in `reading.ts`.
 
 | Method | Parameters | Answers with |

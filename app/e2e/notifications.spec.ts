@@ -213,6 +213,7 @@ test("next_without_tab: a tool that has no tab gets one, also in a project witho
   const main_path = await checkout(ws, "shop");
   const { repository } = await ws.call("repository.add", { main_path });
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel.id,
     name: "Refunds",
     workspace: {

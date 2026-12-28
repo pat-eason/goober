@@ -12,6 +12,7 @@ import type {
 import type { KeyboardEvent, RefObject } from "react";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
+import { CLICK_ONLY } from "../reading/words.ts";
 import { AnswerButton, type Answering } from "./answers.tsx";
 import { TO_READ_MS, useTimeToLook } from "./look.ts";
 import { Quote, Words } from "./quote.tsx";
@@ -166,9 +167,14 @@ export function useNumbers(
     `${item.id} ${item.version}`,
     TO_READ_MS,
   );
-  const count = item.answers.filter(
+  const offered = item.answers.filter(
     ({ answer }) => typeof answer === "object",
   ).length;
+  // What was read can have been put there for an agent to repeat it, so nobody
+  // chooses by a key that was meant for something else.
+  const isClickOnly =
+    "decision" in item.detail && item.detail.decision.after_reading === true;
+  const count = isClickOnly ? 0 : offered;
   const onKeyDown = (event: KeyboardEvent) => {
     const { key, repeat } = event;
     if (!/^[1-9]$/.test(key) || Number(key) > count) return;
@@ -182,7 +188,12 @@ export function useNumbers(
   return {
     onKeyDown,
     /** What they do right now. Undefined where nothing can be chosen. */
-    hint: count === 0 ? undefined : KEYS[isReady ? "ready" : "early"](count),
+    hint:
+      offered === 0
+        ? undefined
+        : isClickOnly
+          ? CLICK_ONLY
+          : KEYS[isReady ? "ready" : "early"](count),
   };
 }
 

@@ -25,6 +25,7 @@ import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
+import { counted } from "../workspaces/words.ts";
 import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
@@ -61,6 +62,7 @@ export function Writing({
   burst,
   now,
   hasBegun,
+  isReading = false,
   next,
   waits,
 }: {
@@ -69,6 +71,8 @@ export function Writing({
   now: Participant | undefined;
   /** There is a word of it. Until then the agent thinks. */
   hasBegun: boolean;
+  /** It has looked at something in the project by now. */
+  isReading?: boolean;
   next: readonly Participant[];
   /** Whose turn it is, and there is no room for one more reply on the plan. */
   waits: Participant | undefined;
@@ -83,7 +87,7 @@ export function Writing({
   const who = waits
     ? `${nameOf(waits)} waits for another reply to finish.`
     : now
-      ? `${nameOf(now)} is ${hasBegun ? "writing" : "thinking"}.`
+      ? `${nameOf(now)} is ${hasBegun ? "writing" : isReading ? "reading files" : "thinking"}.`
       : first
         ? `${nameOf(first)} is thinking.`
         : "Goober is finishing this.";
@@ -165,7 +169,7 @@ function wordsFor(
   hasKey: boolean,
 ): Asked {
   const name = who ? nameOf(who) : "An agent";
-  const { code, reason } = question;
+  const { code, reason, reply } = question;
   const [reserve, spent, limit] = [
     money(question.reserve_micro_usd, roundDollars),
     money(question.spent_micro_usd),
@@ -180,6 +184,27 @@ function wordsFor(
   };
   switch (code) {
     case "ask_to_continue": {
+      if (reply && (reply.files > 0 || reply.message_id !== null)) {
+        const most = reply.answer_micro_usd;
+        const files =
+          reply.files > 0
+            ? `has read ${counted(reply.files, "file", "files")}`
+            : "has looked things up";
+        return {
+          title: `Let ${name} go on for up to ${reserve} more?`,
+          text: `It ${files} for ${money(reply.spent_micro_usd)} so far. ${
+            reason === "overrun"
+              ? "One request cost more than expected."
+              : reason === "unpriced"
+                ? "Goober doesn't know what all of that has cost."
+                : `You want to be asked before a message passes ${limit}.`
+          }`,
+          yes: "Go on",
+          ...(most !== null && {
+            now: `Answer with what it has, up to ${roundDollars(most)}`,
+          }),
+        };
+      }
       const why =
         reason === "overrun"
           ? `The reply before this cost more than expected, and this has come to ${spent} so far.`
@@ -305,7 +330,7 @@ export function Asking({
   question: Question;
   who: Participant | undefined;
 }) {
-  const { title, text, yes, link, other } = useWordsFor(question, who);
+  const { title, text, yes, link, other, now } = useWordsFor(question, who);
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
@@ -314,12 +339,12 @@ export function Asking({
   useEffect(() => {
     if (isForPlan) askedAgain(session);
   }, [isForPlan, session]);
-  const answer = async () => {
+  const answer = async (way: "burst.continue" | "burst.answer_now") => {
     try {
-      const goesOn = await call("burst.continue", {
-        id: burst.id,
-        question: question.id,
-      });
+      const shown = { id: burst.id, question: question.id };
+      const goesOn = await (way === "burst.continue"
+        ? call("burst.continue", shown)
+        : call("burst.answer_now", shown));
       if (question.code === "plan_usage_credits")
         agree(session, question.plan?.resets_at ?? null);
       conversation.putBurst(goesOn);
@@ -353,10 +378,15 @@ export function Asking({
         <Button
           weight={link ? "second" : "main"}
           busy={busy}
-          onClick={once(answer)}
+          onClick={once(() => answer("burst.continue"))}
         >
           {yes}
         </Button>
+        {now !== undefined && (
+          <Button busy={busy} onClick={once(() => answer("burst.answer_now"))}>
+            {now}
+          </Button>
+        )}
         {other && <Out way={other} weight="second" />}
         <Button busy={busy} onClick={once(() => stop(conversation, burst))}>
           Stop

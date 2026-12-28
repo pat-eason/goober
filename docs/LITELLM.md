@@ -71,8 +71,8 @@ asks. Goober doesn't know which one that is.
 
 ## Agents that look things up
 
-Agents can read the files of their project, once you have said yes to that. It is built
-and not turned on yet: see [SECURITY.md](SECURITY.md#agents-reading-files). And an agent
+Agents can read the files of their project, once you have said yes to that: see
+[SECURITY.md](SECURITY.md#agents-reading-files). And an agent
 can work on [plan documents](SECURITY.md#agents-and-plan-documents), once you have said
 yes to that for this agent. This is what your LiteLLM gets then:
 

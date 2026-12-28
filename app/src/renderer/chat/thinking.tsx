@@ -22,11 +22,25 @@ export function nameOfTime(seconds: number): string {
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-/**
- * "is thinking", and for how long once that is worth knowing. `waits` is for one
- * that has no place yet among the few replies that are written at once on a plan.
- */
-export function Thinking({ since, waits }: { since: number; waits: boolean }) {
+/** What an agent is at before there is a word of its reply. */
+export type At =
+  | "thinks"
+  /** Its last request had something of the project in it. */
+  | "reads"
+  /** It has no place yet among the few replies that are written at once on a plan. */
+  | "in line"
+  /** A question to the user is open before it goes on. */
+  | "asks";
+
+const WORDS: Readonly<Record<At, string>> = {
+  thinks: "is thinking",
+  reads: "is reading files",
+  "in line": "waits for another reply",
+  asks: "waits for your answer",
+};
+
+/** That, and for how long once that is worth knowing. */
+export function Thinking({ since, at }: { since: number; at: At }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -35,8 +49,8 @@ export function Thinking({ since, waits }: { since: number; waits: boolean }) {
   const seconds = Math.floor((now - since) / 1000);
   return (
     <span className="note">
-      {waits ? "waits for another reply" : "is thinking"}
-      {seconds >= SOON_S && (
+      {WORDS[at]}
+      {seconds >= SOON_S && at !== "asks" && (
         <span className="thinking-time" aria-hidden="true">
           , {nameOfTime(seconds)}
         </span>

@@ -81,6 +81,26 @@ function wordsFor(
         text: "The reply got longer than Goober keeps, so it was cut off here.",
         ways: ["go on"],
       };
+    case "reading_off":
+      return {
+        text: `You turned off reading files while ${name} was at it, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "documents_off":
+      return {
+        text: `You turned off plan documents for ${name} while it was at it, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "agent_changed":
+      return {
+        text: `The model of ${name} was changed while it was looking things up, so the reply stopped here.`,
+        ways: ["again"],
+      };
+    case "no_answer":
+      return {
+        text: `${name} looked things up and then stopped without an answer.`,
+        ways: ["again"],
+      };
     case "plan_used_up":
       // The question above the field says when there is more, and tries again.
       return {

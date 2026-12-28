@@ -108,6 +108,7 @@ async function make(
   until = "ready",
 ): Promise<Project> {
   const { id } = await ws.call("project.create", {
+    agent_reading: false,
     channel_id: channel,
     name,
     workspace: { kind: "worktree", repository_id: repository, setup: "run" },

@@ -34,6 +34,7 @@ import { FolderIcon } from "../nav/icons.tsx";
 import { goTo, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
+import { ReadingChoice } from "../reading/ask.tsx";
 import { beginSessionFor, draftOfNew } from "../session/begin.ts";
 import { startThere } from "../session/start-in.ts";
 import { CreateForm, type Problems } from "../settings/parts/form.tsx";
@@ -206,6 +207,7 @@ export function ProjectForm({
   );
   const [name, setName] = useState(draft?.name);
   const [newChannel, setNewChannel] = useState(FIRST_CHANNEL);
+  const [reads, setReads] = useState(draft?.reads ?? true);
   const channel =
     channels.find(({ id }) => id === chosenChannel) ?? channels[0];
   const repository =
@@ -218,6 +220,8 @@ export function ProjectForm({
     setChannel,
     newChannel,
     setNewChannel,
+    reads,
+    setReads,
     async channelId() {
       if (channel) return channel.id;
       // Everybody, as in the form for a channel. If the project can't be made
@@ -305,6 +309,9 @@ interface Common {
   setChannel: (id: string) => void;
   newChannel: string;
   setNewChannel: (name: string) => void;
+  /** Whether its agents may read its files. */
+  reads: boolean;
+  setReads: (on: boolean) => void;
   /** The one that is chosen, or a new one. */
   channelId: () => Promise<string>;
   withTool: boolean;
@@ -408,6 +415,7 @@ function InFolder(common: Common) {
       name,
       channel_id: await common.channelId(),
       workspace: { kind: "folder", path },
+      agent_reading: common.reads,
     });
     const session = common.isSent ? undefined : await sessionFor(project, then);
     common.done({ project, name: name.trim(), then, session });
@@ -453,6 +461,11 @@ function InFolder(common: Common) {
                 problem,
                 "Shown in the sidebar. The folder keeps its name.",
               )}
+              <ReadingChoice
+                channel={common.channel}
+                value={common.reads}
+                onChoose={common.setReads}
+              />
               {!common.isSent && (
                 <ThenOpen
                   value={then}
@@ -658,6 +671,7 @@ function FromRepository({
         name,
         channel_id,
         workspace,
+        agent_reading: common.reads,
       });
       // Where they go back to, a project that may yet fail is of no use.
       if (common.isSent) await made;
@@ -679,6 +693,7 @@ function FromRepository({
         branch: ownBranch,
         existing: way === "existing" ? typedExisting : undefined,
         opens: chosenThen,
+        reads: common.reads,
         message: "",
       };
       made.then(
@@ -745,6 +760,11 @@ function FromRepository({
                 base: problem("base_ref"),
                 existing: problem("existing_branch"),
               }}
+            />
+            <ReadingChoice
+              channel={common.channel}
+              value={common.reads}
+              onChoose={common.setReads}
             />
             {!common.isSent && (
               <ThenOpen

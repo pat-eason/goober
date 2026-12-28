@@ -678,6 +678,7 @@ test("inbox_many: the first ones are whole, and the number of the rest is true",
   // A project has five open ones at the most, and an agent two in a session.
   for (const name of ["One", "Two", "Three", "Four"]) {
     const { id: project_id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id,
       name,
       workspace: { kind: "folder", path: await ws.folder(name) },

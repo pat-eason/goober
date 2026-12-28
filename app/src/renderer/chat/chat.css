@@ -929,3 +929,51 @@
     max-height: calc(100% - var(--text-reading) * 3);
   }
 }
+
+/* What was read for a reply, before what was said because of it. */
+.read-line {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.read-line > :is(button, p) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.read-line > button {
+  min-height: 24px;
+  margin-inline-start: -6px;
+  padding: 1px 6px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.read-line > button:hover {
+  background: var(--color-raised);
+}
+
+.read-turn {
+  display: inline-flex;
+  transition: rotate var(--time-hover);
+}
+
+.read-line > [aria-expanded="true"] .read-turn {
+  rotate: 90deg;
+}
+
+.read-line ul {
+  margin: 2px 0 var(--space-2);
+  padding-inline-start: 22px;
+  list-style: none;
+}
+
+.read-line li {
+  overflow-wrap: anywhere;
+}

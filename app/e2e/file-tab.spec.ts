@@ -656,6 +656,7 @@ test("watch_visible_only: the tab of a file follows it without the drawer", asyn
     const path = await ws.folder(name);
     const workspace = { kind: "folder", path } as const;
     const { id } = await ws.call("project.create", {
+      agent_reading: false,
       channel_id,
       name,
       workspace,
