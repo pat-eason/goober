@@ -69,7 +69,6 @@ function Reading(props: DocumentProps) {
 function Known({
   id,
   known,
-  session,
   project,
   isOpen,
   heading: Heading,

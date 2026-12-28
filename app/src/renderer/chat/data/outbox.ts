@@ -1,11 +1,11 @@
 // What the user has written and the engine does not have yet: one draft for each
 // line of talk, and messages that are on their way.
 //
-// Where it is. In the storage of the app's session, which Chromium keeps in
-// memory and never on the drive (see docs/SECURITY.md). So a draft is there
-// again after the window was closed, was loaded again or has crashed, all
-// windows have the same one, and it is gone when the app quits. It is deleted
-// when it is sent, when the field is emptied, and with the text of its session.
+// Where it is. In the storage of the app's session, with a copy in the engine: see
+// nav/data/unsent-texts.ts. So a draft is there again after the window was closed,
+// was loaded again or has crashed, and after the app was quit, and all windows have
+// the same one. It is deleted when it is sent, when the field is emptied, and with
+// the text of its session.
 //
 // Sending. A message leaves the field at once and is kept here until the engine
 // has answered. If the engine refuses, it stays here with the reason. If the

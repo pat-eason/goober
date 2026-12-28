@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Delivery } from "../../../preload/api.ts";
+import { unsent } from "../../nav/data/unsent.ts";
 import { isFollowing, listen } from "../../nav/data/workspace.ts";
 import { forgetMessages } from "../../settings/parts/messages.ts";
 import { call, EngineError } from "../../shell/engine.ts";
@@ -60,7 +61,7 @@ const lockOf = (page: string) => `goober.page/${page}`;
 // Held for as long as this page is there, however it ends.
 void navigator.locks.request(lockOf(page), () => new Promise(() => {}));
 
-export const outbox = new Outbox(page, localStorage, {
+export const outbox = new Outbox(page, unsent, {
   send: ({ session, thread }, text, client) =>
     call("session.send_message", {
       session_id: session,

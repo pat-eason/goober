@@ -439,12 +439,14 @@ test("nothing is lost when the app is closed or the page is loaded again while s
   await ws.goober.launch({ engine: TEST_ENGINE });
   await ws.goober.connected();
   await openPlan(ws, session);
-  await expect(textOn(ws.page)).toHaveText(
-    "One, and what I wrote before I quit.",
-  );
-  expect((await textsOf(ws, id)).at(-1)).toBe(
-    "One, and what I wrote before I quit.\n",
-  );
+  // They are still at it, and what was saved when the app went is their own.
+  const text = "One, and what I wrote before I quit.\n";
+  await expect(fieldOn(ws.page)).toHaveValue(text);
+  await expect(conflictOn(ws.page)).toHaveCount(0);
+  await expect.poll(async () => (await textsOf(ws, id)).at(-1)).toBe(text);
+  expect(await versionsOf(ws, id)).toHaveLength(3);
+  await fieldOn(ws.page).press("Escape");
+  await expect(textOn(ws.page)).toHaveText(text.trim());
 });
 
 test("empty_plan_page_asks: one click, and the plan stands on the page", async ({

@@ -70,6 +70,7 @@ mod purge;
 mod readers;
 mod recover;
 mod store;
+mod unsent;
 mod viewed;
 mod words;
 mod work_layout;
@@ -90,6 +91,7 @@ pub use recover::Recovered;
 /// For the parameters and rows of a query.
 pub use rusqlite::{Row, params, types::ToSql};
 pub use store::{Committed, Opened, Store, StoreOptions};
+pub use unsent::Unsent;
 pub use viewed::Viewed;
 pub use work_layout::{LayoutPlace, LayoutProgram};
 pub use write::{SearchDoc, Sink, WriteTx};

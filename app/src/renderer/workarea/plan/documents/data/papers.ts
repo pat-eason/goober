@@ -9,9 +9,9 @@
 // texts stay, and the user says which one counts. Whatever they choose, the other
 // one is a version too, so none of the two can get lost.
 //
-// What isn't saved yet is also in the storage of the page, for when the page is
-// loaded again or crashes. Chromium keeps that in memory, as with a message that was
-// not sent.
+// What isn't saved yet is also in the storage of the page, with a copy in the engine
+// (see nav/data/unsent-texts.ts), for when the page is loaded again or crashes, and
+// for when the app does.
 
 import type { DecisionWriter } from "@goober/protocol";
 
@@ -108,7 +108,7 @@ export class Papers {
     this.#keeper = keeper;
     this.#shelf = shelf;
     this.#newId = newId;
-    this.#comeBack();
+    this.comeBack();
   }
 
   readonly watch = (changed: () => void): (() => void) => {
@@ -414,8 +414,8 @@ export class Papers {
     if (this.#all.delete(key)) this.#tell();
   }
 
-  /** What was not saved when the page went away. */
-  #comeBack(): void {
+  /** Take up what an earlier page has left. What this one has is newer. */
+  comeBack(): void {
     const keys = Array.from({ length: this.#shelf.length }, (_, at) =>
       this.#shelf.key(at),
     );
@@ -424,6 +424,7 @@ export class Papers {
       const kept = JSON.parse(this.#shelf.getItem(at) ?? "null");
       if (kept === null) continue;
       const key = at.slice(SHELF.length);
+      if (this.#all.has(key)) continue;
       this.#all.set(key, {
         id: undefined,
         isNew: false,
@@ -435,7 +436,7 @@ export class Papers {
         problem: undefined,
       });
     }
-    this.#list = [...this.#all.values()];
+    this.#tell();
   }
 
   #tell(): void {
