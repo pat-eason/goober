@@ -16,13 +16,24 @@ import type { InRow } from "./place-rows.tsx";
 import type { PlaceId, Way } from "./places.ts";
 import { usePlanSignIn } from "./plan-sign-in.tsx";
 
-/** To the button that leads on, once it is there again. */
-const toButton = (id: PlaceId) =>
-  requestAnimationFrame(() =>
-    document
-      .querySelector<HTMLElement>(`[data-place="${id}"] button[data-way]`)
-      ?.focus(),
-  );
+/**
+ * Gives the keyboard back to the button of a row when what was open below it has
+ * gone. The button comes back with a later render, and not always with the next.
+ */
+function useWayBack() {
+  const [to, setTo] = useState<PlaceId>();
+  useEffect(() => {
+    const button =
+      to &&
+      document.querySelector<HTMLElement>(
+        `[data-place="${to}"] button[data-way]`,
+      );
+    if (!button) return;
+    button.focus();
+    setTo(undefined);
+  });
+  return setTo;
+}
 
 export function usePlaces({
   from,
@@ -38,16 +49,17 @@ export function usePlaces({
   const [at, setAt] = useState<PlaceId>();
   const [open, setOpen] = useState<"chatgpt" | "keys">();
   const { busy, problem, run } = useAction("Not saved.");
+  const goBack = useWayBack();
   const tool = usePlanSignIn(
     facts.claude_plan.is === "ready",
-    useCallback(() => toButton("claude_plan"), []),
+    useCallback(() => goBack("claude_plan"), [goBack]),
   );
 
   const state = signIn === "failed" ? undefined : signIn;
   const isWaiting = state?.phase === "waiting";
   const close = (id: PlaceId) => {
     setOpen(undefined);
-    toButton(id);
+    goBack(id);
   };
 
   const done = (id: PlaceId) => {
@@ -57,6 +69,7 @@ export function usePlaces({
 
   const act = (id: PlaceId, way: Way) => {
     setAt(id);
+    goBack(undefined);
     void run(async () => {
       switch (way) {
         case "use":
