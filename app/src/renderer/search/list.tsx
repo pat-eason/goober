@@ -5,6 +5,7 @@ import type {
   MarkedText,
   RecentSession,
   SearchHit,
+  SearchKind,
   StoredText,
   ThreadStatus,
 } from "@goober/protocol";
@@ -13,6 +14,7 @@ import { ago, onDay } from "../home/when.ts";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import {
   isNamesake,
+  Name,
   plainName,
   plainSession,
   SessionName,
@@ -25,15 +27,9 @@ import { WaitingDot } from "../shell/icons.tsx";
 import { BranchIcon, stateOf } from "../threads/names.tsx";
 import { withoutSigns } from "./data/excerpt.ts";
 import type { Known } from "./data/known.ts";
-import {
-  type EngineKind,
-  type Group,
-  KINDS,
-  type Listing,
-  type Row,
-} from "./data/results.ts";
+import { type Group, KINDS, type Listing, type Row } from "./data/results.ts";
 import { ownOf } from "./entries.ts";
-import { FileIcon, SearchIcon, SessionIcon } from "./icons.tsx";
+import { FileIcon, PlanIcon, SearchIcon, SessionIcon } from "./icons.tsx";
 import { Marked } from "./text.tsx";
 
 /** What a row needs to know beside what was found. */
@@ -156,6 +152,23 @@ function RowView({ row, around }: { row: Row; around: Around }) {
         />
       );
     }
+    case "inside":
+      return (
+        <Line
+          mark={<SearchIcon />}
+          name={
+            <>
+              Find "
+              <Marked of={{ text: row.text.trim(), marks: [] }} />" in files
+            </>
+          }
+          about={
+            <>
+              Lines in the files of <Name of={row.in.project.name} />
+            </>
+          }
+        />
+      );
     case "start":
       return (
         <Line
@@ -238,7 +251,7 @@ function Thing({
   name,
   around: { known, doing, now },
 }: {
-  kind: EngineKind;
+  kind: SearchKind;
   hit: SearchHit;
   name: MarkedText | null;
   around: Around;
@@ -355,6 +368,27 @@ function Thing({
         />
       );
     }
+    case "plan_document": {
+      const { excerpt } = hit;
+      return (
+        <Line
+          mark={<PlanIcon />}
+          name={name && <Marked of={name} />}
+          about={
+            <>
+              Plan by {writerOf(hit, known)}
+              {hit.session_id !== null && ` in ${sessionOf(hit)}`}
+              {excerpt && (
+                <>
+                  : <Marked of={withoutSigns(excerpt)} />
+                </>
+              )}
+            </>
+          }
+          end={state}
+        />
+      );
+    }
     case "file":
       return (
         <Line
@@ -404,8 +438,17 @@ export function authorOf(
 ): string {
   if (author === "agent") return plainName(agents.get(agent_id ?? "")?.name);
   if (author === "assistant") return "The assistant";
+  if (author === "outside") return "An outside tool";
   return author === "system" ? "Goober" : "You";
 }
+
+/** The same later in a sentence. */
+const writerOf = (of: ByWhom, known: Known): string => {
+  const name = authorOf(of, known);
+  // What somebody is called stays as it is.
+  if (of.author === "agent") return name;
+  return name.charAt(0).toLowerCase() + name.slice(1);
+};
 
 export function By({ of, known }: { of: ByWhom; known: Known }) {
   if (of.author !== "agent") return <SessionIcon />;

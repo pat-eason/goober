@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentReading, DecisionList, Versioned } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
-import { listed, Plan } from "./plan.ts";
+import { addTask, listed, Plan } from "./plan.ts";
 import { goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
 import {
   checkout,
@@ -596,4 +596,31 @@ test("a file that an agent names opens beside the conversation, at its line", as
     const all = ["src/deliver.ts", "src/long.ts:700", "src/new.ts"];
     await expect(files).toHaveText(all, { timeout: 1_000 });
   }).toPass();
+});
+
+test("a file that a task names opens beside the plan, and the title only opens the task", async ({
+  ws,
+}) => {
+  const { session, project } = await shop(ws);
+  const { page } = ws;
+  await addTask(ws, project, session, {
+    title: "Wait longer in `src/deliver.ts`",
+    details: "The time is in `src/long.ts:700`. `src/new.ts` is missing.",
+    done_when: "`src/deliver.ts` waits a minute",
+  });
+  await ws.open("projects", "session", session, "plan");
+  const task = new Plan(page).task("Wait longer");
+  await expect(task.locator(".named-file")).toHaveCount(0);
+  await task.locator(".task-open").click();
+  const files = task.locator(".task-body .named-file > button");
+  await expect(files).toHaveText(["src/long.ts:700", "src/deliver.ts"]);
+  expect(await violations(page)).toEqual([]);
+
+  await files.first().click();
+  const tab = (name: string) => page.getByRole("tab", { name });
+  await expect(tab("long.ts")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-wanted]")).toContainText("line 700");
+  // The plan stays where it is, with the task open.
+  await expect(tab("Plan")).toHaveAttribute("aria-selected", "true");
+  await expect(files.last()).toBeInViewport();
 });

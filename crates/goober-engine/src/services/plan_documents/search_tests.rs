@@ -2,7 +2,9 @@
 //! what it is called, and never a key that the user typed. What the app gets is
 //! in `tests/plan_documents_search.rs`.
 
+use goober_protocol::plan_documents::{ListPlanDocuments, PlanDocumentState};
 use goober_protocol::search::{PreviewOf, SearchHit, SearchKind, SearchPreview};
+use goober_protocol::tasks::PlanScope;
 use goober_search::{Query, Scope};
 
 use super::change::Change;
@@ -62,6 +64,40 @@ async fn others_find_a_document_without_its_keys() {
     };
     let expected = format!("Water the garden.\nroses {MASK} tulips\n<U+202E>weeds\n");
     assert_eq!((text, more), (expected, false));
+}
+
+/// The list of the documents says it to everybody who may read it, so a result
+/// does as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn others_are_told_who_wrote_it() {
+    let desk = Desk::new().await;
+    let id = desk.begin("Water the garden.\n").await;
+    let agent = desk.agent.to_string();
+    let writer = |hit: &SearchHit| (hit.author.clone(), hit.agent_id.clone());
+    let hits = found(&desk, "garden").await;
+    assert_eq!(writer(&hits[0]), (Some("agent".into()), Some(agent)));
+    assert_eq!(writer(&hits[0]), listed(&desk).await);
+
+    let text = "Water the garden.\nEvery evening.\n".to_owned();
+    let save = Change::Text { base: 1, text };
+    desk.as_user(&id, save).await.expect("saves");
+    let hits = found(&desk, "garden").await;
+    assert_eq!(writer(&hits[0]), (Some("user".into()), None));
+    assert_eq!(writer(&hits[0]), listed(&desk).await);
+}
+
+/// Who wrote the only document, as the list says it to a connected tool.
+async fn listed(desk: &Desk) -> (Option<String>, Option<String>) {
+    let all = ListPlanDocuments {
+        project_id: desk.project.to_string(),
+        scope: PlanScope::All,
+        state: PlanDocumentState::Active,
+        after: None,
+        limit: None,
+    };
+    let page = desk.documents.list_for(desk.outside(), all).await;
+    let by = &page.expect("lists").items[0].written_by;
+    (Some(by.kind.as_str().to_owned()), by.agent_id.clone())
 }
 
 /// A text ends somewhere in the preview, and that can be in the middle of a key.

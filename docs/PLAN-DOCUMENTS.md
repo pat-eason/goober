@@ -10,10 +10,45 @@ take a change that somebody else wants.
 How a client works with documents is in [PROTOCOL.md](PROTOCOL.md#plan-documents), and
 what keeps them safe in [SECURITY.md](SECURITY.md#plan-documents).
 
-The engine can do everything on this page. The screens for it are not there yet, and
-neither is a way for the assistant and connected tools to reach a document. Agents get
-their [tools](SECURITY.md#agents-and-plan-documents) for it when you turn that on, for one
-agent at a time, and the screen for that is still to come as well.
+Everything that you can do on this page is [in the app](#in-the-app). A way for the
+assistant and connected tools to reach a document is still to come. Agents get their
+[tools](SECURITY.md#agents-and-plan-documents) for it when you turn that on, for one agent
+at a time.
+
+## In the app
+
+The documents come first on the page **Plan** of a session, before the open questions and
+the tasks. If there is only one, its text is on the page itself. With more there is a line
+for each, with its title, its version, who wrote it and when.
+
+- **Ask for it.** While nothing is written, the page asks for the agent that answers in the
+  session: "Ask Margo to write the plan". A click sends a message like any other, which
+  you see in the conversation, with the same limits and the same cost. If the agent may
+  not write plan documents yet, the click turns that on, and the page says so before. It
+  also says before when the conversation goes to another provider with it. When you have
+  talked on since the last version, the same button asks to bring the plan up to date.
+- **Read it.** It looks like the text of an agent in the chat, and is shown as safely: no
+  picture and no HTML, a link asks before it opens, and characters that nobody sees are
+  written out. A file that is named in it opens beside it.
+- **Write it.** You write the text as it is stored, with the signs for headings and lists.
+  There is nothing to save: Goober makes a version when you pause and when you leave. If
+  somebody else changes the document in the meantime, you see both texts and say which one
+  counts, and the other one stays under "Versions". If you quit before that, yours is the
+  newest version and the other one is before it.
+- **See what is new.** Above the text stands what others have changed since the version
+  that you marked as read, with the name of who wrote each line. "Mark as read" is at the
+  end of that, and works once that end has been on the screen. If you never marked one,
+  you see what has changed since the first version, and the button is at the end of the
+  text.
+- **Take a change or leave it.** What waits for you is above that, with the lines that
+  would go and those that would come. "Take it" has an Undo.
+- **Look back.** "Versions" below the text has every version with what it changed, and the
+  way back to it. What you wrote in one go is one line there, which can show each version.
+- **Put it somewhere else.** The menu at a document moves it to another plan, puts it into
+  the archive or deletes it for good. The archive is below the documents.
+- **Find it.** The search has them under "Plans".
+
+Below a reply that wrote in a document there is a line that says so and opens it.
 
 ## Versions
 
@@ -160,9 +195,8 @@ put one into the archive to begin another.
 
 You find a document by its title and by every word of its newest text. What it said
 before, and changes that wait, are not found. The assistant and connected tools find it
-too. In the results they get the title without keys, and no part of the text.
-
-In the app the search has no row for a document yet.
+too. In the results they get the title without keys and who wrote it, and no part of the
+text.
 
 ## Deleting
 

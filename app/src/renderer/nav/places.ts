@@ -16,6 +16,8 @@ export const MODEL = "model";
 export const MAIN = "main";
 export const THREADS = "threads";
 export const PLAN = "plan";
+/** Before the id of one of its documents. */
+export const DOC = "doc";
 
 export const placeOf = {
   home: addressOf(HOME),
@@ -33,6 +35,9 @@ export const placeOf = {
   session: (id: string) => addressOf(PROJECTS, "session", id),
   /** What is to be done in it. There is one, so it needs no id of its own. */
   plan: (session: string) => addressOf(PROJECTS, "session", session, PLAN),
+  /** One of the documents of its plan, or another one that is opened in it. */
+  document: (session: string, id: string) =>
+    addressOf(PROJECTS, "session", session, PLAN, DOC, id),
   /** The thread that was shown last, with the map of all of them. */
   threads: (session: string) =>
     addressOf(PROJECTS, "session", session, THREADS),

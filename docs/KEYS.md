@@ -41,3 +41,4 @@ Hold ⌘ for a moment to see the number of each tab.
 | ⌘↑ | Leave the terminal for the row of tabs |
 | ⌘P | The list of all tabs of the pane |
 | ⌥⌘B | Show or hide the changes and files |
+| ⇧⌘F | Find a text in the project's files. What is selected is looked for at once |

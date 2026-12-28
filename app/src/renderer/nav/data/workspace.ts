@@ -364,6 +364,18 @@ export const setAgentArchived = (
     () => agentCall(archived ? "agent.archive" : "agent.restore", { id }),
   );
 
+/** Whether it gets to read and write the documents of a plan. */
+export const setPlanDocuments = (id: string, on: boolean): Promise<void> =>
+  mirror.change(
+    "agents",
+    id,
+    (now) => ({ ...now, plan_documents: on }),
+    async () => {
+      const { seq, value } = await call("agent.set_plan_documents", { id, on });
+      return { seq, value: { ...value.agent, persona: value.persona } };
+    },
+  );
+
 /** See `purgeAbout`. */
 export async function purgePersona(id: string): Promise<TextPurge> {
   await mirror.settled("agents", id);
@@ -763,6 +775,29 @@ export const changeLiteLlmModels = (
       const models = next((now ?? []) as readonly string[]);
       const { seq, value } = await call("litellm.set_models", { models });
       return { seq, value: value.values[LITELLM_MODELS] as SettingValue };
+    },
+  );
+
+const FOLDED = "ui.folded";
+
+/**
+ * Which channels and projects are folded in the sidebar. `next` gets what is there
+ * when its turn has come, because all of it goes to the engine.
+ */
+export const changeFolded = (
+  next: (now: readonly string[]) => string[],
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    FOLDED,
+    (now) => next((now ?? []) as string[]),
+    async () => {
+      const now = mirror.state().things.settings.get(FOLDED);
+      const { seq, value } = await call("settings.set", {
+        key: FOLDED,
+        value: next((now ?? []) as string[]),
+      });
+      return { seq, value: value.values[FOLDED] as SettingValue };
     },
   );
 

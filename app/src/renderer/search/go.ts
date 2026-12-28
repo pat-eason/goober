@@ -1,8 +1,9 @@
 // What Return does with each row, and the words for it. The two are side by side
 // so that nothing says one thing and does another.
 
-import type { Message, SearchHit } from "@goober/protocol";
+import type { Message, SearchHit, SearchKind } from "@goober/protocol";
 import { showMessage } from "../chat/data/talk.ts";
+import { wantFind } from "../drawer/data/find.ts";
 import { openFile } from "../files/open.ts";
 import { addToMessageBox } from "../home/start.tsx";
 import { marked } from "../identifiers/names.tsx";
@@ -13,10 +14,10 @@ import { lastSessionOf } from "../session/last.ts";
 import { toast } from "../settings/parts/messages.ts";
 import { areaOf } from "../workarea/data/areas.ts";
 import { goToArea } from "../workspaces/making.ts";
-import type { EngineKind, Row } from "./data/results.ts";
+import type { Inside, Row } from "./data/results.ts";
 import { type Here, ownOf } from "./entries.ts";
 
-const THINGS: Record<EngineKind, string> = {
+const THINGS: Record<SearchKind, string> = {
   session: "Open session",
   message: "Go to message",
   thread: "Open thread",
@@ -24,6 +25,7 @@ const THINGS: Record<EngineKind, string> = {
   channel: "Open channel",
   agent: "Open agent",
   file: "Open file",
+  plan_document: "Open plan",
 };
 
 /** A file opens as a tab of a session, and there has to be one for that. */
@@ -38,6 +40,8 @@ export function doesOf(row: Row, on: boolean): string {
   switch (row.kind) {
     case "more":
       return "Show them";
+    case "inside":
+      return "Find in files";
     case "start":
       return "Put it in the message box";
     case "assistant":
@@ -61,14 +65,14 @@ export function doesOf(row: Row, on: boolean): string {
  * somebody who pressed it before the row was there to be read.
  */
 export function isPlace(row: Row): boolean {
-  if ("hit" in row) return true;
+  if ("hit" in row || row.kind === "inside") return true;
   const own = ownOf(row);
   return own !== undefined && own.flip === undefined && !own.changes;
 }
 
-/** Of everything but a message and a file, which are somewhere in a session. */
+/** Of everything that is not somewhere in a session. */
 export function addressOfThing(
-  kind: Exclude<EngineKind, "message" | "file">,
+  kind: Exclude<SearchKind, "message" | "file" | "plan_document">,
   { id, session_id }: SearchHit,
 ): string {
   switch (kind) {
@@ -86,9 +90,25 @@ export function addressOfThing(
 }
 
 /**
- * In the session that the user is in, if it is one of that project, or else in the
- * one that was used last. Without a session there is only the project to go to.
+ * Where something of a project opens that is in no session: in the one that the
+ * user is in, if it is of that project, or else in the one that was used last.
  */
+const sessionFor = async (
+  project: string,
+  here: Here,
+): Promise<string | undefined> =>
+  here.project === project && here.session !== undefined
+    ? here.session
+    : await lastSessionOf(project);
+
+/** In the plan of its session, where the user goes on with it. */
+export async function openPlanFound(hit: SearchHit, here: Here): Promise<void> {
+  const project = hit.project_id ?? "";
+  const session = hit.session_id ?? (await sessionFor(project, here));
+  goTo(session ? placeOf.document(session, hit.id) : placeOf.project(project));
+}
+
+/** Without a session there is only the project to go to. */
 export async function openFound(
   hit: SearchHit,
   here: Here,
@@ -98,10 +118,7 @@ export async function openFound(
   // The id of a file is that of its folder, and then its path.
   const [folder = ""] = hit.id.split("/", 1);
   const path = hit.id.slice(folder.length + 1);
-  const session =
-    here.project === project && here.session !== undefined
-      ? here.session
-      : await lastSessionOf(project);
+  const session = await sessionFor(project, here);
   if (session === undefined) return goTo(placeOf.project(project));
   const area = areaOf({ session });
   try {
@@ -122,6 +139,19 @@ export function openMessage(message: Message): void {
   const thread = thread_id ?? undefined;
   if (place !== null) showMessage({ session, thread }, { id, place });
   goTo(placeOf.thread(session, thread));
+}
+
+/** In the files of a project, beside a session of it. */
+export async function findInside(
+  text: string,
+  { project, session }: Inside,
+): Promise<void> {
+  try {
+    await goToArea(placeOf.session(session), areaOf({ session }));
+    wantFind(project.workspace.id, text);
+  } catch (error) {
+    toast({ text: explain(error) });
+  }
 }
 
 /** The words of somebody who found nothing go where they can become a session. */

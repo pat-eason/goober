@@ -584,10 +584,12 @@ No event and no line in the log has a word of a document in it.
 Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
 `read_document`, `create_document` and `edit_document`.
 
-An agent gets none of them until you turn them on for it. No screen has that switch yet.
+An agent gets none of them until you turn them on for it.
 
-- **You decide, for each agent.** The switch is off at first, and only your own click turns
-  it on: no agent, no assistant and no connected tool can. It has nothing to do with
+- **You decide, for each agent.** The switch is on the page of the agent. It is off at
+  first, and only your own click turns it on: no agent, no assistant and no connected tool
+  can. "Ask … to write the plan" is such a click as well, and before it the page says
+  that it turns this on. It has nothing to do with
   [reading files](#agents-reading-files), so an agent can have one, both or neither. After
   a no nothing more is read or written, also not for a reply that is being written.
 - **Where they write.** Agents write plan documents in Goober and nothing in your project.
@@ -992,6 +994,11 @@ while you look at it. So showing its files follows these rules:
   you can open them. They are marked, going by their names, so that the app asks
   first, and again after each start. Until you say yes it shows nothing of what is
   in one. A secret in a file with an ordinary name has no mark.
+- **Looking for a text in all files** leaves out the same as [for an
+  agent](#agents-reading-files): what git ignores, what usually holds secrets, and what looks
+  like a key in any other file. It also leaves out every file that the app asks about first,
+  and says how many it left out. Without a word from git there is no answer. What you look
+  for is written down nowhere.
 - **Characters that hide.** A text can hold characters that nobody sees, or that
   make it read in another order than a program does. There is one list of them,
   in `crates/goober-text`, and the app writes them out as `<U+202E>`.
@@ -1039,8 +1046,8 @@ have put something into a file for an agent to repeat.
   is one. A ChatGPT plan
   counts as new beside a key for OpenAI, because of what OpenAI may do with it. The
   project's settings name each agent with its company at any time. When an archived agent
-  or a closed project comes back, or the address of LiteLLM changes, only the settings
-  say it.
+  or channel or a closed project comes back, or the address of LiteLLM changes, only the
+  settings say it.
 - **The folder is a wall.** An agent names a path in the project. It can't name another
   folder, a command or an address. The engine looks up where the folder is and goes
   from there as in [Reading files](#reading-files), so no `..`, no link and no swap in

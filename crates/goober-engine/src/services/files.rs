@@ -8,6 +8,7 @@
 //!
 //! - `find` says which folder belongs to a workspace, and whether it can be
 //!   looked at now.
+//! - `search` looks for a text in all of them.
 //! - `viewed` remembers which files the user has seen, and with which contents.
 //! - `watch` tells a client that something changed, while somebody looks.
 
@@ -20,7 +21,7 @@ use goober_files::{Content, Entry, Kind, Refused, Text, There, may_hold_secrets}
 use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed};
 use goober_protocol::files::{
     FileContent, FileEntry, FileKind, FileList, FileMark, FileMarks, FileState, FileText,
-    ListFiles, LongLine, ReadFile, WatchFiles,
+    ListFiles, LongLine, ReadFile, SearchFiles, WatchFiles,
 };
 use goober_protocol::frame::MAX_CONTROL;
 use goober_protocol::message::{Empty, ErrorBody};
@@ -36,10 +37,12 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 mod find;
+mod search;
 mod viewed;
 mod watch;
 
 pub(super) use find::{Found, can_be_read, find_ready};
+pub(super) use search::Waits;
 use watch::Watches;
 
 /// Why something was not read.
@@ -75,6 +78,7 @@ struct Inner {
     database: Database,
     subscriptions: Subscriptions,
     places: Arc<Semaphore>,
+    searches: Arc<Semaphore>,
     ignored: Mutex<Option<Arc<dyn IgnoreProvider>>>,
     watches: Mutex<Watches>,
     /// Held while a watch begins or ends, so that these happen in the order in
@@ -140,6 +144,7 @@ impl Files {
                 database,
                 subscriptions,
                 places: Arc::new(Semaphore::new(AT_ONCE)),
+                searches: Arc::new(Semaphore::new(search::AT_ONCE)),
                 ignored: Mutex::default(),
                 watches: Mutex::default(),
                 turn: Turn::default(),
@@ -385,6 +390,11 @@ pub(super) fn register(registry: &mut Registry, files: &Files) {
     registry.method("files.read", move |_: AppOrigin, params: ReadFile| {
         let it = it.clone();
         async move { it.read(params).await.map_err(ErrorBody::from) }
+    });
+    let it = files.clone();
+    registry.method("files.search", move |_: AppOrigin, params: SearchFiles| {
+        let it = it.clone();
+        async move { it.search(params).await.map_err(ErrorBody::from) }
     });
     let it = files.clone();
     registry.method(

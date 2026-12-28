@@ -130,10 +130,10 @@ export function ReadingSetting({
   );
 }
 
-const TRAINING_ID = "may-train";
+export const TRAINING_ID = "may-train";
 
 /** Below the row of a switch. A link has no place in the label of one. */
-const Training = ({ text }: { text: string | null | undefined }) =>
+export const Training = ({ text }: { text: string | null | undefined }) =>
   text ? (
     <p id={TRAINING_ID} className="note may-train">
       <MayTrain text={text} />

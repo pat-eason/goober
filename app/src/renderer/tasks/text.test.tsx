@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
+import type { FindNamed } from "../chat/text/text.tsx";
 
 // Nothing here asks the engine or keeps a draft. What is needed for it is there
 // all the same.
@@ -9,6 +11,7 @@ vi.stubGlobal("window", {
 });
 vi.stubGlobal("localStorage", { length: 0, getItem: () => null });
 vi.mock("../search/go.ts", () => ({ openMessage: () => {} }));
+const { Files } = await import("../chat/text/text.tsx");
 const { Rest, Title } = await import("./text.tsx");
 
 const says = (text: string) => ({ text, needs_marking: false });
@@ -62,4 +65,23 @@ test("what is between backticks is code, also a hidden character in it", () => {
   expect(drawn("a ` b")).toBe("a ` b");
   expect(drawn("a `b\nc` d")).toBe("a `b\nc` d");
   expect(drawn("a `<b>` c")).toContain("&lt;b&gt;");
+});
+
+test("a file that is named in what a task says can be looked for", () => {
+  const of = {
+    title: says("Wait in `src/pay.ts`"),
+    details: says(
+      "See `src/pay.ts:3`, not `npm test` or `https://evil.example`",
+    ),
+    done_when: says("`src/pay.ts` waits"),
+  };
+  const drawn = (find: FindNamed | undefined, part: ReactNode) =>
+    renderToStaticMarkup(<Files value={find}>{part}</Files>).match(
+      /named-file/g,
+    )?.length ?? 0;
+  const find = async () => undefined;
+  expect(drawn(find, <Rest of={of} />)).toBe(2);
+  // The title is what opens and closes the task.
+  expect(drawn(find, <Title of={of.title} />)).toBe(0);
+  expect(drawn(undefined, <Rest of={of} />)).toBe(0);
 });

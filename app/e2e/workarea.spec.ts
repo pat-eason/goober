@@ -175,8 +175,13 @@ test("tab_rename: by a double click, the menu and a key, and back to Goober's na
   await desk.shows(`${SESSION} [Terminal 1]`);
   // Looking at a name of Goober's does not make it the user's.
   await desk.press("Meta+Alt+KeyR", "Enter");
-  const { items } = await ws.call("terminal.list", {});
-  expect(items.map(({ name }) => name)).toEqual([null]);
+  // The tab says it before the engine has it.
+  await expect
+    .poll(async () => {
+      const { items } = await ws.call("terminal.list", {});
+      return items.map(({ name }) => name);
+    })
+    .toEqual([null]);
 
   // The session is called what the session is called.
   await desk.tab(SESSION).dblclick();

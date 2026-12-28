@@ -20,7 +20,7 @@
 //! meaning or its type therefore needs a new key, and the old one is not used
 //! again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use goober_chat::provider::{Address, ProviderId};
 use goober_protocol::settings::{SettingGroup, SettingInfo, SettingType, ToolAccess};
@@ -291,6 +291,8 @@ pub const SETTINGS: &[Spec] = &[
 
     // The app writes it by itself when the user goes somewhere.
     Spec::new("ui.last_place", Window, PLACE).for_good(),
+    // Channels and projects. The app takes out what is no longer there.
+    Spec::new("ui.folded", Window, SettingType::Ids { most: 2_000 }).for_good(),
 ];
 
 /// The setting with this key.
@@ -341,6 +343,7 @@ impl Spec {
             SettingType::Text { .. }
                 | SettingType::Hosts { .. }
                 | SettingType::Models { .. }
+                | SettingType::Ids { .. }
                 | SettingType::LastChoices { .. }
         )
     }
@@ -352,6 +355,7 @@ impl Spec {
             SettingType::Text { .. } => Json::String(text),
             SettingType::Hosts { .. }
             | SettingType::Models { .. }
+            | SettingType::Ids { .. }
             | SettingType::LastChoices { .. } => serde_json::from_str(&text).unwrap_or_default(),
             // SQLite has no type for true and false.
             SettingType::Switch { .. } => match value.as_i64() {
@@ -386,7 +390,9 @@ impl Spec {
             SettingType::Number { default, .. } => json!(default),
             SettingType::Name { default, .. } | SettingType::Color { default } => json!(default),
             SettingType::Text { default, .. } => json!(default),
-            SettingType::Hosts { .. } | SettingType::Models { .. } => json!([]),
+            SettingType::Hosts { .. } | SettingType::Models { .. } | SettingType::Ids { .. } => {
+                json!([])
+            }
             SettingType::LastChoices { .. } => json!({}),
             SettingType::Model | SettingType::Place { .. } | SettingType::Limit => Json::Null,
         }
@@ -459,6 +465,17 @@ impl Spec {
                     return Err(out_of_range(format!("at most {most} models, each once")));
                 }
                 let json = json!(models);
+                let text = json.to_string();
+                Ok(Checked::Written(json, text))
+            }
+            SettingType::Ids { most } => {
+                let ids = texts(value)?;
+                let each: HashSet<_> = ids.iter().collect();
+                let good = ids.iter().all(|id| Id::parse(id).is_ok());
+                if ids.len() > most || each.len() < ids.len() || !good {
+                    return Err(out_of_range(format!("at most {most} ids, each once")));
+                }
+                let json = json!(ids);
                 let text = json.to_string();
                 Ok(Checked::Written(json, text))
             }

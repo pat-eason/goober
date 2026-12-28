@@ -5,3 +5,4 @@
 import "../../decisions/part.tsx";
 import "../../handoff/step.tsx";
 import "../../tasks/part.tsx";
+import "./documents/part.tsx";

@@ -100,6 +100,11 @@ pub enum SettingType {
         /// The most repositories there can be.
         most: usize,
     },
+    /// A list of ids of things in the workspace, each once. Empty by default.
+    Ids {
+        /// The most there can be.
+        most: usize,
+    },
     /// Where the user was: one of `screens`, or one of `things` with a slash and
     /// its id. Without a default.
     Place {
@@ -151,7 +156,7 @@ pub struct SetSetting {
     // Any JSON, so that a wrong type is an error with a code of its own.
     #[cfg_attr(
         test,
-        ts(type = "boolean | number | string | Record<string, object> | null")
+        ts(type = "boolean | number | string | string[] | Record<string, object> | null")
     )]
     pub value: Value,
 }

@@ -5,7 +5,7 @@
 // It is the dot of the list on Home and not the ring of a tab, because it leads
 // to the list. It is amber only when somebody waits for one of them.
 
-import type { Project, Session } from "@goober/protocol";
+import type { InboxItem, Project, Session, StoredText } from "@goober/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import { useThingsWaitingIn } from "../workarea/data/marks.ts";
@@ -32,7 +32,10 @@ function useSettled(ids: string): ReadonlySet<string> {
   return useMemo(() => new Set(settled.split(" ")), [settled]);
 }
 
-/** `sessions` are those with a row, each of its own or together with others. */
+/**
+ * `sessions` are those with a row, each of its own or together with others. What
+ * waits in one that is folded is out of sight, and is said here.
+ */
 export function WaitingInProject({
   project: { id, name },
   sessions,
@@ -45,7 +48,34 @@ export function WaitingInProject({
   const rows = new Set(sessions.map(({ id }) => id));
   const all = withoutRow(inbox?.items ?? [], id, rows, marked);
   const settled = useSettled(all.map(({ id }) => id).join(" "));
-  const items = all.filter(({ id }) => settled.has(id));
+  return (
+    <Waiting name={name} items={all.filter(({ id }) => settled.has(id))} />
+  );
+}
+
+/** On the row of a channel, for its projects that have none while it is folded. */
+export function WaitingInChannel({
+  name,
+  hidden,
+}: {
+  name: StoredText;
+  hidden: readonly Pick<Project, "id">[];
+}) {
+  const inbox = useInbox();
+  const projects = new Set<string | null>(hidden.map(({ id }) => id));
+  const items = (inbox?.items ?? []).filter((it) =>
+    projects.has(it.project_id),
+  );
+  return <Waiting name={name} items={items} />;
+}
+
+function Waiting({
+  name,
+  items,
+}: {
+  name: StoredText;
+  items: readonly InboxItem[];
+}) {
   const [first] = items;
   if (first === undefined) return null;
   const says = inProject(items);

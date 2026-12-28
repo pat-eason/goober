@@ -8,6 +8,7 @@
 
 import type {
   MarkedText,
+  Project,
   SearchHit,
   SearchKind,
   SearchResults,
@@ -22,18 +23,15 @@ import {
 } from "./known.ts";
 import { Searchable, typedWords } from "./words.ts";
 
-// Once a screen opens plan documents, take them in here, in KINDS and in ORDER.
-/** What the engine finds and this can show. */
-export type EngineKind = Exclude<SearchKind, "plan_document">;
-
 /** What there is a tab for. */
-export type Kind = EngineKind | "setting";
+export type Kind = SearchKind | "setting";
 
 /** In the order of the tabs. */
 export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
   { id: "session", label: "Sessions", one: "session" },
   { id: "message", label: "Messages", one: "message" },
   { id: "thread", label: "Threads", one: "thread" },
+  { id: "plan_document", label: "Plans", one: "plan" },
   { id: "project", label: "Projects", one: "project" },
   { id: "channel", label: "Channels", one: "channel" },
   { id: "agent", label: "Agents", one: "agent" },
@@ -42,10 +40,10 @@ export const KINDS: readonly { id: Kind; label: string; one: string }[] = [
 ];
 
 /**
- * What the engine is asked for. It can know kinds that this has no row for, and
- * those would be missing in the list and in how many there are.
+ * What the engine is asked for. A newer one can know kinds that this has no row
+ * for, and those would be missing in the list and in how many there are.
  */
-export const ENGINE_KINDS: readonly EngineKind[] = KINDS.flatMap(({ id }) =>
+export const ENGINE_KINDS: readonly SearchKind[] = KINDS.flatMap(({ id }) =>
   id === "setting" ? [] : [id],
 );
 
@@ -81,7 +79,7 @@ export interface Asked {
 
 export type Row = { key: string } & (
   | {
-      kind: EngineKind;
+      kind: SearchKind;
       hit: SearchHit;
       /** Null for one that has none, and for a message. */
       name: MarkedText | null;
@@ -96,10 +94,18 @@ export type Row = { key: string } & (
     }
   /** Leads to all of a kind. */
   | { kind: "more"; of: Kind; total: number }
+  /** The same words in what the files of a project say, and not in their names. */
+  | { kind: "inside"; text: string; in: Inside }
   /** For when nothing was found. */
   | { kind: "start"; text: string }
   | { kind: "assistant"; asked: Asked }
 );
+
+/** A project whose files can be looked through, and where that is shown. */
+export interface Inside {
+  project: Project;
+  session: string;
+}
 
 export interface Group {
   id: Kind | "best" | "recent" | "action" | "running" | "meant" | "rest";
@@ -123,10 +129,18 @@ export const rowsOf = ({ groups }: Listing): Row[] =>
  * The one that Return opens before anybody has chosen. Never one that begins
  * something, only because nothing better was found.
  */
-export const firstOf = (listing: Listing): Row | undefined =>
-  rowsOf(listing).find(
-    ({ kind }) => kind !== "start" && kind !== "assistant" && kind !== "more",
+export const firstOf = (listing: Listing): Row | undefined => {
+  const rows = rowsOf(listing);
+  return (
+    rows.find(
+      ({ kind }) =>
+        kind !== "start" &&
+        kind !== "assistant" &&
+        kind !== "more" &&
+        kind !== "inside",
+    ) ?? rows.find(({ kind }) => kind === "inside")
   );
+};
 
 // How well something matches ------------------------------------------------------------
 
@@ -246,7 +260,7 @@ function meantEntries(
 }
 
 function rankHit(
-  kind: EngineKind,
+  kind: SearchKind,
   hit: SearchHit,
   words: readonly string[],
 ): Ranked {
@@ -329,6 +343,7 @@ const ORDER = [
   "project",
   "channel",
   "agent",
+  "plan_document",
   "action",
   "setting",
   "thread",
@@ -358,6 +373,7 @@ export function arrange({
   results,
   entries,
   known,
+  inside,
   asked,
 }: {
   text: string;
@@ -367,6 +383,7 @@ export function arrange({
   results: SearchResults | undefined;
   entries: readonly Entry[];
   known: Known;
+  inside?: Inside | undefined;
   asked?: Asked | undefined;
 }): Listing {
   const words = typedWords(text);
@@ -400,19 +417,19 @@ export function arrange({
   const groups: Group[] =
     only === undefined ? everyKind(found) : oneKind(found, only);
   // Only once everything was looked through. The settings need no engine.
+  const rest: Row[] = [];
+  if (inside && (results || total > 0) && (only ?? "file") === "file")
+    rest.push({ key: "inside", kind: "inside", text, in: inside });
   if (total === 0 && (results || only === "setting")) {
     const own = only ? entries.filter(({ kind }) => kind === only) : entries;
     const rows = meantEntries(own, words).slice(0, FEW);
     total = rows.length;
     if (total > 0) groups.push({ id: "meant", label: "Did you mean", rows });
-    const row: Row = { key: "start", kind: "start", text: text.trim() };
-    if (only === undefined) groups.push({ id: "rest", rows: [row] });
+    if (only === undefined)
+      rest.push({ key: "start", kind: "start", text: text.trim() });
   }
-  if (asked)
-    groups.push({
-      id: "rest",
-      rows: [{ key: "assistant", kind: "assistant", asked }],
-    });
+  if (asked) rest.push({ key: "assistant", kind: "assistant", asked });
+  if (rest.length > 0) groups.push({ id: "rest", rows: rest });
   return { groups, total };
 }
 

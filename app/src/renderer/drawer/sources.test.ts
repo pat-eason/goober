@@ -42,6 +42,7 @@ test("they only look: nothing that they ask for changes a file", () => {
     // That the user has looked. It says nothing about the file.
     "files.mark_viewed",
     "files.read",
+    "files.search",
     "files.unmark_viewed",
     "files.unwatch",
     "files.viewed_list",

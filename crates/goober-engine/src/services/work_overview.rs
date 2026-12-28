@@ -3,7 +3,9 @@
 //! The answer comes at once, from what is known. Looking at the folders goes on
 //! behind it, a few at a time, and `work.changed` says when there is something new.
 //! So a page with twenty projects costs nobody a wait, and asking often costs
-//! nothing: a folder is looked at once in half a minute at the most.
+//! nothing: a folder is looked at once in half a minute at the most, and once more
+//! when a coding tool has stopped working there. What it changed last is what the
+//! user wants to know then.
 //!
 //! GitHub is never asked for this. What is said about a pull request is what
 //! somebody has read who had it on the screen.
@@ -45,7 +47,10 @@ const PROJECTS: &str = "
         (SELECT max(
             (SELECT max(m.placed_seq) FROM message AS m WHERE m.session_id = s.id)
           ) FROM session AS s WHERE s.project_id = p.id)
-      )) AS last_at
+      )) AS last_at, (
+      SELECT max(r.updated_seq) FROM coding_run AS r WHERE r.project_id = p.id AND r.state
+        NOT IN ('starting', 'working', 'working_background', 'needs_you', 'unknown')
+      ) AS stopped
     FROM project AS p
       JOIN channel AS c ON c.id = p.channel_id
       JOIN workspace AS w ON w.project_id = p.id
@@ -59,6 +64,8 @@ struct Row {
     /// It is where it was, so that there is something to look at.
     is_there: bool,
     last_at: i64,
+    /// The last event with which a coding tool stopped working in it, or after that.
+    stopped: Option<i64>,
 }
 
 /// Copies are the same service.
@@ -124,6 +131,7 @@ impl WorkOverviews {
                             pr_status_on: row.get(2)?,
                             is_there: can_be_read(&row.get::<_, String>(3)?),
                             last_at: row.get(4)?,
+                            stopped: row.get(5)?,
                         })
                     })
                 })
@@ -134,7 +142,7 @@ impl WorkOverviews {
 
     fn look_at(&self, row: &Row) {
         let (it, folder, project) = (self.clone(), row.folder.clone(), row.project.clone());
-        self.looks.start(&row.folder, async move || {
+        self.looks.start(&row.folder, row.stopped, async move || {
             let read_at = now_ms();
             let summary = it.changes.summary(&folder).await;
             let summary = summary.map_err(|why| ErrorBody::from(why).code);
@@ -211,6 +219,8 @@ struct Looks<T> {
 struct Look<T> {
     /// When somebody last began. A look that nobody has had room for yet counts.
     began: Instant,
+    /// What had stopped there by then. What stops later is not in what is seen.
+    stopped: Option<i64>,
     goes_on: bool,
     seen: Option<T>,
 }
@@ -231,8 +241,9 @@ impl<T: Clone + Send + 'static> Looks<T> {
         lock(&self.all).retain(|folder, _| folders.contains(folder));
     }
 
-    /// Look at a folder, unless somebody does or has done so a short time ago.
-    fn start<F, Fut>(self: &Arc<Self>, folder: &str, look: F)
+    /// Look at a folder, unless somebody does, or has done so a short time ago and
+    /// nothing has stopped working there since.
+    fn start<F, Fut>(self: &Arc<Self>, folder: &str, stopped: Option<i64>, look: F)
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
@@ -242,12 +253,15 @@ impl<T: Clone + Send + 'static> Looks<T> {
             let mut all = lock(&self.all);
             let now = Instant::now();
             let known = all.get_mut(folder);
+            let is_fresh =
+                |it: &Look<T>| it.stopped == stopped && now.duration_since(it.began) < fresh;
             match known {
-                Some(it) if it.goes_on || now.duration_since(it.began) < fresh => return,
-                Some(it) => (it.began, it.goes_on) = (now, true),
+                Some(it) if it.goes_on || is_fresh(it) => return,
+                Some(it) => (it.began, it.stopped, it.goes_on) = (now, stopped, true),
                 None => {
                     let began = Look {
                         began: now,
+                        stopped,
                         goes_on: true,
                         seen: None,
                     };
@@ -322,7 +336,7 @@ mod tests {
             for folder in &folders {
                 let (it, now, most, all) = (looks.clone(), now.clone(), most.clone(), all.clone());
                 let name = folder.clone();
-                looks.start(folder, async move || {
+                looks.start(folder, None, async move || {
                     let running = now.fetch_add(1, Ordering::SeqCst) + 1;
                     most.fetch_max(running, Ordering::SeqCst);
                     all.fetch_add(1, Ordering::SeqCst);
@@ -350,7 +364,7 @@ mod tests {
         looks.keep(folders[..1].iter());
         assert_eq!(looks.seen("0").as_deref(), Some("0"));
         assert_eq!(looks.seen("1"), None);
-        looks.start("0", async || {});
+        looks.start("0", None, async || {});
         assert_eq!(looks.seen("0").as_deref(), Some("0"));
     }
 }

@@ -33,6 +33,7 @@ import {
 } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
+import { AfterRun, Changed } from "./after-run.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
 import { answerItem, putOff, takeBack } from "./data/inbox.ts";
@@ -183,6 +184,7 @@ export function OpenItem({
         ) : (
           <Body item={item} />
         )}
+        {"run" in detail && !isOver && <Changed item={item} />}
       </div>
       {isOver ? (
         <div className="buttons">
@@ -262,7 +264,10 @@ function Heading({
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
-      {!isOver && <p className="soft">{held?.waits ?? item.waits}</p>}
+      {/* Nothing waits for a tool that is over, and the heading of its group says so. */}
+      {!isOver && !("run" in detail) && (
+        <p className="soft">{held?.waits ?? item.waits}</p>
+      )}
     </header>
   );
 }
@@ -344,15 +349,20 @@ function Actions({
   const link = isHeld || item.kind === "plan_used_up" ? held?.link : undefined;
   const isDecision = "decision" in detail;
   const isMain = answers.length === 0 && link === undefined;
-  const go = way && (
-    <Button
-      weight={isMain || item.kind === "burst_day_limit" ? "main" : "second"}
-      busy={busy}
-      onClick={() => void run(way.go)}
-    >
-      {way.label}
-    </Button>
-  );
+  const go =
+    "run" in detail ? (
+      <AfterRun item={item} />
+    ) : (
+      way && (
+        <Button
+          weight={isMain || item.kind === "burst_day_limit" ? "main" : "second"}
+          busy={busy}
+          onClick={() => void run(way.go)}
+        >
+          {way.label}
+        </Button>
+      )
+    );
   // Each answer of a decision has its button beside it.
   if (isDecision)
     return (

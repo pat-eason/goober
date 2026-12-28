@@ -136,7 +136,7 @@ test("sidebar_marks_in_one_column: what works, what waits, and with the pointer 
   await bring(desk, "coding_run", seen.id);
   await seen.works();
   await waits.works();
-  const line = page.locator(".tree-line");
+  const line = page.locator(".tree-line:not(.tree-head)");
   /** How far the middle of each mark is from the right side of its row. */
   const places = () =>
     page.locator(".tree").evaluate((tree) =>
