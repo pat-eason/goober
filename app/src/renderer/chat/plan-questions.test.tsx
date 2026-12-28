@@ -198,7 +198,7 @@ test("ChatGPT that has nothing left says so in its own way, and no time", () => 
 
 describe("an agent on a ChatGPT plan that can't answer", () => {
   const HELD = { ...MARGO, provider: "chatgpt" };
-  const SIGN_IN = /^Margo waits until you sign in\.$/;
+  const SIGN_IN = /^Margo waits until you sign in and try again\.$/;
   const AGAIN = /^Margo waits until you try again\.$/;
   const OR_ELSE = /^Margo waits until you try again or choose another model\.$/;
   /**

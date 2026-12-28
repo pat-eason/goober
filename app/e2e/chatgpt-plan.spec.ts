@@ -319,7 +319,7 @@ test("chatgpt_says_no: each reason above the field, in the inbox and at the end 
     [
       "something_new",
       "chatgpt_unavailable",
-      `OpenAI turned ${SOL} away, and Goober doesn't know why.`,
+      `OpenAI turned ${SOL} away. Goober doesn't know why.`,
       "Try again later, or add other models.",
     ],
   ];
@@ -334,7 +334,7 @@ test("chatgpt_says_no: each reason above the field, in the inbox and at the end 
     expect(await violations(page), ours).toEqual([]);
   }
   await come(page);
-  await expect(itemOn(page)).toContainText(`OpenAI turned ${SOL} away, and`);
+  await expect(itemOn(page)).toContainText(`OpenAI turned ${SOL} away.`);
   await expect(itemOn(page)).toContainText(`${SOL} waits until you try again.`);
 
   await ws.open("projects", "session", session);
@@ -380,7 +380,9 @@ test("chatgpt_signed_out: in the middle of a reply, and back in from there", asy
     `${SOL} can't answer until you sign in.`,
   );
   await come(page);
-  await expect(itemOn(page)).toContainText(`${SOL} waits until you sign in.`);
+  await expect(itemOn(page)).toContainText(
+    `${SOL} waits until you sign in and try again.`,
+  );
   await ws.open("projects", "session", session);
   expect(openai.asked).toHaveLength(1);
   const saysYes = await openai.insteadOfBrowser(ws);

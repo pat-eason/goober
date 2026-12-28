@@ -204,7 +204,7 @@ const AFTER = {
     "A newer Goober may help. Until then add other models.",
   ],
   chatgpt_unavailable: [
-    (name) => `${OPENAI} turned ${name} away, and Goober doesn't know why.`,
+    (name) => `${OPENAI} turned ${name} away. Goober doesn't know why.`,
     "Try again later, or choose another model.",
     "model",
     "Try again later, or add other models.",
@@ -392,5 +392,8 @@ function untilWhat(first: First, isOnly: boolean): string | undefined {
   if (first === "model")
     return isOnly ? "you try again" : "you try again or choose another model";
   if ("maker" in first) return undefined;
-  return first === OPEN ? "you use that plan again" : "you sign in";
+  // A sign-in alone doesn't send anything, and the title only speaks of that.
+  return first === OPEN
+    ? "you use that plan again"
+    : "you sign in and try again";
 }
