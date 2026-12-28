@@ -140,6 +140,20 @@ test("commit_button_review_end: once every file is viewed it is there, and with 
   await expect(panelOf(page, "cart.ts")).toBeVisible();
   await acts.getByRole("button", { name: /^Mark as viewed/ }).click();
   await expect(acts).toContainText("All files are viewed");
+  // The drawer has it already, and without the drawer it is here.
+  await expect(buttonIn(page)).toBeVisible();
+  await expect(above).toBeHidden();
+  await toggle(desk);
+  await expect(above).toBeVisible();
+  // In a narrow pane all of the buttons are still there.
+  await toSize(ws, 900, 700);
+  const cut = await acts.evaluate((all) => {
+    const { right } = (all.parentElement as Element).getBoundingClientRect();
+    return [...all.children].filter(
+      (it) => it.getBoundingClientRect().right > right,
+    ).length;
+  });
+  expect(cut).toBe(0);
   await above.click();
   const dialog = lookAt(page);
   await expect(dialog).toContainText(

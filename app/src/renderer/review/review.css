@@ -264,3 +264,8 @@
   font-size: var(--text-small);
   text-align: center;
 }
+
+/* Once is enough, and there it has its place. */
+:root:has(.review-commit) .view-commit {
+  display: none;
+}

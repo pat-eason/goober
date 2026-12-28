@@ -74,9 +74,16 @@ export function CommitPart(props: CommitProps) {
   );
 }
 
-/** Above the last file, once all of them are viewed. */
+/**
+ * Above the last file, once all of them are viewed. Not while the drawer beside it
+ * has the same button: see review.css.
+ */
 export function CommitButton(props: CommitProps) {
   const commit = useCommit(props);
   if (!commit?.branch) return null;
-  return <Button onClick={commit.press}>{commitLabel(commit.branch)}</Button>;
+  return (
+    <span className="view-commit">
+      <Button onClick={commit.press}>{commitLabel(commit.branch)}</Button>
+    </span>
+  );
 }

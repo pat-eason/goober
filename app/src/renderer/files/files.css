@@ -44,15 +44,19 @@
 /* At the end of the line, and no reason for that line to be higher. */
 .view-acts {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   align-self: center;
+  justify-content: flex-end;
+  min-width: 0;
   gap: var(--space-1);
   margin-block: calc(-1 * var(--space-1));
   margin-inline-start: auto;
 }
 
-.view-acts > .button {
+.view-acts > .button,
+.view-commit > .button {
   min-height: 24px;
   padding-inline: 7px;
 }
