@@ -51,6 +51,7 @@ const INIT = {
   mcp_servers: [],
   plugins: [],
   model: "claude-opus-5-6",
+  permissionMode: "dontAsk",
 };
 const said = (event: object) => ({
   type: "stream_event",
@@ -94,6 +95,111 @@ export const answers = (text: string, ...more: Printed[]): Printed[] => [
   said({ type: "message_stop" }),
   result(),
 ];
+
+/** What a model asks of Goober: one of its tools, and what that is to do. */
+export interface Asks {
+  tool: string;
+  arguments: object;
+}
+
+/** It asks Goober for something, or tells it something. */
+const asksGoober = (request_id: string, message: object) => ({
+  type: "control_request",
+  request_id,
+  request: {
+    subtype: "mcp_message",
+    server_name: "goober",
+    message: { jsonrpc: "2.0", ...message },
+  },
+});
+
+/**
+ * A reply of an agent that has these tools. It asks for one thing after the other, each
+ * in an answer of its own, and says something once it has all of them. In the order in
+ * which the real one does it, so it waits for ever when Goober doesn't.
+ */
+export function looks(
+  tools: readonly string[],
+  asks: readonly Asks[],
+  text: string,
+): Printed[] {
+  const nameOf = (tool: string) => `mcp__goober__${tool}`;
+  const about = { protocolVersion: "2025-11-25", capabilities: {} };
+  const clientInfo = { name: "the-program", version: "2.1.358" };
+  const rounds = asks.flatMap(({ tool, arguments: input }, at) => {
+    const id = `toolu_${at}`;
+    const block = { type: "tool_use", id, name: nameOf(tool), input: {} };
+    const params = {
+      name: tool,
+      arguments: input,
+      _meta: { "claudecode/toolUseId": id },
+    };
+    const message = { id: at + 2, method: "tools/call", params };
+    const result = { type: "tool_result", tool_use_id: id, content: "-" };
+    return [
+      said({ type: "message_start", message: { id: `m${at}` } }),
+      said({ type: "content_block_start", index: 0, content_block: block }),
+      said({
+        type: "content_block_delta",
+        index: 0,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify(input),
+        },
+      }),
+      {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { model: INIT.model, content: [{ ...block, input }] },
+      },
+      said({ type: "content_block_stop", index: 0 }),
+      asksGoober(`c-${id}`, message),
+      said({
+        type: "message_delta",
+        delta: { stop_reason: "tool_use" },
+        usage: { output_tokens: 4 },
+      }),
+      said({ type: "message_stop" }),
+      "@read",
+      {
+        type: "user",
+        parent_tool_use_id: null,
+        message: { role: "user", content: [result] },
+      },
+    ] satisfies Printed[];
+  });
+  const [, , ...answer] = answers(text);
+  return [
+    "@read",
+    asksGoober("q0", {
+      id: 0,
+      method: "initialize",
+      params: { ...about, clientInfo },
+    }),
+    "@read",
+    asksGoober("q1", { method: "notifications/initialized" }),
+    "@read",
+    asksGoober("q2", { id: 1, method: "tools/list" }),
+    "@read",
+    {
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "init",
+        response: { commands: [] },
+      },
+    },
+    // The conversation. It says only after that how it is set up.
+    "@read",
+    {
+      ...INIT,
+      tools: tools.map(nameOf),
+      mcp_servers: [{ name: "goober", status: "connected", source: "sdk" }],
+    },
+    ...rounds,
+    ...answer,
+  ];
+}
 
 /** Nothing is left of the plan, and maybe it is known until when. */
 export const usedUp = (resetsAt?: number): Printed[] => [
