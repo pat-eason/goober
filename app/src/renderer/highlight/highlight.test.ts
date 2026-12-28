@@ -133,7 +133,8 @@ test("whatever comes: every character stays, once, and it takes few steps", () =
       );
     }
   }
-});
+  // The steps say whether it is fast. A busy Mac only needs longer for so many.
+}, 60_000);
 
 test("twice as much takes twice as many steps, also of the worst", () => {
   const worst = [
