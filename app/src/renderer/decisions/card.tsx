@@ -132,6 +132,7 @@ export function DecisionCard({
           decision={decision}
           isWaiting={isWaiting}
           canClose={isFolded || !isWaiting}
+          isTold={notice !== undefined}
           close={toggle}
           settle={settle}
           keys={keys}
@@ -263,6 +264,7 @@ function Opened({
   decision,
   isWaiting,
   canClose,
+  isTold,
   close,
   settle,
   keys,
@@ -271,6 +273,8 @@ function Opened({
   isWaiting: boolean;
   /** Somebody has opened it, so they can close it again. */
   canClose: boolean;
+  /** What became of the last click is above it, and says enough. */
+  isTold: boolean;
   close: () => void;
   settle: (words?: string) => void;
   keys: RefObject<((event: KeyboardEvent) => void) | undefined>;
@@ -284,6 +288,12 @@ function Opened({
   const [lets, setLets] = useState(false);
   const [isEarly, setEarly] = useState(false);
   const { busy, problem, run } = useAction("Not changed.");
+  /** What the user has begun to read can be another question by now. */
+  const [read] = useState(revision);
+  const isOther = revision !== read && !isTold;
+  useEffect(() => {
+    if (isOther) announce(CHANGED.read);
+  }, [isOther]);
   const isAgain = state === "decided";
   const lead = lets && !isAgain ? helper?.agent.id : undefined;
 
@@ -348,6 +358,7 @@ function Opened({
   }, [keys]);
   return (
     <div className="decision-open">
+      {isOther && <p className="waiting-notice">{CHANGED.read}</p>}
       <div className="waiting-block" ref={block}>
         <header>
           <p className="decision-kind">

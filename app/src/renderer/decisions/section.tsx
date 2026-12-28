@@ -181,6 +181,8 @@ export function DroppedOnes({
 }) {
   const name = `dropped-decisions/${project.id}/${plan ?? "none"}`;
   const dropped = useDropped(project.id, plan, useOpened(name));
+  // One that was just opened again is above already.
+  const above = new Set(useBoard(project.id)?.map(({ id }) => id));
   if (dropped === undefined || dropped.count === 0) return null;
   const { count, decisions } = dropped;
   return (
@@ -195,11 +197,17 @@ export function DroppedOnes({
         <p className="tasks-note">{DECISIONS.looking}</p>
       ) : (
         <ul className="decision-list">
-          {decisions.map((decision) => (
-            <li key={decision.id}>
-              <DecisionCard decision={decision} isOpen={isOpen} place="plan" />
-            </li>
-          ))}
+          {decisions
+            .filter(({ id }) => !above.has(id))
+            .map((decision) => (
+              <li key={decision.id}>
+                <DecisionCard
+                  decision={decision}
+                  isOpen={isOpen}
+                  place="plan"
+                />
+              </li>
+            ))}
         </ul>
       )}
     </Fold>
