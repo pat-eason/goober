@@ -349,12 +349,44 @@ fn pages(desk: &Desk, count: usize) -> (Vec<Canary>, Vec<Value>) {
     (0..count).map(page).unzip()
 }
 
+/// An agent on a plan gets no tools yet, also when the user has said yes to
+/// everything. It is told that it can't look at files, and nothing else of them.
+#[test]
+fn a_plan_has_no_tools() {
+    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let (ana, session) = (desk.agents[0].clone(), desk.session.clone());
+    let title = Canary::new();
+    let app = desk.app();
+    app.plan_limits(json!("off"), json!("off"));
+    app.value("agent.set_plan_documents", json!({"id": ana, "on": true}));
+    let new = json!({"session_id": session, "title": title.0, "text": "One.\n"});
+    app.value("docs.create", new);
+    let said = desk.talk("Read them all.", json!([says("I can't.")]));
+    assert_eq!(line(&said[1]), "agent: I can't.");
+    let request = desk.requests().remove(0);
+    assert_eq!(tools(&request), [""; 0]);
+    let request = request.to_string();
+    assert!(request.contains(WITHOUT_FILES) && !title.is_in(request.as_bytes()));
+    // That is no matter of its model, so nobody can try it again.
+    let access = desk.app().value("agent.file_access", json!({"id": ana}));
+    assert_eq!(access["can_read"], "no");
+    assert_eq!(access["why_not"], "route");
+}
+
+/// What plans will do once they take tools. No engine that people have does it yet.
+fn desk_on_a_plan() -> Desk {
+    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let live = json!({"live": true, "plans": true, "call_ms": 120_000});
+    desk.app().run("fake.reading", live);
+    desk
+}
+
 /// A plan is counted in requests, and a reply with looks takes several. When they
 /// reach the number to ask at, the reply waits with all that it has read, and goes
 /// on with that.
 #[test]
 fn a_plan_asks_in_the_middle_of_a_reply() {
-    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let mut desk = desk_on_a_plan();
     let (words, mut replies) = pages(&desk, 4);
     replies.push(says("Four pages."));
     desk.app().plan_limits(json!(2), json!("off"));
@@ -416,7 +448,7 @@ fn a_plan_asks_in_the_middle_of_a_reply() {
 /// one, which finds that in the list and reads its files itself.
 #[test]
 fn a_plan_is_used_up_in_the_middle_of_a_reply() {
-    let mut desk = Desk::new(&["ana@claude_plan"]);
+    let mut desk = desk_on_a_plan();
     let (words, replies) = pages(&desk, 1);
     let ana = desk.agents[0].clone();
     let app = desk.app();

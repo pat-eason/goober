@@ -1689,8 +1689,8 @@ although the plan has refused it is paid with credits too.
   those in all others open.
 - It is good until `plan.resets_at` of that question or for 24 hours after the click,
   whichever is first. It ends before that when a reply says that credits don't pay any
-  more. When the plan is used up another time, the user is asked again. The engine
-  keeps it in memory only, so it is gone when that ends.
+  more, and with `session.purge`. When the plan is used up another time, the user is
+  asked again. The engine keeps it in memory only, so it is gone when that ends.
 - **No limit in dollars counts what credits cost**, because the program doesn't say it.
   Their `cost.basis` is `unknown`, and only the limits in requests hold them. A
   question about credits has to say so.
@@ -1825,8 +1825,10 @@ every model, least of all behind a proxy. An agent of whom it is not known is gi
 tools, and when they are refused it goes on without them, in the same reply and without an
 error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
 that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
-has no tools for this model on the way that Goober takes. What is known counts for one
-model at one address.
+has no tools for this model on the way that Goober takes. Every agent on a
+[plan](#plans) has that for now. It is given no tools, neither for files nor for documents,
+whatever the user has said yes to, and is told that it can't look at files. What is known
+counts for one model at one address.
 
 **While it reads.** The message has `reading`, with how often the agent has looked and at
 how many files and folders. It is there from the first `agent.read` on. Get the message
@@ -1841,7 +1843,8 @@ wrote after files were read in the same burst, by itself or by another agent, an
 to be repeated there. So open no link in such a message without asking, say it beside such a
 task or decision, and let nobody choose an answer of such a decision with a key alone.
 
-**The cost** of a message is that of all requests for its reply together.
+**The cost** of a message is that of all requests for its reply together. When that of one
+is `unknown`, all of it is, without an amount.
 
 | Event | About | When |
 |---|---|---|
@@ -1855,7 +1858,8 @@ documents](#plan-documents) of its session while it replies.
 [SECURITY.md](SECURITY.md#agents-and-plan-documents) says what the rules are.
 `agent.set_plan_documents` turns that on and off for one agent. It is off for a new one,
 and only the app's own connection can call it. It has nothing to do with files: an agent
-can have both, and then one reply uses both.
+can have both, and then one reply uses both. An agent on a [plan](#plans) keeps the switch
+and gets no tools for now.
 
 **What a reply wrote** is in `documents` of its message: each document once, in the order
 in which the agent began with it, with the title that it has now. `version` is the last one
@@ -1990,7 +1994,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply, the names of the `tools`, whether it is the `last` one of a reply, and in `rounds` each call so far with its `answer` |
 | `fake.documents` `{hold}` | With `hold` whatever is about to be written into a plan document waits until it is false. Answers with how much of that is `held` |
-| `fake.reading` `{live, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
+| `fake.reading` `{live, plans, holds_for_ms, call_ms, search_ms}` | With `live` agents are given the tools for files, and with `plans` those on a plan get theirs, which no other engine does yet. The others are how long a reply keeps what was read while a question is open, how long one look can take, and how long a search can go through files. Without `search_ms` that is `call_ms` too |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
