@@ -1,0 +1,316 @@
+/* The documents of a plan. What is read and what is written are as wide and as large
+   as what is said in a conversation, so that going from one to the other moves
+   nothing. */
+
+.docs:focus-visible {
+  outline: none;
+}
+
+.doc {
+  position: relative;
+}
+
+/* On its own there is nothing above it to be told apart from. */
+.plan-back + .doc {
+  border-block-start: 0;
+}
+
+.doc-head :is(h2, h3) {
+  margin: 0;
+}
+
+/* It stays while somebody reads or writes far below. */
+.doc-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  margin-block-start: calc(-1 * var(--space-2));
+  padding-block: var(--space-2);
+  background: var(--color-panel);
+}
+
+.doc-head > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-head > .buttons {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+/* Below the title and its buttons, each on a line of its own. */
+.doc-head > :is(.doc-conflict, .doc-problem, .doc-note) {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  margin: 0;
+}
+
+.plan .doc-head h3,
+.doc-title[data-level="h3"] {
+  font-size: calc(var(--text-reading) * 1.3);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+.doc-title[data-level="h2"] {
+  font-size: var(--text-screen);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-tight);
+}
+
+/* One after the other, with a dot in between. */
+.doc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding-block-start: var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.doc-facts > span:not(:last-child)::after {
+  content: "\00b7";
+  margin-inline: 0.5em;
+}
+
+.doc-note {
+  margin: 0;
+  max-width: var(--size-text-column);
+  padding-block: var(--space-2);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.doc-text {
+  max-width: var(--size-text-column);
+  font-size: var(--text-reading);
+  padding-block: var(--space-2) var(--space-4);
+}
+
+/* What it goes to is below what stays at the top. */
+.doc-text > .text > * {
+  scroll-margin-block-start: calc(5 * var(--space-5));
+}
+
+/* It has headings to find one's way by, and a message has hardly any. */
+.doc-text > .text > :is(h3, h4, h5, h6) {
+  margin-block-start: var(--space-4);
+}
+
+.doc-text > .text > :is([data-level="1"], [data-level="2"]) {
+  font-size: calc(var(--text-reading) * 1.2);
+}
+
+.doc-text > .text > :first-child {
+  margin-block-start: 0;
+}
+
+.doc-heads {
+  max-width: var(--size-text-column);
+}
+
+.doc-heads ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 0 var(--space-3) var(--space-5);
+  list-style: none;
+}
+
+.doc-heads li[data-depth="1"] {
+  padding-inline-start: var(--space-4);
+}
+
+.doc-heads li:is([data-depth="2"], [data-depth="3"]) {
+  padding-inline-start: calc(2 * var(--space-4));
+}
+
+/* Writing ---------------------------------------------------------------------- */
+
+.doc-title,
+.doc-field > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font-family: inherit;
+}
+
+.doc-title {
+  padding: 0;
+}
+
+/* It has a frame like any other field, and that moves none of its text. */
+.doc-field {
+  --around: calc(var(--space-3) + var(--edge));
+  position: relative;
+  max-width: calc(var(--size-text-column) + 2 * var(--around));
+  font-size: var(--text-reading);
+  margin-block-end: var(--space-4);
+  margin-inline: calc(-1 * var(--around));
+}
+
+.doc-field > textarea {
+  display: block;
+  min-height: calc(6 * var(--space-5));
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+  /* Lists, tables and code are lined up with spaces, and that needs this font. */
+  font-family: var(--font-code);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+}
+
+.doc-title:focus-visible {
+  outline-offset: var(--space-1);
+}
+
+/* On its frame, because what stays at the top would cover it further out. */
+.doc-field > textarea:focus-visible {
+  outline-offset: calc(-1 * var(--edge));
+}
+
+.doc-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-2);
+}
+
+.doc-problem > p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.doc-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-card);
+}
+
+.doc-conflict > p {
+  margin: 0;
+}
+
+/* Two texts -------------------------------------------------------------------- */
+
+.doc-comparison {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+  font-size: var(--text-body);
+  /* Below what stays at the top, with the two buttons that decide. */
+  scroll-margin-block: calc(9 * var(--space-5)) var(--space-4);
+}
+
+.doc-lines {
+  overflow: hidden;
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-inner);
+}
+
+.doc-line {
+  display: flex;
+  gap: var(--space-2);
+  min-height: 1lh;
+  padding: 1px var(--space-3);
+  /* As it is written. */
+  font-family: var(--font-code);
+  font-size: var(--text-interface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.doc-line[data-kind="added"] {
+  background: var(--color-added-line);
+}
+
+.doc-line[data-kind="removed"] {
+  background: var(--color-removed-line);
+}
+
+.doc-line mark {
+  background: var(--color-added-word);
+  color: inherit;
+}
+
+.doc-line[data-kind="removed"] mark {
+  background: var(--color-removed-word);
+}
+
+.doc-sign {
+  flex: none;
+  width: 1ch;
+}
+
+/* Asking for it ------------------------------------------------------------------ */
+
+.doc-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+  padding-block: var(--space-2) var(--space-3);
+}
+
+.doc-ask > p {
+  margin: 0;
+}
+
+/* The part of the page has its own line below it. */
+.doc-ask .bar {
+  margin: 0;
+  padding-inline: 0;
+  border: 0;
+}
+
+/* A line for each ---------------------------------------------------------------- */
+
+.doc-rows,
+.doc-wrote {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-wrote {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.doc-row {
+  padding-block: var(--space-2);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.doc-link {
+  color: var(--color-ink);
+  text-decoration-color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+.doc-row > .doc-link {
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}

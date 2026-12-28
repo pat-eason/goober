@@ -29,12 +29,17 @@ const HandoffIcon = () => <KindIcon kind="coding_run" />;
 const begin = (session: string) => handoffOf(session).leave();
 
 /** At the top of the plan. The other tool is there as well, if it can be used. */
-export const FromPlan: HandoffStep["Action"] = ({ session, project, go }) => {
+export const FromPlan: HandoffStep["Action"] = ({
+  session,
+  project,
+  isMain,
+  go,
+}) => {
   const { tool, other } = useKnownTools(project);
   return (
     <div className="handoff-way">
       <Button
-        weight="main"
+        weight={isMain ? "main" : "second"}
         onClick={() => {
           begin(session.id);
           go();

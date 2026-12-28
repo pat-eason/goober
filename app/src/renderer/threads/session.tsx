@@ -21,6 +21,7 @@ import { ButtonLink } from "../settings/parts/parts.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { ToPlan } from "../tasks/to-plan.tsx";
 import { MessageWithTasks } from "../tasks/under.tsx";
+import { WroteLine } from "../workarea/plan/documents/wrote.tsx";
 import { MAIN, useThreads } from "./data/threads.ts";
 import { countOf, type Threads } from "./data/tree.ts";
 import { useLeadsTo } from "./leads-to.ts";
@@ -49,7 +50,12 @@ const says = (message: Message, text: string, whole: ReactNode) => (
     </MessageWithTasks>
   </MessageWithDecision>
 );
-const below = (message: Message) => <Branches message={message} />;
+const below = (message: Message) => (
+  <>
+    <WroteLine message={message} />
+    <Branches message={message} />
+  </>
+);
 
 const NONE: Threads = new Map();
 const NOBODY: readonly string[] = [];

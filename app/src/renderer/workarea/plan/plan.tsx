@@ -29,7 +29,7 @@ import {
   useRegistered,
 } from "./parts.ts";
 import { together } from "./together.ts";
-import { scrolled, showView, usePlanView } from "./view.ts";
+import { documentIn, scrolled, showView, usePlanView } from "./view.ts";
 import { type Counted, coversElsewhere, coversHere } from "./words.ts";
 import "./plan.css";
 
@@ -46,6 +46,14 @@ export function PlanTab({ session, project }: PlanProps) {
   const isOpen = session.state === "open" && project.state === "open";
   const back = () => showView(id, "page");
   const covers = useCovers(parts, project.id, id);
+  // Until that is known it is as with most plans, and has something.
+  const isBare =
+    covers.length > 0 &&
+    !parts.some(
+      ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
+    );
+  const opened = documentIn(view);
+  const Opened = parts.find((part) => part.Opened)?.Opened;
   return (
     <Sheet session={id} view={view}>
       {view === "everything" && (
@@ -59,6 +67,15 @@ export function PlanTab({ session, project }: PlanProps) {
       {view === "handoff" && step && (
         <step.Panel session={session} project={project} back={back} />
       )}
+      {opened !== undefined && Opened && (
+        <Opened
+          key={opened}
+          id={opened}
+          session={session}
+          project={project}
+          back={back}
+        />
+      )}
       {view === "page" && (
         <>
           <header className="plan-header">
@@ -70,6 +87,7 @@ export function PlanTab({ session, project }: PlanProps) {
               <step.Action
                 session={session}
                 project={project}
+                isMain={!isBare}
                 go={() => showView(id, "handoff")}
               />
             )}
@@ -82,6 +100,7 @@ export function PlanTab({ session, project }: PlanProps) {
               session={session}
               project={project}
               isOpen={isOpen}
+              isBare={isBare}
             />
           ))}
         </>
@@ -131,11 +150,12 @@ function Sheet({
 }
 
 function Part({
-  part: { label, Head, Panel },
+  part: { label, hasHeadings, Head, Panel },
   count,
   ...props
 }: PlanPartProps & { part: PlanPart; count: number | undefined }) {
   const heading = useId();
+  if (hasHeadings) return <Panel {...props} />;
   return (
     <section className="plan-part" aria-labelledby={heading}>
       <header className="plan-part-head">

@@ -25,6 +25,7 @@ import { CantReadCard } from "../reading/agent.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
+import { PlanDocumentsSwitch } from "../workarea/plan/documents/switch.tsx";
 import { AgentModel } from "./agent-model.tsx";
 import { unlessTaken } from "./handle.ts";
 import { useKey } from "./keys.tsx";
@@ -233,6 +234,7 @@ function AgentPage({
       {!isPlan(agent.provider) && (
         <CantReadCard id={id} name={plainName(name)} />
       )}
+      <PlanDocumentsSwitch of={agent} />
       <div className="stack">
         <SavedText
           label="Personality"

@@ -187,6 +187,13 @@ test("tab_never_answers:the work area sends no text and no decision to a run", (
     "coding_run.seen",
     // Without a text as well.
     "coding_run.start",
+    // The documents of a plan. A run hears nothing of them.
+    "docs.create",
+    "docs.get",
+    "docs.list",
+    "docs.rename",
+    "docs.restore",
+    "docs.save",
     "work_layout.elsewhere",
     "work_layout.find",
     "work_layout.get",
