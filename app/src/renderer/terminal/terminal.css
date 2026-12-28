@@ -11,6 +11,8 @@
 
 .terminal-well {
   position: relative;
+  /* The layers of xterm.js are above each other in here, and above nothing else. */
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   margin: 10px 4px 6px 14px;
