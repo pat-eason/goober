@@ -20,7 +20,7 @@ import {
   useRef,
 } from "react";
 import { readingOf, useReadings } from "../context-meter/data.ts";
-import { plainName, written } from "../identifiers/names.tsx";
+import { isNamesake, plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { ReadingQuestion, useAsksToRead } from "../reading/ask.tsx";
@@ -104,7 +104,7 @@ export interface TalkProps extends Extras {
 
 /** A session before its first message: who is here, and that nothing began. */
 function Untouched({
-  session: { title },
+  session,
   project,
   all,
   lead,
@@ -116,9 +116,16 @@ function Untouched({
 }) {
   const names = all.map(({ agent }) => plainName(agent.name));
   const who = plainName(lead.agent.name);
+  const { title } = session;
+  // One that somebody has given a name is called by it here too.
+  const hasName = written(title) !== "" && !isNamesake(session, project);
   return (
     <div className="log-untouched">
-      <h2>New session in {plainName(project.name)}</h2>
+      <h2>
+        {hasName
+          ? plainName(title)
+          : `New session in ${plainName(project.name)}`}
+      </h2>
       <p>
         {all.length === 1
           ? `${who} answers.`
