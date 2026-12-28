@@ -520,7 +520,9 @@ function Notices({
   const blind = useCantRead(line.session, participants);
   const answered = new Set(before);
   let last: Message | undefined;
+  let hasBegun = false;
   for (const message of conversation.messages()) {
+    hasBegun = true;
     if (message.agent_id === null || message.body === null) continue;
     answered.add(message.agent_id);
     last = message;
@@ -549,6 +551,8 @@ function Notices({
           toField();
         }}
         hasRoom={participants.length < LIMITS.agents}
+        // A thread begins with what was said before it.
+        hasBegun={line.thread !== undefined || hasBegun}
       />
     );
   if (joined) return <JoinedNotice joined={joined} />;

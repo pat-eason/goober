@@ -663,6 +663,19 @@
   flex-basis: 100%;
 }
 
+/* It is read before the buttons, so they come after it. */
+.bar > .goes-to-plan {
+  display: block;
+  flex: 1 0 100%;
+  max-width: 72ch;
+}
+
+.bar-text .goes-to-plan {
+  max-width: 72ch;
+  margin-block-start: var(--space-1);
+  padding-inline-start: 20px;
+}
+
 .bar-track {
   flex: none;
   width: 14px;

@@ -59,6 +59,10 @@ interface Said {
   cancelled: SignInState | undefined;
   /** Why there is no list of ChatGPT's models for somebody who is signed in. */
   missing: string | undefined;
+  /** How often the page has wanted that list from OpenAI. */
+  wanted: number;
+  /** It came. */
+  isListed: boolean;
   /** So often the tool is being asked right now. */
   looking: number;
   /** The agents with ChatGPT, by their ids. */
@@ -109,6 +113,8 @@ export class Plans {
         unknown: [],
         cancelled: undefined,
         missing: undefined,
+        wanted: 0,
+        isListed: false,
         looking: 0,
         agents: [],
         asked: [],
@@ -164,11 +170,20 @@ export class Plans {
               return said.missing;
             };
             const why = await missing();
-            if (why !== undefined)
-              return { result: { models: [], missing: why } };
-            const { result, error } = await ask({ provider: "openai" });
+            // OpenAI is asked only when the user wants the list. The engine has it
+            // from then on.
+            const isAsked = params["ask"] === true;
+            if (isAsked) said.wanted += 1;
+            if (isAsked || why !== undefined) said.isListed = why === undefined;
+            if (!said.isListed)
+              return {
+                result: { models: [], missing: why ?? "chatgpt_not_asked" },
+              };
+            const { result, error } = await real(event, method, {
+              provider: "openai",
+            });
             if (error) return { error };
-            const models = result?.["models"] as Thing[];
+            const { models } = result as { models: Thing[] };
             return {
               result: {
                 // OpenAI says of none that it is the usual one.
@@ -253,6 +268,14 @@ export class Plans {
   /** How often the page has called this. */
   async times(method: string): Promise<number> {
     return (await this.asked()).filter((it) => it === method).length;
+  }
+
+  /** How often OpenAI would have been asked for its models. */
+  wanted(): Promise<number> {
+    return this.#goober.app.evaluate(() => {
+      const { said } = globalThis as unknown as { said: Said };
+      return said.wanted;
+    });
   }
 
   /** The user has chosen it, and the limits for it. */

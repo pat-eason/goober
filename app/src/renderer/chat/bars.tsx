@@ -9,6 +9,7 @@ import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { MakerLink } from "../providers/maker-link.tsx";
 import { theirSettings } from "../providers/place-words.ts";
 import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
@@ -21,7 +22,7 @@ import {
   useAction,
   type Weight,
 } from "../settings/parts/parts.tsx";
-import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, PLANS, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
@@ -456,6 +457,7 @@ export function OutsideNotice({
   due,
   add,
   hasRoom,
+  hasBegun,
 }: {
   who: readonly Participant[];
   /** Who answers instead. */
@@ -463,6 +465,8 @@ export function OutsideNotice({
   add: (one: Participant) => Promise<void>;
   /** For one more agent in the session. */
   hasRoom: boolean;
+  /** Something was said here, and whoever joins reads it. */
+  hasBegun: boolean;
 }) {
   const { busy, problem, run } = useAction("Nobody was added.");
   return (
@@ -475,6 +479,20 @@ export function OutsideNotice({
           : `, so this goes to ${names.format(due.map(nameOf))}.`}
         {!hasRoom && " No more agents fit in here."}
       </p>
+      {hasRoom &&
+        hasBegun &&
+        PLANS.map((plan) => {
+          const theirs = who.filter(({ agent }) => agent.provider === plan);
+          return (
+            theirs.length > 0 && (
+              <GoesToPlan
+                key={plan}
+                provider={plan}
+                before={`Once added, ${names.format(theirs.map(nameOf))} ${theirs.length === 1 ? "reads" : "read"} everything said here so far.`}
+              />
+            )
+          );
+        })}
       {hasRoom && (
         <div className="buttons">
           {who.map((each) => (

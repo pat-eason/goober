@@ -1554,6 +1554,13 @@ that it gave in the last 30 minutes and that was not used. So the app has to ask
 for the notice before every sign-in. Whether the page showed it, the engine
 cannot see.
 
+**Before an agent on the plan reads what was said without it.** Such an agent gets
+the whole conversation with the first message that it answers. So the page says the
+first of these two sentences once more beside the button that adds one to a
+conversation that has begun, moves one there to the plan, or uses the plan in place
+of a missing key. It asks nothing more than that click. Where nobody has said
+anything yet, and with agents that have a key, it isn't there.
+
 **The listener (the exception to I1).**
 
 - It is in `crates/goober-chatgpt-auth/src/listener.rs` and nowhere else.
