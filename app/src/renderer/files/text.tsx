@@ -8,12 +8,14 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useSize } from "../drawer/rows.tsx";
 import type { Span } from "../highlight/highlight.ts";
 import { unhidden } from "../shell/hidden.ts";
+import { changedWords, type Range } from "./data/changed-words.ts";
 import { lineOf, type Row } from "./data/lines.ts";
 import { leftOut } from "./words.ts";
 
@@ -30,6 +32,7 @@ const Line = memo(function Line({
   number,
   text,
   spans,
+  changed,
   isOpen,
   isWanted,
   hasSign,
@@ -39,6 +42,8 @@ const Line = memo(function Line({
   text: string;
   /** What has a colour in it. */
   spans: readonly Span[] | undefined;
+  /** What is another text than before. */
+  changed: readonly Range[];
   isOpen: boolean;
   /** Somebody came for this one. */
   isWanted: boolean;
@@ -54,7 +59,7 @@ const Line = memo(function Line({
         </span>
       </div>
     );
-  const [shown, left] = lineOf(text, spans);
+  const [shown, left] = lineOf(text, spans, changed);
   return (
     <div
       className="view-line code"
@@ -66,12 +71,16 @@ const Line = memo(function Line({
       </span>
       {hasSign && <span className="view-sign">{SIGNS[kind]}</span>}
       <span className="view-text">
-        {shown.map(({ text, kind }, at) =>
-          kind === undefined ? (
+        {shown.map(({ text, kind, isChanged }, at) =>
+          kind === undefined && !isChanged ? (
             text
           ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
-            <span key={at} className={`code-${kind}`}>
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
+              key={at}
+              className={kind && `code-${kind}`}
+              data-changed={isChanged || undefined}
+            >
               {text}
             </span>
           ),
@@ -118,6 +127,7 @@ export function Text({
   const [top, setTop] = useState(0);
   const row = size?.row ?? 0;
   const isThere = row > 0 && rows.length > 0;
+  const changed = useMemo(() => changedWords(rows), [rows]);
 
   useLayoutEffect(() => {
     if (isThere && body.current) body.current.scrollTop = read.get(place) ?? 0;
@@ -176,6 +186,7 @@ export function Text({
                 number={it.number}
                 text={it.text}
                 spans={colors[from + at]}
+                changed={changed(from + at)}
                 isOpen={it.kind !== "part" && it.isOpen === true}
                 isWanted={it.kind !== "part" && it.number === marked}
                 hasSign={isChange}

@@ -89,6 +89,19 @@
   background: var(--color-removed-line);
 }
 
+/* The words that make the difference. A comment is too pale to be read on these. */
+[data-kind="added"] [data-changed] {
+  background: var(--color-added-word);
+}
+
+[data-kind="removed"] [data-changed] {
+  background: var(--color-removed-word);
+}
+
+.view-text > .code-comment[data-changed] {
+  color: var(--color-code-plain);
+}
+
 /* The one that somebody came for. */
 .view-line[data-wanted] {
   background: var(--color-raised);

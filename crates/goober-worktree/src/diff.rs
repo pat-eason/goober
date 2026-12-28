@@ -416,7 +416,8 @@ impl Look<'_> {
             "diff",
             "--patch",
             "--unified=3",
-            "--inter-hunk-context=0",
+            // Parts with so few lines in between are read as one.
+            "--inter-hunk-context=5",
             "--indent-heuristic",
         ];
         question.extend(DIFF);
