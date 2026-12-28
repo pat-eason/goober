@@ -549,7 +549,7 @@ const SENTENCES: Record<string, string> = {
     "The provider wants fewer requests for now. Try again in a while.",
   overloaded: "The provider is overloaded. Try again in a while.",
   model_not_found:
-    "The provider doesn't know this model, or your key can't use it.",
+    "There is no such model, or your key or your plan doesn't include it.",
   rejected: "The provider didn't accept the request.",
   provider_failed: "Something went wrong at the provider. Try again later.",
   redirected:
