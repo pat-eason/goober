@@ -410,6 +410,7 @@ fn workspace_nothing_logged() {
         json!({"key": "look.size", "value": word}),
         json!({"key": "ui.last_place", "value": word}),
         json!({"key": "ui.last_place", "value": format!("session/{word}")}),
+        json!({"key": "ui.folded", "value": [word]}),
         json!({"key": "workspaces_root", "value": word}),
         json!({"key": word, "value": word}),
     ] {

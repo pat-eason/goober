@@ -510,6 +510,14 @@ export const SETTINGS = {
     user_only: false,
     undoable: false,
   },
+  "ui.folded": {
+    group: "window",
+    type: "ids",
+    most: 2000,
+    tool_access: "none",
+    user_only: false,
+    undoable: false,
+  },
 } as const satisfies Record<string, SettingInfo>;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -615,4 +623,5 @@ export interface SettingValues {
   "onboarding.done": boolean;
   "onboarding.tour_seen": boolean;
   "ui.last_place": string | null;
+  "ui.folded": string[];
 }

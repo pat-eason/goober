@@ -1,6 +1,13 @@
 import type { ChatChannel, Project, Session } from "@goober/protocol";
 import { expect, test } from "vitest";
-import { type Stop, stopFrom, stopsOf, tree, withAgent } from "./arrange.ts";
+import {
+  type Stop,
+  shownOf,
+  stopFrom,
+  stopsOf,
+  tree,
+  withAgent,
+} from "./arrange.ts";
 
 const byId = <T extends { id: string }>(...things: Partial<T>[]) =>
   new Map(things.map((thing) => [thing.id as string, thing as T]));
@@ -46,11 +53,66 @@ test("the tree has what is there to go to, in its order", () => {
   ]);
 });
 
+const branch = (id: string, ...sessions: string[]) => ({
+  project: { id } as Project,
+  sessions: sessions.map((id) => ({ id }) as Session),
+});
+
+test("of what is folded the row stays where the user is, and only that", () => {
+  const all = [
+    {
+      channel: { id: "c1" } as ChatChannel,
+      projects: [branch("p1", "s1", "s2"), branch("p2", "s3")],
+    },
+    { channel: { id: "c2" } as ChatChannel, projects: [branch("p3", "s4")] },
+  ];
+  /** What is listed, and how many are not. */
+  const listed = (folded: string[], here: Partial<Stop>) =>
+    shownOf(all, new Set(folded), here).flatMap(
+      ({ channel, projects, hidden }) => [
+        `${channel.id} ${hidden.length}`,
+        ...projects.flatMap(({ project, sessions, hidden }) => [
+          `${project.id} ${hidden.length}`,
+          ...sessions.map(({ id }) => id),
+        ]),
+      ],
+    );
+  const [here, there] = [{ project: "p1", session: "s2" }, {}];
+  expect(listed([], there)).toEqual([
+    "c1 0",
+    "p1 0",
+    "s1",
+    "s2",
+    "p2 0",
+    "s3",
+    "c2 0",
+    "p3 0",
+    "s4",
+  ]);
+  expect(listed(["p1", "c2"], there)).toEqual([
+    "c1 0",
+    "p1 2",
+    "p2 0",
+    "s3",
+    "c2 1",
+  ]);
+  expect(listed(["p1", "c1", "c2"], here)).toEqual([
+    "c1 1",
+    "p1 1",
+    "s2",
+    "c2 1",
+  ]);
+  // One that is folded is one step for the keys, and it is where the user is.
+  const steps = (folded: string[], here: Partial<Stop>) =>
+    stopsOf(shownOf(all, new Set(folded), here)).map(
+      ({ project, session }) => session ?? project,
+    );
+  expect(steps(["p1"], there)).toEqual(["p1", "s3", "s4"]);
+  expect(steps(["p1"], here)).toEqual(["s2", "s3", "s4"]);
+  expect(steps(["c1"], there)).toEqual(["s4"]);
+});
+
 test("the way around leads through all sessions, and to work without one", () => {
-  const branch = (id: string, ...sessions: string[]) => ({
-    project: { id } as Project,
-    sessions: sessions.map((id) => ({ id }) as Session),
-  });
   const channel = {} as ChatChannel;
   const stops = stopsOf([
     { channel, projects: [branch("p1", "s1", "s2"), branch("p2")] },

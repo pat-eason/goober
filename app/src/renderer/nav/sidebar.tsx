@@ -4,7 +4,7 @@
 // is in the top bar of every screen.
 
 import type { Session } from "@goober/protocol";
-import { useEffect, useEffectEvent, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
@@ -16,7 +16,7 @@ import {
   SessionName,
 } from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
-import { WaitingInProject } from "../inbox/on-project.tsx";
+import { WaitingInChannel, WaitingInProject } from "../inbox/on-project.tsx";
 import { RunningNav } from "../running/list.tsx";
 import { SearchButton, SmallSearchButton } from "../search/button.tsx";
 import {
@@ -32,8 +32,15 @@ import { Slot } from "../shell/slots.tsx";
 import { TERMINALS } from "../terminal/place.ts";
 import { useWaitingIn } from "../workarea/data/marks.ts";
 import { WayAround } from "./around.tsx";
-import { type ProjectBranch, tree } from "./data/arrange.ts";
+import {
+  type ShownChannel,
+  type ShownProject,
+  shownOf,
+  tree,
+} from "./data/arrange.ts";
+import { useFolded } from "./data/folds.ts";
 import { useAll, useOne } from "./data/workspace.ts";
+import { type Foldable, FoldButton, turnByKey } from "./fold-button.tsx";
 import "./nav.css";
 import { goTo, PROJECTS, placeOf } from "./places.ts";
 import { Ready } from "./ready.tsx";
@@ -132,6 +139,23 @@ function Tree() {
     [channels, projects, sessions],
   );
   const here = useHere();
+  const folded = useFolded();
+  const { project, session } = here;
+  const shown = useMemo(
+    () => shownOf(branches, folded, { project, session } as typeof here),
+    [branches, folded, project, session],
+  );
+  const all = useMemo(
+    () => ({
+      channels: branches.map(({ channel }) => channel.id),
+      projects: branches.flatMap(({ projects }) =>
+        projects.map(({ project }) => project.id),
+      ),
+    }),
+    [branches],
+  );
+  const list = useRef<HTMLDivElement>(null);
+  useInSight(list, here.channel ?? session ?? project, shown);
   return (
     <div className="tree" data-tour-part="nav-tree">
       <Ready>
@@ -150,35 +174,42 @@ function Tree() {
               <ButtonLink href={placeOf.everything}>Show archived</ButtonLink>
             </div>
           ))}
-        <ul>
-          {branches.map(({ channel, projects }) => (
-            <li key={channel.id}>
-              <a
-                className="tree-item tree-channel"
-                href={placeOf.channel(channel.id)}
-                aria-current={here.channel === channel.id ? "page" : undefined}
-              >
-                <ChannelMark color={channel.color} icon={channel.icon} />
-                <Name of={channel.name} />
-              </a>
-              {projects.length > 0 && (
-                <ul>
-                  {projects.map((branch) => (
-                    <ProjectItem
-                      key={branch.project.id}
-                      {...branch}
-                      open={
-                        here.session === undefined &&
-                        here.project === branch.project.id
-                      }
-                      session={here.session}
-                    />
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="tree-list" ref={list}>
+          <ul>
+            {shown.map((branch) => (
+              <li key={branch.channel.id}>
+                <ChannelLine
+                  {...branch}
+                  isHere={here.channel === branch.channel.id}
+                  folding={{
+                    id: branch.channel.id,
+                    isFolded: folded.has(branch.channel.id),
+                    all: all.channels,
+                  }}
+                />
+                {branch.projects.length > 0 && (
+                  <ul>
+                    {branch.projects.map((branch) => (
+                      <ProjectItem
+                        key={branch.project.id}
+                        {...branch}
+                        open={
+                          session === undefined && project === branch.project.id
+                        }
+                        session={session}
+                        folding={{
+                          id: branch.project.id,
+                          isFolded: folded.has(branch.project.id),
+                          all: all.projects,
+                        }}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className="tree-new">
           <ButtonLink weight="quiet" href={placeOf.newProject(here.channel)}>
             <PlusIcon />
@@ -194,27 +225,102 @@ function Tree() {
   );
 }
 
+/**
+ * Whoever comes to a place in another way than by its row sees the row all the same.
+ * It is once for each place: nothing moves under the pointer when a row comes.
+ */
+function useInSight(
+  list: React.RefObject<HTMLElement | null>,
+  place: string | undefined,
+  /** The row can come later than the address. */
+  shown: readonly ShownChannel[],
+): void {
+  const seen = useRef<string>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with each new list it is looked for again.
+  useEffect(() => {
+    if (place === seen.current) return;
+    const row = list.current?.querySelector("[aria-current]");
+    if (place !== undefined && !row) return;
+    seen.current = place;
+    row?.scrollIntoView({ block: "nearest" });
+  }, [list, place, shown]);
+}
+
+function ChannelLine({
+  channel: { id, name, color, icon },
+  projects,
+  hidden,
+  isHere,
+  folding,
+}: ShownChannel & { isHere: boolean; folding: Foldable }) {
+  const isEmpty = projects.length + hidden.length === 0;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys are those of the link and the button in it.
+    <div
+      className="tree-line tree-head"
+      onKeyDown={(event) => {
+        if (!isEmpty && turnByKey(folding, event.key)) event.preventDefault();
+      }}
+    >
+      {!isEmpty && (
+        <FoldButton of={folding} inside="projects" name={plainName(name)} />
+      )}
+      <a
+        className="tree-item tree-channel"
+        href={placeOf.channel(id)}
+        aria-current={isHere ? "page" : undefined}
+      >
+        <ChannelMark color={color} icon={icon} />
+        <Name of={name} />
+        <Hidden count={hidden.length} />
+      </a>
+      <WaitingInChannel
+        name={name}
+        hidden={hidden.map(({ project }) => project)}
+      />
+    </div>
+  );
+}
+
+/** How many rows are folded. The button says to a screen reader that they are. */
+const Hidden = ({ count }: { count: number }) =>
+  count > 0 && (
+    <span className="tree-hidden" aria-hidden="true">
+      {count.toLocaleString("en")}
+    </span>
+  );
+
 function ProjectItem({
   project,
   sessions,
+  hidden,
   open,
   session,
-}: ProjectBranch & { open: boolean; session: string | undefined }) {
+  folding,
+}: ShownProject & {
+  open: boolean;
+  session: string | undefined;
+  folding: Foldable;
+}) {
   // The one that is open is always there.
   const shown = sessions.filter(
     ({ id }, at) => at < MOST_SESSIONS || id === session,
   );
   const { id, name, color, icon } = project;
-  const [only] = sessions;
+  const [only, another] = [...sessions, ...hidden];
   // They have one name, so they have one row until there is more to tell apart.
   const both =
-    sessions.length === 1 && isNamesake(only, project) ? only : undefined;
-  const state = useProjectState(id, both);
-  const menu = useProjectMenu(project, both);
+    another === undefined && isNamesake(only, project) ? only : undefined;
+  const folds = only === undefined || both ? undefined : folding;
+  const state = useProjectState(id, both, hidden);
+  const menu = useProjectMenu(project, both, folds);
   const isHere = open || (both !== undefined && both.id === session);
   return (
     <li>
       <div className="tree-line" {...menu.on}>
+        {folds && !menu.field && (
+          <FoldButton of={folds} inside="sessions" name={plainName(name)} />
+        )}
         {menu.field ? (
           <span className="tree-item tree-project">
             <ProjectMark color={color} icon={icon} />
@@ -228,12 +334,16 @@ function ProjectItem({
           >
             <ProjectMark color={color} icon={icon} />
             <Name of={name} />
+            {folds && <Hidden count={hidden.length} />}
             {state !== undefined && <RowState state={state} />}
           </a>
         )}
         {/* There is room for one mark, and somebody who waits comes first. */}
         {state?.mark !== "waits" && (
-          <WaitingInProject project={project} sessions={sessions} />
+          <WaitingInProject
+            project={project}
+            sessions={both ? [both] : sessions}
+          />
         )}
         {menu.button}
         <a

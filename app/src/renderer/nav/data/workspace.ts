@@ -766,6 +766,29 @@ export const changeLiteLlmModels = (
     },
   );
 
+const FOLDED = "ui.folded";
+
+/**
+ * Which channels and projects are folded in the sidebar. `next` gets what is there
+ * when its turn has come, because all of it goes to the engine.
+ */
+export const changeFolded = (
+  next: (now: readonly string[]) => string[],
+): Promise<void> =>
+  mirror.change(
+    "settings",
+    FOLDED,
+    (now) => next((now ?? []) as string[]),
+    async () => {
+      const now = mirror.state().things.settings.get(FOLDED);
+      const { seq, value } = await call("settings.set", {
+        key: FOLDED,
+        value: next((now ?? []) as string[]),
+      });
+      return { seq, value: value.values[FOLDED] as SettingValue };
+    },
+  );
+
 const LAST_CHOICES = "workspaces.last_choices";
 type LastChoices = SettingValues[typeof LAST_CHOICES];
 

@@ -39,6 +39,54 @@ export function tree(
     }));
 }
 
+/** As the sidebar lists it. What is hidden there is folded. */
+export interface ShownProject extends ProjectBranch {
+  hidden: Session[];
+}
+
+export interface ShownChannel {
+  channel: ChatChannel;
+  projects: ShownProject[];
+  hidden: ProjectBranch[];
+}
+
+/**
+ * Of what is folded, only the row where the user is stays. Nobody has to unfold
+ * anything to see where they are.
+ */
+export function shownOf(
+  channels: readonly ChannelBranch[],
+  folded: ReadonlySet<string>,
+  here: Partial<Stop>,
+): ShownChannel[] {
+  const split = <T>(all: T[], within: string, isHere: (each: T) => boolean) =>
+    folded.has(within)
+      ? {
+          shown: all.filter(isHere),
+          hidden: all.filter((each) => !isHere(each)),
+        }
+      : { shown: all, hidden: [] };
+  return channels.map(({ channel, projects }) => {
+    const those = split(
+      projects,
+      channel.id,
+      ({ project }) => project.id === here.project,
+    );
+    return {
+      channel,
+      hidden: those.hidden,
+      projects: those.shown.map(({ project, sessions }) => {
+        const its = split(
+          sessions,
+          project.id,
+          ({ id }) => id === here.session,
+        );
+        return { project, sessions: its.shown, hidden: its.hidden };
+      }),
+    };
+  });
+}
+
 /** Where work goes on: a session, or a project in which none has begun yet. */
 export interface Stop {
   project: string;

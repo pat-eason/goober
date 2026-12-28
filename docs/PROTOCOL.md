@@ -1201,6 +1201,7 @@ about one setting, whose key is the `entity_id`.
 | `onboarding.done` | on or off | `false` | no | no | no |
 | `onboarding.tour_seen` | on or off | `false` | no | no | no |
 | `ui.last_place` | home, projects, agents, settings, or with an id channel, project, session, agent | none | no | no | no |
+| `ui.folded` | up to 2000 ids | `[]` | no | no | no |
 
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
@@ -1212,6 +1213,10 @@ it belongs to has a method of its own for it. So far those are `limits.set`,
 The app writes `ui.last_place` by itself, a moment after the user went somewhere,
 and opens there again: `session/` and the id of a session, for example. It has a
 screen and an id and never a name.
+
+`ui.folded` has the ids of the channels and projects that are folded in the sidebar.
+The app writes it when the user folds or unfolds one, and takes out those that are no
+longer there.
 
 `workspaces.last_choices` is how the user began the last project from each
 repository, by its id: what was to be open in it, what stood before the last slash
