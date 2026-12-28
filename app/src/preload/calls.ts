@@ -6,6 +6,7 @@ import type {
   AddDecision,
   AddFiles,
   AddRepository,
+  AddReviewComment,
   AddSessionAgent,
   AddTask,
   AdoptWorkLayout,
@@ -83,6 +84,7 @@ import type {
   ListPastTasks,
   ListProjects,
   ListRecent,
+  ListReview,
   ListSessions,
   ListTaskBlocks,
   ListTasks,
@@ -93,6 +95,7 @@ import type {
   LiteLlmAddress,
   LiteLlmModels,
   LiteLlmSetup,
+  MarkReviewDone,
   MarkViewed,
   MergeDraft,
   Merged,
@@ -149,6 +152,8 @@ import type {
   RestoredThread,
   ResumeCodingRun,
   RetrySetup,
+  ReviewComment,
+  ReviewList,
   ReviewTasks,
   RunTasks,
   SearchPreview,
@@ -218,6 +223,7 @@ import type {
   UpdateProfile,
   UpdateProject,
   UpdateRepository,
+  UpdateReviewComment,
   UsageSession,
   UsageToday,
   Versioned,
@@ -389,6 +395,12 @@ export interface Calls {
   "files.mark_viewed": Call<MarkViewed, Empty>;
   "files.unmark_viewed": Call<UnmarkViewed, Empty>;
   "files.viewed_list": Call<ListViewed, ViewedFiles>;
+  // The comments of the user's on the lines of a file. Only for what they wrote.
+  "review.list": Call<ListReview, Versioned<ReviewList>>;
+  "review.add": Call<AddReviewComment, Versioned<ReviewComment>>;
+  "review.update": Call<UpdateReviewComment, Versioned<ReviewComment>>;
+  "review.mark_done": Call<MarkReviewDone, Versioned<ReviewComment>>;
+  "review.delete": Call<ById, Versioned<TextPurge>>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;

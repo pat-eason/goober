@@ -1,7 +1,6 @@
 // What a click with the Command key on a path in a terminal does: it opens the
 // file beside that terminal, in the same session, at the line that was named.
 
-import { wantLine } from "../../files/data/wanted.ts";
 import { openFile } from "../../files/open.ts";
 import { findPrinted } from "../../files/printed.ts";
 import { explain } from "../../nav/data/problems.ts";
@@ -24,12 +23,11 @@ export function filesFor(
     if (cwd === undefined || cwd === "purged") return undefined;
     const at = await findPrinted(project, cwd.text, path);
     if (at === undefined) return undefined;
-    const open = async () => {
-      const where = { session, ...at };
-      const how = { keyboard: true };
-      const ref = await openFile(areaOf(place), where, "whole", how);
-      if (ref !== undefined && line !== undefined) wantLine(ref, line);
-    };
-    return () => void open().catch((error) => toast({ text: explain(error) }));
+    const where = { session, ...at };
+    const how = { keyboard: true, line };
+    return () =>
+      void openFile(areaOf(place), where, "whole", how).catch((error) =>
+        toast({ text: explain(error) }),
+      );
   };
 }

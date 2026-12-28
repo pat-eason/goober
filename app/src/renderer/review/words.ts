@@ -1,0 +1,139 @@
+// What is said about comments on lines of files. `who` is what the coding tool is
+// called: see tools/names.ts.
+
+import {
+  REVIEW_LIMITS,
+  type ReviewComment,
+  type ReviewPlace,
+  type ReviewReason,
+  type ReviewSend,
+} from "@goober/protocol";
+import { explainBlock } from "../nav/data/problems.ts";
+
+const number = (it: number): string => it.toLocaleString("en");
+
+/** For when nobody knows which tool it is. */
+export const SOME_TOOL = "your coding tool";
+
+// A comment ----------------------------------------------------------------------
+
+type Lines = Pick<ReviewPlace, "side" | "start_line" | "end_line">;
+
+/** Which lines a comment is about: "Line 12", "Removed lines 3 to 5". */
+export function linesOf({ side, start_line, end_line }: Lines): string {
+  const isOne = start_line === end_line;
+  const which = isOne
+    ? `ine ${number(start_line)}`
+    : `ines ${number(start_line)} to ${number(end_line)}`;
+  return side === "old" ? `Removed l${which}` : `L${which}`;
+}
+
+export const commentOn = (place: Lines): string => {
+  const lines = linesOf(place);
+  return `Comment on ${lines.charAt(0).toLowerCase()}${lines.slice(1)}`;
+};
+
+export const FIELD = {
+  add: "Add comment",
+  save: "Save",
+  delete: "Delete",
+  /** Whoever stops in the middle has to know that nothing is lost. */
+  draft: "Kept as you type. Not sent yet.",
+  notKept: "Goober couldn't store this yet.",
+} as const;
+
+/** While it is written, and for as long as it is there. */
+export const NO_QUOTE =
+  "This file may contain secrets, so what the line says is left out.";
+
+export const tooLong = (length: number): string =>
+  `This is ${number(length - REVIEW_LIMITS.body)} characters too long. A comment can have ${number(REVIEW_LIMITS.body)}.`;
+
+export const CARD = {
+  /** Only while nobody else has it. */
+  edit: "Edit",
+  delete: "Delete",
+  done: "Done",
+  reopen: "Not done",
+  /** Write another one about the same lines. */
+  followUp: "Follow up",
+} as const;
+
+/** What a text waits for that has been sent and hasn't gone yet. */
+const WAITS: Readonly<Record<ReviewReason | "turn", (who: string) => string>> =
+  {
+    turn: (who) => `Goes when ${who} has finished`,
+    needs_you: (who) => `Waits, because ${who} asks you something`,
+    interrupted: (who) => `Waits, because ${who} was interrupted`,
+    errored: (who) => `Waits, because ${who} stopped with an error`,
+    background_work: (who) =>
+      `Waits, because something that ${who} started still runs`,
+    background_unknown: (who) =>
+      `Waits, because ${who} doesn't say what still runs`,
+    run_ended: (who) => `Waits, because ${who} has ended`,
+    not_taken: (who) => `Waits, because ${who} didn't take it`,
+    engine_restarted: () => "Not sent, because Goober was restarted",
+  };
+
+export const waitsFor = (reason: ReviewReason | null, who: string): string =>
+  (WAITS[reason ?? "turn"] ?? WAITS.turn)(who);
+
+/** How a comment stands with the tool. It never says that something is right. */
+export function stateOf(
+  { state }: Pick<ReviewComment, "state">,
+  send: Pick<ReviewSend, "via" | "reason"> | undefined,
+  who: string = SOME_TOOL,
+): string {
+  switch (state) {
+    case "draft":
+      return "Not sent yet";
+    case "queued":
+      return waitsFor(send?.reason ?? null, who);
+    case "sent":
+      return send?.via === "copied" ? `Copied for ${who}` : `Sent to ${who}`;
+    case "answered":
+      return `${who} has finished a turn since`;
+    case "done":
+      return "Done";
+  }
+}
+
+/** Undefined while its lines are what they were, and while nobody can say. */
+export function noteOnLines({
+  lines,
+  place: { start_line, end_line },
+}: Pick<ReviewComment, "lines" | "place">): string | undefined {
+  if (lines === "file_missing") return "The file is gone";
+  if (lines !== "changed") return undefined;
+  return start_line === end_line
+    ? "The line has changed"
+    : "The lines have changed";
+}
+
+/** Before what they said when the comment was written. */
+export const linesSaid = ({ start_line, end_line }: Lines): string =>
+  start_line === end_line ? "The line said:" : "The lines said:";
+
+export const DELETED = "Comment deleted.";
+export const SPLIT =
+  "This comment was changed in another window. What you wrote here is now a comment of its own.";
+export const stillThere = (blocked_by: string | null): string =>
+  `The comment is deleted. Goober still has to clear it from its own files, because ${explainBlock(blocked_by)}. It keeps trying.`;
+
+// All of them, in the drawer ------------------------------------------------------
+
+export const LIST = {
+  title: "Comments",
+  /** For a screen reader. */
+  keys: "Your comments. Return goes to one, and D marks one that was sent as done.",
+} as const;
+
+export const GROUPS = {
+  drafts: "Comments to send",
+  waiting: "Waiting",
+  sent: "Sent",
+  done: "Done",
+} as const;
+
+export const doneCount = (count: number, isShown: boolean): string =>
+  `${isShown ? "Hide" : "Show"} ${number(count)} done`;
