@@ -31,7 +31,11 @@ export function TaskCheck({ state, noteSeen, leaveOut }: CheckProps) {
   return (
     <div className="handoff-check" ref={box}>
       {tasks.length > 0 && (
-        <section className="handoff-what" aria-labelledby={heading}>
+        <section
+          className="handoff-what"
+          aria-labelledby={heading}
+          data-tour-part="task-verify"
+        >
           <header className="plan-part-head">
             <h3 id={heading}>{TASKS.heading(tasks.length)}</h3>
           </header>

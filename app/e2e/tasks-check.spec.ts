@@ -768,7 +768,9 @@ test("check_no_accident: only a click that was meant for Confirm confirms, and o
     await button.hover();
     await page.mouse.down({ clickCount: 2 });
     await page.mouse.up({ clickCount: 2 });
+    // Once the page has noticed that it moved again, "ready" is about this place.
     await toSize(ws, 1440, 900);
+    await expect(button).not.toHaveAttribute("data-ready");
     await page.clock.resume();
     expect(await calls()).toBe(before);
   };
@@ -803,6 +805,7 @@ test("check_space: Space reads on, and does what it always does on a button", as
   const { page } = ws;
   await toCheck(it, 3);
   await it.is("open_tasks");
+  await expect(page.locator("[data-tour-part=task-verify]")).toHaveCount(1);
   const at = () => it.at.evaluate((at) => at.closest(".plan")?.scrollTop ?? 0);
   // On one of the buttons it presses that.
   await it.button("Not this time: #1").focus();
@@ -820,11 +823,43 @@ test("check_space: Space reads on, and does what it always does on a button", as
   await expect(tasksOn(it)).toHaveCount(3);
   await expect(taskOn(it, "Add a refund button")).toBeFocused();
 
-  // Anywhere else in the page it goes on, to the end of all of them.
+  // Anywhere else in the page it goes on, by as much as the button does. The browser
+  // has a step of its own for this key, and that one goes past what is behind the bar.
   await it.heading.focus();
-  const before = await at();
   await page.keyboard.press("Space");
-  await expect.poll(at).toBeGreaterThan(before);
+  await expect.poll(at).toBeGreaterThan(0);
+  const step = await at();
+  const toTop = () =>
+    it.at.evaluate((at) => at.closest(".plan")?.scrollTo(0, 0));
+  await toTop();
+  await it.readOn.click();
+  await expect.poll(at).toBe(step);
+  // After a click into the text it is the same.
+  await toTop();
+  await it.at.getByText("In this order, with every word").click();
+  await page.keyboard.press("Space");
+  await expect.poll(at).toBe(step);
+
+  // However fast it is pressed, nothing goes by that wasn't on the screen: all of
+  // these come before the page can have noticed what is in view.
+  const places = await it.at.evaluate((at) => {
+    const page = at.closest(".plan");
+    const next = page?.querySelector("[data-unread]");
+    if (!page || !next) return [];
+    const place = () =>
+      next.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
+    const press = () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+      return place();
+    };
+    return [place(), ...Array.from({ length: 8 }, press)];
+  });
+  expect(places.at(-1)).toBeLessThan(places[0] ?? 0);
+  expect(Math.min(...places)).toBeGreaterThanOrEqual(0);
+
+  // To the end of all of them, with this key alone.
   await expect(async () => {
     if (await it.readOn.isVisible()) await page.keyboard.press("Space");
     await expect(it.confirm(3)).toBeVisible({ timeout: 500 });
