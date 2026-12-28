@@ -1485,12 +1485,15 @@ price. Leave lines alone that nobody looks at.
 | `rate_limited`, `overloaded` | interrupted | `retry_at` says when to try again, if the provider did |
 | `plan_used_up` | interrupted | The user's plan has nothing left. `retry_at` says when it has again, if the provider did. The burst waits, see [Questions](#questions) |
 | `plan_pays_by_key`, `plan_paid_by_key`, `plan_signed_out`, `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_not_safe`, `plan_tool_silent`, `plan_tool_unfit` | interrupted | The program that answers for a [plan](#the-claude-plan) did not do what it should. With `plan_paid_by_key` the reply may have been paid with an API key. The burst waits as well |
+| `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_unreachable`, `chatgpt_off`, `chatgpt_keychain`, `chatgpt_setting_unread` | interrupted | OpenAI, or the sign-in with ChatGPT, did not let a reply on the ChatGPT plan go on. The burst waits as well. See [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27) |
+| `chatgpt_failed`, `chatgpt_incomplete` | interrupted | OpenAI ended a reply on the ChatGPT plan before it was whole |
 | `billing`, `model_not_found`, `rejected`, `provider_failed`, `redirected`, `unreachable`, `interrupted`, `timed_out`, `bad_response`, `bad_key` | interrupted | Other trouble with the provider. `status` is its HTTP status for `rejected`, `provider_failed` and `redirected` |
 
 What a provider wrote about an error is never passed on, because it can quote the
 request. An interrupted reply keeps the text it has. Without any, `body` is null
 and no agent is shown it. One agent's trouble does not keep the next one from its
-turn, except for the codes that begin with `plan_`.
+turn, except for the codes that begin with `plan_`, and those with `chatgpt_` after
+which the burst waits.
 
 ### After the engine ended
 
@@ -1526,8 +1529,13 @@ one with `price.set`.
 did not report everything and the amount is the most it can have been; or
 `unknown`, without an amount, because the model has no price. It is `plan`, also
 without one, when a monthly plan of the user's has paid, and nobody has seen
-otherwise, or when the plan has refused it and nothing was answered. A reply for a plan that something else can have paid for is `unknown`: it
-can have cost money, and nobody knows how much. What a LiteLLM proxy reports is
+otherwise, or when the plan has refused it and nothing was answered. A reply for a
+plan that something else can have paid for is `unknown`: it can have cost money, and
+nobody knows how much. A reply on a ChatGPT plan is `plan_or_credits`, again without
+an amount: one of the two has paid, and OpenAI never says which. It is not counted in
+`unpriced`, because nothing is missing that somebody could enter, and the limits for
+plans hold it like any other. An app that doesn't know the word can say that the cost
+is unknown. What a LiteLLM proxy reports is
 `estimated` as well when it is more than the request could have used, and then no
 tokens are stored.
 
@@ -1629,6 +1637,15 @@ the one to start with. The `rates` are the user's own where they entered a price
 They are null for `claude_plan`, whose models have no price. Its names are short
 ones, each for the newest model of its kind.
 
+For `chatgpt` OpenAI says which models there are, to whoever is signed in. The order is
+OpenAI's, none is `usual`, there are no `rates`, and `as_of` is the day on which it was
+asked. It is asked once after a sign-in or a start of the engine, when somebody calls
+`models.list`. After that the answer comes from memory, and one that is over an hour old
+is renewed in the background. Where there is none, `models` is empty and `missing` has
+the code of why: `plan_limits_not_set` before the limits for plans are chosen, one of
+those with `chatgpt_`, or an error of the request such as `unreachable`. It is never an
+error of `models.list`.
+
 An agent stores the `id`. An id that is not in the list works just as well. The
 list of `litellm` is empty, because what a proxy calls its models is up to whoever
 runs it.
@@ -1669,13 +1686,17 @@ When a request is held back, the burst is `waiting` and has a `question`:
 | `plan_off` | The user turns the plan on |
 | `plan_tool_missing`, `plan_tool_too_old`, `plan_tool_not_original`, `plan_tool_not_safe`, `plan_tool_silent` | The program that answers for the plan has to be there, and be one that Goober starts. See [the Claude plan](#the-claude-plan) |
 | `plan_signed_out`, `plan_other_sign_in`, `plan_pays_by_key`, `plan_paid_by_key` | The user signs in to the program with their plan |
+| `chatgpt_off` | The user lets agents use the ChatGPT plan again |
+| `chatgpt_signed_out`, `chatgpt_sign_in_again` | The user signs in with ChatGPT |
+| `chatgpt_unreachable`, `chatgpt_keychain`, `chatgpt_setting_unread` | The sign-in could not be renewed or read. Trying again can help |
+| `chatgpt_usage_unknown`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unsupported`, `chatgpt_unavailable` | OpenAI turned the request away, see [CHATGPT.md](CHATGPT.md#replies-and-models-read-on-2026-12-27). Trying again, or another model for the agent |
 | `plan_tool_not_clean`, `plan_tool_not_allowed`, `plan_tool_unfit` | The program did not do what Goober needs. Another version or other settings of the organization can help |
 
 `plan_used_up` comes after a request was refused, and that is in the conversation
 as well. So do `plan_pays_by_key`, `plan_paid_by_key` and those in the last row: the
 reply that ended has the same code. `plan_tool_silent`, `plan_tool_not_safe` and
-`plan_signed_out` can also come in this way. The questions about a plan have their
-numbers in `plan` and no amounts.
+`plan_signed_out` can also come in this way, and all those with `chatgpt_`. The
+questions about a plan have their numbers in `plan` and no amounts.
 
 `burst.continue` tries again, with the `id` of the question. A yes is for one
 request and up to the amount that was shown, and with a plan for as many requests as
@@ -1797,6 +1818,7 @@ for that, and `scripts/test-crash-midstream.sh` uses all of it.
 | `fake.more` `{provider, ...}` | Goes on with the oldest reply that is open |
 | `fake.requests` `{provider}` | The requests so far: model, system texts, blocks, breakpoints and longest reply |
 | `fake.today` `{day}` | Stops the calendar on this day, counted from 1 January 1970 |
+| `fake.chatgpt` `{port}` | From now on requests for `chatgpt` go to a server on this port of 127.0.0.1, which stands for OpenAI's, with the token of a sign-in. `fake_chatgpt.stub` does the same for the sign-in. Before that `chatgpt` is a fake like the others, needs no sign-in, and has no list of models |
 | `fake.tasks` `{fault, read}` | From now on reading suggestions out of a message goes wrong with a `fail` or a `panic`, or works with `none`. Then it reads the message `read`, if there is one |
 | `fake.decisions` `{fault, read}` | The same for a question to the user |
 | `fake.claude_plan` `{folders, ...}` | From now on a program called `claude` in one of these folders answers for `claude_plan`, whoever has signed it, and no other place is searched. Before that it is a fake like the others, and its program is missing. `crates/goober-engine/tests/fixtures/claude_plan/stand-in.sh` is one to use |
@@ -1819,7 +1841,7 @@ with it. With an `error` and no text the request is refused; with text, the repl
 breaks off after it. An error's `code` is one from [the table](#how-a-reply-ends),
 `rejected` and `provider_failed` take a `status`, and `plan_used_up` takes
 `resets_in_ms`. The user still has to choose limits and store a key, which can be
-anything. `claude_plan` needs no key, only the limits for plans.
+anything. `claude_plan` and `chatgpt` need no key, only the limits for plans.
 
 ## Tasks
 

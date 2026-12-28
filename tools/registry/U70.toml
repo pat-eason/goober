@@ -8,4 +8,4 @@ group = "find"
 exposure = { assistant = true, mcp_look = true, mcp_change = true }
 reads = true
 does = "Shows the models that Goober knows by name, and since when."
-note = "An outside tool learns no amounts, so leave out rates for it: a price can be one that the user entered. The rest is names, ids and dates that come with the app. No provider is asked for them."
+note = "An outside tool learns no amounts, so leave out rates for it: a price can be one that the user entered. The rest is names, ids and dates that come with the app, and no provider is asked for them. `chatgpt` is the exception: there OpenAI is asked with the user's sign-in, and the answer says whether somebody is signed in. So refuse that one for an outside tool."

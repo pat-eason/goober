@@ -1486,6 +1486,51 @@ What stays open:
   a late callback. Its code is useless without the verifier.
 - A program running as the user can do what the user can, as anywhere else.
 
+## Answers from the user's ChatGPT plan
+
+Chat agents can answer with the sign-in above. [CHATGPT.md](CHATGPT.md) has what
+OpenAI's pages say about it, and what is not confirmed.
+
+**Where the token goes.** Only `ChatGptTokens::access` gives it out, for one request at
+a time, and only the plan's route in `services/chat/providers.rs` asks for it. From there
+it goes into the header of a request to `https://api.openai.com/v1`, and nowhere else:
+not into the database, an event, an answer to the app, a log or an error. The address is
+a constant, the client follows no redirect and uses no proxy.
+`scripts/check-provider-calls.sh` fails when another file asks for the token, when there
+is another address, or when a request goes out without the till.
+
+**No other way to pay.** An agent on the plan never uses a key, also not the one for
+OpenAI. Nobody looks for one, and no other provider is asked when the plan is used up,
+switched off or closed. Only what the user does to an agent changes its provider.
+
+**Who paid is said as it is known.** OpenAI doesn't say whether the plan or credits have
+paid for a reply. So Goober says "plan or credits", and never that it was the plan. A
+request begins as unknown in the books, before it is sent. It becomes the plan's in one
+case: OpenAI turned it away with its code for "nothing left", and nothing that came
+before showed that the model had begun. What Goober does not understand counts as a sign
+that it had.
+
+**What holds it.** Goober can't ask before credits are used, because it can't see that
+they are. The two limits in requests hold these agents, over a restart as well, and no
+request goes out before the user has chosen them. The user reads before the sign-in that
+credits can be used.
+
+**What comes back is text.** No tools are offered, and an event that would call one
+ends the reply as one that isn't understood. A line, a reply, the list of models and each name in it have a longest size,
+and a model whose id has a hidden character is not in the list. What OpenAI writes about
+an error is in no message and no log: only its code, when that is plain.
+
+**When it ends.** Signing out ends a reply that is being written. After a 401 the token
+is renewed once, and the request is sent once more. When that is refused too, the
+sign-in is over and nothing goes on trying.
+
+What stays open:
+
+- Nothing of this was seen with a real account yet.
+- When somebody is signed in and has chosen the limits, an app that asks for the list of
+  models makes the engine ask OpenAI once after each start. That says to OpenAI that
+  Goober runs. It is a request without any text of the user's.
+
 ## Answers from the user's Claude plan
 
 Chat agents can answer by the Claude Code that the user has installed and signed in
