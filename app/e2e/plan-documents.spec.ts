@@ -3,7 +3,7 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
 import {
   addDocument,
@@ -55,6 +55,11 @@ const going = (page: Page) => page.locator("[data-going]");
 const askMargo = (page: Page) =>
   page.locator(".plan").getByRole("button", { name: `Ask ${MARGO} to` });
 const hash = (page: Page) => page.evaluate(() => location.hash);
+const fontOf = (what: Locator) =>
+  what.evaluate((it) => {
+    const { fontFamily, fontSize } = getComputedStyle(it);
+    return { family: fontFamily, size: Number.parseFloat(fontSize) };
+  });
 
 /** Somebody says something, and what is scripted answers it. */
 async function said(
@@ -223,8 +228,14 @@ test("save_makes_a_version: one for each time that somebody stops, and none for 
   const { page } = ws;
   const { id } = await addDocument(ws, session, "Retries", "One.\n");
   await openPlan(ws, session);
+  const read = await fontOf(textOn(page));
   await press(page, EDIT);
   await expect(fieldOn(page)).toBeFocused();
+  // Lists and tables are lined up with spaces in there. That font is wider.
+  const typed = await fontOf(fieldOn(page));
+  expect(typed.family).toContain("Mono");
+  expect(read.family).not.toContain("Mono");
+  expect(typed.size).toBeLessThan(read.size);
   await page.keyboard.press("Meta+ArrowDown");
   // Each is a change of its own for the page, and nobody could type them faster.
   await page.evaluate(() => {
@@ -459,6 +470,8 @@ test("empty_plan_page_asks: one click, and the plan stands on the page", async (
   await askMargo(page).click();
   await expect(going(page)).toContainText("Margo");
   await expect(going(page)).toHaveCount(1);
+  // Who writes, and the way to stop it. Nothing else needs saying meanwhile.
+  await expect(going(page)).toHaveText(`${MARGO} is writing. Stop`);
   expect(await violations(page)).toEqual([]);
   await ws.more(creates("Retry failed payments", PLAN));
   // Without another click, and where the page begins.
