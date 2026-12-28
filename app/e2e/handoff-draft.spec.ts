@@ -5,6 +5,7 @@
 import type { HandoffDraftOffer } from "@goober/protocol";
 import type { Locator } from "@playwright/test";
 import { answers, withCredits } from "./claude-tool.ts";
+import { filesWith } from "./find.ts";
 import { Handoff } from "./handoff.ts";
 import { holdBack } from "./held.ts";
 import { addTask } from "./plan.ts";
@@ -572,6 +573,8 @@ test("draft_is_kept: it is there after a quit, and goes with a message that it c
   await ws.call("message.purge", { id });
   await expect(it.at).not.toContainText(DRAFT.slice(0, 30));
   await expect.poll(copies).toEqual([]);
+  const words = DRAFT.slice(0, 30);
+  await expect.poll(() => filesWith(ws.goober.dir, words)).toEqual([]);
 });
 
 test("draft_elsewhere: one that somebody else has asked for is shown, and can be stopped", async ({

@@ -162,6 +162,8 @@ pub struct Drafted {
     pub problem: Option<ProviderProblem>,
     /// What it was made from.
     pub counts: Counts,
+    /// The ids of all of that. See [`View::made_from`].
+    pub made_from: Vec<String>,
     /// What was read for something in the conversation, so that it can repeat it.
     pub has_read: HasRead,
     /// None when the provider has refused the request, which is free.
@@ -371,6 +373,7 @@ impl Chat {
                 _ => None,
             },
             counts: view.counts,
+            made_from: view.made_from,
             has_read,
             cost,
         })

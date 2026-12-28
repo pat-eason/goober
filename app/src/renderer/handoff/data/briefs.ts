@@ -119,18 +119,18 @@ export class Briefs {
 
   /**
    * Its text was deleted for good, and so is every copy of it. What an agent wrote
-   * from the conversation that it was in can repeat any of it.
+   * can repeat each message that it was made from. The engine has deleted its copy of
+   * all that is kept here by then, and gets what is left.
    */
-  forgetMessage(message: string, from?: string): void {
-    const isGone = (session: string, it: Brief | undefined) =>
-      it?.from !== undefined &&
-      (it.from.message === message ||
-        (it.from.draft !== undefined && session === from));
+  forgetMessage(message: string): void {
+    const isGone = (it: Brief | undefined) =>
+      it?.from?.message === message ||
+      it?.from?.draft?.made_from.includes(message) === true;
     for (const [session, { brief, offered, draft }] of [...this.#all]) {
-      const others = draft?.others?.filter((it) => !isGone(session, it.brief));
+      const others = draft?.others?.filter((it) => !isGone(it.brief));
       const [first, ...rest] = others ?? [];
       const isWithout = others?.length !== draft?.others?.length;
-      if (isGone(session, brief)) {
+      if (isGone(brief)) {
         // What the user had written themselves before is still theirs.
         if (first?.brief)
           this.change(session, { brief: first.brief, draft: { others: rest } });
@@ -139,8 +139,7 @@ export class Briefs {
         this.change(session, {
           draft: { ...draft, others, isLate: undefined },
         });
-      if (isGone(session, offered))
-        this.change(session, { offered: undefined });
+      if (isGone(offered)) this.change(session, { offered: undefined });
     }
   }
 

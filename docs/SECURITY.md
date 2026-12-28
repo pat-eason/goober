@@ -171,9 +171,8 @@ of a thread that has not come back yet, and the text that a session is handed of
   the text. That is a trigger in the database, so it is the same step as the deletion,
   and the text is written over like any other that is deleted. So the text of a handoff
   goes with the message or the session that it came from, and a draft with its session.
-  One that an agent wrote from the whole conversation can repeat any message of it, and
-  names none. The app takes it away as soon as it hears that one was deleted, and has the
-  engine do the same at once.
+  One that an agent wrote from the whole conversation can repeat any message of it. So it
+  is kept with the ids of all that the agent was shown, and goes with the first of them.
 - After Goober was quit nothing of it is sent, saved or started by itself, with one
   exception: what the user wrote into a plan document is saved there, as it is when the
   user stops to write. A message whose answer was lost is looked for in the conversation

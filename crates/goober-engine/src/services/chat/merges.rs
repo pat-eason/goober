@@ -162,17 +162,23 @@ struct Inside {
     decided: Option<Decision>,
 }
 
-/// Which kinds of messages an agent is shown, and how many are not among them.
+/// Which kinds of messages an agent is shown, which messages those are, and how many
+/// are not among them.
 pub(super) struct Kinds<'a> {
     /// None for all that there are.
     pub only: Option<&'a [&'a str]>,
     pub left_out: usize,
+    /// The ids of those that it is shown.
+    pub taken: Vec<String>,
 }
 
 impl Kinds<'_> {
-    pub(super) fn takes(&mut self, kind: &str) -> bool {
+    pub(super) fn takes(&mut self, kind: &str, id: &str) -> bool {
         let is_one = self.only.is_none_or(|only| only.contains(&kind));
-        self.left_out += usize::from(!is_one);
+        match is_one {
+            true => self.taken.push(id.to_owned()),
+            false => self.left_out += 1,
+        }
         is_one
     }
 }
@@ -204,7 +210,7 @@ pub(super) fn read(
                 row.get::<_, String>(6)?,
             ))
         })?;
-        rows.retain(|row| kinds.takes(&row.6));
+        rows.retain(|row| kinds.takes(&row.6, &row.1));
         let tell = rows.iter().filter(|row| row.6 == told::KIND);
         let tell: Vec<_> = tell.map(|row| row.1.clone()).collect();
         let mut told = told::read(db, &tell)?;

@@ -111,10 +111,6 @@ function checkAgain(): void {
   for (const [session, check] of checks) if (isSeen(session)) check.changed();
 }
 
-/** Where it was said. */
-const sessionIn = (data: unknown): string | undefined =>
-  (data as { session_id?: string } | null)?.session_id;
-
 listen((message) => {
   if (message.push === "subscribed") {
     for (const handoff of all.values()) handoff.connected();
@@ -122,17 +118,12 @@ listen((message) => {
     return;
   }
   if (message.push !== "event") return;
-  const { kind, entity_id: id, data } = message;
+  const { kind, entity_id: id } = message;
   if (GONE.test(kind)) {
     reads.forgetAll();
     for (const handoff of all.values()) handoff.forget(id);
   }
-  if (kind === "message.purged") {
-    briefs.forgetMessage(id, sessionIn(data));
-    // What an agent wrote from all messages doesn't name them. So the engine can't
-    // know that its copy has to go too.
-    void unsent.tell();
-  }
+  if (kind === "message.purged") briefs.forgetMessage(id);
   if (kind === "session.purged") {
     briefs.forget(id);
     all.delete(id);

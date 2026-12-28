@@ -49,6 +49,7 @@ const writes = (text: string): HandoffDrafted => ({
   text,
   taken_off: null,
   messages: 4,
+  made_from: ["first", "in a thread"],
   left_out: 0,
   marks: NO_MARKS,
   cost: { micro_usd: 9_000, basis: "measured" } as never,
@@ -404,10 +405,10 @@ test("a message that was deleted for good takes what was written from it along",
   await begun();
   engine.answer(writes("From all of it."));
   await settled();
-  // In another session it changes nothing.
-  briefs.forgetMessage("x", "other");
+  // One that came later isn't in it.
+  briefs.forgetMessage("later");
   expect(kept().brief?.text).toBe("From all of it.");
-  briefs.forgetMessage("x", "s");
+  briefs.forgetMessage("in a thread");
   expect(kept().brief).toEqual(OWN);
   expect(texts()).toEqual([]);
 
@@ -417,7 +418,7 @@ test("a message that was deleted for good takes what was written from it along",
   await settled();
   draft.use(kept().draft?.others?.[0] ?? {});
   expect(texts()).toEqual(["From all of it."]);
-  briefs.forgetMessage("x", "s");
+  briefs.forgetMessage("first");
   expect(kept().brief).toEqual(OWN);
   expect(texts()).toEqual([]);
 });

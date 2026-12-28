@@ -3184,7 +3184,10 @@ The answer has an `outcome`:
 - `draft`, with the `text`. It is never empty. Show it as plain text, in a field that the
   user can change. An agent can end it with a list of tasks or a question for the user all
   the same, like any other message. That is no part of the text, and `taken_off` says which
-  of the two it was. Tell the user, who can't see it.
+  of the two it was. Tell the user, who can't see it. `made_from` has the ids of all
+  messages that the agent was shown, also of those in threads that came back. The text can
+  repeat each of them, so keep the ids with it. Then it goes with the first one that is
+  deleted for good, as [everything that isn't sent](#what-the-user-is-still-writing) does.
 - `unfinished`, without any text. Half a brief is never given out, because what is missing
   could be what must not be done. `why` is `stopped`, `too_long`, `declined`, `empty`,
   `only_tasks` or `only_question` when there was nothing but that, or `failed`, and with

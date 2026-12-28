@@ -145,6 +145,49 @@ fn handoff_draft_inputs() {
     assert!(seen.last().is_some_and(|it| it.starts_with(ASKED)));
 }
 
+/// The app keeps the text until it is sent. It can repeat everything that the agent was
+/// shown, so it goes with each of those, and nothing of it is left in any file.
+#[test]
+fn handoff_draft_goes_with_what_it_can_repeat() {
+    let (mut desk, _) = Desk::in_repository("codex");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    let here = from(&session, None);
+    let app = desk.app();
+    let main = app.talk(&session, None, "Beans?", &["Beans."]);
+    let thread = app.fork(&session, None, &main[1]);
+    let there = app.talk(&session, Some(&thread), "Peas?", &["Peas."]);
+    app.merge(&thread, json!({"mode": "full"})).expect("merges");
+    let decision = desk.ask("Which beans?", &["Red", "White"]);
+    desk.choose(&decision, 1);
+    let later = desk.app().talk(&session, None, "Good.", &["Good."]);
+    looked_up(&desk, &later[1], 1, "assistant_tool", "Read: README.md");
+
+    let data = desk.data();
+    let app = desk.app();
+    let shown = "SELECT id FROM message WHERE kind <> 'assistant_tool' ORDER BY id";
+    let shown: Vec<_> = app.query(shown).into_iter().flatten().collect();
+    let name = format!("goober.brief/{session}");
+    let told = "SELECT id FROM message WHERE kind = 'decision'";
+    let told = app.query(told)[0][0].clone();
+    // One in the thread, what told of the decision, and one that was simply said.
+    for gone in [&there[1], &told, &main[0]] {
+        let secret = Canary::new();
+        let done = draft(app, &here, &secret.0);
+        let made_from: Vec<String> =
+            serde_json::from_value(done["made_from"].clone()).expect("a list of ids");
+        let mut sorted = made_from.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, shown);
+        let kept = json!({"text": done["text"], "made_from": made_from}).to_string();
+        app.call("unsent.keep", json!({"name": name, "text": kept}));
+        assert_ne!(workspace::files_with(&data, &[&secret]), [""; 0]);
+        app.run("message.purge", json!({"id": gone}));
+        assert_eq!(app.call("unsent.list", json!({}))["items"], json!([]));
+        assert_eq!(workspace::files_with(&data, &[&secret]), [""; 0]);
+    }
+}
+
 /// Every kind of message that the database allows, and whether a brief is made from
 /// those. A new one has to be put into this list by somebody who has thought about it:
 /// what was looked up in a file or a web page stays out. `review` is written by nobody

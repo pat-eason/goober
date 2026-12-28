@@ -519,6 +519,11 @@ pub struct HandoffDraft {
     /// As in [`HandoffDraftOffer`].
     pub messages: u32,
     pub left_out: u32,
+    /// The ids of all messages that it was made from, also of those in threads that came
+    /// back, so these can be more than `messages`. The text can repeat each of them. Keep
+    /// the ids with it, and it goes in the same step when one of them is deleted for good:
+    /// see `unsent.keep`.
+    pub made_from: Vec<String>,
     /// What was read for something in the conversation, by any agent, so that the text
     /// can repeat it. What was read itself is not there to write from.
     pub marks: PlanDocumentMarks,

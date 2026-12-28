@@ -178,6 +178,8 @@ pub(super) struct View {
     pub model: String,
     pub render: Render,
     pub counts: Counts,
+    /// The ids of all messages in it, also of those in threads that came back.
+    pub made_from: Vec<String>,
     /// None before the first one that the provider took on.
     pub last_reply: Option<LastReply>,
     pub recorded: Option<Recorded>,
@@ -335,6 +337,7 @@ impl Conversation {
             given,
             render,
             counts: self.said.counts,
+            made_from: self.said.made_from.clone(),
             last_reply: last.map(|reply| LastReply {
                 at: reply.at,
                 counted: reply.tokens.is_some(),
@@ -490,12 +493,17 @@ fn said(
         ))
     })?;
     let mut said = Said::default();
-    let mut kinds = Kinds { only, left_out: 0 };
-    rows.retain(|row| kinds.takes(&row.7));
+    let mut kinds = Kinds {
+        only,
+        left_out: 0,
+        taken: Vec::new(),
+    };
+    rows.retain(|row| kinds.takes(&row.7, &row.6));
     let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut came_back = merges::read(db, names, &ids, Some(&mut kinds))?;
     said.counts.left_out = kinds.left_out;
+    said.made_from = kinds.taken;
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;
@@ -558,6 +566,7 @@ struct Said {
     /// The places of all of them.
     placed: Vec<i64>,
     counts: Counts,
+    made_from: Vec<String>,
 }
 
 /// The parameters of [`CONVERSATION`].

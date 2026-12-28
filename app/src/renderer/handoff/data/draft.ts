@@ -28,6 +28,8 @@ import { type Brief, type Briefs, doneWriting, type Kept } from "./briefs.ts";
 /** What a text of an agent's was made from. */
 export interface WrittenFrom {
   messages: number;
+  /** The ids of all that it can repeat. It goes when one of those is deleted. */
+  made_from: readonly string[];
   left_out: number;
   marks: PlanDocumentMarks;
   taken_off: DraftTakenOff | null;
@@ -326,8 +328,9 @@ export class Draft {
       });
       return;
     }
-    const { text, messages, left_out, marks, taken_off, cost } = value;
-    const draft = { messages, left_out, marks, taken_off, cost };
+    const { text, messages, made_from, left_out, marks, taken_off, cost } =
+      value;
+    const draft = { messages, made_from, left_out, marks, taken_off, cost };
     const { thread } = asked;
     const brief: Brief = {
       text,

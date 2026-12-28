@@ -335,6 +335,7 @@ fn drafted(done: Drafted) -> HandoffDrafted {
                 taken_off,
                 messages: number(done.counts.messages),
                 left_out: number(done.counts.left_out),
+                made_from: done.made_from,
                 marks: done.has_read.into(),
                 cost: done.cost,
             });

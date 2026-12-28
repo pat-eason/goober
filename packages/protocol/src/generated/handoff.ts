@@ -103,6 +103,13 @@ export type HandoffDraft = {
   messages: number;
   left_out: number;
   /**
+   * The ids of all messages that it was made from, also of those in threads that came
+   * back, so these can be more than `messages`. The text can repeat each of them. Keep
+   * the ids with it, and it goes in the same step when one of them is deleted for good:
+   * see `unsent.keep`.
+   */
+  made_from: Array<string>;
+  /**
    * What was read for something in the conversation, by any agent, so that the text
    * can repeat it. What was read itself is not there to write from.
    */
