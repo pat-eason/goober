@@ -90,7 +90,7 @@ function Pairs({ limits, rest }: { limits: Limits; rest: readonly string[] }) {
             <Pair unit={unit} limits={limits} />
             {unit === "requests" &&
               plans.map((plan) => (
-                <p className="note" key={plan}>
+                <p className="note limits-credits" key={plan}>
                   {USAGE_CREDITS[plan]}
                   {plan === "claude_plan" &&
                     ` ${creditsCost(shown.includes("dollars"))}`}

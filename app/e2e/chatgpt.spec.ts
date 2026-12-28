@@ -137,9 +137,13 @@ test("chatgpt_models: the list comes with the sign-in and the limits, and can st
   );
   await expect(id).toHaveValue("");
   expect(await violations(page)).toEqual([]);
+  const look = group.getByRole("button", { name: "Look again" });
+  await look.click();
+  await expect(look).toBeFocused();
   await plans.withoutList(undefined);
-  await group.getByRole("button", { name: "Look again" }).click();
+  await look.press("Enter");
   await expect(rows.first()).toBeChecked();
+  await expect(rows.first()).toBeFocused();
   await expect(id).toHaveCount(0);
 });
 

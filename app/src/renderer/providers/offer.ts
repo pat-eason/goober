@@ -3,7 +3,7 @@
 // provider is asked for them, since that would use the user's key without a click.
 
 import type { ModelList } from "@goober/protocol";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSignIn } from "../chatgpt/state.ts";
 import { type Answer, useAnswer } from "../nav/data/answer.ts";
 import { areChosen } from "../nav/data/limits.ts";
@@ -59,6 +59,8 @@ export interface Offer {
   missing?: Lists["missing"];
   /** Asks for the lists once more. */
   again?: () => void;
+  /** Until that is answered. */
+  isLooking?: boolean;
 }
 
 interface Lists {
@@ -118,6 +120,12 @@ export function useKnownModels(): KnownModels | undefined {
 
 export function useOffer(): Answer<Offer> {
   const { answer, again } = useLists();
+  /** What was there when the user looked again. The next one is another one. */
+  const [old, setOld] = useState<typeof answer>();
+  const look = useCallback(() => {
+    setOld(answer);
+    again();
+  }, [answer, again]);
   // To look for that plan starts a program, so only for one that is in use.
   const facts = useFacts({ look: useChosenPlans().includes("claude_plan") });
   const proxied = useModels();
@@ -125,7 +133,13 @@ export function useOffer(): Answer<Offer> {
   if (!isSettled(facts)) return { state: "asking" };
   return {
     state: "answered",
-    value: { ...answer.value, facts, proxied, again },
+    value: {
+      ...answer.value,
+      facts,
+      proxied,
+      again: look,
+      isLooking: old === answer,
+    },
   };
 }
 

@@ -1,7 +1,7 @@
 // Which model an agent answers with: one that is listed, or any other one by its
 // id. offer.ts has what there is, and this draws it.
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Answer } from "../nav/data/answer.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { showDollars } from "../settings/money.ts";
@@ -119,6 +119,7 @@ export function ModelList({
           choose={choose}
           back={back}
           again={there?.again}
+          isLooking={there?.isLooking}
           problem={
             !chosen.other && chosen.provider === group.provider
               ? refused
@@ -225,6 +226,7 @@ function Models({
   choose,
   back,
   again,
+  isLooking,
   problem,
 }: {
   group: Group;
@@ -234,12 +236,30 @@ function Models({
   back: readonly string[];
   /** Asks for a list once more that isn't there. */
   again: (() => void) | undefined;
+  isLooking: boolean | undefined;
   problem: string | undefined;
 }) {
   const [isLong, setLong] = useState(false);
   const rows = isLong ? models : first;
+  const set = useRef<HTMLFieldSetElement>(null);
+  // The button goes away when the list comes, and the keyboard goes to the list.
+  const hasLooked = useRef(false);
+  const look = () => {
+    hasLooked.current = true;
+    again?.();
+  };
+  const isMissing = unlisted !== undefined;
+  useEffect(() => {
+    if (isMissing || !hasLooked.current) return;
+    hasLooked.current = false;
+    if (document.activeElement !== document.body) return;
+    const row = (which: string) =>
+      set.current?.querySelector<HTMLElement>(`input${which}`);
+    (row(":checked") ?? row(""))?.focus();
+  }, [isMissing]);
   return (
     <fieldset
+      ref={set}
       className="plain model-group"
       data-provider={provider}
       data-closed={closed !== undefined || undefined}
@@ -265,7 +285,9 @@ function Models({
               Choose limits
             </ButtonLink>
           ) : (
-            <Button onClick={again}>Look again</Button>
+            <Button busy={isLooking} onClick={look}>
+              Look again
+            </Button>
           )}
         </div>
       )}

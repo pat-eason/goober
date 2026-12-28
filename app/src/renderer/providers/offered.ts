@@ -13,18 +13,27 @@ const useChatGpt = create<{ isKnown?: boolean }>()(() => ({}));
 /** Another engine can be there once the connection is back. */
 let isAsked = false;
 
+/** A refusal is there long before that. */
+const AT_ONCE = 1_000;
+
 /**
  * The engine lists models for each company and plan that it can ask. Before the
  * sign-in with ChatGPT that list is empty, and only a refusal says that there is
- * no such plan.
+ * no such plan. An engine that takes its time gets the list from OpenAI, and no
+ * screen waits for that.
  */
 async function askForModels(): Promise<void> {
   if (isAsked) return;
   isAsked = true;
+  const timer = setTimeout(() => {
+    if (useChatGpt.getState().isKnown === undefined)
+      useChatGpt.setState({ isKnown: true });
+  }, AT_ONCE);
   const isKnown = await call("models.list", { provider: "chatgpt" }).then(
     () => true,
     (error) => !hasCode(error, "provider_unknown"),
   );
+  clearTimeout(timer);
   useChatGpt.setState({ isKnown });
 }
 
