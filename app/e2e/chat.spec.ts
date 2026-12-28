@@ -1291,6 +1291,8 @@ test("left waiting: after the engine has ended the user decides", async ({
   await left.getByRole("button", { name: "Send now" }).click();
   await expect(messages(page).last()).toContainText("Now then");
   await expect(left).toHaveCount(0);
+  // The button is gone, and the keyboard is where the next message begins.
+  await expect(field(page)).toBeFocused();
 });
 
 test("reading: the view goes along with the end, and only with the end", async ({

@@ -595,6 +595,86 @@ test("joined_notice: it is there until it isn't true any more", async ({
   await expect(joined).toHaveCount(0);
 });
 
+test("keyboard_back_to_the_field: whatever is pressed above it, the next words arrive", async ({
+  ws,
+}) => {
+  const { margo, project, session } = await ws.talk();
+  const page = await open(ws, session);
+  /** Nobody clicks into it. What was typed is gone again after that. */
+  const arrives = async (text: string) => {
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(field(page)).toHaveValue(text);
+    await field(page).fill("");
+  };
+  const press = (name: string, button: string) =>
+    bar(page, name).getByRole("button", { name: button }).click();
+
+  // A question that somebody answers with no, and then with yes.
+  await ws.call("limits.set", { burst_ask: { micro_usd: 100 } });
+  await field(page).fill("First");
+  await page.keyboard.press("Enter");
+  await press("question", "Stop");
+  await expect(bar(page, "question")).toHaveCount(0);
+  await arrives("After a no.");
+  await ws.script([{ text: ["Yes"], open: true }]);
+  await field(page).fill("Second");
+  await page.keyboard.press("Enter");
+  await press("question", "Continue");
+  await expect(answers(page).last()).toContainText("Yes");
+  await arrives("While it is written.");
+
+  // The reply ends, by the hand of the user.
+  await press("writing", "Stop");
+  await expect(bar(page, "writing")).toHaveCount(0);
+  await arrives("After a stop.");
+
+  // Somebody has joined. Escape is as good as the button, and leaves a thing alone
+  // that waits for an answer.
+  const { id: only } = await ws.call("session.create", {
+    project_id: project,
+    title: "Only Margo",
+    agents: [margo],
+  });
+  await ws.call("limits.set", { burst_ask: "off" });
+  const joins = async (id: string) => {
+    await open(ws, id);
+    await ask(ws, id, "Yes.");
+    await page.getByRole("button", { name: "Add agent" }).click();
+    await page
+      .getByRole("form", { name: "Add an agent to this session" })
+      .getByRole("button", { name: "Add" })
+      .click();
+    await expect(bar(page, "joined")).toContainText("answers through");
+  };
+  await joins(only);
+  await press("joined", "Got it");
+  await expect(bar(page, "joined")).toHaveCount(0);
+  await arrives("After a click.");
+  const { id: other } = await ws.call("session.create", {
+    project_id: project,
+    title: "Margo again",
+    agents: [margo],
+  });
+  await joins(other);
+  await field(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    bar(page, "joined").getByRole("button", { name: "Got it" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bar(page, "joined")).toHaveCount(0);
+  await arrives("After Escape.");
+
+  await ws.call("limits.set", { burst_ask: { micro_usd: 100 } });
+  await field(page).fill("Third");
+  await page.keyboard.press("Enter");
+  await bar(page, "question").getByRole("button", { name: "Stop" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(bar(page, "question")).toHaveCount(1);
+  await arrives("It still waits.");
+});
+
 test("add_key_button_gone_after: once there is a key, nobody is asked for one", async ({
   ws,
 }) => {

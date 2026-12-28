@@ -32,11 +32,16 @@ const link = (page: Page, name: string | RegExp) =>
 const button = (page: Page, name: string | RegExp) =>
   main(page).getByRole("button", { name });
 const place = (page: Page, id: string) => page.locator(`[data-place="${id}"]`);
+/** What was found there. What isn't well with it has a line of its own. */
 const found = (page: Page, id: string) =>
-  place(page, id).locator(".place-found");
+  place(page, id).locator(".place-found:not([data-but])");
+const but = (page: Page, id: string) =>
+  place(page, id).locator(".place-found[data-but]");
 const box = (page: Page) => page.locator(".home-card textarea");
 const field = (page: Page) => page.locator("textarea").last();
 const bar = (page: Page) => page.locator('[data-bar="question"]');
+/** Below the field: who pays for what is sent there. */
+const paying = (page: Page) => page.locator(".using-plan");
 const footer = (page: Page) => page.locator("footer .today");
 
 const NAMES = [
@@ -161,7 +166,9 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
   await expect(heading(page)).toHaveText("Limits");
   await expect(main(page)).toContainText("2 of 4");
   await expect(main(page)).not.toContainText("$");
-  await expect(main(page)).toContainText("If usage credits are on");
+  await expect(main(page)).toContainText(
+    "Goober sees that only when the first of these replies has begun. That one runs to its end, and then Goober asks you.",
+  );
   await act(button(page, "Use these limits").click());
   await expect(heading(page)).toHaveText("New project");
   await act(button(page, "Add a repository").click());
@@ -713,6 +720,45 @@ test("plan_question: from the session to the sign-in, and back to it", async ({
   await expect(bar(page)).toContainText(`${MARGO} can answer now.`);
 });
 
+test("plan_got_it: after a notice is closed, the keyboard is in the field", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project } = await onPlan(ws);
+  const notice = page.locator('[data-bar="cant-read"]');
+  const gotIt = notice.getByRole("button", { name: "Got it" });
+  /** Each session says it once. */
+  const begin = async (id: string) => {
+    await ws.open("projects", "session", id);
+    await expect(notice).toContainText("can't read files yet");
+    await expect(field(page)).toBeFocused();
+  };
+  const another = async (title: string) =>
+    (await ws.call("session.create", { project_id: project, title })).id;
+  /** Nobody clicks into it, and what is typed next arrives. */
+  const goesOn = async (text: string) => {
+    await expect(notice).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(field(page)).toHaveValue(text);
+  };
+  await begin(session);
+  await gotIt.click();
+  await goesOn("With the mouse.");
+
+  await begin(await another("With keys only"));
+  await page.keyboard.press("Shift+Tab");
+  await expect(gotIt).toBeFocused();
+  await page.keyboard.press("Enter");
+  await goesOn("With Return.");
+
+  await begin(await another("With Escape"));
+  await page.keyboard.press("Shift+Tab");
+  await expect(gotIt).toBeFocused();
+  await page.keyboard.press("Escape");
+  await goesOn("With Escape.");
+});
+
 test("plan_used_up: until when, two ways, and never a key by itself", async ({
   ws,
 }) => {
@@ -723,7 +769,7 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
   const before = (await ws.requests()).length;
   await plans.tool.reply(usedUp(at));
   await held(ws, session, "plan_used_up");
-  const time = await page.evaluate(
+  const clock = await page.evaluate(
     (at) =>
       new Date(at).toLocaleTimeString("en-US", {
         hour: "numeric",
@@ -731,8 +777,9 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
       }),
     at,
   );
-  await expect(bar(page)).toContainText("used up until");
-  await expect(bar(page)).toContainText(time);
+  // In three hours it can be tomorrow.
+  const until = `used up until (tomorrow at )?${clock}\\.`;
+  await expect(bar(page)).toContainText(new RegExp(until));
   await expect(
     bar(page).getByRole("link", { name: "Choose another model" }),
   ).toBeVisible();
@@ -744,8 +791,30 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
   await expect(refused.locator(".message-cost")).toHaveCount(0);
   await expect(footer(page)).toContainText("1 of 300 requests");
   await expect(footer(page)).not.toContainText(/unknown|and more/);
+  // Below the field it says the same, also once nobody asks any more.
+  const says = new RegExp(`^Your Claude plan is ${until}`);
+  await expect(paying(page)).toHaveText(says);
+  await expect(main(page)).not.toContainText("Using your Claude plan");
+  await bar(page).getByRole("button", { name: "Stop" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  await expect(paying(page)).toHaveText(says);
+  await ws.open("home");
+  await expect(paying(page)).toHaveText(says);
+
+  // The check mark is beside what is well, and only there.
   await ws.open("settings", "keys");
-  await expect(found(page, "claude_plan")).toContainText(time);
+  await expect(found(page, "claude_plan")).toHaveText(
+    "Claude Code is signed in with your Max plan.",
+  );
+  await expect(but(page, "claude_plan")).toHaveText(
+    new RegExp(`^It is ${until}$`),
+  );
+  const mark = (line: Locator) => line.locator("svg").innerHTML();
+  expect(await mark(found(page, "claude_plan"))).not.toBe(
+    await mark(but(page, "claude_plan")),
+  );
+  await expect(place(page, "claude_plan").getByRole("status")).toHaveCount(1);
   expect(await providerOf(ws, margo)).toBe("claude_plan");
   expect(await ws.requests()).toHaveLength(before);
 });
@@ -817,6 +886,24 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   );
   expect(await plans.times("burst.continue")).toBe(0);
 
+  // It comes while somebody writes the next thing. The keyboard stays there, and
+  // Return is for what they write: it waits its turn, and isn't a yes.
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type("And who pays?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-queued]")).toContainText("And who pays?");
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("");
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toBeVisible();
+  expect(await plans.times("burst.continue")).toBe(0);
+  await page
+    .locator("[data-queued]")
+    .getByRole("button", { name: /Take/ })
+    .click();
+  await expect(page.locator("[data-queued]")).toHaveCount(0);
+  await expect(paying(page)).toContainText("Your Claude plan is used up until");
+
   // The page that was open last is kept a moment later, so it isn't compared.
   const kept = async () => ({
     ...(await ws.call("settings.get", {})),
@@ -827,6 +914,10 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await bar(page).getByRole("button", { name: "Use credits" }).click();
   await expect(main(page)).toContainText("Then the total.");
   await expect(bar(page)).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  // Finch has a key, so it is only about Margo.
+  const onCredits = `Using usage credits for ${MARGO}.`;
+  await expect(paying(page)).toContainText(onCredits);
   expect(await plans.times("burst.continue")).toBe(1);
   // Nobody says what they cost, and the plan's own limits count them all the same.
   await ws.quiet(session);
@@ -847,12 +938,14 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   await plans.tool.reply("Nothing.");
   await send(page, "And after that?");
   await expect(main(page)).toContainText("Nothing.");
+  await expect(paying(page)).toContainText(onCredits);
   await ws.open("projects", "session", asked.id);
   await expect(bar(page)).toHaveAttribute("data-code", "plan_usage_credits");
+  await expect(paying(page)).toContainText("Your Claude plan is used up until");
   await held(ws, later_on.id, "plan_usage_credits");
   expect(await plans.times("burst.continue")).toBe(1);
   await ws.open("settings", "keys");
-  await expect(found(page, "claude_plan")).toContainText(
+  await expect(but(page, "claude_plan")).toContainText(
     "Sessions in which you said yes use your usage credits.",
   );
 });

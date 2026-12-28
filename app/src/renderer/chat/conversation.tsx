@@ -26,6 +26,7 @@ import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { limitsChosen, useUnits } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
+import { ToField } from "./bar.tsx";
 import {
   Asking,
   LeftWaiting,
@@ -211,6 +212,7 @@ function Open({
   const { all, lead, others, handles } = useParticipants(session);
   const log = useRef<LogHandle>(null);
   const field = useRef<ComposerHandle>(null);
+  const toField = useCallback(() => field.current?.focus(), []);
   const { phase, burst, waiting } = shown;
   useSpoken(conversation);
 
@@ -354,23 +356,29 @@ function Open({
             ))}
           </Log>
           <div className="talk-end" ref={end}>
-            <Going conversation={conversation} participants={all} lead={lead} />
-            {bar}
-            {isOpen && waiting.length > 0 && !burst && (
-              <LeftWaiting line={line} waiting={waiting} />
-            )}
-            {isOpen && (
-              <Notices
-                line={line}
+            <ToField value={toField}>
+              <Going
                 conversation={conversation}
                 participants={all}
-                others={others}
                 lead={lead}
-                before={answered}
-                project={project.id}
-                toField={() => field.current?.focus()}
               />
-            )}
+              {bar}
+              {isOpen && waiting.length > 0 && !burst && (
+                <LeftWaiting line={line} waiting={waiting} />
+              )}
+              {isOpen && (
+                <Notices
+                  line={line}
+                  conversation={conversation}
+                  participants={all}
+                  others={others}
+                  lead={lead}
+                  before={answered}
+                  project={project.id}
+                  toField={toField}
+                />
+              )}
+            </ToField>
             {isOpen ? (
               <Composer
                 ref={field}
@@ -383,7 +391,9 @@ function Open({
                 send={send}
                 busy={burst !== undefined || waiting.length > 0}
                 buttons={buttons}
-                after={<UsingPlans participants={all} />}
+                after={
+                  <UsingPlans participants={all} conversation={conversation} />
+                }
               />
             ) : (
               closed

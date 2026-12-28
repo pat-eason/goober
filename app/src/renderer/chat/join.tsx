@@ -21,6 +21,7 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { isPlan, providerName } from "../settings/providers.ts";
+import { Bar } from "./bar.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Joined, leaveNotice, wasRead } from "./data/joined.ts";
 
@@ -122,8 +123,9 @@ export function JoinedNotice({ joined }: { joined: Joined }) {
   const agents = useAll("agents");
   const name = plainName(agents.get(agent)?.name, "The new agent");
   const before = names.format(change.before.map(providerName));
+  const close = () => wasRead(joined);
   return (
-    <div className="bar" data-bar="joined" role="status">
+    <Bar kind="joined" role="status" close={close}>
       <p>
         {name} answers through {providerName(change.provider)}, which has had
         nothing of this session yet. Everything said here so far goes there too
@@ -131,10 +133,10 @@ export function JoinedNotice({ joined }: { joined: Joined }) {
         {isPlan(change.provider) && ` ${theirSettings(change.provider)}`}
       </p>
       <div className="buttons">
-        <Button weight="quiet" onClick={() => wasRead(joined)}>
+        <Button weight="quiet" onClick={close}>
           Got it
         </Button>
       </div>
-    </div>
+    </Bar>
   );
 }

@@ -25,6 +25,7 @@ import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
+import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
 import {
@@ -34,6 +35,7 @@ import {
   useSince,
   type WayOut,
 } from "./plan-questions.ts";
+import { agree, askedAgain, isNothingLeft } from "./plan-use.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -86,7 +88,7 @@ export function Writing({
         ? `${nameOf(first)} is thinking.`
         : "Goober is finishing this.";
   return (
-    <div className="bar" data-bar={waits ? "in-line" : "writing"}>
+    <Bar kind={waits ? "in-line" : "writing"}>
       <p title={waits && IN_LINE}>
         {!waits && <span className="bar-track" aria-hidden="true" />}
         <span>
@@ -109,7 +111,7 @@ export function Writing({
         </Button>
       </div>
       {problem !== undefined && <Problem>{problem}</Problem>}
-    </div>
+    </Bar>
   );
 }
 
@@ -307,11 +309,20 @@ export function Asking({
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
+  const { session } = conversation.line;
+  const isForPlan = isNothingLeft(question.code);
+  useEffect(() => {
+    if (isForPlan) askedAgain(session);
+  }, [isForPlan, session]);
   const answer = async () => {
     try {
-      conversation.putBurst(
-        await call("burst.continue", { id: burst.id, question: question.id }),
-      );
+      const goesOn = await call("burst.continue", {
+        id: burst.id,
+        question: question.id,
+      });
+      if (question.code === "plan_usage_credits")
+        agree(session, question.plan?.resets_at ?? null);
+      conversation.putBurst(goesOn);
     } catch (error) {
       if (!hasCode(error, "question_answered")) throw error;
       // It is on its way out of the screen. Nothing was sent because of this.
@@ -322,7 +333,7 @@ export function Asking({
     if (event.detail <= 1) void run(job);
   };
   return (
-    <div className="bar" data-bar="question" data-code={question.code}>
+    <Bar kind="question" data-code={question.code}>
       <div className="bar-text" title={exact}>
         <p className="bar-title">
           <WaitingDot />
@@ -352,7 +363,7 @@ export function Asking({
         </Button>
       </div>
       {problem !== undefined && <Problem>{problem}</Problem>}
-    </div>
+    </Bar>
   );
 }
 
@@ -379,7 +390,7 @@ export function LeftWaiting({
   if (!sure) return null;
   const { length } = waiting;
   return (
-    <div className="bar" data-bar="left-waiting">
+    <Bar kind="left-waiting">
       <p>
         <WaitingDot />
         <span>
@@ -403,7 +414,7 @@ export function LeftWaiting({
         </Button>
       </div>
       {problem !== undefined && <Problem>{problem}</Problem>}
-    </div>
+    </Bar>
   );
 }
 
@@ -419,7 +430,7 @@ export function NearlyFull({
 }) {
   const share = shareOf(use);
   return (
-    <div className="bar" data-bar="nearly-full">
+    <Bar kind="nearly-full">
       <p>
         This conversation takes up {share === undefined ? "most" : `${share}%`}{" "}
         of what {name} can read. A new session answers better and reads less.
@@ -427,7 +438,7 @@ export function NearlyFull({
       <div className="buttons">
         <ButtonLink href={placeOf.newSession(project)}>New session</ButtonLink>
       </div>
-    </div>
+    </Bar>
   );
 }
 
@@ -462,7 +473,7 @@ export function OutsideNotice({
 }) {
   const { busy, problem, run } = useAction("Nobody was added.");
   return (
-    <div className="bar" data-bar="outside">
+    <Bar kind="outside">
       <p role="status">
         {names.format(who.map(nameOf))} {who.length === 1 ? "is" : "are"} not in
         this session
@@ -485,7 +496,7 @@ export function OutsideNotice({
         </div>
       )}
       {problem !== undefined && <Problem>{problem}</Problem>}
-    </div>
+    </Bar>
   );
 }
 
@@ -494,7 +505,7 @@ export function ProviderNotice({ who }: { who: readonly Participant[] }) {
   const place = usePlace();
   const places = providers.map((each) => nameWithPlace(each, place));
   return (
-    <div className="bar" data-bar="provider">
+    <Bar kind="provider">
       <p>
         {names.format(who.map(nameOf))}{" "}
         {who.length === 1 ? "answers" : "answer"} through {names.format(places)}
@@ -507,6 +518,6 @@ export function ProviderNotice({ who }: { who: readonly Participant[] }) {
           .map((plan) => ` ${theirSettings(plan)}`)
           .join("")}
       </p>
-    </div>
+    </Bar>
   );
 }

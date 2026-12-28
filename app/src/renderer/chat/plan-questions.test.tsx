@@ -178,6 +178,17 @@ describe("what has changed since the question", () => {
   });
 });
 
+test("ChatGPT that has nothing left says so in its own way, and no time", () => {
+  const held = { ...MARGO, provider: "chatgpt" };
+  const { title, text, yes, link } = ask("plan_used_up", {}, NOT_YET, held);
+  expect(title).toBe(
+    "ChatGPT says that there's no usage left for this right now.",
+  );
+  expect(text).toBe("You can wait, or give Margo another model.");
+  expect(yes).toBe("Try again");
+  expect(link).toMatchObject({ label: "Choose another model" });
+});
+
 test("a plan with ChatGPT leads to its own row", () => {
   const held = { ...MARGO, provider: "chatgpt" };
   const { link } = ask("chatgpt_signed_out", undefined, NOT_YET, held);
