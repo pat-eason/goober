@@ -12,8 +12,7 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
-import { GoesToPlan } from "../providers/goes-to-plan.tsx";
-import { theirSettings } from "../providers/place-words.ts";
+import { AlsoReads, GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { toast } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -21,7 +20,7 @@ import {
   Choice,
   useAction,
 } from "../settings/parts/parts.tsx";
-import { isPlan, providerName } from "../settings/providers.ts";
+import { providerName } from "../settings/providers.ts";
 import { Bar } from "./bar.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Joined, leaveNotice, wasRead } from "./data/joined.ts";
@@ -102,7 +101,15 @@ export function JoinForm({
         onChoose={setChosen}
         problem={problem}
       />
-      {hasBegun && <GoesToPlan provider={agent.provider} />}
+      <GoesToPlan
+        who={{
+          names: [plainName(agent.name)],
+          ids: [agent.id],
+          provider: agent.provider,
+        }}
+        where={{ project: session.project_id }}
+        wasSaid={hasBegun}
+      />
       <div className="buttons">
         <Button type="submit" weight="main" busy={busy}>
           Add
@@ -123,7 +130,14 @@ const focusOnce = (link: HTMLAnchorElement | null) => link?.focus();
  * What the engine said when the agent joined. It stays until the user has read
  * it or the agent was asked, and the composer says it once more right before.
  */
-export function JoinedNotice({ joined }: { joined: Joined }) {
+export function JoinedNotice({
+  joined,
+  project,
+}: {
+  joined: Joined;
+  /** The one that the session is in. */
+  project: string;
+}) {
   const { agent, change } = joined;
   const agents = useAll("agents");
   const name = plainName(agents.get(agent)?.name, "The new agent");
@@ -132,10 +146,15 @@ export function JoinedNotice({ joined }: { joined: Joined }) {
   return (
     <Bar kind="joined" role="status" close={close}>
       <p>
-        {name} answers through {providerName(change.provider)}, which has had
-        nothing of this session yet. Everything said here so far goes there too
-        when {name} is asked. Until now it went to {before}.
-        {isPlan(change.provider) && ` ${theirSettings(change.provider)}`}
+        <span>
+          {name} answers through {providerName(change.provider)}, which has had
+          nothing of this session yet. Everything said here so far goes there
+          too when {name} is asked. Until now it went to {before}.
+          <AlsoReads
+            who={{ names: [name], ids: [agent], provider: change.provider }}
+            where={{ nowIn: project }}
+          />
+        </span>
       </p>
       <div className="buttons">
         <Button weight="quiet" onClick={close}>

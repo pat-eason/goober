@@ -4,7 +4,6 @@ import type { ChatChannel, Project } from "@goober/protocol";
 import { Avatar, ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import { IdentityPicker } from "../identifiers/picker.tsx";
-import { withAgent } from "../nav/data/arrange.ts";
 import {
   type AgentEntry,
   purgeChannel,
@@ -18,6 +17,7 @@ import { ProjectRow } from "../nav/everything.tsx";
 import { PROJECTS, placeOf } from "../nav/places.ts";
 import { modelName } from "../providers/model-names.ts";
 import { useKnownModels } from "../providers/offer.ts";
+import { switchInChannel } from "../reading/newcomers.ts";
 import { ArchiveRow } from "./parts/archive-row.tsx";
 import {
   ButtonLink,
@@ -197,11 +197,8 @@ function Purge({
 }
 
 /** Who takes part, and who answers when nobody is mentioned. */
-function Members({
-  channel: { id, agents: members, lead, archived },
-}: {
-  channel: ChatChannel;
-}) {
+function Members({ channel }: { channel: ChatChannel }) {
+  const { id, agents: members, lead, archived } = channel;
   const agents = [...useAll("agents").values()];
   const known = useKnownModels();
   const leading = useSaving(UNCHANGED);
@@ -229,12 +226,7 @@ function Members({
               place={agents.indexOf(agent)}
               member={members.includes(agent.id)}
               lead={lead === agent.id}
-              join={(join) =>
-                setChannelAgents(
-                  id,
-                  ...withAgent(members, lead, agent.id, join),
-                )
-              }
+              join={(join) => switchInChannel(channel, agent, join)}
               makeLead={() =>
                 void leading.run(() => setChannelAgents(id, members, agent.id))
               }
