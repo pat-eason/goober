@@ -1,9 +1,11 @@
 // A new piece of work, from its name to a coding tool that runs in it. With real
 // repositories, an engine of its own and stand-ins for the tools.
 
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { CodingRun, Project, Session } from "@goober/protocol";
 import type { Page } from "@playwright/test";
 import { drawerOf } from "./drawer.ts";
@@ -432,6 +434,77 @@ test("existing_branch: one that is there opens as it is, and one that is in use 
   expect(
     await git(main, "rev-parse", "--abbrev-ref", "feature/later@{upstream}"),
   ).toBe("origin/feature/later");
+});
+
+/**
+ * What `ssh` would run on the server, on this Mac. The user's own git settings name
+ * it, and it waits for the file `go`.
+ */
+async function serve(ws: Workspace, main: string, server: string) {
+  const home = join(ws.goober.dir, "home");
+  const ssh = join(home, "server/ssh");
+  const go = join(home, "server/go");
+  await mkdir(join(home, "server"), { recursive: true });
+  await writeFile(
+    ssh,
+    `#!/bin/sh\n[ $# = 0 ] && exit\nwhile [ ! -e "${go}" ]; do sleep 0.05; done\nfor last; do :; done\nexec /bin/sh -c "$last"\n`,
+    { mode: 0o755 },
+  );
+  // macOS looks at a new program before it starts for the first time.
+  await promisify(execFile)(ssh);
+  await writeFile(join(home, ".gitconfig"), `[core]\n\tsshCommand = ${ssh}\n`);
+  const address = `ssh://git@code.invalid${server}`;
+  await git(main, "remote", "add", "origin", address);
+  return { go: () => writeFile(go, "") };
+}
+
+test("fetch_new_branch: what somebody pushed a moment ago is one click away", async ({
+  ws,
+}) => {
+  const made = await ready(ws);
+  const { main } = made;
+  const { page } = ws;
+  await openForm(ws, made);
+  const line = page.locator(".fetch");
+  const fetch = button(page, "Fetch");
+  const alert = page.locator("main").getByRole("alert");
+  // Nobody to ask.
+  await expect(fetch).toHaveCount(0);
+
+  const server = await checkout(ws, "shared");
+  await git(server, "branch", "feature/later");
+  const remote = await serve(ws, main, server);
+  await ws.open("home");
+  await openForm(ws, made);
+  await expect(line).toContainText("Fetch to see what others have pushed.");
+  await page.getByRole("radio", { name: "Your agents" }).check();
+  await page.getByRole("radio", { name: "Existing branch" }).check();
+  await branchField(page).fill("feature/later");
+  await branchField(page).press("Enter");
+  await expect(alert).toContainText(
+    /There is no branch \W*feature\/later\W* here\. If somebody pushed it, fetch first\./,
+  );
+
+  await fetch.click();
+  await expect(line).toContainText(/Fetching from \W*origin\W*\./);
+  expect(await violations(page)).toEqual([]);
+  await remote.go();
+  await expect(line).toContainText("Last fetched just now.");
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator(".branch-part")).toContainText(
+    /Makes \W*feature\/later\W* here/,
+  );
+  await branchField(page).press("Enter");
+  const { id } = await projectCalled(ws, "later");
+  await expect.poll(() => stateOf(ws, id)).toBe("ready");
+
+  // What stands in the settings of the repository starts nothing.
+  await git(main, "config", "core.sshCommand", "touch /tmp/never");
+  await openForm(ws, made);
+  await fetch.click();
+  await expect(alert).toContainText("run git fetch in a terminal");
+  await expect(line).toContainText(/Last fetched (just now|\d+ min ago)\./);
+  expect(await violations(page)).toEqual([]);
 });
 
 test("unmade: git fails while somebody is at work, and one button makes it after all", async ({

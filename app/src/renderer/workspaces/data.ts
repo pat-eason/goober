@@ -5,6 +5,7 @@
 
 import type {
   Project,
+  RemoteFetched,
   Repository,
   RepositoryDetails,
   RepositoryRefs,
@@ -182,6 +183,15 @@ export async function removeRepository(id: string): Promise<TextPurge> {
 
 export const readRefs = (id: string): Promise<RepositoryRefs> =>
   call("repository.refs", { id });
+
+/**
+ * Get what is new from its remotes. It uses the network, so only after a click that
+ * says so. Those that nothing came from are in the answer.
+ */
+export const fetchFrom = async (id: string): Promise<RemoteFetched[]> =>
+  (await call("repository.fetch", { id })).remotes.filter(
+    ({ code }) => code !== null,
+  );
 
 /** Why each file cannot be copied, or null. */
 export const checkFiles = async (

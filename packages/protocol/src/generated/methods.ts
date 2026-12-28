@@ -146,6 +146,7 @@ export const METHODS = [
   "provider.test",
   "repository.add",
   "repository.check_copy_files",
+  "repository.fetch",
   "repository.get",
   "repository.list",
   "repository.refs",

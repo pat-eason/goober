@@ -76,6 +76,17 @@ export type GetSetupLog = {
 };
 
 /**
+ * How it went with one of them.
+ */
+export type RemoteFetched = {
+  name: string;
+  /**
+   * Why nothing came, or null when everything did.
+   */
+  code: string | null;
+};
+
+/**
  * A git repository that worktrees are made from.
  */
 export type Repository = {
@@ -126,6 +137,11 @@ export type RepositoryDetails = {
 };
 
 /**
+ * The answer of `repository.fetch`: the remotes, those that matter most first.
+ */
+export type RepositoryFetched = { remotes: Array<RemoteFetched> };
+
+/**
  * The answer of `repository.refs`: what a worktree can start from.
  */
 export type RepositoryRefs = {
@@ -158,6 +174,11 @@ export type RepositoryRefs = {
    * The branches in `names` that have a folder. Git gives each only one.
    */
   checked_out: Array<CheckedOut>;
+  /**
+   * When something was fetched the last time, by Goober or by anybody else. In
+   * milliseconds since 1970. Null when nobody can say.
+   */
+  fetched_at: number | null;
 };
 
 /**

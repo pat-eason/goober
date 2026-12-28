@@ -169,6 +169,7 @@ import type {
   ReplyPrice,
   Repository,
   RepositoryDetails,
+  RepositoryFetched,
   RepositoryRefs,
   ResetSettings,
   ResizeTerminal,
@@ -541,6 +542,7 @@ export interface Calls {
   "repository.list": Call<ListAll, Page<Repository>>;
   "repository.update": Call<UpdateRepository, Versioned<RepositoryDetails>>;
   "repository.refs": Call<ById, RepositoryRefs>;
+  "repository.fetch": Call<ById, RepositoryFetched>;
   "repository.check_copy_files": Call<CheckCopyFiles, CopyFilesChecked>;
   "repository.set_setup": Call<SetSetup, Versioned<SetupSaved>>;
   "repository.remove": Call<ById, Versioned<TextPurge>>;

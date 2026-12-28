@@ -101,6 +101,9 @@ struct Inner {
     /// What may be changed for a test, together.
     tools: Mutex<(Git, Limits)>,
     locks: Locks,
+    /// Held while something comes in from the remotes of a repository. Nobody who
+    /// makes a workspace has to wait for that.
+    fetches: Locks,
     /// The workspaces that something is being done in.
     busy: Busy,
     /// Those that the last engine was making when it ended.
@@ -118,6 +121,7 @@ impl ProjectWorkspaces {
                 data_dir: data_dir.to_owned(),
                 tools: Mutex::new((git, limits)),
                 locks: Locks::default(),
+                fetches: Locks::default(),
                 busy,
                 unfinished: Mutex::default(),
             }),
@@ -222,6 +226,7 @@ pub(super) fn register(registry: &mut Registry, service: &ProjectWorkspaces) {
     on.add("repository.list", |it, _, p: ListAll| async move { it.repositories(p).await });
     on.add("repository.update", |it, _, p: UpdateRepository| async move { it.update_repository(USER, p).await });
     on.add("repository.refs", |it, _, p: ById| async move { it.repository_refs(p.id).await });
+    on.add("repository.fetch", |it, origin, p: ById| async move { it.fetch(&origin, p.id).await });
     on.add("repository.check_copy_files", |it, _, p: CheckCopyFiles| async move { it.check_copy_files(p).await });
     on.add("repository.set_setup", |it, origin, p: SetSetup| async move { it.set_setup(&origin, p).await });
     on.add("repository.remove", |it, _, p: ById| async move { it.remove_repository(USER, p.id).await });

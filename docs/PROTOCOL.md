@@ -568,6 +568,7 @@ Where the worktree of a project comes from. `project.create` makes it, with
 | `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
 | `repository.list` | `ListAll` | `Page<Repository>` |
 | `repository.refs` | `ById` | `RepositoryRefs` |
+| `repository.fetch` | `ById` | `RepositoryFetched` |
 | `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
 | `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
 | `repository.remove` | `ById` | `Versioned<TextPurge>` |
@@ -613,7 +614,37 @@ which folder. Those can't be opened, because git lets one worktree have a branch
 `remotes` has the names of the remotes, which can have a slash in them, to tell
 what a branch of one would be called here. The one that the current branch follows
 comes first, and then `origin`. When two have a branch of the same name, a client
-should offer the one of the first.
+should offer the one of the first. `fetched_at` is when something was fetched the
+last time, by whoever it was. It is null when nobody can say, and after a fetch
+that failed.
+
+### Fetching
+
+`repository.fetch` gets what is new from the remotes of a repository, with the
+user's own sign-in there. It uses the network, so call it only when the user has
+clicked something that says so. It answers when it is done, which can take minutes.
+Then ask for `repository.refs` again. No branch of the user's changes, no file, and
+no branch of a remote is deleted. The rules are in
+[SECURITY.md](SECURITY.md#fetching).
+
+`remotes` has at most one entry for each remote. The `code` of an entry says why
+nothing came from it:
+
+| Code | Meaning |
+|---|---|
+| `fetch_unreachable` | There is no way to it at the moment |
+| `fetch_no_access` | It did not let git in, or git or ssh would have asked something |
+| `fetch_protocol` | It is reached by something else than https or ssh |
+| `fetch_left_out` | There are more than ten remotes |
+| `fetch_failed`, `git_timed_out`, `disk_full` | |
+
+When no remote was asked, the call itself fails:
+
+| Code | Meaning |
+|---|---|
+| `fetch_own_settings` | The repository has settings of its own about reaching a remote, or its remotes write to other branches than those of remotes |
+| `fetch_no_remote` | There is none |
+| `fetch_running` | Somebody has asked for it already |
 
 ### From `creating` to `ready`
 

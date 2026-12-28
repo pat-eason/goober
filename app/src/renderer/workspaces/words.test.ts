@@ -4,7 +4,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { CAN_TALK, DRAG_IT_BACK, FOLDER, SETUP, WAYS_OUT } from "./words.ts";
+import {
+  CAN_TALK,
+  DRAG_IT_BACK,
+  FOLDER,
+  fetchedWords,
+  fetchingFrom,
+  SETUP,
+  WAYS_OUT,
+} from "./words.ts";
 
 const RENDERER = join(import.meta.dirname, "..");
 const HOME = "workspaces/words.ts";
@@ -55,4 +63,17 @@ test("project_page_states_words: a sentence names the button that is there", () 
     /choose Recover|Use it anyway|Change the setup|The folder isn't there|[>"`]\s*(Recover|In the Trash)\s*[<"`]/;
   const found = sources.filter(([, code]) => before.test(code));
   expect(found.map(([path]) => path)).toEqual([]);
+});
+
+test("fetch_words: how old the branches of the remotes are", () => {
+  const now = new Date(2026, 5, 10, 12).getTime();
+  const minute = 60_000;
+  expect(fetchedWords(now, now)).toBe("Last fetched just now.");
+  expect(fetchedWords(now - 6 * minute, now)).toBe("Last fetched 6 min ago.");
+  expect(fetchedWords(now - 30 * 60 * minute, now)).toMatch(
+    /^Last fetched yesterday at 6:00.AM\.$/,
+  );
+  expect(fetchedWords(null, now)).toBe("Fetch to see what others have pushed.");
+  expect(fetchingFrom(["origin"])).toMatch(/^Fetching from \W*origin\W*\.$/);
+  expect(fetchingFrom(["origin", "fork"])).toBe("Fetching from 2 remotes.");
 });

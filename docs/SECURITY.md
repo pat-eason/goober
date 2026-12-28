@@ -920,7 +920,7 @@ branch. That keeps the work of two projects apart.
 
 A repository can name programs for git to start. Goober starts git without hooks,
 without the filesystem monitor, without any `GIT_` variable from outside, and
-without a network protocol. It refuses a repository whose settings define hooks
+without a network protocol, except [when you ask it to fetch](#fetching). It refuses a repository whose settings define hooks
 (`hook.<name>.command`), one with submodules, and a partial clone that lacks
 files. Every command has a time limit and a limit on its output.
 `crates/goober-worktree/src/git.rs` has the whole list.
@@ -933,6 +933,34 @@ that you cloned brings no settings along; one that you copied or unpacked can.
 Before Goober removes a worktree it looks for work in it with all filters off. A
 file that only a filter knows to be unchanged may then be reported as changed.
 What it does when you look at changes is [further down](#looking-at-changes).
+
+### Fetching
+
+A new branch should start from what is there now, so you can have Goober fetch from
+the remotes of a repository. It never does so by itself: it takes a click each time.
+
+- Git signs in as it does in your terminal: with your keys for ssh, or with the
+  helper that your own git settings name. Goober reads none of it, and stores
+  nothing of it. The variable that says where your ssh agent is (`SSH_AUTH_SOCK`) is
+  passed on for this one command.
+- An agent can write to the settings of a repository, and those can name programs,
+  a proxy or another address. When a repository has a setting of its own about how a
+  remote is reached, Goober does not start git at all and says so. The settings that
+  it takes for harmless are listed in `crates/goober-worktree/src/fetch.rs`. A new
+  one of git's is not among them.
+- Only https and ssh are allowed.
+- Nothing asks you for a password or whether a host is right. Then it fails, and you
+  fetch once in a terminal.
+- What comes in goes to the branches of the remotes and to new tags. A repository
+  that wants it to go to your own branches is refused. No branch of a remote is
+  deleted, also when it is gone there.
+- What git printed is not kept, not logged and not shown, because it can have
+  addresses and names in it.
+
+What stays open: the address of a remote is a setting of the repository too, so an
+agent can change where git goes. Git then shows that server which public keys you
+have, as it would in a terminal. And a program can change the settings between the
+look at them and the command.
 
 ### The setup command
 

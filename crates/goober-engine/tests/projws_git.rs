@@ -405,6 +405,7 @@ fn refs_to_choose_from() {
     let expected = json!({
         "names": names, "truncated": false, "current": "refs/heads/main",
         "suggested": "refs/remotes/origin/develop", "remotes": [],
+        "fetched_at": null,
         "checked_out": [{"name": "refs/heads/main", "path": main}],
     });
     assert_eq!(refs, expected);

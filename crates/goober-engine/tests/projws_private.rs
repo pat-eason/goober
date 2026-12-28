@@ -69,7 +69,7 @@ fn worktrees_nothing_logged() {
     ] {
         ask(&mut scene, "repository.add", bad);
     }
-    for method in ["get", "refs", "list"] {
+    for method in ["get", "refs", "fetch", "list"] {
         let method = format!("repository.{method}");
         ask(&mut scene, &method, json!({"id": word}));
         ask(&mut scene, &method, json!({"id": repository}));

@@ -151,6 +151,25 @@ pub struct RepositoryRefs {
     pub remotes: Vec<String>,
     /// The branches in `names` that have a folder. Git gives each only one.
     pub checked_out: Vec<CheckedOut>,
+    /// When something was fetched the last time, by Goober or by anybody else. In
+    /// milliseconds since 1970. Null when nobody can say.
+    pub fetched_at: Option<i64>,
+}
+
+/// The answer of `repository.fetch`: the remotes, those that matter most first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct RepositoryFetched {
+    pub remotes: Vec<RemoteFetched>,
+}
+
+/// How it went with one of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct RemoteFetched {
+    pub name: String,
+    /// Why nothing came, or null when everything did.
+    pub code: Option<String>,
 }
 
 /// A branch, and the folder of the worktree that it is checked out in.

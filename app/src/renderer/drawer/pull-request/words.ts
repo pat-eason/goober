@@ -6,7 +6,7 @@
 // nobody was told.
 
 import type { PrCheck, PrCounts, PrRead, PullRequest } from "@goober/protocol";
-import { onDay } from "../../home/when.ts";
+import { agoWords, atWords } from "../../home/when.ts";
 import { tailOf } from "../tail.ts";
 
 export const PULL_REQUEST = "Pull request";
@@ -154,8 +154,6 @@ const HOUR = 60 * MINUTE;
 /** Longer ago than this it says nothing about now. The engine has it as well. */
 const OLD = 10 * MINUTE;
 
-const clock = new Intl.DateTimeFormat("en", { timeStyle: "short" });
-
 export function durationOf(ms: number): string {
   if (ms < MINUTE) return `${Math.max(1, Math.round(ms / SECOND))} s`;
   const whole = Math.floor(ms / (ms < HOUR ? SECOND : MINUTE));
@@ -171,20 +169,6 @@ export const updated = (then: number, now: number): string =>
 /** For what is old, with the same time that the button has. */
 export const updatedAt = (then: number, now: number): string =>
   `Updated ${atWords(then, now)}`;
-
-export function agoWords(then: number, now: number): string {
-  const passed = now - then;
-  if (passed < MINUTE) return "just now";
-  if (passed < HOUR) return `${Math.floor(passed / MINUTE)} min ago`;
-  return atWords(then, now);
-}
-
-/** "at 2:58 PM", and with the day when that was not today. */
-export function atWords(then: number, now: number): string {
-  const day = onDay(then, now);
-  const at = `at ${clock.format(then)}`;
-  return day === "today" ? at : `${day} ${at}`;
-}
 
 const isLongAgo = (at: number, now: number): boolean =>
   now - at > OLD || at - now > MINUTE;

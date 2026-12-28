@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use goober_protocol::project_workspace::{
-    self as wire, AddRepository, CheckCopyFiles, CheckedOut, CopyFilesChecked, RepositoryDetails,
-    RepositoryRefs, SetSetup, SetupSaved, UpdateRepository, WorkspaceLimits,
+    self as wire, AddRepository, CheckCopyFiles, CheckedOut, CopyFilesChecked, RemoteFetched,
+    RepositoryDetails, RepositoryFetched, RepositoryRefs, SetSetup, SetupSaved, UpdateRepository,
+    WorkspaceLimits,
 };
 use goober_protocol::workspace::{
     ListAll, Page, ProjectState, StoredText, TextPurge, Versioned, WorkspaceState,
@@ -289,6 +290,8 @@ impl ProjectWorkspaces {
         let known = self.known(id).await?;
         let found = self.at_hand(&known).await?;
         let refs = self.git().refs(&found).await?;
+        let fetched_at = blocking(move || Ok(found.fetched_at())).await?;
+        let fetched_at = fetched_at.and_then(|it| it.duration_since(UNIX_EPOCH).ok());
         let checked_out = refs.checked_out.into_iter();
         Ok(RepositoryRefs {
             names: refs.names,
@@ -299,6 +302,33 @@ impl ProjectWorkspaces {
             checked_out: checked_out
                 .map(|(name, path)| CheckedOut { name, path })
                 .collect(),
+            fetched_at: fetched_at.and_then(|it| i64::try_from(it.as_millis()).ok()),
+        })
+    }
+
+    /// Get what is new at the remotes. It uses the network and the user's own
+    /// sign-in there, so it takes a click: only the app has an [`AppOrigin`].
+    pub async fn fetch(
+        &self,
+        _origin: &AppOrigin,
+        id: String,
+    ) -> Result<RepositoryFetched, WorkspaceError> {
+        let known = self.known(id).await?;
+        let found = self.at_hand(&known).await?;
+        let held = self.inner.fetches.hold(&found.common_dir, Duration::ZERO);
+        let _held = held.await.map_err(|_| {
+            refused(
+                "fetch_running",
+                "this repository is being fetched already; it takes a moment",
+            )
+        })?;
+        let all = self.git().fetch(&found).await?;
+        let remotes = all.into_iter().map(|it| RemoteFetched {
+            name: it.remote,
+            code: it.problem.map(|why| why.code.to_owned()),
+        });
+        Ok(RepositoryFetched {
+            remotes: remotes.collect(),
         })
     }
 

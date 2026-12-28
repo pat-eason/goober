@@ -18,6 +18,7 @@ import {
   openable,
   whyNotBranch,
 } from "./branch.ts";
+import { FetchLine } from "./fetch-line.tsx";
 import { shortRef } from "./words.ts";
 
 export type Refs = Answer<RepositoryRefs | undefined>;
@@ -86,7 +87,11 @@ export function existingProblem(
     // With a list that is cut off, the engine is the one that knows.
     return refs.value?.truncated
       ? undefined
-      : `There is no branch ${marked(typed.trim())} here. If somebody pushed it, fetch it with git first.`;
+      : `There is no branch ${marked(typed.trim())} here.${
+          refs.value?.remotes.length
+            ? " If somebody pushed it, fetch first."
+            : ""
+        }`;
   if (project !== undefined)
     return `The project ${plainName(project.name)} has ${marked(name)} already.`;
   if (folder !== undefined)
@@ -112,6 +117,7 @@ export function BranchPart({
   way,
   setWay,
   refs,
+  again,
   branch,
   setBranch,
   base,
@@ -130,6 +136,8 @@ export function BranchPart({
   way: Way;
   setWay: (way: Way) => void;
   refs: Refs;
+  /** Ask for them again. */
+  again: () => void;
   /** Of a new one. */
   branch: string;
   setBranch: (name: string) => void;
@@ -233,6 +241,13 @@ export function BranchPart({
           {existing.project && <GoToProject project={existing.project} />}
         </div>
       )}
+      <FetchLine
+        key={repositoryId}
+        repository={repositoryId}
+        remotes={known?.remotes ?? NOTHING}
+        at={known?.fetched_at ?? null}
+        again={again}
+      />
     </fieldset>
   );
 }

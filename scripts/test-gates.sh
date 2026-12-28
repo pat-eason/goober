@@ -202,6 +202,12 @@ TREE=crates/goober-worktree/src/x.rs
 for word in push commit checkout switch clean reset prune fetch stash; do
   seed_fail "git $word" $G $TREE "let args = [\"$word\", path];"
 done
+FETCH=crates/goober-worktree/src/fetch.rs
+seed_pass "the one fetch" $G $FETCH '"fetch",'
+seed_fail "another command where the fetch is" $G $FETCH 'let args = ["push", remote];'
+seed_fail "a fetch of another shape" $G $FETCH 'let args = ["fetch", "--prune", remote];'
+seed_fail "a fetch in the service" $G crates/goober-engine/src/services/project_workspace/x.rs '"fetch",'
+seed_fail "a way out for another command" $G $TREE 'self.ask(about, Takes::Fetch, &args, Vec::new());'
 seed_fail "git worktree prune" $G $TREE 'let args = ["worktree", "prune"];'
 seed_fail "hard" $G $TREE 'let args = ["--hard"];'
 seed_fail "a short force flag" $G $TREE 'let args = ["worktree", "remove", "-f", path];'
