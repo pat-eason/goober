@@ -7,26 +7,18 @@ import { useMemo } from "react";
 import { outbox } from "../chat/data/talk.ts";
 import { plainName } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
-import { addSessionAgent } from "../nav/data/workspace.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { areaOf } from "../workarea/data/areas.ts";
 import { tabFor } from "../workarea/layout/tree.ts";
-import { useWho, type Who } from "./begin.ts";
+import { joinAll, useWho, type Who } from "./begin.ts";
 import { FirstMessage, namesOf } from "./first-message.tsx";
 
 const UNSENT = "Not sent.";
 
-/** Whoever is first answers when nobody is mentioned. */
-async function askThem(
-  session: string,
-  { all, lead }: Who,
-  text: string,
-): Promise<void> {
-  const others = all.filter((each) => each !== lead);
+async function askThem(session: string, who: Who, text: string): Promise<void> {
   const line = { session };
   try {
-    for (const { id } of lead ? [lead, ...others] : others)
-      await addSessionAgent(session, id);
+    await joinAll(session, who);
   } catch (error) {
     // This page is gone once one of them is there, and the text is in the field
     // that has taken its place.

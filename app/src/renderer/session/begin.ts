@@ -11,6 +11,7 @@ import { leadOf, offeredAgents, usualAgents } from "../home/choices.ts";
 import { written } from "../identifiers/names.tsx";
 import { explain } from "../nav/data/problems.ts";
 import {
+  addSessionAgent,
   createSession,
   listen,
   readAll,
@@ -69,6 +70,19 @@ export function useWho(project: Project | undefined): Who {
     );
     return { all, lead: all.find(({ id }) => id === leader) };
   }, [agents, sessions, channel, project]);
+}
+
+/**
+ * Let them take part in a session that nobody takes part in yet. Whoever is first
+ * answers when nobody is mentioned.
+ */
+export async function joinAll(
+  session: string,
+  { all, lead }: Who,
+): Promise<void> {
+  const others = all.filter(({ id }) => id !== lead?.id);
+  for (const { id } of lead ? [lead, ...others] : others)
+    await addSessionAgent(session, id);
 }
 
 /** Makes the session and sends the message. Resolves with the session's id. */

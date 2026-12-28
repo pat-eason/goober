@@ -119,20 +119,21 @@ test("new_session_flow: the project and the agents that were chosen, and one mes
 test("new_session_beside_the_tool: the first question goes into the session that the project began with", async ({
   ws,
 }) => {
-  const { margo, project: checkout } = await ws.talk();
+  const { margo, finch, project: checkout } = await ws.talk();
   const { page } = ws;
   const { channel_id } = await ws.call("project.get", { id: checkout });
-  const make = async (name: string) => {
+  const make = async (name: string, agents?: string[]) => {
     const { id } = await ws.call("project.create", {
       agent_reading: false,
       channel_id,
       name,
       workspace: { kind: "folder", path: await ws.folder(name) },
     });
-    // As when a project is made and a tool is to open in it.
+    // As when a project is made and a tool is to open in it: nobody takes part.
     const { id: session } = await ws.call("session.create", {
       project_id: id,
       title: name,
+      ...(agents && { agents }),
     });
     return { id, session };
   };
@@ -145,12 +146,16 @@ test("new_session_beside_the_tool: the first question goes into the session that
     await expect(page.locator("main")).toContainText("It is the tax.");
     return (await hash(page)).split("/")[3];
   };
-  const billing = await make("billing");
+  const billing = await make("billing", []);
   await ws.open("projects", "session", billing.session, "plan");
   expect(await ask(billing.id, "Why is the total wrong?")).toBe(
     billing.session,
   );
   await ws.quiet(billing.session);
+  // Whoever was chosen has joined, and the first of them has answered.
+  expect(
+    (await ws.call("session.get", { id: billing.session })).agents,
+  ).toEqual([margo, finch]);
   // The project has one row, because there is nothing to tell apart.
   await expect(
     page.locator(".tree-session", { hasText: "billing" }),
