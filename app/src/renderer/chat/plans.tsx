@@ -2,7 +2,6 @@
 // do, where the plan shows its own usage, and what such an agent can't do yet.
 // Somebody with a key says nothing of this, because their replies have a price.
 
-import type { Message } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import {
@@ -67,11 +66,12 @@ function wordsOf(use: PlanUse, { plan, who }: Used): string {
 }
 
 function NotYet(used: Used) {
-  const words = wordsOf(usePlanUse(used.plan), used);
+  const use = usePlanUse(used.plan);
+  if (use === undefined) return null;
   return (
     <>
       {" "}
-      <span className="using-plan">{words}</span>
+      <span className="using-plan">{wordsOf(use, used)}</span>
     </>
   );
 }
@@ -83,16 +83,14 @@ function InUse({
 }: Used & { on: readonly Participant[]; conversation: Conversation }) {
   const { plan } = used;
   const { burst } = useShown(conversation);
-  const isOn = (agent: string | null | undefined) =>
-    on.some(({ id }) => id === agent);
-  let last: Message | undefined;
-  for (const message of conversation.messages())
-    if (isOn(message.agent_id) && message.state !== "streaming") last = message;
   const question = burst?.question ?? undefined;
-  const use = usePlanUse(plan, conversation.line.session, {
-    question: isOn(question?.agent_id) ? question : undefined,
-    last,
-  });
+  const isTheirs = on.some(({ id }) => id === question?.agent_id);
+  const use = usePlanUse(
+    plan,
+    conversation.line.session,
+    isTheirs ? question : undefined,
+  );
+  if (use === undefined) return null;
   return (
     <>
       {" "}

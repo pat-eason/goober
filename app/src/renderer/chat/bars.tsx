@@ -35,7 +35,6 @@ import {
   useSince,
   type WayOut,
 } from "./plan-questions.ts";
-import { agree, askedAgain, isNothingLeft } from "./plan-use.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -309,20 +308,11 @@ export function Asking({
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
-  const { session } = conversation.line;
-  const isForPlan = isNothingLeft(question.code);
-  useEffect(() => {
-    if (isForPlan) askedAgain(session);
-  }, [isForPlan, session]);
   const answer = async () => {
     try {
-      const goesOn = await call("burst.continue", {
-        id: burst.id,
-        question: question.id,
-      });
-      if (question.code === "plan_usage_credits")
-        agree(session, question.plan?.resets_at ?? null);
-      conversation.putBurst(goesOn);
+      conversation.putBurst(
+        await call("burst.continue", { id: burst.id, question: question.id }),
+      );
     } catch (error) {
       if (!hasCode(error, "question_answered")) throw error;
       // It is on its way out of the screen. Nothing was sent because of this.

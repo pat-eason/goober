@@ -24,7 +24,10 @@ import {
 import { addressOf } from "../shell/routes.ts";
 import { nameOf, PLAN_TOOLS } from "../tools/names.ts";
 import { counted } from "../workspaces/words.ts";
-import { LONGEST_YES, useIsOver } from "./plan-use.ts";
+import { useIsOver } from "./plan-use.ts";
+
+/** The longest that a yes to usage credits is good for. */
+const LONGEST_YES = 24 * 3_600_000;
 
 /** Somewhere in the app, or the page of whoever makes the tool. */
 export type WayOut = { href: string; label: string } | { maker: MakerWay };
