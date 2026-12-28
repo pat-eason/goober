@@ -1,4 +1,10 @@
-import type { PlanQuestion, PlanTrouble, Question } from "@goober/protocol";
+import type {
+  ChatGptTrouble,
+  ModelsMissing,
+  PlanQuestion,
+  PlanTrouble,
+  Question,
+} from "@goober/protocol";
 import { describe, expect, test, vi } from "vitest";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
@@ -6,6 +12,7 @@ vi.stubGlobal("window", { goober: { onStatus() {} } });
 vi.stubGlobal("location", { hash: "#/projects/session/s1" });
 const { askAboutPlan, isAboutPlan } = await import("./plan-questions.ts");
 const { explainCode } = await import("../nav/data/problems.ts");
+const { unlistedWords } = await import("../providers/place-words.ts");
 
 const MARGO = { id: "a1", name: "Margo", provider: "claude_plan" };
 const NOT_YET = { isBack: false, isRenewed: false, isOnly: false };
@@ -189,6 +196,128 @@ test("ChatGPT that has nothing left says so in its own way, and no time", () => 
   expect(text).toBe("You can wait, or give Margo another model.");
   expect(yes).toBe("Try again");
   expect(link).toMatchObject({ label: "Choose another model" });
+});
+
+describe("an agent on a ChatGPT plan that can't answer", () => {
+  const HELD = { ...MARGO, provider: "chatgpt" };
+  const SIGN_IN = /^Margo waits until you sign in and try again\.$/;
+  const AGAIN = /^Margo waits until you try again\.$/;
+  const OR_ELSE = /^Margo waits until you try again or choose another model\.$/;
+  /**
+   * Where the first button leads, and what the agent waits for if the inbox can't
+   * say it. Null for what only the end of a reply says. A new code fails here first.
+   */
+  const REASONS: Readonly<
+    Record<ChatGptTrouble, readonly [way?: RegExp, waits?: RegExp] | null>
+  > = {
+    chatgpt_off: [
+      /^Open Models and keys$/,
+      /^Margo waits until you use that plan again\.$/,
+    ],
+    chatgpt_signed_out: [/^Continue with ChatGPT$/, SIGN_IN],
+    chatgpt_sign_in_again: [/^Continue with ChatGPT$/, SIGN_IN],
+    chatgpt_unreachable: [undefined, AGAIN],
+    chatgpt_keychain: [undefined, AGAIN],
+    chatgpt_setting_unread: [undefined, AGAIN],
+    chatgpt_usage_unknown: [undefined, AGAIN],
+    chatgpt_not_eligible: [/^Choose another model$/, OR_ELSE],
+    chatgpt_not_allowed: [/^Choose another model$/, OR_ELSE],
+    chatgpt_unsupported: [/^Choose another model$/, OR_ELSE],
+    chatgpt_unavailable: [/^Choose another model$/, OR_ELSE],
+    chatgpt_failed: null,
+    chatgpt_incomplete: null,
+  };
+  const ALL = Object.keys(REASONS) as ChatGptTrouble[];
+  const HOLDING = ALL.filter((code) => REASONS[code] !== null);
+  /** Why there is no list of its models. */
+  const MISSING: Readonly<Record<ModelsMissing, "again" | "limits" | "row">> = {
+    chatgpt_not_asked: "again",
+    plan_limits_not_set: "limits",
+    chatgpt_off: "row",
+    chatgpt_signed_out: "row",
+    chatgpt_sign_in_again: "row",
+    chatgpt_unreachable: "again",
+    chatgpt_keychain: "again",
+    chatgpt_setting_unread: "again",
+    chatgpt_not_eligible: "row",
+    chatgpt_not_allowed: "row",
+    chatgpt_unavailable: "again",
+    chatgpt_failed: "again",
+  };
+  const LISTS = Object.keys(MISSING) as ModelsMissing[];
+
+  test.each(ALL)("each_code_has_words: %s at the end of a reply", (code) => {
+    expect(explainCode(code)).toMatch(/^[A-Z].*\.$/);
+    expect(explainCode(code)).not.toMatch(/^That didn't work/);
+  });
+
+  test.each(HOLDING)("each_code_has_words: %s as a question", (code) => {
+    const [way, waits] = REASONS[code] ?? [];
+    expect(isAboutPlan(asked(code))).toBe(true);
+    const said = ask(code, undefined, NOT_YET, HELD);
+    expect(said.title).toMatch(/^[A-Z].*\.$/);
+    expect(said.title).not.toMatch(/can't be asked right now/);
+    expect(said.text).toMatch(/^[A-Z].{20,}\.$/);
+    expect(said.text.length).toBeLessThanOrEqual(ONE_LINE);
+    expect(said.yes).toBe("Try again");
+    const label = said.link && "label" in said.link && said.link.label;
+    if (way) expect(label).toMatch(way);
+    else expect(said.link).toBeUndefined();
+    if (waits) expect(said.waits).toMatch(waits);
+    else expect(said.waits).toBeUndefined();
+  });
+
+  test.each(HOLDING)("%s names no other model where there is none", (code) => {
+    const only = { ...NOT_YET, isOnly: true };
+    const { text, link, waits } = ask(code, undefined, only, HELD);
+    expect(text).not.toMatch(/another model/);
+    expect(waits ?? "").not.toMatch(/another model/);
+    expect(JSON.stringify(link ?? "")).not.toMatch(/another model/);
+  });
+
+  test("each has a sentence of its own", () => {
+    expect(new Set(ALL.map(explainCode)).size).toBe(ALL.length);
+    const lists = LISTS.map((code) => unlistedWords(code).text);
+    expect(new Set(lists).size).toBe(LISTS.length);
+  });
+
+  test.each(LISTS)("empty_list_says_why: %s", (code) => {
+    expect(unlistedWords(code).text).toMatch(/^[A-Z].*list.*\.$/);
+    expect(unlistedWords(code).next).toBe(MISSING[code]);
+  });
+
+  test("no_name_no_promise: no tool, no word of the trade and no promise", () => {
+    const both = [NOT_YET, { ...NOT_YET, isOnly: true }];
+    const questions = HOLDING.flatMap((code) =>
+      both.flatMap((since) => {
+        const it = ask(code, undefined, since, HELD);
+        return [it.title, it.text, it.waits ?? ""];
+      }),
+    );
+    const all = [
+      ...questions,
+      ...ALL.map(explainCode),
+      ...LISTS.map((code) => unlistedWords(code).text),
+    ].join("\n");
+    expect(all).not.toMatch(/Codex|Claude/);
+    expect(all).not.toMatch(
+      /\bfree\b|no extra|provider|OAuth|\bCLI\b|headless|quota|token|chatgpt_/,
+    );
+    // It says of OpenAI only what it did not do.
+    expect(all).not.toMatch(/OpenAI (allows|lets|supports|permits)/);
+  });
+});
+
+test("the inbox says that it waits for a yes, and not for something to come", () => {
+  expect(ask("plan_usage_credits", {}).waits).toBe(
+    "Margo waits for your answer about usage credits.",
+  );
+  // There the engine's own sentence is right.
+  expect(ask("plan_used_up", {}).waits).toBeUndefined();
+  expect(ask("plan_tool_missing").waits).toBeUndefined();
+  expect(ask("plan_tool_silent").waits).toBe(
+    "Margo waits until you try again.",
+  );
 });
 
 test("a plan with ChatGPT leads to its own row", () => {

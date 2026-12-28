@@ -1,0 +1,11 @@
+# What a tool may do about the price of letting an agent go on with an answer.
+# schema.md explains the fields. The texts in `does` are shown to people.
+
+[[entry]]
+method = "decisions.reply_price"
+class = 1
+group = "plan"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows the most that it can cost when an agent goes on with your answer."
+withheld = "An outside tool learns no amounts."

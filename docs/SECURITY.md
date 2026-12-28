@@ -764,6 +764,9 @@ keep theirs, and `https`.
   A list is read up to 1 MiB and 1,000 names. Its words about an error are dropped.
   Reported tokens that the request can't have used are not believed, so one answer
   can't use up the limit of the day.
+- **What it says about a model decides one thing about a request:** whether it has marks
+  up to where Anthropic keeps the text. A mark is a constant. Nothing that the proxy says
+  gets into a request.
 - **A model without a price** costs an unknown amount and never nothing. While a
   limit is on it is not asked.
 
@@ -1001,8 +1004,11 @@ Chat agents can look at the files of their project with three tools: `list_files
 what is in a folder, `read_file` for the text of a file, and `search_files` for the lines
 that have a text in them. They can change nothing.
 
-This is built and not turned on yet. Until the app shows what an agent has read, no
-agent is given a tool, whatever a project says.
+Above each reply the app says how many files its agent has read, and shows which ones
+and which lines of them. In what was written after that in the same burst, by that agent
+or by another one, every link asks before it opens, also to a site that you have allowed,
+and a question of a plan takes a click and no number key. That is because somebody can
+have put something into a file for an agent to repeat.
 
 - **You decide, for each project.** A project says `not_told`, `on` or `off`. One that
   is older than this, or that was not made in the app, says `not_told`, and its agents
@@ -1553,6 +1559,13 @@ The engine gives this text with a ticket, and starts no sign-in without a ticket
 that it gave in the last 30 minutes and that was not used. So the app has to ask
 for the notice before every sign-in. Whether the page showed it, the engine
 cannot see.
+
+**Before an agent on the plan reads what was said without it.** Such an agent gets
+the whole conversation with the first message that it answers. So the page says the
+first of these two sentences once more beside the button that adds one to a
+conversation that has begun, moves one there to the plan, or uses the plan in place
+of a missing key. It asks nothing more than that click. Where nobody has said
+anything yet, and with agents that have a key, it isn't there.
 
 **The listener (the exception to I1).**
 

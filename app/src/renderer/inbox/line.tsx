@@ -7,9 +7,20 @@ import { useOne } from "../nav/data/workspace.ts";
 import { Words } from "./quote.tsx";
 
 /** `title` is Goober's, and `about` can be from anybody. */
-export const What = ({ title, about }: { title: string; about: string }) => (
+export const What = ({
+  title,
+  about,
+  isQuestion = false,
+}: {
+  title: string;
+  about: string;
+  /** Then `about` says all of it, and the title is only for a screen reader. */
+  isQuestion?: boolean;
+}) => (
   <span className="waiting-what">
-    <span className="waiting-title">{title}</span>
+    <span className={isQuestion ? "unseen" : "waiting-title"}>
+      {about === "" ? title : `${title}:`}
+    </span>
     {about !== "" && (
       <span className="soft">
         {" "}

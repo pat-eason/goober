@@ -2,7 +2,7 @@
 // the settings both have it from here. A sentence about a coding tool takes the
 // name of the tool from tools/names.ts.
 
-import type { PlanUsedUp } from "@goober/protocol";
+import type { ModelsMissing, PlanUsedUp } from "@goober/protocol";
 import { plainName } from "../identifiers/names.tsx";
 import { untilAt } from "../inbox/later.ts";
 import {
@@ -241,28 +241,80 @@ export function countsWords({ claude_plan }: Facts, plan: PlanId): string {
 /** In place of the models of a plan whose list isn't there. */
 export interface Unlisted {
   text: string;
-  /** It comes with the limits, and until then it helps nobody to ask again. */
-  needsLimits?: true;
+  /**
+   * What gets it: to ask again, or first the limits, or something in the row of that
+   * plan. Without one there is nothing to do but wait.
+   */
+  next?: "again" | "limits" | "row";
 }
 
 const BY_ID = "You can enter a model by its id below.";
+const MAKER = COMPANIES[BEHIND.chatgpt];
 
-/** `code` is what the engine says about why. */
-export function unlistedWords(code: string | undefined): Unlisted {
-  switch (code) {
-    case "plan_limits_not_set":
-      return {
-        text: "The list of its models comes once your limits for plans are chosen.",
-        needsLimits: true,
-      };
-    case "chatgpt_unreachable":
-      return {
-        text: `Goober couldn't reach ${PLAN_NAMES.chatgpt}, so the list of its models isn't here. ${BY_ID}`,
-      };
-    default:
-      return { text: `The list of its models isn't here yet. ${BY_ID}` };
-  }
-}
+/** While they are asked for the first time. The other places are there already. */
+export const COMING: Unlisted = {
+  text: `Getting the list of its models from ${MAKER}.`,
+};
+
+const NOT_YET: Unlisted = {
+  text: `The list of its models isn't here yet. ${BY_ID}`,
+  next: "again",
+};
+
+/** Each reason of the engine. Whoever is signed out reads that in place of these. */
+const UNLISTED = {
+  chatgpt_not_asked: NOT_YET,
+  plan_limits_not_set: {
+    text: "The list of its models comes once your limits for plans are chosen.",
+    next: "limits",
+  },
+  chatgpt_off: {
+    text: "Agents don't use this plan now, so the list of its models isn't here.",
+    next: "row",
+  },
+  chatgpt_signed_out: {
+    text: "The list of its models comes once you are signed in.",
+    next: "row",
+  },
+  chatgpt_sign_in_again: {
+    text: `Your sign-in with ${PLAN_NAMES.chatgpt} is over. The list of its models comes once you sign in again.`,
+    next: "row",
+  },
+  chatgpt_unreachable: {
+    text: `Goober couldn't reach ${PLAN_NAMES.chatgpt}, so the list of its models isn't here. ${BY_ID}`,
+    next: "again",
+  },
+  chatgpt_keychain: {
+    text: `The Mac Keychain didn't let Goober use your sign-in with ${PLAN_NAMES.chatgpt}, so the list of its models isn't here. Unlock it, or allow Goober when macOS asks.`,
+    next: "again",
+  },
+  chatgpt_setting_unread: {
+    text: `Goober couldn't read its own settings, so it didn't ask ${MAKER} for the list of its models. Restart Goober if that stays.`,
+    next: "again",
+  },
+  chatgpt_not_eligible: {
+    text: `${MAKER} doesn't let this ${PLAN_NAMES.chatgpt} account answer in other apps, so the list of its models isn't here. You can sign in with another account.`,
+    next: "row",
+  },
+  chatgpt_not_allowed: {
+    text: `${MAKER} doesn't let Goober use your ${PLAN_NAMES.chatgpt} plan for this, so the list of its models isn't here. Sign out and in again once.`,
+    next: "row",
+  },
+  chatgpt_unavailable: {
+    text: `${MAKER} didn't give Goober the list of its models, for a reason that Goober doesn't know. ${BY_ID}`,
+    next: "again",
+  },
+  chatgpt_failed: {
+    text: `The list of its models didn't come from ${MAKER} this time. ${BY_ID}`,
+    next: "again",
+  },
+} as const satisfies Record<ModelsMissing, Unlisted>;
+
+/** `code` is what the engine says about why. A later one can have another. */
+export const unlistedWords = (code: string | undefined): Unlisted =>
+  code !== undefined && Object.hasOwn(UNLISTED, code)
+    ? UNLISTED[code as ModelsMissing]
+    : NOT_YET;
 
 /** Why agents with this plan can't answer. The engine looks again by itself. */
 export interface PlanAway {

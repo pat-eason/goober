@@ -12,20 +12,15 @@ import {
   useRef,
 } from "react";
 import { Plain } from "../chat/text/text.tsx";
+import { AfterReading } from "../reading/ask.tsx";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { compare, type Piece } from "./data/changes.ts";
 import { isChanged, type Words } from "./data/drafts.ts";
 import { change } from "./data/lists.ts";
-import {
-  drafts,
-  edit,
-  setOpened,
-  useDrafts,
-  useOpened,
-  wordsOf,
-} from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
+import { drafts, edit, useDrafts, wordsOf } from "./data/writing.ts";
 import { focusForm, focusNextSuggestion, focusTask, rootOf } from "./focus.ts";
 import { EditForm } from "./form.tsx";
 import { Lines, Rest, Source, Title, Warnings } from "./text.tsx";
@@ -163,7 +158,15 @@ export function SuggestionCard(props: SuggestionProps) {
           </div>
           <Warnings of={task} />
           <Notes task={task} about={about} target={target} problem={problem} />
-          {(!isUnder || task.source.kind === "user") && <Source of={task} />}
+          {!isUnder || task.source.kind === "user" ? (
+            <Source of={task} />
+          ) : (
+            task.after_reading && (
+              <p className="task-soft">
+                <AfterReading />
+              </p>
+            )
+          )}
           <Trouble of={doing.failed} project={project} session={tab} />
           {isOpen && (
             <div className="buttons">

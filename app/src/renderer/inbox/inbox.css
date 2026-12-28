@@ -166,7 +166,7 @@ p.waiting-line {
 /* One below the other they can be compared, so each is as wide. The project is
    what tells two lines apart that say the same. */
 .waiting-line .waiting-project {
-  flex: 0 0 55%;
+  flex: 0 0 40%;
   color: var(--color-ink);
 }
 
@@ -363,12 +363,26 @@ p.waiting-line {
   visibility: hidden;
 }
 
+.keys-hint {
+  display: inline-grid;
+}
+
+.keys-hint > span,
+.keys-hint::after {
+  grid-area: 1 / 1;
+}
+
+.keys-hint::after {
+  content: attr(data-first);
+  visibility: hidden;
+}
+
 /* A button counts after it has been in view for a moment. */
-.waiting-item .button[data-answer]:not([data-ready], [aria-disabled]) {
+.button[data-answer]:not([data-ready], [aria-disabled]) {
   color: var(--color-ink-soft);
 }
 
-.waiting-item .button-main[data-answer]:not([data-ready], [aria-disabled]) {
+.button-main[data-answer]:not([data-ready], [aria-disabled]) {
   background: var(--color-control);
 }
 

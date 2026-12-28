@@ -1,11 +1,14 @@
 // What a session says about agents who answer with a plan of the user's: that they
 // do, and where the plan shows its own usage. Somebody with a key says nothing of
-// this, because their replies have a price.
+// this, because their replies have a price. And who can't read files, whoever pays.
 
-import type { Message } from "@goober/protocol";
+import { useSyncExternalStore } from "react";
 import { plainName } from "../identifiers/names.tsx";
 import { isUsedUpWords, USAGE_PAGES } from "../providers/place-words.ts";
+import { cantRead } from "../reading/words.ts";
+import { Button } from "../settings/parts/parts.tsx";
 import { PLANS, type PlanId, yourPlan } from "../settings/providers.ts";
+import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation } from "./data/conversation.ts";
 import { useShown } from "./data/talk.ts";
@@ -60,11 +63,12 @@ function wordsOf(use: PlanUse, { plan, who }: Used): string {
 }
 
 function NotYet(used: Used) {
-  const words = wordsOf(usePlanUse(used.plan), used);
+  const use = usePlanUse(used.plan);
+  if (use === undefined) return null;
   return (
     <>
       {" "}
-      <span className="using-plan">{words}</span>
+      <span className="using-plan">{wordsOf(use, used)}</span>
     </>
   );
 }
@@ -76,16 +80,14 @@ function InUse({
 }: Used & { on: readonly Participant[]; conversation: Conversation }) {
   const { plan } = used;
   const { burst } = useShown(conversation);
-  const isOn = (agent: string | null | undefined) =>
-    on.some(({ id }) => id === agent);
-  let last: Message | undefined;
-  for (const message of conversation.messages())
-    if (isOn(message.agent_id) && message.state !== "streaming") last = message;
   const question = burst?.question ?? undefined;
-  const use = usePlanUse(plan, conversation.line.session, {
-    question: isOn(question?.agent_id) ? question : undefined,
-    last,
-  });
+  const isTheirs = on.some(({ id }) => id === question?.agent_id);
+  const use = usePlanUse(
+    plan,
+    conversation.line.session,
+    isTheirs ? question : undefined,
+  );
+  if (use === undefined) return null;
   return (
     <>
       {" "}
@@ -100,5 +102,48 @@ function InUse({
         </a>
       </span>
     </>
+  );
+}
+
+/** Sessions in which the user has read it. It is no news after that. */
+let read: ReadonlySet<string> = new Set();
+const watchers = new Set<() => void>();
+const watch = (changed: () => void): (() => void) => {
+  watchers.add(changed);
+  return () => watchers.delete(changed);
+};
+const wasRead = (session: string): void => {
+  read = new Set([...read, session]);
+  for (const watcher of [...watchers]) watcher();
+};
+
+/** Those who can't read files, as long as the user hasn't been told here. */
+export function useCantRead(
+  session: string,
+  participants: readonly Participant[],
+  /** Those whose model took nothing to read with. */
+  refusing: ReadonlySet<string>,
+): readonly Participant[] {
+  const isKnown = useSyncExternalStore(watch, () => read.has(session));
+  return isKnown ? [] : participants.filter(({ id }) => refusing.has(id));
+}
+
+export function CantReadNotice({
+  session,
+  who,
+}: {
+  session: string;
+  who: readonly Participant[];
+}) {
+  const close = () => wasRead(session);
+  return (
+    <Bar kind="cant-read" close={close}>
+      <p>{who.map((each) => cantRead(nameOf(each))).join(" ")}</p>
+      <div className="buttons">
+        <Button weight="quiet" onClick={close}>
+          Got it
+        </Button>
+      </div>
+    </Bar>
   );
 }

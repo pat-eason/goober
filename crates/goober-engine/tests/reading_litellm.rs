@@ -293,3 +293,64 @@ fn the_notice_names_the_proxy() {
         json!([{"provider": "litellm", "address": address}])
     );
 }
+
+/// Where a request tells the proxy to cache up to: the numbers of its messages.
+fn marks(seen: &Seen) -> Vec<usize> {
+    let all = seen.body["messages"].as_array().expect("a list").iter();
+    let marked = all
+        .enumerate()
+        .filter(|(_, it)| it.to_string().contains(r#""cache_control""#));
+    marked.map(|(at, _)| at).collect()
+}
+
+/// A model of Anthropic's behind a proxy caches what it is told to, and nobody else is
+/// told. What a round has read is then paid for once and not again in every round.
+#[test]
+fn a_model_that_has_to_be_told_where_to_cache() {
+    let mut shop = Shop::new();
+    // The proxy says nothing about its models. It is asked once, with the same key.
+    let (_, seen) = shop.talk("Look.", vec![looks(), says_it("There is a word.")]);
+    assert!(seen.iter().all(|it| marks(it).is_empty()));
+    let (_, seen) = shop.talk("Thanks.", vec![says_it("Sure.")]);
+    assert!(marks(&seen[0]).is_empty());
+    let asked = shop.proxy.asked_about();
+    assert_eq!((asked.len(), asked[0].key()), (1, Some("a-key")));
+
+    // Somebody tells it whose model that is, and the user looks at the list.
+    shop.proxy.about(&json!({"data": [
+        {"model_name": MODEL, "model_info": {"litellm_provider": "anthropic"}},
+    ]}));
+    let list = json!({"data": [{"id": MODEL}]});
+    shop.proxy.models(200, &list);
+    shop.app.value("litellm.list_models", json!({}));
+    let (line, seen) = shop.talk("Look again.", vec![looks(), says_it("The same word.")]);
+    assert_eq!(line, "agent: The same word.");
+    let last = |it: &Seen| it.body["messages"].as_array().expect("a list").len() - 1;
+    for it in &seen {
+        assert_eq!(marks(it).last(), Some(&last(it)), "up to the end");
+        assert!(marks(it).len() <= 4);
+    }
+    // The second finds what the first one has left.
+    assert!(marks(&seen[1]).contains(&last(&seen[0])));
+    assert_eq!(seen[1].body["messages"][last(&seen[1])]["role"], "tool");
+    assert_eq!(shop.proxy.asked_about().len(), 2);
+
+    // It refuses them all of a sudden. Nobody sees that, it costs nothing, and it gets
+    // no more of them.
+    let (requests, spent) = shop.books();
+    let refusal = Reply::Status(400, "{}".to_owned());
+    let (line, seen) = shop.talk("And now?", vec![refusal, says_it("Still the same.")]);
+    assert_eq!(line, "agent: Still the same.");
+    assert_eq!(seen.len(), 2);
+    assert!(!marks(&seen[0]).is_empty() && marks(&seen[1]).is_empty());
+    assert!(has_tools(&seen[1]));
+    assert_eq!(shop.books(), (requests + 1, spent + REPLY_COST as i64));
+    let (_, seen) = shop.talk("Good.", vec![says_it("Yes.")]);
+    assert!(marks(&seen[0]).is_empty());
+
+    // Another address is another proxy.
+    shop.app.use_proxy(&shop.proxy.by_name(), Some("a-key"));
+    let (_, seen) = shop.talk("Hello.", vec![says_it("Hello.")]);
+    assert!(!marks(&seen[0]).is_empty());
+    assert_eq!(shop.proxy.asked_about().len(), 3);
+}

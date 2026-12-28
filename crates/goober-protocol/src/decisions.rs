@@ -252,6 +252,31 @@ pub enum PastDecisionState {
     Dropped,
 }
 
+/// Parameters of `decisions.reply_price`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub struct PriceReply {
+    pub decision_id: String,
+    /// Who would go on, as in `go_on_with`.
+    pub agent_id: String,
+}
+
+/// What it costs when an agent goes on with an answer: all requests of that one
+/// reply together, however much it reads for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub struct ReplyPrice {
+    /// A monthly plan of the user's pays for it, so there is no amount.
+    pub on_plan: bool,
+    /// Millionths of a dollar. Null on a plan, and when nobody knows the price of
+    /// the model.
+    pub most_micro_usd: Option<u64>,
+    /// The user is asked again before more than this is spent. Null when the reply
+    /// can't come to that, or without such a limit.
+    pub asks_at_micro_usd: Option<u64>,
+}
+
 /// Parameters of `decisions.answer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

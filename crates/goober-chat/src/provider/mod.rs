@@ -145,6 +145,8 @@ pub struct ProviderRequest {
     pub(crate) has_list: bool,
     /// Indexes of the blocks to cache up to, in order.
     pub(crate) breakpoints: Vec<usize>,
+    /// A proxy is told of them too, because the model behind it is Anthropic's.
+    pub(crate) marked: bool,
     pub(crate) max_tokens: u32,
     pub(crate) tools: Option<Offer>,
     /// What the agent did for this reply so far. It comes after the
@@ -156,7 +158,7 @@ pub struct ProviderRequest {
 const MOST_BREAKPOINTS: usize = 4;
 
 /// Up to where a request is cached: indexes of its blocks and of its rounds.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Default)]
 pub(crate) struct Marks {
     pub(crate) blocks: Vec<usize>,
     pub(crate) rounds: Vec<usize>,
@@ -176,6 +178,7 @@ impl ProviderRequest {
             blocks,
             has_list: false,
             breakpoints,
+            marked: false,
             max_tokens: DEFAULT_MAX_TOKENS,
             tools: None,
             rounds: Vec::new(),
@@ -288,6 +291,14 @@ impl ProviderRequest {
         refused && self.tools.is_some() && self.rounds.is_empty()
     }
 
+    /// Whether it is worth sending once more without marks after this error. Also
+    /// for a later request of a reply, because what an agent read is marked in
+    /// another way than what somebody said. Like for tools, the words of the refusal
+    /// don't matter.
+    pub(crate) fn can_do_without_marks(&self, error: ProviderError) -> bool {
+        self.marked && matches!(error, ProviderError::Rejected { status: 400 | 422 })
+    }
+
     /// Makes it one that never had tools. What the agent is told matches what it
     /// has, also then, and it gets no list of documents that it can't open.
     pub(crate) fn take_back_tools(&mut self) {
@@ -308,10 +319,7 @@ impl ProviderRequest {
     /// that costs twice as much as reading it once.
     pub(crate) fn marks(&self) -> Marks {
         if self.is_last() {
-            return Marks {
-                blocks: Vec::new(),
-                rounds: Vec::new(),
-            };
+            return Marks::default();
         }
         let rounds = self.rounds.len();
         let of_rounds = rounds.saturating_sub(2)..rounds;

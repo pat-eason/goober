@@ -23,6 +23,8 @@ import { readingOf, useReadings } from "../context-meter/data.ts";
 import { plainName, written } from "../identifiers/names.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
+import { ReadingQuestion, useAsksToRead } from "../reading/ask.tsx";
+import { useRefusing } from "../reading/data.ts";
 import { limitsChosen, useUnits } from "../settings/limits-first.ts";
 import { announce, toast } from "../settings/parts/messages.ts";
 import { Empty } from "../settings/parts/parts.tsx";
@@ -58,6 +60,7 @@ import {
   useUnsent,
   useWanted,
 } from "./data/talk.ts";
+import { filesIn } from "./files.ts";
 import { JoinedNotice, join } from "./join.tsx";
 import { Log, type LogHandle } from "./log.tsx";
 import {
@@ -67,9 +70,9 @@ import {
   UnsentItem,
   Waiting,
 } from "./message.tsx";
-import { UsingPlans } from "./plans.tsx";
+import { CantReadNotice, UsingPlans, useCantRead } from "./plans.tsx";
 import { LinkQuestion } from "./text/link.tsx";
-import { Members } from "./text/text.tsx";
+import { Files, Members } from "./text/text.tsx";
 
 export interface TalkProps extends Extras {
   session: Session;
@@ -204,6 +207,7 @@ function Open({
     () => ({ session: session.id, thread }),
     [session.id, thread],
   );
+  const files = useMemo(() => filesIn(line, project.id), [line, project.id]);
   const conversation = useConversation(line);
   const shown = useShown(conversation);
   const unsent = useUnsent(line);
@@ -214,6 +218,7 @@ function Open({
   const field = useRef<ComposerHandle>(null);
   const toField = useCallback(() => field.current?.focus(), []);
   const { phase, burst, waiting } = shown;
+  const places = useAsksToRead(closed === undefined ? project : undefined);
   useSpoken(conversation);
 
   const isOpen = closed === undefined;
@@ -298,110 +303,127 @@ function Open({
   const isEmpty = shown.chunks.length === 0 && waiting.length === 0;
   return (
     <Members value={handles}>
-      <LinkQuestion>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: a key for all of it. */}
-        <div
-          className="talk"
-          data-phase={phase}
-          onKeyDown={keyDown}
-          onFocus={() => {
-            wasHere.current = true;
-          }}
-          onBlur={({ target }) => {
-            wasHere.current = !target.checkVisibility();
-          }}
-          ref={talk}
-        >
-          <Log
-            ref={log}
-            conversation={conversation}
-            label={`What was said in ${name}`}
-            item={item}
-            begins={begins}
+      <Files value={files}>
+        <LinkQuestion>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: a key for all of it. */}
+          <div
+            className="talk"
+            data-phase={phase}
+            onKeyDown={keyDown}
+            onFocus={() => {
+              wasHere.current = true;
+            }}
+            onBlur={({ target }) => {
+              wasHere.current = !target.checkVisibility();
+            }}
+            ref={talk}
           >
-            {phase === "ready" &&
-              isEmpty &&
-              unsent.length === 0 &&
-              (isOpen && lead && thread === undefined ? (
-                <Untouched
-                  session={session}
-                  project={project}
-                  all={all}
-                  lead={lead}
-                />
-              ) : (
-                <p className="soft log-empty">
-                  Nothing has been said here yet.
-                  {isOpen && lead && (
-                    <WhoIsAsked line={line} all={all} lead={lead} />
-                  )}
+            <Log
+              ref={log}
+              conversation={conversation}
+              label={`What was said in ${name}`}
+              item={item}
+              begins={begins}
+            >
+              {phase === "ready" &&
+                isEmpty &&
+                unsent.length === 0 &&
+                (isOpen && lead && thread === undefined ? (
+                  <Untouched
+                    session={session}
+                    project={project}
+                    all={all}
+                    lead={lead}
+                  />
+                ) : (
+                  <p className="soft log-empty">
+                    Nothing has been said here yet.
+                    {isOpen && lead && (
+                      <WhoIsAsked line={line} all={all} lead={lead} />
+                    )}
+                  </p>
+                ))}
+              {phase === "trying" && (
+                <p className="soft log-empty" role="status">
+                  Goober can't read this conversation right now. It keeps
+                  trying.
                 </p>
-              ))}
-            {phase === "trying" && (
-              <p className="soft log-empty" role="status">
-                Goober can't read this conversation right now. It keeps trying.
-              </p>
-            )}
-            <Next conversation={conversation} participants={all} lead={lead} />
-            {waiting.map((message, at) => (
-              <Waiting
-                key={message.id}
-                line={line}
-                message={message}
-                number={at + 1}
-              />
-            ))}
-            {unsent.map((each) => (
-              <UnsentItem key={each.key} line={line} unsent={each} />
-            ))}
-          </Log>
-          <div className="talk-end" ref={end}>
-            <ToField value={toField}>
-              <Going
+              )}
+              <Next
                 conversation={conversation}
                 participants={all}
                 lead={lead}
               />
-              {bar}
-              {isOpen && waiting.length > 0 && !burst && (
-                <LeftWaiting line={line} waiting={waiting} />
-              )}
-              {isOpen && (
-                <Notices
+              {waiting.map((message, at) => (
+                <Waiting
+                  key={message.id}
                   line={line}
+                  message={message}
+                  number={at + 1}
+                />
+              ))}
+              {unsent.map((each) => (
+                <UnsentItem key={each.key} line={line} unsent={each} />
+              ))}
+            </Log>
+            <div className="talk-end" ref={end}>
+              <ToField value={toField}>
+                <Going
                   conversation={conversation}
                   participants={all}
-                  others={others}
                   lead={lead}
-                  before={answered}
-                  project={project.id}
-                  toField={toField}
                 />
+                {bar}
+                {places && !burst?.question && (
+                  <ReadingQuestion project={project} places={places} />
+                )}
+                {isOpen && waiting.length > 0 && !burst && (
+                  <LeftWaiting line={line} waiting={waiting} />
+                )}
+                {isOpen && (
+                  <Notices
+                    line={line}
+                    conversation={conversation}
+                    participants={all}
+                    others={others}
+                    lead={lead}
+                    before={answered}
+                    project={project.id}
+                    toField={toField}
+                  />
+                )}
+              </ToField>
+              {isOpen ? (
+                <Composer
+                  ref={field}
+                  line={line}
+                  label={`Message ${name}`}
+                  // A title can be a question, and then it reads badly in one.
+                  hint={
+                    thread === undefined ? undefined : "Reply in this thread"
+                  }
+                  participants={all}
+                  others={others}
+                  project={project}
+                  lead={lead}
+                  send={send}
+                  busy={burst !== undefined || waiting.length > 0}
+                  buttons={buttons}
+                  after={
+                    <UsingPlans
+                      participants={all}
+                      conversation={conversation}
+                    />
+                  }
+                />
+              ) : (
+                closed
               )}
-            </ToField>
-            {isOpen ? (
-              <Composer
-                ref={field}
-                line={line}
-                label={`Message ${name}`}
-                // A title can be a question, and then it reads badly in one.
-                hint={thread === undefined ? undefined : "Reply in this thread"}
-                participants={all}
-                lead={lead}
-                send={send}
-                busy={burst !== undefined || waiting.length > 0}
-                buttons={buttons}
-                after={
-                  <UsingPlans participants={all} conversation={conversation} />
-                }
-              />
-            ) : (
-              closed
-            )}
-            {foot}
+              {foot}
+            </div>
           </div>
-        </div>
-      </LinkQuestion>
+        </LinkQuestion>
+      </Files>
     </Members>
   );
 }
@@ -482,6 +504,7 @@ function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
       burst={burst}
       now={last && find(last.agent_id)}
       hasBegun={hasBegun}
+      isReading={(last?.reading?.rounds ?? 0) > 0}
       next={next}
       waits={find(burst.waits_for_place)}
     />
@@ -514,12 +537,19 @@ function Notices({
   project: string;
   toField: () => void;
 }) {
-  useShown(conversation);
+  const { burst } = useShown(conversation);
   const text = useDraft(line);
   const joined = useJoined(line);
+  const blind = useCantRead(
+    line.session,
+    participants,
+    useRefusing(line.thread === undefined ? project : undefined),
+  );
   const answered = new Set(before);
   let last: Message | undefined;
+  let hasBegun = false;
   for (const message of conversation.messages()) {
+    hasBegun = true;
     if (message.agent_id === null || message.body === null) continue;
     answered.add(message.agent_id);
     last = message;
@@ -548,9 +578,14 @@ function Notices({
           toField();
         }}
         hasRoom={participants.length < LIMITS.agents}
+        // A thread begins with what was said before it.
+        hasBegun={line.thread !== undefined || hasBegun}
       />
     );
   if (joined) return <JoinedNotice joined={joined} />;
+  // A question comes first, and there is less to read beside it.
+  if (blind.length > 0 && line.thread === undefined && !burst?.question)
+    return <CantReadNotice session={line.session} who={blind} />;
   if (use?.nearly_full && lastOne)
     return (
       <NearlyFull

@@ -9,9 +9,10 @@ import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { MakerLink } from "../providers/maker-link.tsx";
 import { theirSettings } from "../providers/place-words.ts";
-import { KeyOrPlan } from "../providers/plan-instead.tsx";
+import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -21,10 +22,11 @@ import {
   useAction,
   type Weight,
 } from "../settings/parts/parts.tsx";
-import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, PLANS, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
+import { counted } from "../workspaces/words.ts";
 import { Bar } from "./bar.tsx";
 import type { Participant } from "./composer.tsx";
 import type { Conversation, Line } from "./data/conversation.ts";
@@ -35,7 +37,6 @@ import {
   useSince,
   type WayOut,
 } from "./plan-questions.ts";
-import { agree, askedAgain, isNothingLeft } from "./plan-use.ts";
 
 const names = new Intl.ListFormat("en");
 const nameOf = ({ agent }: Participant) => plainName(agent.name);
@@ -61,6 +62,7 @@ export function Writing({
   burst,
   now,
   hasBegun,
+  isReading = false,
   next,
   waits,
 }: {
@@ -69,6 +71,8 @@ export function Writing({
   now: Participant | undefined;
   /** There is a word of it. Until then the agent thinks. */
   hasBegun: boolean;
+  /** It has looked at something in the project by now. */
+  isReading?: boolean;
   next: readonly Participant[];
   /** Whose turn it is, and there is no room for one more reply on the plan. */
   waits: Participant | undefined;
@@ -83,7 +87,7 @@ export function Writing({
   const who = waits
     ? `${nameOf(waits)} waits for another reply to finish.`
     : now
-      ? `${nameOf(now)} is ${hasBegun ? "writing" : "thinking"}.`
+      ? `${nameOf(now)} is ${hasBegun ? "writing" : isReading ? "reading files" : "thinking"}.`
       : first
         ? `${nameOf(first)} is thinking.`
         : "Goober is finishing this.";
@@ -165,7 +169,7 @@ function wordsFor(
   hasKey: boolean,
 ): Asked {
   const name = who ? nameOf(who) : "An agent";
-  const { code, reason } = question;
+  const { code, reason, reply } = question;
   const [reserve, spent, limit] = [
     money(question.reserve_micro_usd, roundDollars),
     money(question.spent_micro_usd),
@@ -180,6 +184,27 @@ function wordsFor(
   };
   switch (code) {
     case "ask_to_continue": {
+      if (reply && (reply.files > 0 || reply.message_id !== null)) {
+        const most = reply.answer_micro_usd;
+        const files =
+          reply.files > 0
+            ? `has read ${counted(reply.files, "file", "files")}`
+            : "has looked things up";
+        return {
+          title: `Let ${name} go on for up to ${reserve} more?`,
+          text: `It ${files} for ${money(reply.spent_micro_usd)} so far. ${
+            reason === "overrun"
+              ? "One request cost more than expected."
+              : reason === "unpriced"
+                ? "Goober doesn't know what all of that has cost."
+                : `You want to be asked before a message passes ${limit}.`
+          }`,
+          yes: "Go on",
+          ...(most !== null && {
+            now: `Answer with what it has, up to ${roundDollars(most)}`,
+          }),
+        };
+      }
       const why =
         reason === "overrun"
           ? `The reply before this cost more than expected, and this has come to ${spent} so far.`
@@ -305,24 +330,18 @@ export function Asking({
   question: Question;
   who: Participant | undefined;
 }) {
-  const { title, text, yes, link, other } = useWordsFor(question, who);
+  const { title, text, yes, link, other, now } = useWordsFor(question, who);
   const exact = exactly(question);
   const { busy, problem, run } = useAction();
   useEffect(() => announce(`${title} ${text}`), [title, text]);
-  const { session } = conversation.line;
-  const isForPlan = isNothingLeft(question.code);
-  useEffect(() => {
-    if (isForPlan) askedAgain(session);
-  }, [isForPlan, session]);
-  const answer = async () => {
+  const answer = async (way: "burst.continue" | "burst.answer_now") => {
     try {
-      const goesOn = await call("burst.continue", {
-        id: burst.id,
-        question: question.id,
-      });
-      if (question.code === "plan_usage_credits")
-        agree(session, question.plan?.resets_at ?? null);
-      conversation.putBurst(goesOn);
+      const shown = { id: burst.id, question: question.id };
+      conversation.putBurst(
+        await (way === "burst.continue"
+          ? call("burst.continue", shown)
+          : call("burst.answer_now", shown)),
+      );
     } catch (error) {
       if (!hasCode(error, "question_answered")) throw error;
       // It is on its way out of the screen. Nothing was sent because of this.
@@ -341,6 +360,9 @@ export function Asking({
         </p>
         <p className="soft">{text}</p>
         {exact !== undefined && <p className="soft exact">{exact}</p>}
+        {question.code === "no_key" && who && (
+          <InsteadNotice agent={who.agent} />
+        )}
       </div>
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}
@@ -353,10 +375,15 @@ export function Asking({
         <Button
           weight={link ? "second" : "main"}
           busy={busy}
-          onClick={once(answer)}
+          onClick={once(() => answer("burst.continue"))}
         >
           {yes}
         </Button>
+        {now !== undefined && (
+          <Button busy={busy} onClick={once(() => answer("burst.answer_now"))}>
+            {now}
+          </Button>
+        )}
         {other && <Out way={other} weight="second" />}
         <Button busy={busy} onClick={once(() => stop(conversation, burst))}>
           Stop
@@ -463,6 +490,7 @@ export function OutsideNotice({
   due,
   add,
   hasRoom,
+  hasBegun,
 }: {
   who: readonly Participant[];
   /** Who answers instead. */
@@ -470,6 +498,8 @@ export function OutsideNotice({
   add: (one: Participant) => Promise<void>;
   /** For one more agent in the session. */
   hasRoom: boolean;
+  /** Something was said here, and whoever joins reads it. */
+  hasBegun: boolean;
 }) {
   const { busy, problem, run } = useAction("Nobody was added.");
   return (
@@ -482,6 +512,20 @@ export function OutsideNotice({
           : `, so this goes to ${names.format(due.map(nameOf))}.`}
         {!hasRoom && " No more agents fit in here."}
       </p>
+      {hasRoom &&
+        hasBegun &&
+        PLANS.map((plan) => {
+          const theirs = who.filter(({ agent }) => agent.provider === plan);
+          return (
+            theirs.length > 0 && (
+              <GoesToPlan
+                key={plan}
+                provider={plan}
+                before={`Once added, ${names.format(theirs.map(nameOf))} ${theirs.length === 1 ? "reads" : "read"} everything said here so far.`}
+              />
+            )
+          );
+        })}
       {hasRoom && (
         <div className="buttons">
           {who.map((each) => (

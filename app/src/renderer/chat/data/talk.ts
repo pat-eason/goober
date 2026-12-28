@@ -276,6 +276,13 @@ export const useWaits = (
       agent !== null && conversation.shown().burst?.waits_for_place === agent,
   );
 
+/** Whether this reply only goes on once the user has answered a question. */
+export const useAsks = (conversation: Conversation, id: string): boolean =>
+  useSyncExternalStore(
+    conversation.watch,
+    () => conversation.shown().burst?.question?.reply?.message_id === id,
+  );
+
 /** Whether the user has said nothing since. */
 export const useIsRecent = (conversation: Conversation, id: string): boolean =>
   useSyncExternalStore(conversation.watch, () => conversation.isRecent(id));

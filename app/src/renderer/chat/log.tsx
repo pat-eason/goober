@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 import { Button, Problem } from "../settings/parts/parts.tsx";
+import { Icon } from "../shell/icons.tsx";
 import type { Chunk, Conversation, Position } from "./data/conversation.ts";
 import { useShown } from "./data/talk.ts";
 
@@ -305,14 +306,25 @@ export function Log({
       </section>
       {away && (
         <div className="to-end">
-          <Button ref={down} onClick={toEnd}>
-            Go to the end
+          <Button
+            ref={down}
+            aria-label="Go to the end"
+            title="Go to the end"
+            onClick={toEnd}
+          >
+            <DownIcon />
           </Button>
         </div>
       )}
     </div>
   );
 }
+
+const DownIcon = () => (
+  <Icon>
+    <path d="M8 3v10M4 9l4 4 4-4" />
+  </Icon>
+);
 
 const ChunkView = memo(function ChunkView({
   chunk: { key, ids },

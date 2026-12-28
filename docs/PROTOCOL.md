@@ -1029,6 +1029,85 @@ too.
 | `checkout_filter_failed` | A filter of the user's own failed, or its program is missing, for example Git LFS |
 | `git_missing`, `git_too_old`, `git_not_started` | |
 
+## Comments on the lines of a file
+
+What the user writes about lines of a file, changed or not. A comment belongs to one
+folder: the workspace of a project, or a worktree that a build has for itself. The
+types are in `review.ts`, the limits in `REVIEW_LIMITS`.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `review.list` | `ListReview` | `Versioned<ReviewList>` |
+| `review.add` | `AddReviewComment` | `Versioned<ReviewComment>` |
+| `review.update` | `UpdateReviewComment` | `Versioned<ReviewComment>` |
+| `review.mark_done` | `MarkReviewDone` | `Versioned<ReviewComment>` |
+| `review.delete` | `ById` | `Versioned<TextPurge>` |
+
+A `place` is a file and lines of it that follow each other, 200 at most. `side` is
+`new` for lines that the file has, with the numbers of today. It is `old` for lines
+that were removed, with the numbers that they had, and then `compare` says since when,
+as for `files.diff`. `quote` is what was on screen in these lines. The engine keeps
+the first thousand characters of each.
+
+**Nothing gets lost while somebody writes.** Store a comment soon after its first
+letter, and again while it grows. `client_id` is the client's own id for it. When an
+answer was lost, send the same `review.add` again: there is one comment, and the
+answer is the one that is there. What was written since then goes with
+`review.update`. As long as the user still writes, say `writing`. Then the engine
+keeps what the comment said before, until an update without it. An engine that
+starts deletes what is left of that.
+
+`review.update` takes the `revision` that the client has seen. If the comment was
+changed in another window since then, the code is `comment_changed` and nothing is
+written over. Only a draft can be changed. What was sent stays as somebody has got
+it, and more about these lines is another comment.
+
+**How it stands with the lines.** `review.list` looks at the files each time, and
+says for each comment that is not done:
+
+| `lines` | |
+|---|---|
+| `current` | The lines say what they said, in the same place |
+| `changed` | Something else is there now. If the lines have moved, that is so as well |
+| `file_missing` | |
+| `unknown` | Nobody could look in time, or there is nothing to compare with |
+
+A comment never moves to other lines, and nobody looks for where they went. A file
+changes without an event, so ask again after a message about
+[the files of the folder](#files-of-a-workspace).
+
+`state` is `draft`, `queued`, `sent`, `answered` or `done`. Only `review.mark_done`
+makes it `done`, and only the user calls that. With `done: false` the comment is what
+it was before.
+
+Of a file that may contain secrets no line is stored, whatever the client sends:
+`quote` is null, and `lines` is never `changed`. It goes by the name of the file, as
+`secrets_hint` does.
+
+A comment is deleted for good, with everything that it ever said. The purge of a
+project deletes all of its comments. They stay when a workspace is in the Trash.
+
+Events are `review_comment.added`, `.changed`, `.done`, `.reopened` and `.deleted`.
+They have the id of the comment and `workspace_id`, and nothing that somebody wrote.
+
+### Errors of comments
+
+| Code | When |
+|---|---|
+| `comment_not_found` | |
+| `comment_empty` | There is nothing but spaces in it |
+| `text_too_long` | More than 10,000 characters |
+| `comment_changed` | It has another `revision` by now |
+| `comment_queued` | It waits to be sent |
+| `comment_sent`, `comment_done` | It is no draft any more, so it cannot be changed |
+| `client_id_invalid` | Something else than up to 64 letters, digits and dashes, or a hash |
+| `lines_out_of_range` | No line, lines in the wrong order, or more than 200 |
+| `quote_has_other_lines` | `quote` has more or fewer lines than `place` |
+| `review_full` | The folder has 500 comments that are not done |
+| `workspace_not_found` | There is no such folder, or it was given up |
+
+The path can be refused as in [files](#errors-of-files).
+
 ## The settings
 
 The list of settings is in the engine. `registry.ts` is made from it, with
@@ -1256,6 +1335,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `limits.get_plan` | | `PlanLimits` |
 | `limits.set_plan` | `SetPlanLimits` | `PlanLimits` |
 | `claude_plan.state` | | `ClaudePlanState`, see [the Claude plan](#the-claude-plan) |
+| `claude_plan.used_up` | `AskUsedUp` | `ClaudePlanUsedUp`, see [usage credits](#usage-credits) |
 | `claude_plan.set_enabled` | `SetClaudePlan` | `ClaudePlanEnabled` |
 | `chatgpt.set_enabled` | `SetChatGptPlan` | `ChatGptPlanEnabled`, see `docs/CHATGPT.md` |
 | `price.get`, `price.set` | `ModelName`, `SetPrice` | `ModelPrice` |
@@ -1716,6 +1796,15 @@ credits are used. `asks`: they are, and no session has a yes. `allowed`: at leas
 session has one. The engine knows about credits only what a reply has said, so after
 its start one reply can use them before anybody is asked.
 
+To say what the next reply in a session is paid with, ask `claude_plan.used_up` with its
+`session_id`. `used_up` is null as long as nothing says that the plan is used up. Then
+`credits` is about this session only, and `yes_until` is when a yes in it ends. Without a
+`session_id` it is about one that has yet to begin. The answer comes from memory: no
+program is started, and it says nothing about the sign-in. Nothing is pushed when it
+changes, so ask when the session is opened, after each reply that has ended wherever that
+was, after a yes, at the time that the last answer named, and once more after a new
+connection. Don't keep a yes in the client: the engine may have forgotten it.
+
 ### Models by name
 
 `models.list` gives the models of one provider that Goober knows by name, in the
@@ -1738,10 +1827,16 @@ the answer comes from memory, and a list that is over an hour old is renewed in 
 background. Without `ask` the answer is what is known by then, however old it is, and
 nothing leaves the Mac. For every other provider `ask` changes nothing.
 
-Where there is no list, `models` is empty and `missing` has the code of why:
-`chatgpt_not_asked` when nobody has asked OpenAI yet, `plan_limits_not_set` before the
-limits for plans are chosen, one of the others with `chatgpt_`, or an error of the request
-such as `unreachable`. It is never an error of `models.list`.
+Where there is no list, `models` is empty and `missing` says why. It is never an error of
+`models.list`.
+
+| `missing` | What it says |
+|---|---|
+| `chatgpt_not_asked` | Nobody has asked OpenAI since the sign-in or since the engine has started |
+| `plan_limits_not_set` | The limits for plans aren't chosen, and nothing is sent before that |
+| `chatgpt_off`, `chatgpt_signed_out`, `chatgpt_sign_in_again`, `chatgpt_keychain`, `chatgpt_setting_unread`, `chatgpt_not_eligible`, `chatgpt_not_allowed`, `chatgpt_unavailable` | As in [Questions](#questions) |
+| `chatgpt_unreachable` | OpenAI could not be reached, to renew the sign-in or for the list |
+| `chatgpt_failed` | None came for another reason, and it can come the next time. The log of the engine has the code |
 
 The assistant can't set `ask`, and a tool outside of Goober gets no list for `chatgpt` at
 all, because the answer says whether somebody is signed in. Both are refused with
@@ -1840,7 +1935,7 @@ question goes away with `burst.withdrawn`.
 
 An agent can look at the files of its project: it is given three tools, and one reply can
 take several requests. [SECURITY.md](SECURITY.md#agents-reading-files) says what the
-rules are. It is not turned on yet, except in [an engine for tests](#an-engine-for-tests).
+rules are.
 The types are in `reading.ts`.
 
 | Method | Parameters | Answers with |
@@ -2230,6 +2325,7 @@ task.
 | `decisions.past` | `ListPastDecisions` | `Page<Decision>` |
 | `decisions.get` | `ById` | `Versioned<Decision>` |
 | `decisions.blocks` | `ListDecisionBlocks` | `Page<DecisionBlock>` |
+| `decisions.reply_price` | `PriceReply` | `Versioned<ReplyPrice>` |
 | `decisions.answer` | `AnswerDecision` | `Versioned<Decision>` |
 | `decisions.add` | `AddDecision` | `Versioned<Decision>` |
 | `decisions.edit` | `EditDecision` | `Versioned<Decision>` |
@@ -2295,7 +2391,9 @@ that, it is taken back with `message.purged` and there is another one, or none. 
 
 Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
 money like any reply. Make that a choice of its own that is off, and say what it can
-cost. If this agent cannot reply there, nothing is done and nothing is decided.
+cost. `decisions.reply_price` has the most that all requests of that reply come to, for
+whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
+is spent. If this agent cannot reply there, nothing is done and nothing is decided.
 
 **The message** has the kind `decision` and the author `system`. Draw it as Goober's
 and never as the user's. Its `body` is what the agents are told, to the letter.
@@ -3454,7 +3552,7 @@ question has changed. It says nothing about any of these, so do not read it.
 | `kind` | It waits as long as | `detail` | `open.place` |
 |---|---|---|---|
 | `run_asks` | A coding run asks something | `question` | `run` |
-| `burst_asks` | Agents want to spend more than the user is asked for, or to send more requests to a [plan](#plans) | `spending` | `chat` |
+| `burst_asks` | Agents want to spend more than the user is asked for, or to send more requests to a [plan](#plans). Or they would use [usage credits](#usage-credits), and then the item has no answers | `spending` | `chat` |
 | `burst_day_limit` | Agents are held at the limit of the day, in dollars or in requests | `spending` | `limits` |
 | `plan_used_up` | Agents are held because the user's plan has nothing left | `spending` | `chat` |
 | `burst_held` | Agents are held for any other [reason](#questions) | `spending` | `chat` |

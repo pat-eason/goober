@@ -1,7 +1,7 @@
 // What went wrong, in words for the person who just did something. The engine's
 // own messages are for whoever writes a client.
 
-import { LAYOUT_LIMITS } from "@goober/protocol";
+import { type ChatGptTrouble, LAYOUT_LIMITS } from "@goober/protocol";
 import { COMPANIES, yourPlan } from "../../settings/providers.ts";
 import { EngineError } from "../../shell/engine.ts";
 import { nameOf, PLAN_TOOLS } from "../../tools/names.ts";
@@ -12,6 +12,39 @@ const PLAN = yourPlan("claude_plan");
 
 const KEYCHAIN =
   "The Mac Keychain didn't let Goober in. Unlock it, or allow Goober when macOS asks, and try again.";
+
+/**
+ * Agents on a ChatGPT plan. Those of Goober's own reasons are the words of
+ * docs/CHATGPT.md. Where another model would help, a button beside the sentence says
+ * so, because it isn't always there.
+ */
+const CHATGPT: Readonly<Record<ChatGptTrouble, string>> = {
+  chatgpt_off:
+    "Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them.",
+  chatgpt_signed_out:
+    "You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan.",
+  chatgpt_sign_in_again:
+    "Your sign-in with ChatGPT is over. Sign in again to use agents on your ChatGPT plan.",
+  chatgpt_unreachable:
+    "Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again.",
+  chatgpt_keychain:
+    "The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again.",
+  chatgpt_setting_unread:
+    "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.",
+  chatgpt_usage_unknown:
+    "OpenAI can't check your ChatGPT plan right now. Nothing is wrong with your sign-in. Try again in a moment.",
+  chatgpt_not_eligible:
+    "OpenAI doesn't let this ChatGPT account answer in other apps. You can sign in with another account.",
+  chatgpt_not_allowed:
+    "OpenAI doesn't let Goober use your ChatGPT plan for this. Sign out and in again once, and try again.",
+  chatgpt_unsupported:
+    "OpenAI didn't take what was sent. A newer Goober may help.",
+  chatgpt_unavailable:
+    "OpenAI said no, for a reason that Goober doesn't know. Try again later.",
+  // Only at the end of a reply that had begun.
+  chatgpt_failed: "OpenAI broke this reply off.",
+  chatgpt_incomplete: "OpenAI ended this reply early.",
+};
 
 /** By the codes of docs/PROTOCOL.md and those that the app adds. */
 const SENTENCES: Record<string, string> = {
@@ -47,6 +80,8 @@ const SENTENCES: Record<string, string> = {
   nobody_to_answer:
     "Every agent here is archived, so nobody can answer. Bring one back, or start a new session.",
   question_answered: "This question has been answered already.",
+  answer_not_offered:
+    "An answer with what was read so far isn't possible any more. The agent can go on, or stop.",
   session_busy:
     "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
   profile_text:
@@ -108,6 +143,23 @@ const SENTENCES: Record<string, string> = {
     "These are more tasks than a coding tool can be started with. Leave some of them out.",
   task_text_deleted:
     "The words of one of these were deleted for good. Leave it out, or write it again.",
+
+  // Decisions. A card says most of this itself, right where the click was.
+  decision_not_found: "This question isn't there any more.",
+  decision_stale:
+    "This isn't what you saw any more, so nothing was decided. Look at it again.",
+  decision_moved:
+    "This question is in another plan by now, so it wasn't moved. Look at it again.",
+  decision_wrong_state:
+    "Something was done to this question in the meantime, so this can't be done to it now.",
+  decision_limit:
+    "There is no room for another question in this project. Answer some, or drop what you don't need.",
+  answer_not_found: "This answer isn't there any more. Look at them again.",
+  answer_unclear: "Goober's engine couldn't tell which answer you meant.",
+  answer_repeated:
+    "There is an answer like this already. Choose that one, or write another.",
+  answer_count: "A question needs two to four answers.",
+  question_repeated: "This project has a question like this already.",
 
   // On the way from a session to a coding tool.
   handoff_empty: "There is nothing to hand off yet.",
@@ -338,6 +390,22 @@ const SENTENCES: Record<string, string> = {
   watch_failed: "Goober isn't told yet what changes in this folder.",
   not_subscribed: "Goober isn't told yet what changes in this folder.",
 
+  // Comments on what is in a file.
+  comment_not_found: "This comment isn't there any more.",
+  comment_empty: "There is nothing in it yet.",
+  comment_changed:
+    "This comment was changed in another window. Look at it again first.",
+  comment_queued: "This comment waits to be sent. Cancel that first.",
+  comment_sent:
+    "This comment was sent, so it can't be changed. Write another one.",
+  comment_done:
+    "This comment is done, so it can't be changed. Write another one.",
+  review_full:
+    "This folder has 500 comments, and that's as many as it can have. Mark some as done first.",
+  lines_out_of_range: "A comment can be about 200 lines at most.",
+  quote_has_other_lines:
+    "Goober couldn't tell which lines this is about. Choose them again.",
+
   // What has changed there.
   diff_unavailable: "This folder isn't in a git repository.",
   diff_timeout: "Git took too long to say what has changed.",
@@ -474,17 +542,7 @@ const SENTENCES: Record<string, string> = {
   secret_not_text:
     "What the Keychain has under this name isn't a key. Add the key again.",
 
-  // Agents on a ChatGPT plan, in the words of docs/CHATGPT.md.
-  chatgpt_off:
-    "Agents on a ChatGPT plan are switched off in Goober's settings. Switch them on there to use them.",
-  chatgpt_signed_out:
-    "You aren't signed in with ChatGPT. Sign in to use agents on your ChatGPT plan.",
-  chatgpt_unreachable:
-    "Goober couldn't reach OpenAI to renew your sign-in with ChatGPT. You are still signed in. Check your internet connection and try again.",
-  chatgpt_keychain:
-    "The Mac Keychain didn't let Goober use your sign-in with ChatGPT. Unlock it, or allow Goober when macOS asks, and try again.",
-  chatgpt_setting_unread:
-    "Goober couldn't read its own settings, so it didn't use your sign-in with ChatGPT. You are still signed in. Try again, and restart Goober if that doesn't help.",
+  ...CHATGPT,
 
   // Money.
   limits_not_set: "Choose both limits in dollars first. Either can be off.",

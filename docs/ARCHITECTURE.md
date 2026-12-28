@@ -237,8 +237,8 @@ engine with 300 terminals, and with `--soak` whether it grows over hours.
   what is written down of what was read (`kept.rs`), and `chat/documents.rs` has what
   an agent does with plan documents. A round in which it wrote stays in the request
   whatever happens, and what was read is the first to go. Files are for each project
-  and documents for each agent to turn on. Reading files is not turned on yet:
-  `AGENT_READING_LIVE` in `chat/reading` is false. The rules are in SECURITY.md, for
+  and documents for each agent to turn on. `AGENT_READING_LIVE` in `chat/reading` is
+  true only as long as the app shows what was read. The rules are in SECURITY.md, for
   [files](SECURITY.md#agents-reading-files) and for
   [plan documents](SECURITY.md#agents-and-plan-documents).
   Which models can use tools stands beside the prices, in `prices.toml`. A model

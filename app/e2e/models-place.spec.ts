@@ -15,6 +15,7 @@ import { sideBySide } from "./desk.ts";
 import { NO_TOOL, ON_MAX, Plans, SIGNED_OUT } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
 import { screenOf } from "./terminals.ts";
+import { come, itemOn } from "./waiting.ts";
 import {
   checkout,
   expect,
@@ -904,6 +905,53 @@ test("plan_usage_credits: each session asks, and only a click there is a yes", a
   );
 });
 
+test("plan_credits_known: the engine says where the user said yes, also after the app was closed", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, project, plans } = await onPlan(ws);
+  const { id: other } = await ws.call("session.create", {
+    project_id: project,
+    title: "Refunds",
+  });
+  await plans.tool.reply(answers("Then the tax.", withCredits(later())));
+  await ws.open("projects", "session", session);
+  await send(page, "What comes first?");
+  await expect(main(page)).toContainText("Then the tax.");
+  await ws.quiet(session);
+  await held(ws, session, "plan_usage_credits");
+  await plans.tool.reply(answers("Then the total.", withCredits(later())));
+  await bar(page).getByRole("button", { name: "Use credits" }).click();
+  await expect(main(page)).toContainText("Then the total.");
+  await ws.quiet(session);
+  const onCredits = `Using usage credits for ${MARGO}.`;
+  await expect(paying(page)).toContainText(onCredits);
+
+  // The page remembers nothing of it, and it is about money.
+  await page.reload();
+  await expect(paying(page)).toContainText(onCredits);
+  await ws.goober.close();
+  await ws.launch();
+  await ws.open("projects", "session", session);
+  await expect(paying(ws.page)).toContainText(onCredits);
+  await held(ws, other, "plan_usage_credits");
+  await expect(paying(ws.page)).not.toContainText("usage credits");
+
+  // What the inbox says of it is what it waits for.
+  await come(ws.page);
+  await expect(itemOn(ws.page)).toContainText(
+    `${MARGO} waits for your answer about usage credits.`,
+  );
+  await expect(main(ws.page)).not.toContainText("have stopped until it is");
+
+  // A yes ends with the engine, and so does what the page says of it.
+  await ws.restart();
+  await ws.open("projects", "session", session);
+  await expect(field(ws.page)).toBeVisible();
+  await expect(main(ws.page)).toContainText("Then the total.");
+  await expect(main(ws.page)).not.toContainText("Using usage credits");
+});
+
 test("plan_credits_draft: a draft says where a yes can be given, and goes by it", async ({
   ws,
 }) => {
@@ -939,6 +987,8 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
   const [end, top] = [await refused.boundingBox(), await notYet.boundingBox()];
   expect((end?.y ?? 0) + (end?.height ?? 0)).toBeLessThan(top?.y ?? 0);
   await notYet.click();
+  // The keyboard goes back to where it came from, and Enter would press that.
+  await expect(bringBack).toBeFocused();
 
   await thread.locator("textarea").fill("And then?");
   await page.keyboard.press("Enter");

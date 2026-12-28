@@ -6,6 +6,28 @@
 export type ChatGptPlanEnabled = { enabled: boolean };
 
 /**
+ * Why an agent on a ChatGPT plan can't answer, or why its reply isn't whole. Each is
+ * the `code` at the end of a reply, and each but the last two of a question as well.
+ * The other codes that a reply can end with are the same for every provider. Those
+ * that such an agent can also be held back with are `plan_used_up` and what `chat.rs`
+ * has about limits.
+ */
+export type ChatGptTrouble =
+  | "chatgpt_off"
+  | "chatgpt_signed_out"
+  | "chatgpt_sign_in_again"
+  | "chatgpt_unreachable"
+  | "chatgpt_keychain"
+  | "chatgpt_setting_unread"
+  | "chatgpt_usage_unknown"
+  | "chatgpt_not_eligible"
+  | "chatgpt_not_allowed"
+  | "chatgpt_unsupported"
+  | "chatgpt_unavailable"
+  | "chatgpt_failed"
+  | "chatgpt_incomplete";
+
+/**
  * What OpenAI said to a sign-out.
  */
 export type Revocation = "confirmed" | "unconfirmed" | "nobody";

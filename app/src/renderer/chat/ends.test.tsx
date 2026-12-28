@@ -74,6 +74,17 @@ test("it is part of what the end of a stopped reply says", () => {
   );
 });
 
+test("what OpenAI broke off is said once, and not twice", () => {
+  expect(ended("chatgpt_failed")).toContain(">OpenAI broke this reply off.<");
+  expect(ended("chatgpt_incomplete")).toContain(
+    ">OpenAI ended this reply early.<",
+  );
+  // With the others it was somebody else, and that is said first.
+  expect(ended("chatgpt_signed_out")).toContain(
+    ">The reply broke off. You aren&#x27;t signed in with ChatGPT.",
+  );
+});
+
 // The provider can have said it, and there can have been requests before it.
 test("a conversation that is too long is not one that was never sent", () => {
   const words = ended("context_full", [doc("A")]);

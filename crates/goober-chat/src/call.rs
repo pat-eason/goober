@@ -160,6 +160,8 @@ pub struct Settlement {
     /// something, or it answered only once there were none. See
     /// [`Support::of`](crate::tools::Support::of).
     pub takes_tools: Option<bool>,
+    /// It was refused with marks and answered without. See [`Call::marking`].
+    pub refused_marks: bool,
     /// What is left of a yes to the rest of the reply. It belongs to the next
     /// request of the same reply.
     pub approval: Option<Approval>,
@@ -330,6 +332,16 @@ impl<'a> Call<'a> {
         })
     }
 
+    /// Tells a proxy up to where to cache, for a model that is known to be
+    /// Anthropic's: see [`LiteLlm::is_marked`](crate::provider::LiteLlm::is_marked).
+    /// What was set aside stays, because it is for a prompt that nobody has cached.
+    /// If the proxy refuses it, the request goes out once more without.
+    #[must_use]
+    pub fn marking(mut self) -> Self {
+        self.request.marked = true;
+        self
+    }
+
     /// The most it can cost. None when the model has no price or a plan pays.
     pub fn reserve(&self) -> Option<MicroUsd> {
         self.reservation.amount()
@@ -347,6 +359,7 @@ impl<'a> Call<'a> {
             stage: Stage::NotSent,
             usage: Usage::default(),
             came: false,
+            refused_marks: false,
             refused_tools: false,
             takes_tools: None,
             on_plan: false,
@@ -366,6 +379,8 @@ pub struct Reply<'a> {
     usage: Usage,
     /// Something of the reply was there.
     came: bool,
+    /// It was sent once more without marks.
+    refused_marks: bool,
     /// It was sent once more without tools.
     refused_tools: bool,
     takes_tools: Option<bool>,
@@ -396,7 +411,7 @@ impl Reply<'_> {
                 }
                 Stage::Waiting(sending) => match sending.await {
                     Ok(stream) => self.stage = Stage::Streaming(stream),
-                    Err(error) if self.can_do_without_tools(error) => self.leave_out_tools(),
+                    Err(error) if self.can_do_with_less(error) => self.leave_out(error),
                     Err(error) => {
                         self.stage = Stage::Ended(error.billed());
                         return Some(Chunk::Error(error));
@@ -420,8 +435,8 @@ impl Reply<'_> {
                             self.came = true;
                         }
                         // A proxy can have said that all is well before it knew.
-                        Some(Chunk::Error(error)) if self.can_do_without_tools(*error) => {
-                            self.leave_out_tools();
+                        Some(Chunk::Error(error)) if self.can_do_with_less(*error) => {
+                            self.leave_out(*error);
                             continue;
                         }
                         Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
@@ -460,17 +475,25 @@ impl Reply<'_> {
     ///
     /// Every model on a plan of Claude's takes tools, and its program was started for
     /// this one try.
-    fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        let is_worth_it = !self.call.provider.id().is_a_program();
-        is_worth_it && !self.came && self.call.request.can_do_without_tools(error)
+    fn can_do_with_less(&self, error: ProviderError) -> bool {
+        let request = &self.call.request;
+        let is_worth_it =
+            request.can_do_without_marks(error) || request.can_do_without_tools(error);
+        !self.came && !self.call.provider.id().is_a_program() && is_worth_it
     }
 
-    /// The same once more without tools and without a word that there are any, on
-    /// what was set aside for the first try. That was refused, so it cost
-    /// nothing.
-    fn leave_out_tools(&mut self) {
-        self.call.request.take_back_tools();
-        self.refused_tools = true;
+    /// The same once more on what was set aside for the first try, which was
+    /// refused, so it cost nothing. First without marks, which nobody misses. If
+    /// that doesn't help, without tools and without a word that there are any.
+    fn leave_out(&mut self, error: ProviderError) {
+        let request = &mut self.call.request;
+        if request.can_do_without_marks(error) {
+            request.marked = false;
+            self.refused_marks = true;
+        } else {
+            request.take_back_tools();
+            self.refused_tools = true;
+        }
         self.stage = Stage::NotSent;
     }
 
@@ -503,6 +526,7 @@ impl Reply<'_> {
                 further: 0,
                 known: None,
                 takes_tools: None,
+                refused_marks: false,
                 approval: reservation.give_back(),
             };
         }
@@ -516,6 +540,7 @@ impl Reply<'_> {
             );
             Usage::default()
         };
+        let price = price.map(|it| if request.marked { it.with_marks() } else { it });
         let measured = |price: &Price| price.of(&usage, usage.output_tokens?);
         let (cost, basis) = match &price {
             None if id.pays() == Pays::Plan && on_plan => (None, CostBasis::Plan),
@@ -543,6 +568,8 @@ impl Reply<'_> {
             further,
             known: known.map(|tokens| KnownPrefix::new(&request, tokens)),
             takes_tools: self.takes_tools,
+            // If tools had to go as well, it was those.
+            refused_marks: self.refused_marks && !self.refused_tools && self.came,
             approval: reservation.settle(cost),
         }
     }

@@ -136,6 +136,13 @@ export const TASK_LIMITS = {
   waiting: 30,
 } as const;
 
+/** The same for decisions. `answers` is how many a question can have at most. */
+export const DECISION_LIMITS = {
+  question: 200,
+  answer: 200,
+  answers: 4,
+} as const;
+
 /** The same for the tabs of a session. `programs` are terminals and coding runs together. `ratio` and `drawer` are from the least to the most. */
 export const LAYOUT_LIMITS = {
   depth: 6,
@@ -166,6 +173,13 @@ export const PLAN_DOCUMENT_LIMITS = {
   byOthers: 10,
   edits: 20,
   editsBytes: 24576,
+} as const;
+
+/** The same for the comments on a file. `lines` is how many one of them is about, `comments` how many of a folder are not done. */
+export const REVIEW_LIMITS = {
+  body: 10000,
+  lines: 200,
+  comments: 500,
 } as const;
 
 /** From the first character to the second, with both, as code points. */

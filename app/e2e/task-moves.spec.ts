@@ -114,7 +114,7 @@ test("task_moves_with_undo: it is in the other plan as it was, and back again", 
     "No session",
   ]);
   await expect(menu).toContainText(
-    "Closed sessions aren't here. Open one again to move a task to it.",
+    "Closed sessions aren't here. Open one again to move this to it.",
   );
   expect(await violations(page)).toEqual([]);
   await item(plan, "Tax rounding").click();

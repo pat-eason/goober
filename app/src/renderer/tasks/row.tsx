@@ -29,14 +29,8 @@ import {
   type To,
   UP,
 } from "./data/move.ts";
-import {
-  drafts,
-  edit,
-  setOpened,
-  useDrafts,
-  useOpened,
-  wordsOf,
-} from "./data/writing.ts";
+import { setOpened, useOpened } from "./data/opened.ts";
+import { drafts, edit, useDrafts, wordsOf } from "./data/writing.ts";
 import { Grip, type GripProps } from "./drag.tsx";
 import { focusForm, focusIn, focusNext, rootOf, stayWith } from "./focus.ts";
 import { EditForm } from "./form.tsx";
@@ -201,6 +195,12 @@ export function TaskRow({
     run: () => unknown,
     aside?: string,
   ) => ({ id, name, ...(aside ? { aside } : {}), run: () => void run() });
+  const name = (
+    <>
+      <span>{numberOf(number)}</span>
+      <bdi>{wordsOf(task).title}</bdi>
+    </>
+  );
   const isFirst = place === 0;
   const isLast = place === shown.length - 1;
   const toPlaces = isMovable && (
@@ -326,12 +326,7 @@ export function TaskRow({
           key={menu.number}
           at={menu.at}
           label={TASK.more(number)}
-          title={
-            <>
-              <span>{numberOf(number)}</span>
-              <bdi>{wordsOf(task).title}</bdi>
-            </>
-          }
+          title={name}
           groups={[
             {
               items: [
@@ -379,7 +374,8 @@ export function TaskRow({
       {menu?.is === "places" && (
         <MoveMenu
           key={menu.number}
-          task={task}
+          label={MOVE.what(number)}
+          title={name}
           plan={plan}
           places={others}
           at={menu.at}
@@ -395,7 +391,7 @@ export function TaskRow({
  * The browser closes a menu at any click outside of it, so also at one on what
  * opened it. That click opens nothing.
  */
-function MenuButton({
+export function MenuButton({
   isShown,
   show,
   ...rest

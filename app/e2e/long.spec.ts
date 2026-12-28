@@ -40,10 +40,13 @@ class LongTalk {
           if (found === undefined) client.fail(id, "unknown_method");
           else client.answer(id, found);
         };
-        const isFirst = (params as Params).before === undefined;
+        const { before, limit } = params as Params;
+        const isFirst = before === undefined;
         if (
           talk.held &&
           method === "message.list" &&
+          // Home asks for messages as well, and doesn't say how many.
+          limit !== undefined &&
           isFirst === talk.holdsFirst
         )
           talk.held.push(answer);

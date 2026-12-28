@@ -22,12 +22,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use goober_protocol::claude_plan::{
-    ClaudePlanEnabled, ClaudePlanState, PlanKind, PlanSignIn, PlanTool, PlanTrouble, SetClaudePlan,
+    AskUsedUp, ClaudePlanEnabled, ClaudePlanState, ClaudePlanUsedUp, PlanKind, PlanSignIn,
+    PlanTool, PlanTrouble, SetClaudePlan,
 };
 use goober_store::{Actor, Id, StoreError};
 use serde_json::json;
 use tokio::sync::{Semaphore, watch};
 
+use super::send::no_session;
 use super::till::{Agreement, Held, InLine, PlanHeld, Seat};
 use super::{Chat, ChatError, lock, look_up, now_ms};
 use crate::database::Database;
@@ -390,6 +392,19 @@ impl Chat {
     /// Looks at the program each time, and asks it how it is signed in.
     pub(super) async fn claude_plan(&self) -> Result<ClaudePlanState, ChatError> {
         Ok(self.inner.claude_plan.state().await?)
+    }
+
+    /// What the last replies have said, for one session. A page asks this often, so it
+    /// is only looked up: nothing is started and nothing is read from the disk. One
+    /// that isn't there is told the same as one that has yet to begin.
+    pub(super) fn claude_plan_used_up(
+        &self,
+        params: &AskUsedUp,
+    ) -> Result<ClaudePlanUsedUp, ChatError> {
+        let session = params.session_id.as_deref().map(Id::parse).transpose();
+        let session = session.map_err(|_| no_session())?;
+        let mut usage = lock(&self.inner.claude_plan.inner.usage);
+        Ok(usage.used_up_in(now_ms(), session.as_ref()))
     }
 
     /// Whether agents may use the plan. Only the user can say so. A request that is out

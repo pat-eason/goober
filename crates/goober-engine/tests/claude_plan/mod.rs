@@ -135,6 +135,12 @@ impl Stand {
         self.app.call("claude_plan.state", json!({}))
     }
 
+    /// What a session is told about it. None for one that has yet to begin.
+    pub fn used_up_in(&mut self, session: Option<&str>) -> Value {
+        let session = session.map_or(json!({}), |id| json!({"session_id": id}));
+        self.app.call("claude_plan.used_up", session)
+    }
+
     pub fn turn(&mut self, on: bool) {
         let done = self
             .app

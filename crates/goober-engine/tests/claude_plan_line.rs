@@ -13,6 +13,7 @@ use chat::{PLAN, Talk};
 use claude_plan::says::{credits, good, good_with, init, limit, piece, used_up};
 use claude_plan::{Stand, is_there};
 use common::wait_for;
+use delivery::Follower;
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -264,6 +265,7 @@ fn credits_need_a_click() {
     let items = items.as_array().expect("a list");
     assert_eq!(items.len(), 3);
     for item in items {
+        assert_eq!(item["kind"], "burst_asks", "it is a yes that they wait for");
         assert_eq!(item["answers"], json!([]));
         let answer = json!({"id": item["id"], "version": item["version"], "answer": "go_on"});
         assert_eq!(stand.app.code("inbox.answer", answer), "not_answered_here");
@@ -339,6 +341,76 @@ fn a_yes_to_credits_is_for_one_session() {
     stand.app.subscribe(so_far);
     begins_with_credits(&mut stand, &room.session);
     assert_eq!(stand.held(&room.session, "And now?"), "plan_usage_credits");
+}
+
+/// The page says what the next reply is paid with, and it can be opened again or be
+/// there twice. So it asks here, and what it hears is what happens in that session.
+/// It asks often, and so no program is started for it.
+#[test]
+fn what_a_session_is_told_about_credits() {
+    let mut stand = Stand::new();
+    let room = stand.room(&["ana"]);
+    let there = stand.app.session(&room.project);
+    let (here, there) = (room.session.as_str(), there.as_str());
+    let nothing = json!({"used_up": null, "yes_until": null});
+    let soon = in_an_hour(&mut stand);
+    let told = |credits: &str, until: Value| {
+        let used_up = json!({"resets_at": soon, "credits": credits});
+        json!({"used_up": used_up, "yes_until": until})
+    };
+    let every = [Some(here), Some(there), None];
+    let all = |stand: &mut Stand| every.map(|it| stand.used_up_in(it));
+    assert_eq!(all(&mut stand), [(); 3].map(|()| nothing.clone()));
+    assert_eq!(stand.starts(), [""; 0], "nobody has looked for a program");
+
+    stand.reply(used_up(json!(soon / 1_000)));
+    assert_eq!(stand.held(here, "Hello."), "plan_used_up");
+    let no = told("no", Value::Null);
+    assert_eq!(all(&mut stand), [(); 3].map(|()| no.clone()));
+    stand.stop(here);
+    stand.reply(good_with("On credits", [credits(json!(soon / 1_000))]));
+    stand.talk(here, "Hello.");
+    let asks = told("asks", Value::Null);
+    assert_eq!(all(&mut stand), [(); 3].map(|()| asks.clone()));
+
+    // A yes here is none there, and none for a session that comes later.
+    assert_eq!(stand.held(here, "More?"), "plan_usage_credits");
+    assert_eq!(all(&mut stand), [(); 3].map(|()| asks.clone()));
+    stand.reply(good("Here"));
+    stand.go_on(here);
+    until_finished(&mut stand, here);
+    let yes = told("allowed", json!(soon));
+    assert_eq!(all(&mut stand), [yes, asks.clone(), asks.clone()]);
+    // Another window hears the same.
+    let mut other = Follower::enter(&stand.engine);
+    let params = json!({"session_id": here});
+    let same = other.call("claude_plan.used_up", params.clone());
+    assert_eq!(same, stand.used_up_in(Some(here)));
+
+    // It knows that also while the plan is turned off, and it starts nothing.
+    let before = stand.starts();
+    stand.turn(false);
+    assert_eq!(stand.used_up_in(Some(here)), same);
+    stand.turn(true);
+    for _ in 0..50 {
+        all(&mut stand);
+    }
+    assert_eq!(stand.starts(), before);
+    // Nobody is told how the user is signed in, and ids are nothing but ids.
+    assert_eq!(same.as_object().expect("an object").len(), 2);
+    for wrong in ["", "here", "../state"] {
+        let wrong = json!({"session_id": wrong});
+        let code = stand.app.code("claude_plan.used_up", wrong);
+        assert_eq!(code, "session_not_found");
+    }
+
+    // With everything that was said here the yes is gone.
+    stand.app.value("session.purge", json!({"id": here}));
+    assert_eq!(all(&mut stand), [(); 3].map(|()| asks.clone()));
+
+    // And the engine forgets all of it when it ends.
+    let mut stand = stand.after_a_crash();
+    assert_eq!(all(&mut stand), [(); 3].map(|()| nothing.clone()));
 }
 
 /// A thread is a part of its session, so a yes in one of the two is for both.

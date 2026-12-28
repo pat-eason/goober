@@ -3,7 +3,8 @@
 // be sent.
 
 import type { Project } from "@goober/protocol";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { ToField } from "../chat/bar.tsx";
 import { Composer, type ComposerHandle } from "../chat/composer.tsx";
 import type { Line } from "../chat/data/conversation.ts";
 import { stillToAnswer } from "../chat/data/mentions.ts";
@@ -16,6 +17,7 @@ import { useTroubles } from "../home/troubles.ts";
 import { plainName } from "../identifiers/names.tsx";
 import { useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
+import { ReadingQuestion, useAsksToRead } from "../reading/ask.tsx";
 import { Problem, useAction } from "../settings/parts/parts.tsx";
 import { useHasCopyLine } from "../workspaces/copy-line.tsx";
 import type { Who } from "./begin.ts";
@@ -80,12 +82,14 @@ export function FirstMessage({
 
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<ComposerHandle>(null);
+  const toField = useCallback(() => field.current?.focus(), []);
   useEffect(() => {
     if (turned > 0 && !panel.current?.contains(document.activeElement))
       // After the frame around it, which takes the keyboard first.
       queueMicrotask(() => field.current?.focus());
   }, [turned]);
 
+  const places = useAsksToRead(project);
   const start = useAction(failed);
   const send = (text: string): boolean => {
     if ((need && !limitsMissing) || lead === undefined)
@@ -100,6 +104,11 @@ export function FirstMessage({
     <div className="new-session" ref={panel}>
       <div className="new-session-about">{children}</div>
       <div className="talk-end">
+        {places && (
+          <ToField value={toField}>
+            <ReadingQuestion project={project} places={places} />
+          </ToField>
+        )}
         <div className="new-session-need">
           {need ? (
             // Coding tools and terminals are there without an agent.
@@ -119,8 +128,10 @@ export function FirstMessage({
           label={label}
           hint={hint}
           participants={all}
+          project={project}
           lead={lead}
           after={<UsingPlans participants={all} />}
+          isHeld={need !== undefined && !limitsMissing}
           send={send}
           busy={false}
           action={{
