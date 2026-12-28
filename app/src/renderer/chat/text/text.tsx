@@ -20,8 +20,7 @@ import {
 import { Painter } from "../../highlight/painter.ts";
 import { CopyButton } from "../../settings/parts/copy.tsx";
 import { parts } from "../../shell/hidden.ts";
-import type { FindFile } from "../../terminal/emulator/view.ts";
-import { findPaths } from "../../terminal/input/paths.ts";
+import { findPaths, type PrintedPath } from "../../terminal/input/paths.ts";
 import { type Code, copiedCode } from "./copied.ts";
 import { type Inline, type Link, textOf } from "./inline.ts";
 import { Address } from "./link.tsx";
@@ -36,8 +35,19 @@ export const Members = createContext<ReadonlySet<string>>(new Set());
  */
 export const Links = createContext(true);
 
-/** Finds the file that is named in it. Undefined where none can be opened. */
-export const Files = createContext<FindFile | undefined>(undefined);
+/** Finds the file that somebody has named, if there is one that can be opened. */
+export type FindNamed = (
+  named: Pick<PrintedPath, "path" | "line">,
+) => Promise<NamedFile | undefined>;
+
+export interface NamedFile {
+  /** All of its path. Less than that can have been written. */
+  path: string;
+  open: () => void;
+}
+
+/** Undefined where no file can be opened. */
+export const Files = createContext<FindNamed | undefined>(undefined);
 
 /** A text with its hidden characters shown as what they are. */
 export const Plain = ({ children }: { children: string }): ReactNode => {
@@ -284,17 +294,17 @@ export function FileName({
 }: {
   path: string;
   line: number | undefined;
-  find: FindFile;
+  find: FindNamed;
   children: ReactNode;
 }) {
   const place = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState<() => void>();
+  const [file, setFile] = useState<NamedFile>();
   useEffect(() => {
     let wanted = true;
     const seen = new IntersectionObserver((entries) => {
       if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
       find({ path, line }).then(
-        (open) => wanted && setOpen(() => open),
+        (file) => wanted && setFile(file),
         () => {},
       );
     });
@@ -306,8 +316,8 @@ export function FileName({
   }, [find, path, line]);
   return (
     <span className="named-file" ref={place}>
-      {open ? (
-        <button type="button" title="Open this file" onClick={open}>
+      {file ? (
+        <button type="button" title={`Open ${file.path}`} onClick={file.open}>
           {children}
         </button>
       ) : (

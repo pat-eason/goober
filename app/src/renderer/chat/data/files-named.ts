@@ -41,6 +41,17 @@ export function filesFrom({ groups }: SearchResults): FileNamed[] {
     });
 }
 
+/** The files of this folder whose path is this one, or ends with it. */
+export const endsLike = (
+  found: SearchResults,
+  folder: string,
+  end: string,
+): string[] =>
+  filesFrom(found)
+    .filter(({ id, path }) => id === `${folder}/${path}`)
+    .map(({ path }) => path)
+    .filter((path) => path === end || path.endsWith(`/${end}`));
+
 const NONE: readonly FileNamed[] = [];
 
 /** `part` is undefined while nobody writes a name. */

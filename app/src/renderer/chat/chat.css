@@ -185,17 +185,25 @@
   padding-block: var(--space-3) var(--space-5);
 }
 
+/* Beside the text where there is room, and else over the end of one line at the
+   most. In the middle it would lie on what somebody reads. */
 .to-end {
+  --size-to-end: 36px;
   position: absolute;
   inset-block-end: var(--space-3);
-  inset-inline: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
+  inset-inline-end: max(
+    var(--space-4),
+    (100cqi - var(--size-talk)) /
+    2 -
+    var(--size-to-end)
+  );
 }
 
 .to-end .button {
-  pointer-events: auto;
+  width: var(--size-to-end);
+  height: var(--size-to-end);
+  padding: 0;
+  border-radius: 50%;
 }
 
 .message {
@@ -277,6 +285,12 @@
   margin: 0;
   font-size: var(--text-body);
   font-weight: var(--weight-strong);
+}
+
+/* A name gives way first, or "Agent" would break in two. */
+.message > header > :is(.message-kind, .note) {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* A word and not only a colour. */
@@ -948,6 +962,24 @@
   .talk-end {
     width: calc(100% - 16px);
     margin-block-end: 8px;
+  }
+
+  /* No room is kept for buttons that nobody sees. They lie over the end of the
+     line, for as long as somebody points at the message. */
+  .message > header {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .message-actions {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 0;
+    margin: 0;
+    background: var(--color-raised);
+    border: var(--edge) solid var(--color-card-edge-strong);
+    border-radius: var(--radius-control);
+    translate: 0 -50%;
   }
 
   /* Who answers and who pays stands beside it, and has only what is left. */
