@@ -3,7 +3,6 @@
 
 import type { RemoteFetched } from "@goober/protocol";
 import { useState } from "react";
-import { agoWords } from "../home/when.ts";
 import { marked } from "../identifiers/names.tsx";
 import { useTime } from "../inbox/state.tsx";
 import { explainCode } from "../nav/data/problems.ts";
