@@ -45,6 +45,11 @@ test("the words that are other ones are marked, on both sides", () => {
     "  const [wait] = retry(job, [60]);",
     "  const [waits] = retry(job, [300]);",
   ]);
+  // Also of a short line, when half of it is still there.
+  expect(marked(["line 50"], ["line fifty"])).toEqual([
+    "line [50]",
+    "line [fifty]",
+  ]);
   // Something was only put in, or only taken out.
   expect(marked(["pay(order)"], ["pay(order, fee)"])).toEqual([
     "pay(order)",

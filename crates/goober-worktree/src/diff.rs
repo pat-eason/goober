@@ -41,6 +41,8 @@ pub const FILE_BYTES: u64 = COMPARED_BYTES;
 
 /// What git prints before the first change, at most: the path a few times.
 const HEADER: usize = 64 * 1024;
+/// Every line around what has changed. A diff can't have more than that many.
+const ALL_LINES: &str = "--unified=2097152";
 
 /// Git looks for a zero byte in this much of a file. Text has none.
 const BINARY_LOOK: usize = 8_000;
@@ -65,6 +67,8 @@ pub struct Wanted {
     pub as_text: bool,
     /// Also when it is large.
     pub show_anyway: bool,
+    /// Every line of the file, and not only those around what has changed.
+    pub all_lines: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,7 +419,11 @@ impl Look<'_> {
         let mut question = vec![
             "diff",
             "--patch",
-            "--unified=3",
+            if wanted.all_lines {
+                ALL_LINES
+            } else {
+                "--unified=3"
+            },
             // Parts with so few lines in between are read as one.
             "--inter-hunk-context=5",
             "--indent-heuristic",

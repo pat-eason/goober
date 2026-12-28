@@ -958,10 +958,11 @@ says why there are no `hunks`, and that is no error:
 | `not_downloaded` | The file is only online |
 
 A hunk has `parts`, each a run of lines of one kind, with three lines around what
-has changed. Two that have five lines or fewer between them are one. A line ends with
-`\n`. A last one without it is the end of a file that has no line break there. A link
-is a file with one line: where it leads. `secrets_hint` also goes by the name that
-the file had before.
+has changed. Two that have five lines or fewer between them are one. With `all_lines`
+there is one hunk with every line of the file. A line ends with `\n`. A last one
+without it is the end of a file that has no line break there. A link is a file with
+one line: where it leads. `secrets_hint` also goes by the name that the file had
+before.
 
 `filters_off` is true when the settings of the repository name filters of git.
 They do not run, so a file can seem to be changed that is not. Say so.

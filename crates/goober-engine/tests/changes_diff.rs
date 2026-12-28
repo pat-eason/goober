@@ -138,6 +138,13 @@ fn diff_hunks() {
         );
     }
 
+    // All of the file, with what has changed in its place.
+    let all = scene.diff(&tree.id, "two places", json!({"all_lines": true}));
+    let wanted = says_git(&tree.path, &["-U999", "HEAD", "--", "two places"]);
+    assert_eq!(as_git_does(&all).trim_end(), wanted);
+    assert_eq!(all["hunks"][0]["new_lines"], 39);
+    assert_eq!(all["lines"], json!({"added": 2, "removed": 3}));
+
     let shown = scene.lines(&tree.id, "ends of Windows");
     assert_eq!(shown, [" a\r\n", "-b\r\n", "+c\r\n"]);
 

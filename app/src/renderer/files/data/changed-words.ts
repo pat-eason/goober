@@ -27,7 +27,7 @@ const isSpace = (word: string): boolean => word.trim() === "";
 /** From 0 to 1, by the words that both have, wherever they are. */
 function alike(before: readonly string[], now: readonly string[]): number {
   const left = new Map<string, number>();
-  let [all, others, both] = [0, 0, 0];
+  let [all, both] = [0, 0];
   for (const word of before) {
     if (isSpace(word)) continue;
     all += word.length;
@@ -35,13 +35,13 @@ function alike(before: readonly string[], now: readonly string[]): number {
   }
   for (const word of now) {
     if (isSpace(word)) continue;
-    others += word.length;
+    all += word.length;
     const times = left.get(word) ?? 0;
     if (times === 0) continue;
     left.set(word, times - 1);
     both += word.length;
   }
-  return both / Math.max(all, others, 1);
+  return (2 * both) / Math.max(all, 1);
 }
 
 /**
