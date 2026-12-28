@@ -11,11 +11,12 @@
 //! - `viewed` remembers which files the user has seen, and with which contents.
 //! - `watch` tells a client that something changed, while somebody looks.
 
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use goober_files::{Content, Entry, Kind, Refused, Text, may_hold_secrets};
+use goober_files::{Content, Entry, Kind, Refused, Text, There, may_hold_secrets};
 use goober_protocol::changes::{ListViewed, MarkViewed, UnmarkViewed};
 use goober_protocol::files::{
     FileContent, FileEntry, FileKind, FileList, FileMark, FileMarks, FileState, FileText,
@@ -134,6 +135,33 @@ impl Files {
             ignored,
             marks,
         })
+    }
+
+    /// Where the folder of a workspace is on the drive, and something in it. Only
+    /// for a program that the user wants to have it open. What is behind a link
+    /// can be anywhere, so nobody is sent there.
+    pub(super) async fn place(
+        &self,
+        workspace: &str,
+        path: Option<String>,
+    ) -> Result<(PathBuf, Option<PathBuf>), FilesError> {
+        let found = self.find(workspace).await?;
+        self.on_drive(move || {
+            let folder = PathBuf::from(&found.path);
+            let root = found.open()?;
+            let Some(path) = path else {
+                return Ok((folder, None));
+            };
+            match root.find(&path)? {
+                There::File(_) | There::Folder { .. } => {
+                    let file = folder.join(path);
+                    Ok((folder, Some(file)))
+                }
+                There::Link(_) => Err(Refused::Link),
+                There::Nothing => Err(Refused::NotFound),
+            }
+        })
+        .await
     }
 
     /// One file of a workspace, as text.

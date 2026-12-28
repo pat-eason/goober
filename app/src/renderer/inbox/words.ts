@@ -41,6 +41,10 @@ export const titleOf = ({
   about,
 }: Pick<InboxItem, "title" | "about">): string => withName(title, about.tool);
 
+/** Several of these at once are what is left of a restart. */
+export const cutOffTogether = (count: number, isMore: boolean): string =>
+  `${NUMBERS[count - 1] ?? count.toLocaleString("en")} ${isMore ? "more " : ""}coding tools ended in the middle of their work`;
+
 /** On the row of a project. A single one is said as it is on Home. */
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined

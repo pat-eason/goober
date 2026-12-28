@@ -300,6 +300,7 @@ fn a_damaged_index_is_made_again() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     let corrupt = |err: SearchError| matches!(err, SearchError::Store(StoreError::Corrupt));
     assert!(search(&desk.store, &query).is_err_and(corrupt));
@@ -363,6 +364,7 @@ fn an_index_that_was_given_up_is_not_searched() {
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 20,
+        near: None,
     };
     assert!(search(&desk.store, &query).is_ok_and(|found| !found.groups.is_empty()));
     desk.store.give_up_index().expect("writes it down");

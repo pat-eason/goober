@@ -39,6 +39,7 @@ import {
   useRepositories,
   useRepositoriesKnown,
 } from "./data.ts";
+import { forgetBase, forgetHabit } from "./habits.ts";
 import { SetupEditor } from "./setup-editor.tsx";
 import "./workspaces.css";
 
@@ -248,8 +249,11 @@ function Base({
   const { problem, run } = useSaving(UNCHANGED);
   const names = answer.state === "answered" ? answer.value?.names : undefined;
   const save = async (base: string) => {
-    if (await run(() => updateRepository({ id, default_base_ref: base })))
+    if (await run(() => updateRepository({ id, default_base_ref: base }))) {
       setTyped(undefined);
+      // Said here, it counts more than what was chosen for the last project.
+      forgetBase(id);
+    }
   };
   const current = answer.state === "answered" && answer.value?.current;
   return (
@@ -296,6 +300,9 @@ function Remove({ repository: { id, name } }: { repository: RepositoryEntry }) {
           close={() => setAsking(false)}
           run={async () => {
             const { finished } = await removeRepository(id);
+            // What the last project from it was like is no use any more. If
+            // this fails, the repository is still out.
+            await forgetHabit(id).catch(() => {});
             toast({
               text: finished
                 ? "The repository is out of Goober. Its folder is as it was."

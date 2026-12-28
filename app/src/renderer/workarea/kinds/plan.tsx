@@ -1,14 +1,14 @@
-// The plan of a session. There is one for each session, and it is called by the
-// session's name. It never works and never waits: what waits for the user is
-// marked where it was asked.
+// The plan of a session. There is one for each session, and only that session can
+// have it in its tabs, so it needs no other name. It never works and never waits:
+// what waits for the user is marked where it was asked.
 
 import type { TabKind } from "@goober/protocol";
-import { beginning } from "../../identifiers/names.tsx";
-import { readAll, useOne, watchThings } from "../../nav/data/workspace.ts";
+import { useOne } from "../../nav/data/workspace.ts";
 import { Confirm } from "../../settings/parts/confirm.tsx";
 import "../plan/all.ts";
 import { planParts } from "../plan/parts.ts";
 import { PlanTab } from "../plan/plan.tsx";
+import { KIND_WORDS } from "./icon.tsx";
 import {
   type ClosingProps,
   fullName,
@@ -16,18 +16,12 @@ import {
   registerKind,
   type TabFacts,
 } from "./kinds.ts";
-import { ownName } from "./names.ts";
 
 const KIND: TabKind = "plan";
 
 function facts(id: string | null): TabFacts {
-  const session = readAll("sessions").get(id ?? "");
   const isWriting = planParts().some(({ unsaved }) => unsaved?.has(id ?? ""));
-  return {
-    name: ownName(session?.title) ?? (beginning(session) || "Untitled session"),
-    tail: " plan",
-    closes: isWriting ? "asks" : "at_once",
-  };
+  return { name: KIND_WORDS.plan, closes: isWriting ? "asks" : "at_once" };
 }
 
 function Panel({ id }: PanelProps) {
@@ -55,10 +49,9 @@ registerKind({
   kind: KIND,
   facts,
   watch(changed) {
-    const stops = [
-      watchThings(changed),
-      ...planParts().flatMap(({ unsaved }) => unsaved?.watch(changed) ?? []),
-    ];
+    const stops = planParts().flatMap(
+      ({ unsaved }) => unsaved?.watch(changed) ?? [],
+    );
     return () => {
       for (const stop of stops) stop();
     };

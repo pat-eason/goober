@@ -301,12 +301,13 @@ function useMentions(
     /** True when the key was for the list. */
     keyDown: (event: KeyboardEvent): boolean => {
       if (!isOpen) return false;
-      const { key, shiftKey } = event;
+      const { key, shiftKey, ctrlKey } = event;
+      // With Control it leads to the next session.
+      const takes = key === "Enter" || (key === "Tab" && !ctrlKey);
       if (key === "ArrowDown") setAt((chosen + 1) % options.length);
       else if (key === "ArrowUp")
         setAt((chosen + options.length - 1) % options.length);
-      else if ((key === "Enter" || key === "Tab") && !shiftKey)
-        choose(options[chosen]);
+      else if (takes && !shiftKey) choose(options[chosen]);
       else if (key === "Escape") close();
       else return false;
       event.preventDefault();

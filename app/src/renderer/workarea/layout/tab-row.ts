@@ -1,9 +1,10 @@
 // What a row of tabs shows in the room that it has. The same width and the same
 // tabs always look the same: nothing here knows how wide the row was before.
 //
-// Every tab keeps its icon, and the one in front the beginning of its name. The
-// names are given back one after the other: the one in front, and then those of
-// the tabs that were used last. Tabs leave the row only when not even their icons
+// Every tab keeps its icon, and the one in front the beginning of its name. Then
+// the one in front gets all of it, and the others the beginning of theirs, those
+// that were used last first. What is left they share, so that the longest names are
+// cut and the short ones are whole. Tabs leave the row only when not even their icons
 // fit. In a pane that is narrower still the one in front is only its icon too, so
 // that the buttons after the tabs always have their room.
 
@@ -96,28 +97,66 @@ export function fitTabs(
   }
 
   const shown = new Map<string, ShownTab>();
+  /** Those behind that have a part of their name. */
+  const begun: RowTab[] = [];
   for (const tab of byUse) {
     const { id } = tab;
     const base = widths.get(id);
     if (base === undefined) continue;
-    if (!isFront(tab) && short(tab) - base > room) {
-      shown.set(id, { id, width: base, name: "none" });
+    if (!isFront(tab)) {
+      const more = short(tab) - base;
+      if (more > room) shown.set(id, { id, width: base, name: "none" });
+      else {
+        begun.push(tab);
+        room -= more;
+      }
       continue;
     }
-    // Even alone, the one in front can have too little room for that.
-    const most = whole(tab);
-    const now = Math.max(sizes.icon, Math.min(most, base + room));
+    // Even alone, the one in front can have too little room for its name.
+    const now = Math.max(sizes.icon, Math.min(whole(tab), base + room));
     room = Math.max(0, room - (now - base));
     // Or for anything beside its icon.
     if (now < scrap(tab)) {
       const width = now < least(tab) ? sizes.icon : least(tab);
       shown.set(id, { id, width, name: "none" });
-      continue;
+    } else {
+      const isWhole = tab.name <= sizes.longName && now === whole(tab);
+      shown.set(id, { id, width: now, name: isWhole ? "whole" : "cut" });
     }
-    const isWhole = tab.name <= sizes.longName && now === most;
-    shown.set(id, { id, width: now, name: isWhole ? "whole" : "cut" });
+  }
+
+  const most = longest(begun, room, sizes.longName);
+  for (const tab of begun) {
+    const name = lengthOf(tab, most);
+    const isWhole = name === tab.name;
+    shown.set(tab.id, {
+      id: tab.id,
+      width: named(tab, name),
+      name: isWhole ? "whole" : "cut",
+    });
   }
   const row = tabs.flatMap(({ id }) => shown.get(id) ?? []);
   const hidden = tabs.filter(({ id }) => !shown.has(id)).map(({ id }) => id);
   return { tabs: row, hidden, isTight };
+}
+
+/** Of its name, when none is to be longer than `most`. */
+const lengthOf = ({ name, short }: RowTab, most: number): number =>
+  Math.min(name, Math.max(short, most));
+
+/** The most that a name can have when all of these share `room`. */
+function longest(
+  tabs: readonly RowTab[],
+  room: number,
+  longName: number,
+): number {
+  const needs = (most: number) =>
+    tabs.reduce((sum, tab) => sum + lengthOf(tab, most) - lengthOf(tab, 0), 0);
+  let [fits, isTooMuch] = [0, longName + 1];
+  while (isTooMuch - fits > 1) {
+    const middle = Math.floor((fits + isTooMuch) / 2);
+    if (needs(middle) <= room) fits = middle;
+    else isTooMuch = middle;
+  }
+  return fits;
 }

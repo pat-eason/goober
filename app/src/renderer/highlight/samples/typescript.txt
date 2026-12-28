@@ -1,0 +1,20 @@
+⟦keyword import⟧ { ⟦keyword type⟧ ⟦type Refund⟧, pay } ⟦keyword from⟧ ⟦string "./pay.ts"⟧; ⟦comment // once⟧
+⟦comment /**⟧
+⟦comment  * How much of it: `all` or less.⟧
+⟦comment  */⟧
+⟦keyword export⟧ ⟦keyword async⟧ ⟦keyword function⟧ refund<⟦type T⟧ ⟦keyword extends⟧ ⟦type Refund⟧>(
+  it: ⟦type T⟧,
+  many = ⟦number 0x1f⟧ + ⟦number 1_000.5e-3⟧,
+): ⟦type Promise⟧<⟦type T⟧ | ⟦number undefined⟧> {
+  ⟦keyword const⟧ { type, from } = it ⟦keyword as⟧ { type: ⟦type string⟧; from: ⟦type number⟧ };
+  ⟦keyword if⟧ (many / ⟦number 2⟧ > MAX_REFUNDS / ⟦number 3⟧ && ⟦string /^[a-z/]+\/$/i⟧.⟦call test⟧(type)) ⟦keyword return⟧;
+  ⟦keyword const⟧ text = ⟦string `Paid ⟧${it.amount.⟦call toFixed⟧(⟦number 2⟧)}⟦string  of ⟧${⟦string `⟧${{ a: ⟦number 1⟧ }.a}⟦string `⟧}
+⟦string   and more`⟧;
+  ⟦keyword for⟧ (⟦keyword const⟧ each ⟦keyword of⟧ [⟦number true⟧, ⟦number null⟧]) ⟦keyword await⟧ ⟦call pay⟧(⟦keyword new⟧ ⟦type Set⟧([each]));
+  ⟦keyword return⟧ a < b ? it : { ...it, class: ⟦string 'don\'t'⟧, ⟦keyword default⟧: from };
+}
+⟦call @Injectable⟧({ in: ⟦string "root"⟧ })
+⟦keyword export⟧ ⟦keyword default⟧ ⟦keyword class⟧ ⟦type Pays⟧ ⟦keyword implements⟧ ⟦type Refund⟧ {
+  ⟦keyword readonly⟧ #left = ⟦keyword new⟧ ⟦type Map⟧<⟦type string⟧, () => ⟦keyword void⟧>();
+  ⟦keyword get⟧ ⟦call size⟧() { ⟦keyword return⟧ ⟦keyword this⟧.#left.size; }
+}

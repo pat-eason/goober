@@ -33,6 +33,9 @@ exceptions=$(
   echo 'crates/goober-worktree/src/place.rs|let gone = match unlinkat(&self.parent, &self.place.name, AtFlags::REMOVEDIR) {'
   echo 'crates/goober-worktree/src/place.rs|let _ = unlinkat(&root, &self.place.folder, AtFlags::REMOVEDIR);'
   echo 'crates/goober-worktree/src/recover.rs|let _ = unlinkat(&around, name, AtFlags::REMOVEDIR);'
+  # One that an engine made just before it was stopped. It is where that engine
+  # wrote down that it would make one, private to the user, and empty as well.
+  echo 'crates/goober-worktree/src/place.rs|is_ours && unlinkat(&parent, name, AtFlags::REMOVEDIR).is_ok()'
   # A copy that the same call began under a name nothing had, outside of every
   # checkout.
   echo 'crates/goober-worktree/src/copy.rs|let _ = unlinkat(around, spare, AtFlags::empty());'

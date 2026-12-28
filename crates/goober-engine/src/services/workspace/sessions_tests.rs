@@ -38,6 +38,7 @@ async fn all_found(search: &Search, session: &str, project: &str) -> Vec<(&'stat
         kinds: SearchKind::ALL.to_vec(),
         scope: Scope::Everything,
         limit: 10,
+        near: None,
     };
     let found = search.find(query).await.expect("searches");
     let [group] = found.groups.try_into().expect("one kind");

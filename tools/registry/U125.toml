@@ -1,0 +1,20 @@
+# Opening a file or a project with an editor of the user's own. See schema.md.
+
+[[entry]]
+method = "editors.list"
+class = 1
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+reads = true
+does = "Says which of the editors that Goober knows are on this Mac."
+withheld = "It says what is installed on your Mac, which is of no use to an outside tool."
+
+[[entry]]
+method = "editors.open"
+class = 2
+group = "build"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Opens a file, or the whole folder of a project, in your editor."
+does_not = "Changes nothing in the file and runs nothing in the folder."
+withheld = "It starts another app on your Mac, so no outside tool can ask for it."
+note = "Take the editor from the settings, or the first one of editors.list. The card says the name of the editor and of the file."

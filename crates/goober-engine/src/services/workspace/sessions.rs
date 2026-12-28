@@ -294,15 +294,21 @@ pub(in crate::services) fn create(
     projects::check_open(&now)?;
 
     let agents = match &params.agents {
+        // An empty list is a choice: work with a coding tool needs nobody, and
+        // somebody can join later.
         Some(agents) => check_list(tx, agents, &[])?,
-        None => usual_agents(tx, &project)?,
+        None => {
+            let usual = usual_agents(tx, &project)?;
+            if usual.is_empty() {
+                return Err(WorkspaceError::refused(
+                    "agents_required",
+                    "agents: the channel and the project have none, so say who takes part, or \
+                     give an empty list for a session without any",
+                ));
+            }
+            usual
+        }
     };
-    if agents.is_empty() {
-        return Err(WorkspaceError::refused(
-            "agents_required",
-            "agents: a session needs at least one, and the channel and the project have none",
-        ));
-    }
     let lead = match &params.lead {
         Some(lead) => choose_lead(&agents, Some(lead))?,
         None => {

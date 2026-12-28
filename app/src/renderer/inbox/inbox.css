@@ -107,8 +107,27 @@
   transition: background-color var(--time-hover);
 }
 
-.waiting-line:hover {
+button.waiting-line:hover {
   background: var(--color-raised);
+}
+
+p.waiting-line {
+  margin: 0;
+  cursor: default;
+}
+
+.waiting-line > svg {
+  flex: none;
+  color: var(--color-ink-soft);
+}
+
+.waiting-line[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+/* Below the line that they were, and still of one kind with each other. */
+.home-waiting .waiting-apart {
+  padding-inline-start: calc(8px + var(--space-3));
 }
 
 .waiting-what {
@@ -144,9 +163,24 @@
   min-width: 0;
 }
 
+/* One below the other they can be compared, so each is as wide. The project is
+   what tells two lines apart that say the same. */
 .waiting-line .waiting-project {
-  flex: 0 1 auto;
-  max-width: 30%;
+  flex: 0 0 42%;
+  color: var(--color-ink);
+}
+
+.waiting-line .waiting-project .name {
+  font-weight: var(--weight-medium);
+}
+
+.waiting-line .waiting-project + .waiting-what .waiting-title {
+  color: var(--color-ink-soft);
+  font-weight: inherit;
+}
+
+.waiting-line[data-over] .waiting-project {
+  color: var(--color-ink-soft);
 }
 
 .waiting-line .waiting-project .name {

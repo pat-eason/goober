@@ -76,21 +76,40 @@ export function stateOf(
   return undefined;
 }
 
+function useIsWriting(session: string): boolean {
+  const read = () =>
+    recentSessions.now()?.items.find(({ id }) => id === session)?.doing ===
+    "writing";
+  return useSyncExternalStore(recentSessions.watch, read, read);
+}
+
 export function useSessionState({
   id,
   project_id,
 }: Session): SessionState | undefined {
   const activity = useActivity({ session: id }, project_id);
-  const read = () =>
-    recentSessions.now()?.items.find((each) => each.id === id)?.doing ===
-    "writing";
-  const isWriting = useSyncExternalStore(recentSessions.watch, read, read);
-  return stateOf(activity, isWriting);
+  return stateOf(activity, useIsWriting(id));
 }
 
-/** For the row of a project: what no session of it has on its own row. */
-export const useProjectState = (project: string): SessionState | undefined =>
-  stateOf(useOutsideSessions(project), false);
+/**
+ * For the row of a project: what no session of it has on its own row. With `both`
+ * it is the row of that session as well.
+ */
+export function useProjectState(
+  project: string,
+  both: Session | undefined,
+): SessionState | undefined {
+  const { id = "" } = both ?? {};
+  const own = useActivity({ session: id }, both && project);
+  const outside = useOutsideSessions(project);
+  const all = {
+    waiting: own.waiting,
+    unsure: own.unsure + outside.unsure,
+    runs: own.runs + outside.runs,
+    terminals: own.terminals + outside.terminals,
+  };
+  return stateOf(all, useIsWriting(id));
+}
 
 /** For a row that leads to several sessions, by how many things wait there. */
 export const stateOfMore = (count: number): SessionState | undefined =>

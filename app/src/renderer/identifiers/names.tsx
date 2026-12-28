@@ -89,6 +89,18 @@ export function plainSession(
     : `"\u2068${words}\u2069"`;
 }
 
+/**
+ * Whether a session is called like its project, as the one is that began with it.
+ * Where both names would stand side by side, once is enough.
+ */
+export const isNamesake = (
+  session: Known,
+  project: { name: StoredText | null } | undefined,
+): boolean => {
+  const title = written(session?.title);
+  return title !== "" && title === written(project?.name);
+};
+
 /** What a text field starts with. */
 export const written = (text: StoredText | null | undefined): string =>
   text && text !== "purged" ? text.text : "";

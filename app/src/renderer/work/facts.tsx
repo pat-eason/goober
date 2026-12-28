@@ -35,8 +35,9 @@ export function changesSay(
   item: WorkItem,
   project: Project,
   now: number,
+  unmade?: boolean,
 ): string | undefined {
-  const { said } = changeWords(item.changes, project);
+  const { said } = changeWords(item.changes, project, unmade);
   const aged = agedOf(item, now);
   return (aged === undefined ? said : `${said} Checked ${aged}.`) || undefined;
 }
@@ -49,17 +50,23 @@ export function Changes({
   item,
   project,
   now,
+  unmade = false,
 }: {
   item: WorkItem;
   project: Project;
   now: number;
+  /** Git could never make its folder. */
+  unmade?: boolean;
 }) {
   const { changes } = item;
-  const { word } = changeWords(changes, project);
+  const { word } = changeWords(changes, project, unmade);
   const isRead = changes.state === "read";
   const aged = agedOf(item, now);
   return (
-    <span className="work-changes" title={changesSay(item, project, now)}>
+    <span
+      className="work-changes"
+      title={changesSay(item, project, now, unmade)}
+    >
       {word !== undefined && <span className="soft">{word}</span>}
       {word === undefined && isRead && (
         <>

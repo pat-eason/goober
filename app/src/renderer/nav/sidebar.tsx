@@ -9,7 +9,12 @@ import type { MenuChoice } from "../../preload/api.ts";
 import { TodayMeter } from "../chat/cost.tsx";
 import { toMessageBox } from "../home/start.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
-import { Name, plainName, SessionName } from "../identifiers/names.tsx";
+import {
+  isNamesake,
+  Name,
+  plainName,
+  SessionName,
+} from "../identifiers/names.tsx";
 import { WaitingCount } from "../inbox/count.tsx";
 import { WaitingInProject } from "../inbox/on-project.tsx";
 import { RunningNav } from "../running/list.tsx";
@@ -26,11 +31,13 @@ import { addressOf, useRoute } from "../shell/routes.ts";
 import { Slot } from "../shell/slots.tsx";
 import { TERMINALS } from "../terminal/place.ts";
 import { useWaitingIn } from "../workarea/data/marks.ts";
+import { WayAround } from "./around.tsx";
 import { type ProjectBranch, tree } from "./data/arrange.ts";
 import { useAll, useOne } from "./data/workspace.ts";
 import "./nav.css";
 import { goTo, PROJECTS, placeOf } from "./places.ts";
 import { Ready } from "./ready.tsx";
+import { useProjectMenu, useSessionMenu } from "./row-menu.tsx";
 
 /** Sessions of a project in the tree. The rest are on the project's page. */
 const MOST_SESSIONS = 8;
@@ -47,6 +54,7 @@ export function Sidebar() {
       <Slot name="meters">
         <TodayMeter />
       </Slot>
+      <WayAround />
       <SearchButton />
       {screen === "settings" ? (
         <SettingsNav />
@@ -197,20 +205,37 @@ function ProjectItem({
     ({ id }, at) => at < MOST_SESSIONS || id === session,
   );
   const { id, name, color, icon } = project;
-  const state = useProjectState(id);
+  const [only] = sessions;
+  // They have one name, so they have one row until there is more to tell apart.
+  const both =
+    sessions.length === 1 && isNamesake(only, project) ? only : undefined;
+  const state = useProjectState(id, both);
+  const menu = useProjectMenu(project, both);
+  const isHere = open || (both !== undefined && both.id === session);
   return (
     <li>
-      <div className="tree-line">
-        <a
-          className="tree-item tree-project"
-          href={placeOf.project(id)}
-          aria-current={open ? "page" : undefined}
-        >
-          <ProjectMark color={color} icon={icon} />
-          <Name of={name} />
-          {state !== undefined && <RowState state={state} />}
-        </a>
-        <WaitingInProject project={project} sessions={sessions} />
+      <div className="tree-line" {...menu.on}>
+        {menu.field ? (
+          <span className="tree-item tree-project">
+            <ProjectMark color={color} icon={icon} />
+            {menu.field}
+          </span>
+        ) : (
+          <a
+            className="tree-item tree-project"
+            href={both ? placeOf.session(both.id) : placeOf.project(id)}
+            aria-current={isHere ? "page" : undefined}
+          >
+            <ProjectMark color={color} icon={icon} />
+            <Name of={name} />
+            {state !== undefined && <RowState state={state} />}
+          </a>
+        )}
+        {/* There is room for one mark, and somebody who waits comes first. */}
+        {state?.mark !== "waits" && (
+          <WaitingInProject project={project} sessions={sessions} />
+        )}
+        {menu.button}
         <a
           className="tree-plus"
           href={placeOf.newIn(id)}
@@ -220,7 +245,8 @@ function ProjectItem({
           <PlusIcon />
         </a>
       </div>
-      {sessions.length > 0 && (
+      {menu.over}
+      {sessions.length > 0 && !both && (
         <ul>
           {shown.map((each) => (
             <SessionItem
@@ -265,16 +291,25 @@ function MoreItem({
 
 function SessionItem({ session, open }: { session: Session; open: boolean }) {
   const state = useSessionState(session);
+  const menu = useSessionMenu(session);
   return (
     <li>
-      <a
-        className="tree-item tree-session"
-        href={placeOf.session(session.id)}
-        aria-current={open ? "page" : undefined}
-      >
-        <SessionName of={session} />
-        {state !== undefined && <RowState state={state} />}
-      </a>
+      <div className="tree-own" {...menu.on}>
+        {menu.field ? (
+          <span className="tree-item tree-session">{menu.field}</span>
+        ) : (
+          <a
+            className="tree-item tree-session"
+            href={placeOf.session(session.id)}
+            aria-current={open ? "page" : undefined}
+          >
+            <SessionName of={session} />
+            {state !== undefined && <RowState state={state} />}
+          </a>
+        )}
+        {menu.button}
+      </div>
+      {menu.over}
     </li>
   );
 }

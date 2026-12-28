@@ -103,7 +103,7 @@ pub struct Terminal {
 
 /// The part of a [`Terminal`] that is true only at this moment. No event tells
 /// of changes to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
 pub struct TerminalScreen {
     pub cols: u16,
@@ -114,6 +114,13 @@ pub struct TerminalScreen {
     /// Only `terminal.get` finds it out. Null in every other answer, after the
     /// program has ended, and for a coding run, which says itself what it does.
     pub activity: Option<TerminalActivity>,
+    /// What a coding tool says that it works on, with the title that it asks for.
+    /// Null when it says nothing, and for every other program. It is one line of
+    /// at most [`TerminalLimits::TITLE`] characters, and signs that are not seen
+    /// are written out. The program can say anything, so it is text to be shown
+    /// and nothing else. No event, log or database has it: `terminal.titled` tells
+    /// that it is another one.
+    pub title: Option<String>,
 }
 
 /// Whether anything would be lost with a terminal that ends now, as far as the
@@ -167,6 +174,16 @@ pub struct ClosedTerminal {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
 pub struct TerminalScreenReady {
+    pub id: String,
+}
+
+/// The payload of the live message `terminal.titled`: the `title` in the
+/// [`TerminalScreen`] is another one now. It names the terminal and holds nothing
+/// else, so nothing of what a program says. At most five in a second for each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "terminal.ts"))]
+pub struct TerminalTitled {
     pub id: String,
 }
 
@@ -321,6 +338,8 @@ impl TerminalLimits {
     pub const VARIABLES_BYTES: usize = 128 * 1024;
     /// What one `terminal.input` may hold.
     pub const INPUT_BYTES: usize = 1024 * 1024;
+    /// Characters of a title, once it can be shown.
+    pub const TITLE: usize = 200;
 }
 
 #[cfg(test)]

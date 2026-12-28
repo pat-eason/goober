@@ -144,6 +144,23 @@ pub struct RepositoryRefs {
     pub current: Option<String>,
     /// What to offer first.
     pub suggested: Option<String>,
+    /// The names of the remotes. One can have a slash in it, so these tell where
+    /// the name of a branch begins in `refs/remotes/`. First is the one that the
+    /// current branch follows, then `origin`. When two have a branch of the same
+    /// name, the first one is usually meant.
+    pub remotes: Vec<String>,
+    /// The branches in `names` that have a folder. Git gives each only one.
+    pub checked_out: Vec<CheckedOut>,
+}
+
+/// A branch, and the folder of the worktree that it is checked out in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "project_workspace.ts"))]
+pub struct CheckedOut {
+    /// The full name.
+    pub name: String,
+    /// As git has it. The folder can be gone.
+    pub path: String,
 }
 
 // Workspaces ------------------------------------------------------------------
@@ -172,6 +189,9 @@ pub struct SetupLog {
     pub state: String,
     /// Why the last attempt did not work. Null while it runs and when it did.
     pub failure: Option<SetupFailure>,
+    /// Git could not make the folder, and `failure` says why. `text` is what git
+    /// printed then. `workspace.recover` tries it again, as it was asked for.
+    pub unmade: bool,
     /// What the setup command printed, as it came: it can hold secrets, and
     /// sequences that mean something to a terminal. Show it as text.
     pub text: String,

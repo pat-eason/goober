@@ -28,6 +28,7 @@ import { ago, onDay } from "../home/when.ts";
 import { Avatar } from "../identifiers/marks.tsx";
 import {
   FolderPath,
+  isNamesake,
   marked,
   Name,
   plainName,
@@ -45,6 +46,7 @@ import { Latest } from "./data/latest.ts";
 import { KINDS, type Row } from "./data/results.ts";
 import { Searchable } from "./data/words.ts";
 import { ownOf } from "./entries.ts";
+import { hasPlace } from "./go.ts";
 import { authorOf, By } from "./list.tsx";
 import { Marked } from "./text.tsx";
 
@@ -266,7 +268,7 @@ function Thing({
           </h2>
           <p className="note">
             Thread in {plainSession(session)}
-            <InProject id={session.project_id} known={known} />
+            <InProject session={session} known={known} />
           </p>
           <Doing burst={burst} />
           {last_message ? (
@@ -287,7 +289,7 @@ function Thing({
           <p className="note">
             {thread && <>{plainSession(thread, "A thread")}, in this session</>}
             {!thread && "Session"}
-            <InProject id={session.project_id} known={known} />
+            <InProject session={session} known={known} />
           </p>
           <Said message={message} known={known} now={now} words={words} />
         </>
@@ -401,23 +403,28 @@ function Thing({
             <bdi className="code path">{marked(of.path)}</bdi>
           </p>
           <p className="note">
-            Goober finds files by name and doesn't show what is in them yet.
-            This opens the project.
+            {hasPlace({ project_id: of.project.id })
+              ? "Goober finds files by their name, and not by what is in them."
+              : "No session is open in this project, so this opens the project."}
           </p>
         </>
       );
   }
 }
 
-const InProject = ({ id, known }: { id: string; known: Known }) => {
-  const project = known.projects.get(id);
-  return project && <> in {plainName(project.name)}</>;
+/** Not when that has the same name, which is there already. */
+const InProject = ({ session, known }: { session: Session; known: Known }) => {
+  const project = known.projects.get(session.project_id);
+  return (
+    project &&
+    !isNamesake(session, project) && <> in {plainName(project.name)}</>
+  );
 };
 
 const Where = ({ session, known }: { session: Session; known: Known }) => (
   <p className="note">
     {session.state === "open" ? "Session" : `Session, ${session.state},`}
-    <InProject id={session.project_id} known={known} />
+    <InProject session={session} known={known} />
   </p>
 );
 

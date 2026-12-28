@@ -19,7 +19,7 @@ import {
 } from "./workspace.ts";
 
 const CONVERSATION = "Refunds, Session";
-const PLAN = "Refunds plan";
+const PLAN = "Plan";
 
 const size = (ws: Workspace, text: number) =>
   ws.call("settings.set", { key: "look.size", value: text });

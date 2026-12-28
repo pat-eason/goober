@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useSize } from "../drawer/rows.tsx";
+import type { Span } from "../highlight/highlight.ts";
 import { unhidden } from "../shell/hidden.ts";
 import { lineOf, type Row } from "./data/lines.ts";
 import { leftOut } from "./words.ts";
@@ -28,12 +29,15 @@ const Line = memo(function Line({
   kind,
   number,
   text,
+  spans,
   isOpen,
   hasSign,
 }: {
   kind: Row["kind"];
   number: number;
   text: string;
+  /** What has a colour in it. */
+  spans: readonly Span[] | undefined;
   isOpen: boolean;
   /** It is one of a change. */
   hasSign: boolean;
@@ -47,14 +51,25 @@ const Line = memo(function Line({
         </span>
       </div>
     );
-  const [shown, left] = lineOf(text);
+  const [shown, left] = lineOf(text, spans);
   return (
     <div className="view-line code" data-kind={kind}>
       <span className="view-number" aria-hidden="true">
         {number}
       </span>
       {hasSign && <span className="view-sign">{SIGNS[kind]}</span>}
-      <span className="view-text">{shown}</span>
+      <span className="view-text">
+        {shown.map(({ text, kind }, at) =>
+          kind === undefined ? (
+            text
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a place in the line.
+            <span key={at} className={`code-${kind}`}>
+              {text}
+            </span>
+          ),
+        )}
+      </span>
       {left > 0 && <span className="view-left">{leftOut(left)}</span>}
       {isOpen && <span className="view-left">no line break at the end</span>}
     </div>
@@ -63,6 +78,7 @@ const Line = memo(function Line({
 
 export function Text({
   rows,
+  colors,
   width,
   isChange,
   label,
@@ -71,6 +87,8 @@ export function Text({
   children,
 }: {
   rows: readonly Row[];
+  /** For each of them what has a colour in it. None when it has no colours. */
+  colors: readonly (readonly Span[])[];
   /** Characters in the longest one. */
   width: number;
   isChange: boolean;
@@ -132,6 +150,7 @@ export function Text({
                 kind={it.kind}
                 number={it.number}
                 text={it.text}
+                spans={colors[from + at]}
                 isOpen={it.kind !== "part" && it.isOpen === true}
                 hasSign={isChange}
               />

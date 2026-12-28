@@ -40,8 +40,12 @@ const ABOUT_FILTERS =
   "Files that a filter manages, such as Git LFS, can be listed without having changed.";
 
 /** In these the folder is there, and nothing is being done with it. */
-const canGo = ({ workspace: { path, state } }: Project): boolean =>
+export const canGo = ({ workspace: { path, state } }: Project): boolean =>
   path !== "purged" && (state === "ready" || state === "setup_failed");
+
+/** What is on every button that opens the dialog. */
+export const goWords = ({ workspace: { kind } }: Project): string =>
+  kind === "worktree" ? "Move workspace to the Trash" : "Let go of this folder";
 
 /**
  * A button that asks, and the dialog it opens. Nothing when the folder can't go.
@@ -60,11 +64,7 @@ export function RemoveButton({
   return (
     <>
       {around(
-        <Button onClick={() => setAsking(true)}>
-          {project.workspace.kind === "worktree"
-            ? "Move workspace to the Trash"
-            : "Let go of this folder"}
-        </Button>,
+        <Button onClick={() => setAsking(true)}>{goWords(project)}</Button>,
       )}
       {asking && (
         <RemoveDialog project={project} closed={() => setAsking(false)} />
