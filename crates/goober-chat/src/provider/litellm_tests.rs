@@ -307,6 +307,164 @@ async fn litellm_says_which_models_can_use_tools() {
     assert_eq!(found.map(|it| it.len()), Ok(LiteLlm::MOST_MODELS));
 }
 
+/// Which models get marks, by what the proxy says about them.
+#[tokio::test]
+async fn proxy_marks_only_what_is_known_to_be_anthropics() {
+    let model = |name: &str, provider: &str, key: &str| {
+        json!({"model_name": name, "litellm_params": {"model": key},
+               "model_info": {"litellm_provider": provider, "key": key}})
+    };
+    let mut never = model("never", "anthropic", "claude-x");
+    never["model_info"]["supports_prompt_caching"] = json!(false);
+    let mut by_path = model("by-path", "bedrock", "arn:x");
+    by_path["litellm_params"]["model"] = json!("bedrock/us.anthropic.claude-sonnet-5");
+    let body = json!({"data": [
+        model("mine", "anthropic", "claude-sonnet-5"),
+        model("vertex", "vertex_ai-anthropic_models", "claude-sonnet-5"),
+        model("bedrock", "bedrock_converse", "eu.anthropic.claude-sonnet-5-v1:0"),
+        by_path,
+        // Its name proves nothing.
+        model("claude-sonnet-5", "openai", "gpt-5.4"),
+        model("anthropic/claude", "openai", "anthropic/claude"),
+        model("nova", "bedrock_converse", "amazon.nova-pro-v1:0"),
+        model("not-anthropic", "bedrock", "anthropical.x"),
+        never,
+        // Two behind one name, and only one of them is.
+        model("both", "anthropic", "claude-sonnet-5"),
+        model("both", "openai", "gpt-5.4"),
+        // Two that are.
+        model("twice", "anthropic", "claude-sonnet-5"),
+        model("twice", "bedrock", "anthropic.claude-sonnet-5"),
+        {"model_name": "nothing"},
+        {"model_name": 7, "model_info": {"litellm_provider": "anthropic"}},
+        {"model_name": "odd", "model_info": {"litellm_provider": ["anthropic"]}},
+        {"model_name": "odder", "model_info": "anthropic"},
+    ]});
+    let stub = Stub::start(vec![Answer::status(200, "", &body.to_string())]).await;
+    let proxy = LiteLlm::stub(stub.address);
+    for (name, expected) in [
+        ("mine", true),
+        ("vertex", true),
+        ("bedrock", true),
+        ("by-path", true),
+        ("twice", true),
+        ("claude-sonnet-5", false),
+        ("anthropic/claude", false),
+        ("nova", false),
+        ("not-anthropic", false),
+        ("never", false),
+        ("both", false),
+        ("nothing", false),
+        ("odd", false),
+        ("odder", false),
+        ("claude-of-which-it-says-nothing", false),
+    ] {
+        assert_eq!(proxy.is_marked(name, &key()).await, expected, "{name}");
+    }
+    assert_eq!(stub.count(), 1, "asked once");
+    assert!(stub.seen()[0].head.starts_with("GET /v1/model/info HTTP"));
+
+    // One that has refused them gets no more, and the others stay.
+    proxy.leave_unmarked("mine").await;
+    assert!(!proxy.is_marked("mine", &key()).await);
+    assert!(proxy.is_marked("vertex", &key()).await);
+}
+
+/// A proxy that says nothing about its models is not asked again and again, and is no
+/// error.
+#[tokio::test]
+async fn proxy_marks_nothing_when_nothing_is_known() {
+    let huge = format!(r#"{{"data":[],"x":"{}"}}"#, "x".repeat(2 << 20));
+    for (status, body) in [
+        (403, "{}"),
+        (404, ""),
+        (500, "{}"),
+        (200, "[]"),
+        (200, "not json"),
+        (200, r#"{"data":7}"#),
+        (200, &huge),
+    ] {
+        let stub = Stub::start(vec![Answer::status(status, "", body)]).await;
+        let proxy = LiteLlm::stub(stub.address);
+        assert!(!proxy.is_marked("claude-sonnet-5", &key()).await);
+        proxy.leave_unmarked("claude-sonnet-5").await;
+        assert!(!proxy.is_marked("claude-sonnet-5", &key()).await);
+        assert_eq!(stub.count(), 1, "{status}");
+    }
+
+    // It was still starting. Some time later it is asked again, and then it has said it.
+    let about =
+        json!({"data": [{"model_name": "mine", "model_info": {"litellm_provider": "anthropic"}}]});
+    let stub = Stub::start(vec![
+        Answer::status(503, "", ""),
+        Answer::status(200, "", &about.to_string()),
+    ])
+    .await;
+    let proxy = LiteLlm::stub(stub.address);
+    let again = async |at: Instant| {
+        let mut marked = proxy.marked.lock().await;
+        marked.as_mut().and_then(|it| it.again.replace(at))
+    };
+    let before = Instant::now();
+    assert!(!proxy.is_marked("mine", &key()).await);
+    let then = again(Instant::now()).await.expect("it is asked again");
+    assert!(then >= before + LiteLlm::REST);
+    assert!(proxy.is_marked("mine", &key()).await);
+    assert!(
+        proxy
+            .marked
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|it| it.again.is_none())
+    );
+    assert!(proxy.is_marked("mine", &key()).await);
+    assert_eq!(stub.count(), 2);
+
+    // Whoever looks at the models of the proxy can choose one that it didn't have
+    // before, so it is asked again.
+    let about =
+        json!({"data": [{"model_name": "new", "model_info": {"litellm_provider": "anthropic"}}]});
+    let stub = Stub::start(vec![
+        Answer::status(200, "", r#"{"data":[]}"#),
+        Answer::status(200, "", r#"{"data":[{"id":"new"}]}"#),
+        Answer::status(200, "", &about.to_string()),
+    ])
+    .await;
+    let proxy = LiteLlm::stub(stub.address);
+    assert!(!proxy.is_marked("new", &key()).await);
+    assert!(proxy.models(&key()).await.is_ok());
+    assert!(proxy.is_marked("new", &key()).await);
+    assert_eq!(stub.count(), 3);
+}
+
+/// One that takes the question and never answers holds one request back, and only for
+/// a moment.
+#[tokio::test]
+async fn proxy_marks_wait_for_nobody() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = listener.expect("binds");
+    let proxy = LiteLlm::stub(listener.local_addr().expect("an address"));
+    let asks = async {
+        let first = proxy.is_marked("claude-sonnet-5", &key()).await;
+        (first, proxy.is_marked("claude-sonnet-5", &key()).await)
+    };
+    // Far less than the other questions to a proxy may take.
+    let done = tokio::time::timeout(std::time::Duration::from_secs(25), asks).await;
+    assert_eq!(done, Ok((false, false)));
+    let connections = async {
+        let mut count = 0;
+        while listener.accept().await.is_ok() {
+            count += 1;
+            if count == 2 {
+                break;
+            }
+        }
+    };
+    let second = tokio::time::timeout(std::time::Duration::from_millis(300), connections).await;
+    assert!(second.is_err(), "asked once");
+}
+
 #[tokio::test]
 async fn provider_hostile_answer_in_a_list() {
     let many: Vec<_> = (0..5_000).map(|n| json!({"id": format!("m{n}")})).collect();

@@ -21,16 +21,19 @@
 //! read -rs GOOBER_LIVE_LITELLM_KEY && export GOOBER_LIVE_LITELLM_KEY
 //! cargo test -p goober-chat -- --ignored --nocapture litellm_live
 //! ```
+//!
+//! `litellm_caches` needs the same, with a model of Anthropic's and a key that may ask
+//! for `/v1/model/info`. It sends about 40,000 tokens and saves most of the second half.
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 
 use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::call::{Call, CostBasis, Settlement, Terms};
 use goober_chat::context::{Entry, Speaker, Viewer, render};
-use goober_chat::money::MicroUsd;
-use goober_chat::prices::Prices;
+use goober_chat::money::{MicroUsd, Rate};
+use goober_chat::prices::{Prices, Rates};
 use goober_chat::provider::{
-    Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi, StopReason,
+    Address, Anthropic, ChatProvider, Chunk, Fireworks, LiteLlm, OpenAi, ProviderId, StopReason,
 };
 use goober_chat::spend::{Ledger, Limit, Limits, PlanLimits};
 use goober_chat::{AgentId, Handle};
@@ -207,6 +210,73 @@ async fn litellm_live() {
     let usage = usage.expect("the proxy reports usage with a stream");
     assert!(usage.prompt_tokens().expect("reported") > 0);
     assert!(usage.output_tokens.expect("reported") > 0);
+}
+
+/// Anthropic keeps what it is told to, also through a proxy: the second request finds the
+/// first. Prices in the ratio of Anthropic's, because the real ones are not known here.
+#[tokio::test]
+#[ignore = "needs a LiteLLM proxy that runs with a model of Anthropic's, and costs money"]
+async fn litellm_caches() {
+    let var = |name: &str| {
+        let name = format!("GOOBER_LIVE_LITELLM_{name}");
+        std::env::var(&name).unwrap_or_else(|_| panic!("{name} is not set"))
+    };
+    let address = Address::parse(&var("ADDRESS")).expect("an address");
+    let proxy = LiteLlm::new(&address).expect("a client");
+    let key = Secret::new(std::env::var("GOOBER_LIVE_LITELLM_KEY").unwrap_or_default());
+    let model = var("MODEL");
+    let is_marked = proxy.is_marked(&model, &key).await;
+    assert!(
+        is_marked,
+        "the proxy doesn't say that {model} is Anthropic's"
+    );
+
+    let mut prices = Prices::built_in();
+    let rate = |dollars: &str| Rate::parse(dollars).expect("a price");
+    let rates = Rates::entered(ProviderId::LiteLlm, rate("3"), rate("15"), None, None);
+    prices.set(ProviderId::LiteLlm, &model, rates);
+    let viewer = Session::new(&proxy, "", Secret::new(String::new())).viewer;
+    let day = Ledger::default();
+    let mut entries = conversation();
+    let mut costs = Vec::new();
+    for _ in 0..2 {
+        let request = render(&viewer, &entries).request(&model).max_tokens(256);
+        let limits = Limits {
+            burst_ask: Limit::Off,
+            daily_stop: Limit::Off,
+            plan: PlanLimits::UNSET,
+        };
+        let terms = Terms {
+            prices: &prices,
+            limits: &limits,
+            day: &day,
+            burst: None,
+            known: None,
+            approval: None,
+        };
+        let call = Call::admit(&proxy, request, terms).expect("no limits");
+        let mut reply = call.marking().start(&key);
+        while let Some(chunk) = reply.next().await {
+            if let Chunk::Error(error) = chunk {
+                panic!("{error}");
+            }
+        }
+        let settlement = reply.finish();
+        println!("{:?}, {:?}", settlement.usage, settlement.cost);
+        assert!(!settlement.refused_marks, "the proxy refuses marks");
+        costs.push((settlement.usage, settlement.cost.expect("a price")));
+        entries.push(Entry::message(
+            Speaker::Agent {
+                id: AgentId::new("ana"),
+                handle: handle("ana"),
+            },
+            "beans",
+        ));
+        entries.push(Entry::message(Speaker::User(handle("pat")), "Once more."));
+    }
+    let read = costs[1].0.cache_read_tokens.unwrap_or_default();
+    assert!(read > 5_000, "the second request found nothing: {read}");
+    assert!(costs[1].1 < costs[0].1, "the second one is cheaper");
 }
 
 #[tokio::test]

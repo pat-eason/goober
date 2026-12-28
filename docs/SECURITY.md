@@ -764,6 +764,9 @@ keep theirs, and `https`.
   A list is read up to 1 MiB and 1,000 names. Its words about an error are dropped.
   Reported tokens that the request can't have used are not believed, so one answer
   can't use up the limit of the day.
+- **What it says about a model decides one thing about a request:** whether it has marks
+  up to where Anthropic keeps the text. A mark is a constant. Nothing that the proxy says
+  gets into a request.
 - **A model without a price** costs an unknown amount and never nothing. While a
   limit is on it is not asked.
 
