@@ -268,10 +268,14 @@ export class Papers {
       if (problem !== undefined && LOST.has(problem)) void this.save(key);
   }
 
-  /** The page goes away. */
+  /**
+   * The page goes away. Nobody can be asked any more which of two texts counts, and
+   * only one of them is a version already. So the user's becomes the one after it.
+   */
   saveAll(): void {
     for (const paper of [...this.#all.values()])
-      if (isUnsaved(paper)) void this.save(paper.key);
+      if (paper.theirs !== undefined) void this.keepMine(paper.key);
+      else if (isUnsaved(paper)) void this.save(paper.key);
   }
 
   #inTurn<T>(key: string, job: () => Promise<T>): Promise<T> {

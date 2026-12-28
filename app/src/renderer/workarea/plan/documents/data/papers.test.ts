@@ -210,6 +210,25 @@ test("Keep mine asks once more when a third one is faster", async () => {
   });
 });
 
+test("when the page goes away before the user has said it, both are versions", async () => {
+  const key = editing();
+  papers.type(key, { text: "Mine.\n" });
+  engine.add({ text: "Theirs.\n" }, MARGO);
+  await papers.save(key);
+  // While it was open somewhere behind something else, they went on.
+  engine.add({ text: "Theirs, and more.\n" }, MARGO);
+  papers.heard("d", engine.now);
+  papers.saveAll();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(texts()).toEqual([
+    "One.\n",
+    "Theirs.\n",
+    "Theirs, and more.\n",
+    "Mine.\n",
+  ]);
+  expect(shelf.length).toBe(0);
+});
+
 test("Take theirs: mine is a version as well, and there is a way back", async () => {
   const key = editing();
   papers.type(key, { text: "Mine.\n" });

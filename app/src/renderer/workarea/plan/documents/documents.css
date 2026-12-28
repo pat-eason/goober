@@ -149,8 +149,17 @@
 }
 
 /* It has a frame like any other field, and that moves none of its text. */
-.doc-field {
+.doc-editor {
   --around: calc(var(--space-3) + var(--edge));
+}
+
+/* As wide as the frame, or that would be seen beside it. */
+.doc-editor > .doc-head {
+  margin-inline: calc(-1 * var(--around));
+  padding-inline: var(--around);
+}
+
+.doc-field {
   position: relative;
   max-width: calc(var(--size-text-column) + 2 * var(--around));
   font-size: var(--text-reading);
@@ -179,9 +188,9 @@
   outline-offset: var(--space-1);
 }
 
-/* On its frame, because what stays at the top would cover it further out. */
+/* Inside its frame, because what stays at the top would cover it further out. */
 .doc-field > textarea:focus-visible {
-  outline-offset: calc(-1 * var(--edge));
+  outline-offset: calc(-1 * var(--edge-focus));
 }
 
 .doc-problem {

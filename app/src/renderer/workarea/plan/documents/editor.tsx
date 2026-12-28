@@ -5,6 +5,7 @@
 import type { DecisionWriter } from "@goober/protocol";
 import {
   type KeyboardEvent,
+  type Ref,
   useEffect,
   useId,
   useLayoutEffect,
@@ -19,7 +20,7 @@ import { announce, toast } from "../../../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../../../settings/parts/parts.tsx";
 import { Comparison } from "./comparison.tsx";
 import { movedWith } from "./data/caret.ts";
-import { papers, readAnew, useHearing } from "./data/documents.ts";
+import { papers, readAnew } from "./data/documents.ts";
 import { FIRST_TITLE, isUnsaved, type Paper } from "./data/papers.ts";
 import { goOnAt, spotWritten, takeSpot, writeAt } from "./place.ts";
 import { CONFLICT, EDITOR } from "./words.ts";
@@ -37,13 +38,13 @@ export function Editor({
   const { key, id, title, text, theirs, renewed, problem } = paper;
   const field = useRef<HTMLTextAreaElement>(null);
   const name = useRef<HTMLInputElement>(null);
+  const question = useRef<HTMLElement>(null);
   const named = useId();
   const hint = useId();
   const [isCompared, setIsCompared] = useState(false);
   const them = useAll("agents").get(theirs?.by.agent_id ?? "");
   const theirName = them && plainName(them.name);
   const { busy, run } = useAction();
-  useHearing(id);
 
   // Whoever clicked goes on right there. Whoever only comes back to this tab does
   // not lose the keyboard to it.
@@ -76,7 +77,9 @@ export function Editor({
     run(async () => {
       const spot = field.current ? spotWritten(field.current) : undefined;
       if (!(await papers.save(key))) {
-        announce(EDITOR.notSaved);
+        if (papers.get(key)?.theirs === undefined) announce(EDITOR.notSaved);
+        // It stays open until the user has said which text counts.
+        else requestAnimationFrame(() => question.current?.focus());
         return;
       }
       const now = papers.get(key)?.id;
@@ -134,6 +137,7 @@ export function Editor({
         {/* What the user has to know stays there, also far down in the text. */}
         {theirs !== undefined && (
           <Conflict
+            ref={question}
             of={paper}
             by={theirs.by}
             name={theirName}
@@ -196,6 +200,7 @@ export function Editor({
 
 /** Both have written something, and only the user knows which of it counts. */
 function Conflict({
+  ref,
   of: { key },
   by,
   name,
@@ -203,6 +208,7 @@ function Conflict({
   isCompared,
   compare,
 }: {
+  ref: Ref<HTMLElement>;
   of: Paper;
   /** Who wrote the other one. */
   by: DecisionWriter;
@@ -216,7 +222,13 @@ function Conflict({
   const { busy, run } = useAction(EDITOR.notSaved);
   const title = useId();
   return (
-    <section className="doc-conflict" aria-labelledby={title} data-conflict="">
+    <section
+      ref={ref}
+      tabIndex={-1}
+      className="doc-conflict"
+      aria-labelledby={title}
+      data-conflict=""
+    >
       <p id={title} role="alert">
         <strong>
           {by.kind === "user" ? (

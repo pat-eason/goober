@@ -8,7 +8,7 @@ import type {
   Project,
   Versioned,
 } from "@goober/protocol";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Delivery } from "../../../../../preload/api.ts";
 import { written } from "../../../../identifiers/names.tsx";
 import { Asked } from "../../../../nav/data/asked.ts";
@@ -194,20 +194,28 @@ export const usePaper = (id: string): Paper | undefined =>
 export const usePapers = (): readonly Paper[] =>
   useSyncExternalStore(papers.watch, papers.all);
 
-/** While somebody writes in it: what others make of it meanwhile. */
-export function useHearing(id: string | undefined): void {
-  useEffect(() => {
-    if (id === undefined) return;
+/**
+ * What others make of a document while the user writes in it. Also while its tab is
+ * away, because the user's text is saved on top of the newest that was heard.
+ */
+const watched = new Map<string, () => void>();
+function watchOthers(): void {
+  const ids = new Set(papers.all().map(({ id }) => id));
+  for (const [id, stop] of watched)
+    if (!ids.has(id) && watched.delete(id)) stop();
+  for (const id of ids) {
+    if (id === undefined || watched.has(id)) continue;
     const { watch, now } = textOf(id);
     const look = () => {
       const text = now()?.value;
       if (text !== undefined) papers.heard(id, copyOf(text));
     };
-    const stop = watch(look);
+    watched.set(id, watch(look));
     look();
-    return stop;
-  }, [id]);
+  }
 }
+papers.watch(watchOthers);
+watchOthers();
 
 /** All documents of a plan are drawn anew only when one of them changes. */
 export function useHere(project: string, plan: Plan): Shelf | undefined {
