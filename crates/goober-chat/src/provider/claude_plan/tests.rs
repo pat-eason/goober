@@ -749,6 +749,12 @@ async fn a_conversation_that_is_too_long() {
         assert_eq!((told.text.as_str(), told.counted), ("", 0));
         assert!(!told.settlement.billed, "nobody has read it");
     }
+    // The model had begun, although there is no text and no number yet.
+    let begins = event(json!({"type": "message_start", "message": {"id": "m"}}));
+    let all = [init(), begins, own(code), failed(code, Value::Null)];
+    let told = after(lines(all)).await;
+    assert_eq!(told.error(), ProviderError::ContextFull);
+    assert!(told.settlement.billed, "that is paid for");
     // The same words with another code, or with none.
     for code in [None, Some("canary")] {
         let own = own(code);
