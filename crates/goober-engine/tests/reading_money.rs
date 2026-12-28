@@ -349,32 +349,8 @@ fn pages(desk: &Desk, count: usize) -> (Vec<Canary>, Vec<Value>) {
     (0..count).map(page).unzip()
 }
 
-/// An agent on a ChatGPT plan gets no tools yet, also when the user has said yes to
-/// everything. It is told that it can't look at files, and nothing else of them.
-#[test]
-fn a_plan_without_tools() {
-    let mut desk = Desk::new(&["ana@chatgpt"]);
-    let (ana, session) = (desk.agents[0].clone(), desk.session.clone());
-    let title = Canary::new();
-    let app = desk.app();
-    app.plan_limits(json!("off"), json!("off"));
-    app.value("agent.set_plan_documents", json!({"id": ana, "on": true}));
-    let new = json!({"session_id": session, "title": title.0, "text": "One.\n"});
-    app.value("docs.create", new);
-    let said = desk.talk("Read them all.", json!([says("I can't.")]));
-    assert_eq!(line(&said[1]), "agent: I can't.");
-    let request = desk.requests().remove(0);
-    assert_eq!(tools(&request), [""; 0]);
-    let request = request.to_string();
-    assert!(request.contains(WITHOUT_FILES) && !title.is_in(request.as_bytes()));
-    // That is no matter of its model, so nobody can try it again.
-    let access = desk.app().value("agent.file_access", json!({"id": ana}));
-    assert_eq!(access["can_read"], "no");
-    assert_eq!(access["why_not"], "route");
-}
-
-/// One on a Claude plan has the same tools as one with a key. Its program takes them
-/// with every model, so nobody has to try whether it does.
+/// One on a plan has the same tools as one with a key. The program of a Claude plan takes
+/// them with every model, so nobody has to try whether it does.
 #[test]
 fn a_plan_with_tools() {
     let of = |name: &str, can_read: &str| {
@@ -396,6 +372,7 @@ fn a_plan_with_tools() {
     };
     let plan = of(&format!("ana@{PLAN}"), "yes");
     assert_eq!(plan.len(), 7);
+    assert_eq!(plan, of("ana@chatgpt", "unknown"));
     assert_eq!(plan, of("ana", "unknown"));
 }
 
@@ -465,24 +442,26 @@ fn a_plan_asks_in_the_middle_of_a_reply() {
     assert_eq!(purposes, all);
 }
 
-/// A reply is told as well as its least known request.
+/// A reply is told as well as its least known request. OpenAI never says who has paid.
 #[test]
 fn a_reply_of_several_requests_on_a_plan() {
-    let mut desk = Desk::new(&[&format!("ana@{PLAN}")]);
-    let (_, mut replies) = pages(&desk, 2);
-    replies.push(says("Two pages."));
-    desk.app().plan_limits(json!("off"), json!("off"));
-    say(&mut desk, "Read them all.", json!(replies));
-    desk.app().until("burst.finished");
-    assert_eq!(desk.requests().len(), 3);
-    let reply = last(&mut desk);
-    assert_eq!(line(&reply), "agent: Two pages.");
-    assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": "plan"}));
-    let today = desk.app().call("usage.today", json!({}));
-    assert_eq!(
-        (&today["plan_requests"], &today["unpriced"]),
-        (&json!(3), &json!(0))
-    );
+    for (plan, basis) in [(PLAN, "plan"), ("chatgpt", "plan_or_credits")] {
+        let mut desk = Desk::new(&[&format!("ana@{plan}")]);
+        let (_, mut replies) = pages(&desk, 2);
+        replies.push(says("Two pages."));
+        desk.app().plan_limits(json!("off"), json!("off"));
+        say(&mut desk, "Read them all.", json!(replies));
+        desk.app().until("burst.finished");
+        assert_eq!(desk.requests().len(), 3);
+        let reply = last(&mut desk);
+        assert_eq!(line(&reply), "agent: Two pages.");
+        assert_eq!(reply["cost"], json!({"micro_usd": null, "basis": basis}));
+        let today = desk.app().call("usage.today", json!({}));
+        assert_eq!(
+            (&today["plan_requests"], &today["unpriced"]),
+            (&json!(3), &json!(0))
+        );
+    }
 }
 
 /// While its reply waits for an answer an agent is moved from a key to a plan, and

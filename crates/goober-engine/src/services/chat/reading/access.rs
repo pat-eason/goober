@@ -12,8 +12,8 @@
 //! Whether a model can use tools at all is another question. Nobody can look
 //! that up for every model, least of all behind a proxy. So what a model did
 //! last is remembered for the place it is at, and one that nobody knows is given
-//! the tools and tried once without them if it refuses. An agent on a plan depends
-//! on the way to that plan as well, see [`support`].
+//! the tools and tried once without them if it refuses. The models of a ChatGPT plan
+//! are such ones too, because OpenAI's pages don't say it for each of them.
 
 use std::collections::HashMap;
 
@@ -108,24 +108,15 @@ impl At {
     }
 }
 
-/// Whether this model can use tools, as far as anybody knows.
-///
-/// The program of a Claude plan takes them with every model. The way to a ChatGPT
-/// plan takes none yet. An agent there is told that it can't look at files, also where
-/// the user has said yes to that, and gets no list of documents, because it could do
-/// nothing with one.
+/// Whether this model can use tools, as far as anybody knows. The program of a Claude
+/// plan takes them with every model.
 pub(in crate::services::chat) fn support(
     db: &impl Rows,
     provider: ProviderId,
     model: &str,
 ) -> Result<Support, StoreError> {
-    match provider {
-        ProviderId::ClaudePlan => return Ok(Support::Yes),
-        ProviderId::ChatGpt => return Ok(Support::No),
-        ProviderId::Anthropic
-        | ProviderId::OpenAi
-        | ProviderId::Fireworks
-        | ProviderId::LiteLlm => {}
+    if provider.is_a_program() {
+        return Ok(Support::Yes);
     }
     let listed = settings::prices(db, provider, model)?.model(provider, model);
     let seen = seen(db, &At::read(db, provider)?, model)?;

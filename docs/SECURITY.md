@@ -1677,11 +1677,19 @@ page that is only looked at. An old list of models is renewed in the background,
 when the user has opened it. The assistant and tools outside of Goober can't make Goober
 ask for the list, and an outside tool isn't told whether somebody is signed in.
 
-**What comes back is text.** No tools are offered, and an event that would call one
-ends the reply as one that isn't understood. A line, a reply, the list of models and
-each name in it have a longest size, and a model whose id has a hidden character is not
-in the list. What OpenAI writes about an error is in no message and no log: only its
-code, when that is plain.
+**What comes back is text, or a call of Goober's own tools.** OpenAI's tools, which would
+run there, are never asked for. A call counts when it is whole and is for a tool that was
+offered with this request, and in no namespace but Goober's. Every other call, and every
+other kind of item but text and what the model has thought, ends the reply as one that
+isn't understood, and nothing is looked up for it. What an agent may do
+with the tools, and the yes that it needs, is the same as
+[with a key](#agents-reading-files). What it reads goes to OpenAI with the next request
+of the reply, so OpenAI's settings for the account apply to that too. What the model has
+thought comes encrypted, goes back to OpenAI with the results, and is never written down.
+
+A line, a reply, the list of models and each name in it have a longest size, and a model
+whose id has a hidden character is not in the list. What OpenAI writes about an error is
+in no message and no log: only its code, when that is plain.
 
 **When it ends.** Signing out ends a reply that is being written, and so does somebody
 else who signs in. After a 401 the token is renewed once, and the request is sent once
@@ -1706,10 +1714,10 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
   agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
   program adds a few things about your Mac, among them the path of an empty folder with
   the name of your account in it.
-- **To OpenAI, with your sign-in:** the same without files and plan documents, for an
-  agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
-  the question which models you have there, when you open that list. Before that the
-  sign-in itself, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
+- **To OpenAI, with your sign-in:** the same, for an agent that
+  [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and the question
+  which models you have there, when you open that list. Before that the sign-in itself,
+  when you [sign in with ChatGPT](#signing-in-with-chatgpt).
 - **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
   you have turned that on.
 

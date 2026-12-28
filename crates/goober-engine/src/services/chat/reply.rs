@@ -172,9 +172,8 @@ impl Chat {
         // ends.
         let mut parked = Parked::default();
         // Read again each time: while the user thought about a question they may
-        // have changed the agent.
+        // have changed the agent. Nobody waits by then, see `ask`.
         'anew: loop {
-            parked.end();
             // What was looked at for a request that never left was not sent.
             turn.new = New::default();
             let ahead = self.ahead(within.place, agent, *rounds, &mut writing);

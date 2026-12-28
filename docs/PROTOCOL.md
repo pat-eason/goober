@@ -1869,10 +1869,9 @@ every model, least of all behind a proxy. An agent of whom it is not known is gi
 tools, and when they are refused it goes on without them, in the same reply and without an
 error. From then on it is `no`, with `why_not` as `refused`. `agent.try_files_again` makes
 that `unknown` again and sends nothing. A `no` with `route` comes with the app: the company
-has no tools for this model on the way that Goober takes. Every agent on the
-[ChatGPT plan](#plans) has that for now. It is given no tools, neither for files nor for
-documents, whatever the user has said yes to, and is told that it can't look at files. An
-agent on the Claude plan is always `yes`. What is known counts for one model at one
+has no tools for this model on the way that Goober takes. An agent on the
+[Claude plan](#plans) is always `yes`, and one on the ChatGPT plan is `unknown` until a
+model has used a tool or was refused for them. What is known counts for one model at one
 address.
 
 **While it reads.** The message has `reading`, with how often the agent has looked and at
