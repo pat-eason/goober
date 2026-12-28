@@ -280,8 +280,7 @@ interface Way {
 
 const PAID: Readonly<Record<Unit, string>> = {
   requests: "Replies count toward the limits of your plan.",
-  dollars:
-    "Agents answer through a provider that you pay, so every reply costs money.",
+  dollars: "You pay for what your agents use, so replies cost money.",
 };
 
 function leadOf(units: readonly Unit[], { paid }: Way): string {
