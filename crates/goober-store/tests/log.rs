@@ -358,16 +358,18 @@ fn recover_orphans_marks_what_was_running() {
         store
             .read(|r| {
                 r.query(
-                    "SELECT state FROM terminal UNION ALL SELECT state FROM coding_run",
+                    "SELECT state FROM terminal UNION ALL SELECT state FROM coding_run
+                     ORDER BY 1 DESC",
                     [],
                     |row| row.get(0),
                 )
             })
             .expect("reads")
     };
-    assert_eq!(states(), ["lost", "lost"]);
+    // What had ended before stays that.
+    assert_eq!(states(), ["lost", "lost", "ended"]);
     store.rebuild_projections().expect("rebuilds");
-    assert_eq!(states(), ["lost", "lost"]);
+    assert_eq!(states(), ["lost", "lost", "ended"]);
 }
 
 /// A message typed during a burst belongs after the replies it waited for, and

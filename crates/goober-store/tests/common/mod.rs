@@ -186,7 +186,8 @@ pub fn seed(store: &Store) -> World {
     let world = seed_documents(store, world);
     let world = seed_plan_use(store, world);
     let world = seed_reading(store, world);
-    seed_document_replies(store, world)
+    let world = seed_document_replies(store, world);
+    seed_handed_documents(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -374,6 +375,44 @@ pub fn seed_document_replies(store: &Store, world: World) -> World {
         let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
         let read = read.row(RowChange::insert("message_read_document", key, of));
         s.tx.append(read).expect("appends");
+    })
+}
+
+/// A run that was started with a version of a document, and with a decision whose
+/// place in the text is known.
+pub fn seed_handed_documents(store: &Store, world: World) -> World {
+    play(store, 1, world, |s| {
+        let run = vec![
+            ("project_id", s.id("project")),
+            ("session_id", s.id("session")),
+            ("tool", "claude".into()),
+            ("cwd_content_id", s.text("handed folder", ContentKind::PATH)),
+            ("state", "ended".into()),
+            CREATED,
+            UPDATED,
+        ];
+        s.add("handed run", "coding_run", run);
+        let kickoff = vec![
+            ("coding_run_id", s.id("handed run")),
+            ("skipped", true.into()),
+            ("template", 5i64.into()),
+            ("mentions_written_out", true.into()),
+            ("decisions", 1i64.into()),
+            ("document_id", s.id("document")),
+            ("document_version", 2i64.into()),
+            CREATED,
+        ];
+        s.link("task_kickoff", kickoff);
+        let asked = vec![
+            ("coding_run_id", s.id("handed run")),
+            ("decision_id", s.id("decision")),
+            ("revision", 2i64.into()),
+            ("position", 1i64.into()),
+            ("state_then", "decided".into()),
+            ("place", 1i64.into()),
+            CREATED,
+        ];
+        s.link("decision_asked", asked);
     })
 }
 
