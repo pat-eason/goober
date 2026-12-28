@@ -477,7 +477,10 @@ What a line of a file can do on its way:
   of the lines are stored and sent, and the text says that the quote was left out. It is
   decided by the name of the file, in the engine, when a comment is stored and again when
   it is sent. There is no way around it. A key in a file with an ordinary name is quoted
-  like any other line, so look at the text before you send it.
+  like any other line. When a line that is quoted, or what you wrote, looks like it has a
+  key in it, the page says so above the button and names the line. That is a help and no
+  promise: it doesn't know every kind of key, and nothing is left out because of it. So
+  look at the text before you send it.
 
 What a comment can do:
 

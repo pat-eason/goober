@@ -1127,7 +1127,9 @@ folder, or `{"kind": "note", "text": …}` with a text of the user's own. `to` i
 `{"kind": "run", "run_id": …}`, a run that works in this folder, or
 `{"kind": "new_run"}` with a `tool` and a `session_id` if you like. Show `text` as plain
 text: it is what the tool gets, to the letter. `parts` is the same in pieces, with whose
-each one is. A text longer than `limit` can be shown and copied, and not sent.
+each one is. A text longer than `limit` can be shown and copied, and not sent. `keys` has
+the lines that look like they have a key in them. Say so before the user sends it: the
+engine sends it all the same.
 
 `how` says what a send would do:
 

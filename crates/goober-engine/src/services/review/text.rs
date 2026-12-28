@@ -7,8 +7,10 @@
 //! would break it is written out, or gets a bar as well.
 
 use goober_agents::prompt::{self, FIRST_LINE, Guard};
-use goober_files::may_hold_secrets;
-use goober_protocol::review::{ReviewComment, ReviewPart, ReviewPartFrom, ReviewPlace, ReviewSide};
+use goober_files::{looks_like_key, may_hold_secrets};
+use goober_protocol::review::{
+    ReviewComment, ReviewKey, ReviewPart, ReviewPartFrom, ReviewPlace, ReviewSide,
+};
 use goober_text::visible;
 
 /// Before each line that comes from a file.
@@ -25,6 +27,9 @@ pub(super) struct Text {
     pieces: Vec<Piece>,
     /// The comments whose lines are left out.
     pub(super) without_quote: Vec<String>,
+    /// Where a key seems to be, in the order in which it is read. It is a help and
+    /// no promise, and it keeps nobody from sending.
+    pub(super) keys: Vec<ReviewKey>,
 }
 
 impl Text {
@@ -37,6 +42,7 @@ impl Text {
                 text: one_break(note),
             }],
             without_quote: Vec::new(),
+            keys: keys_in_note(note),
         }
     }
 
@@ -93,6 +99,7 @@ impl Text {
         Self {
             pieces,
             without_quote,
+            keys: comments.iter().flat_map(keys_in).collect(),
         }
     }
 
@@ -126,6 +133,41 @@ impl Text {
             text: sent.to_owned(),
         }]
     }
+}
+
+/// Where in this comment, and in the lines that it quotes, a key seems to be.
+fn keys_in(comment: &ReviewComment) -> impl Iterator<Item = ReviewKey> {
+    let place = &comment.place;
+    let key = |from, line| ReviewKey {
+        from,
+        path: Some(place.path.clone()),
+        side: place.side,
+        line,
+    };
+    let quote = quote_of(comment).unwrap_or_default();
+    let in_file = lines_with_keys(quote).map(|at| place.start_line.saturating_add(at));
+    let in_file = in_file.map(move |line| key(ReviewPartFrom::File, line));
+    // A comment is known by the line that it is on.
+    let is_in_body = looks_like_key(&comment.body);
+    let in_body = is_in_body.then(|| key(ReviewPartFrom::User, place.end_line));
+    in_file.chain(in_body)
+}
+
+/// Where in a text of the user's own.
+fn keys_in_note(note: &str) -> Vec<ReviewKey> {
+    let keys = lines_with_keys(note).map(|at| ReviewKey {
+        from: ReviewPartFrom::User,
+        path: None,
+        side: ReviewSide::New,
+        line: at.saturating_add(1),
+    });
+    keys.collect()
+}
+
+/// Counted from zero.
+fn lines_with_keys(text: &str) -> impl Iterator<Item = u32> {
+    let lines = (0..).zip(text.split('\n'));
+    lines.filter_map(|(at, line)| looks_like_key(line).then_some(at))
 }
 
 /// One line break is one line break, whoever has typed it.
@@ -319,6 +361,33 @@ mod tests {
         );
         let user = of(ReviewPartFrom::User).next().expect("has one");
         assert!(user.1.starts_with("<U+002F>clear\n<U+0021>rm <U+0040>src"));
+    }
+
+    #[test]
+    fn what_looks_like_a_key_is_found_with_its_line() {
+        let key = format!("AKIA{}", "Q2".repeat(8));
+        let quote = format!("const region = 'eu';\r\nconst key = '{key}';\n");
+        let mut old = comment("a", "aws.ts", Some(&quote), "Fine.");
+        (old.place.side, old.place.end_line) = (ReviewSide::Old, 6);
+        let own = comment("b", "b.ts", Some("x"), &format!("Try\n{key}"));
+        let secret = comment("c", ".env", Some(&key), "Its lines aren't sent.");
+        let plain = comment("d", "d.ts", Some("AKIA is how they begin"), "Is it?");
+        let found = Text::of_comments(&[old, own, secret, plain]).keys;
+        let found = found.iter().map(|it| {
+            let path = it.path.as_deref().unwrap_or_default();
+            (it.from, path, it.side, it.line)
+        });
+        assert_eq!(
+            found.collect::<Vec<_>>(),
+            [
+                (ReviewPartFrom::File, "aws.ts", ReviewSide::Old, 5),
+                (ReviewPartFrom::User, "b.ts", ReviewSide::New, 4),
+            ]
+        );
+        let note = Text::of_note(&format!("Use this:\n\n{key}")).keys;
+        assert_eq!(note.len(), 1);
+        assert_eq!((note[0].line, note[0].path.as_deref()), (3, None));
+        assert!(Text::of_note("Use the key in the vault.").keys.is_empty());
     }
 
     #[test]

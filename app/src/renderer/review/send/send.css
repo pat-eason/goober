@@ -90,6 +90,12 @@
   overflow-wrap: anywhere;
 }
 
+/* It is only a warning, so it is not in the color of what stops them. */
+.send-keys {
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-strong);
+}
+
 .send-choice {
   display: flex;
   flex-wrap: wrap;

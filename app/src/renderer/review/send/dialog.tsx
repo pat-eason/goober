@@ -42,6 +42,7 @@ import { CommentsText, NoteText } from "./text.tsx";
 import {
   BY_HAND,
   HOW,
+  keysIn,
   LOOK,
   leftOutCount,
   noQuotes,
@@ -244,6 +245,9 @@ function LastLook({ project, folder, session, what: wanted, then }: Asking) {
         )}
         {preview && preview.without_quote.length > 0 && (
           <p>{noQuotes(preview.without_quote.length)}</p>
+        )}
+        {preview && preview.keys.length > 0 && !isCopied && (
+          <p className="send-keys">{keysIn(preview.keys, who)}</p>
         )}
         {wrong !== undefined && <Problem>{wrong}</Problem>}
       </div>

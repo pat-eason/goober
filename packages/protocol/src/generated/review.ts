@@ -108,6 +108,26 @@ export type ReviewCopied = { preview_id: string };
  */
 export type ReviewHow = "now" | "waits" | "resumes" | "starts" | "by_hand";
 
+/**
+ * A line that looks like it has a key in it.
+ */
+export type ReviewKey = {
+  /**
+   * `file` for a line that is quoted, and `user` for what the user has written.
+   */
+  from: ReviewPartFrom;
+  /**
+   * The file that the comment is on. Null in a text of the user's own.
+   */
+  path: string | null;
+  side: ReviewSide;
+  /**
+   * In the file, and for what is written in a comment the last line that it is
+   * about. In a text of the user's own the line of that.
+   */
+  line: number;
+};
+
 export type ReviewLines = "current" | "changed" | "file_missing" | "unknown";
 
 /**
@@ -225,6 +245,11 @@ export type ReviewPreview = {
    * contain secrets.
    */
   without_quote: Array<string>;
+  /**
+   * Where a key seems to be in the text. A help and no promise: it can be none, and
+   * there can be others. It is sent all the same.
+   */
+  keys: Array<ReviewKey>;
 };
 
 /**

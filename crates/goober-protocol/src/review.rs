@@ -371,6 +371,23 @@ pub struct ReviewPreview {
     /// The comments whose lines are left out of the text, because their files may
     /// contain secrets.
     pub without_quote: Vec<String>,
+    /// Where a key seems to be in the text. A help and no promise: it can be none, and
+    /// there can be others. It is sent all the same.
+    pub keys: Vec<ReviewKey>,
+}
+
+/// A line that looks like it has a key in it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "review.ts"))]
+pub struct ReviewKey {
+    /// `file` for a line that is quoted, and `user` for what the user has written.
+    pub from: ReviewPartFrom,
+    /// The file that the comment is on. Null in a text of the user's own.
+    pub path: Option<String>,
+    pub side: ReviewSide,
+    /// In the file, and for what is written in a comment the last line that it is
+    /// about. In a text of the user's own the line of that.
+    pub line: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,6 +497,7 @@ prints_without_text!(
     PreviewReview,
     ReviewWhat,
     ReviewNote,
+    ReviewKey,
     ReviewPreview,
     ReviewPart,
     ReviewSend

@@ -376,6 +376,37 @@ test("review_send_look: when the button has moved, it counts once it looks ready
   await expect.poll(() => statesIn(ws, folder)).toEqual(["sent", "sent"]);
 });
 
+test("review_send_key: what looks like a key is said before it goes, and can go all the same", async ({
+  ws,
+}) => {
+  const { desk, run } = await made(ws);
+  const { page } = desk;
+  await isDone(run);
+  await numberOf(panelOf(page, "cart.ts"), "log(item)").click();
+  await page.keyboard.type(`Use AKIA${"Q2".repeat(8)} here.`);
+  await page.keyboard.press("Meta+Enter");
+  await writeTwo(page);
+  await above(page, "3 comments").click();
+  const look = lookIn(page);
+  const warning = look.getByText("looks like it has a key in it");
+  await expect(warning).toHaveText(
+    "This looks like it has a key in it: your comment on line 5 of cart.ts. Don't send it if Claude Code shouldn't have that.",
+  );
+  // Whoever hears the button hears that too.
+  const button = look.getByRole("button", { name: "Send", exact: true });
+  await expect(button).toHaveAccessibleDescription(/has a key in it/);
+  expect(await violations(page)).toEqual([]);
+
+  // It is the second one of them, and without it there is nothing to say.
+  await look.getByRole("button", { name: "Leave out comment 2" }).click();
+  await expect(warning).toHaveCount(0);
+  await look.getByRole("button", { name: "Put back" }).click();
+  await expect(warning).toBeVisible();
+  const shown = await wordsOf(look);
+  await send(look);
+  expect(await gotBy(ws, await nextOf(ws, run))).toBe(shown);
+});
+
 test("review_conversation_changed: it goes to the one that the user has seen, or comes back", async ({
   ws,
 }) => {

@@ -91,6 +91,7 @@ impl Reviews {
                 },
                 conversation,
                 without_quote: now.pieces.without_quote,
+                keys: now.pieces.keys,
             };
             versioned(r, preview)
         })

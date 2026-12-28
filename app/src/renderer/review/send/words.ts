@@ -4,11 +4,13 @@
 import type {
   ReviewByHand,
   ReviewHow,
+  ReviewKey,
   ReviewPreview,
   ReviewReason,
 } from "@goober/protocol";
+import { unhidden } from "../../shell/hidden.ts";
 import { counted } from "../../workspaces/words.ts";
-import { waitsFor } from "../words.ts";
+import { linesOf, waitsFor } from "../words.ts";
 
 const number = (it: number): string => it.toLocaleString("en");
 
@@ -100,6 +102,26 @@ export const LOOK = {
 /** Why the text says of some that their lines are left out. */
 export const noQuotes = (count: number): string =>
   `${comments(count)} ${count === 1 ? "goes" : "go"} without a quote, because the file may contain secrets.`;
+
+/** More of them than this are only counted. */
+const KEYS_NAMED = 3;
+
+/** For lines that look like they have a key in them. It keeps nobody from sending. */
+export const keysIn = (keys: readonly ReviewKey[], who: string): string => {
+  const named = keys.slice(0, KEYS_NAMED).map(whereIs);
+  const more = keys.length - named.length;
+  if (more > 0) named.push(`${number(more)} more`);
+  const where = named.join(", ");
+  return `This looks like it has a key in it: ${where}. Don't send it if ${who} shouldn't have that.`;
+};
+
+const whereIs = ({ from, path, side, line }: ReviewKey): string => {
+  if (path === null) return `line ${number(line)} of your text`;
+  const name = unhidden(path.slice(path.lastIndexOf("/") + 1), "");
+  const lines = lower(linesOf({ side, start_line: line, end_line: line }));
+  const there = `${lines} of ${name}`;
+  return from === "user" ? `your comment on ${there}` : there;
+};
 
 /** More than a coding tool gets in one go. */
 export const tooMuch = (
