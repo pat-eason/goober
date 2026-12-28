@@ -732,6 +732,51 @@ test("plan_used_up: until when, two ways, and never a key by itself", async ({
   expect(await ws.requests()).toHaveLength(before);
 });
 
+test("plan_limits_question: both limits count requests, and say no amount", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session, finch, plans } = await onPlan(ws);
+  await ws.call("agent.update", {
+    id: finch,
+    provider: "claude_plan",
+    model: "claude-opus-5-5",
+  });
+  await ws.call("limits.set_plan", {
+    burst_ask: { requests: 1 },
+    daily_stop: { requests: 2 },
+  });
+  await plans.tool.reply("Then the tax.");
+  await ws.open("projects", "session", session);
+  await send(page, "@margo @finch what comes first?");
+  await expect(bar(page)).toHaveAttribute("data-code", "plan_ask_to_continue");
+  await expect(main(page)).toContainText("Then the tax.");
+  await expect(bar(page)).toContainText("Up to 1 more request to your plan.");
+  await expect(bar(page)).toContainText(
+    "Your message has taken 1 request so far.",
+  );
+  await expect(bar(page)).not.toContainText("$");
+  await plans.tool.reply("Then the total.");
+  await bar(page).getByRole("button", { name: "Continue" }).click();
+  await expect(main(page)).toContainText("Then the total.");
+  await ws.quiet(session);
+
+  await held(ws, session, "plan_daily_stop");
+  await expect(bar(page)).toContainText(
+    "Your plans have had 2 of 2 requests today.",
+  );
+  await expect(bar(page)).not.toContainText("$");
+  await bar(page).getByRole("link", { name: "Open limits" }).click();
+  const day = page.getByRole("textbox", { name: /^Stop after, requests/ });
+  await day.fill("300");
+  await day.press("Enter");
+  await expect(day).toHaveValue("300");
+  await ws.open("projects", "session", session);
+  await plans.tool.reply("Nothing.");
+  await bar(page).getByRole("button", { name: "Try again" }).click();
+  await expect(main(page)).toContainText("Nothing.");
+});
+
 test("plan_usage_credits: each session asks, and only a click there is a yes", async ({
   ws,
 }) => {

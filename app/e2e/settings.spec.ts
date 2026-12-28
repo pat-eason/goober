@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { findInPage, isInMemory } from "./find.ts";
 import { Installed } from "./stand-ins.ts";
 import { expect, expectReachable, test, violations } from "./workspace.ts";
 
@@ -148,59 +149,6 @@ test("limits_redirect: nothing that costs money starts before both are chosen", 
   });
   expect(await ws.requests()).toEqual([]);
 });
-
-/**
- * Where a text can be found in the page: its markup, what its fields hold, and
- * everything that can be reached from the window and the elements, which
- * includes the state of every component.
- */
-const findInPage = (page: Page, text: string): Promise<string[]> =>
-  page.evaluate((text) => {
-    const found: string[] = [];
-    if (document.documentElement.outerHTML.includes(text)) found.push("markup");
-    const seen = new Set<object>();
-    const open: [string, object][] = [["window", window]];
-    for (const each of document.querySelectorAll("*")) open.push(["", each]);
-    for (let next = open.pop(); next; next = open.pop()) {
-      const [path, thing] = next;
-      if (seen.has(thing)) continue;
-      seen.add(thing);
-      if (thing instanceof Map || thing instanceof Set)
-        for (const each of thing.entries()) open.push([`${path}[]`, each]);
-      for (const key of Reflect.ownKeys(thing)) {
-        let value: unknown;
-        try {
-          value = Reflect.get(thing, key);
-        } catch {
-          continue;
-        }
-        const place = `${path}.${String(key)}`;
-        if (typeof value === "string" && value.includes(text))
-          found.push(place);
-        if (
-          value !== null &&
-          (typeof value === "object" || typeof value === "function")
-        )
-          open.push([place, value]);
-      }
-      if (thing instanceof HTMLInputElement && thing.value.includes(text))
-        found.push(`${path} value`);
-    }
-    return found;
-  }, text);
-
-/** Whether the memory of the page holds a text anywhere, garbage left out. */
-async function isInMemory(page: Page, text: string): Promise<boolean> {
-  const tools = await page.context().newCDPSession(page);
-  let snapshot = "";
-  tools.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => {
-    snapshot += chunk;
-  });
-  await tools.send("HeapProfiler.collectGarbage");
-  await tools.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
-  await tools.detach();
-  return snapshot.includes(text);
-}
 
 test("key_never_rendered: a key goes into the call and stays nowhere else", async ({
   ws,

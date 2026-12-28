@@ -3,7 +3,6 @@
 
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -14,6 +13,7 @@ import type {
   Versioned,
 } from "@goober/protocol";
 import type { Page } from "@playwright/test";
+import { filesWith } from "./find.ts";
 import {
   expect,
   expectReachable,
@@ -62,24 +62,6 @@ function atAGlance(micro: number): string {
   if (micro > 0 && micro < 100) return "less than $0.0001";
   const step = 10 ** Math.max(2, String(micro).length - 2);
   return inDollars(Math.ceil(micro / step) * step);
-}
-
-/** Files below a folder that have a text in them. */
-async function filesWith(folder: string, text: string): Promise<string[]> {
-  const found: string[] = [];
-  const all = await readdir(folder, { recursive: true, withFileTypes: true });
-  for (const entry of all) {
-    if (!entry.isFile()) continue;
-    const path = join(entry.parentPath, entry.name);
-    // It can be gone by now, as the log of the database can.
-    const content = await readFile(path).catch(() => Buffer.alloc(0));
-    if (
-      content.includes(text) ||
-      content.includes(Buffer.from(text, "utf16le"))
-    )
-      found.push(path);
-  }
-  return found;
 }
 
 test("streaming: a reply grows in place, and what is stored in the end changes nothing", async ({
