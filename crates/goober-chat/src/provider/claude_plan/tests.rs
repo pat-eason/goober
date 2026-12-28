@@ -15,12 +15,22 @@ use crate::provider::{PlanFault, StopReason, Usage};
 use crate::spend::{Ledger, Limit, Limits, PlanLimits};
 use crate::testing::{agent, says, user, viewer};
 
+/// A reply that uses Goober's tools.
+#[cfg(test)]
+mod channel_tests;
+
 /// What became of one start.
 #[derive(Debug, Default)]
 struct Log {
     orders: Vec<Order>,
     said: Vec<String>,
+    /// Each time that it began or stopped to wait for Goober.
+    waits: Vec<bool>,
+    /// A test lets it go on.
+    is_later: bool,
     closed: usize,
+    /// Nobody has it any more, so it was ended.
+    is_gone: bool,
     learned: Vec<News>,
     /// Another reply has shown that credits pay.
     credits: bool,
@@ -70,6 +80,10 @@ impl Talk for Running {
 
     fn say(&mut self, line: String) {
         self.log.lock().expect("free").said.push(line);
+    }
+
+    fn waits(&mut self, it_does: bool) {
+        self.log.lock().expect("free").waits.push(it_does);
     }
 
     fn close(&mut self) {
@@ -952,6 +966,7 @@ async fn what_is_new_is_skipped() {
         json!({"type": "canary"}),
         json!({"type": "system", "subtype": "status", "status": "requesting"}),
         json!({"type": "system", "subtype": "api_retry", "attempt": 1}),
+        json!({"type": "system", "subtype": "ui_invalidate"}),
         json!({"type": "user", "message": {"content": "Hello"}}),
         event(json!({"type": "ping"})),
         json!([]),
@@ -995,6 +1010,9 @@ async fn a_model_is_one_word() {
 #[test]
 fn codes_of_faults_are_their_own() {
     let codes: std::collections::BTreeSet<_> = PlanFault::ALL.iter().map(|it| it.code()).collect();
-    assert_eq!(codes.len(), PlanFault::ALL.len());
+    // These two are the same for the user, and not for the books.
+    assert_eq!(PlanFault::Unfit.code(), PlanFault::Strange.code());
+    assert!(PlanFault::Unfit.is_unread() && !PlanFault::Strange.is_unread());
+    assert_eq!(codes.len(), PlanFault::ALL.len() - 1);
     assert!(codes.iter().all(|code| code.starts_with("plan_")));
 }

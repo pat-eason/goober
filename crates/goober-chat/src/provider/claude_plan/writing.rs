@@ -17,6 +17,7 @@ use serde_json::json;
 use crate::context::Role;
 use crate::provider::ProviderRequest;
 use crate::speaker::{end_line, is_invisible, is_line_break};
+use crate::tools::last;
 
 /// The first line of the system text.
 const SYSTEM: &str = "You take part in a conversation in Goober, an app for people and agents.";
@@ -37,6 +38,18 @@ const SIGNS: &str = "In these texts an at sign is written as \u{ff20}, and a lin
      a slash or an exclamation mark has a backslash before it. In your reply an at sign can be \
      either of the two, and such a line needs no backslash.";
 
+/// The same for an agent with tools. What a tool brings is not changed: the agent has
+/// to be able to name a passage of it letter for letter.
+const SIGNS_OF_TOOLS: &str = "The name of a tool has mcp__goober__ before it here. What a tool brings \
+     is as it is, without these changes, and what is given to one needs none either.";
+
+/// The program adds something about where it runs, which nothing turns off. An agent
+/// that takes it for its project says that there is nothing in it.
+const SURROUNDINGS: &str = "The program that passes this on to you adds a few lines about its \
+     surroundings: a working directory, whether that is a git repository, the system and the \
+     date. That directory is an empty one of its own. It is not the project that you talk about, \
+     and says nothing about the project or its files.";
+
 pub(super) fn instructions(request: &ProviderRequest) -> String {
     let mut text = SYSTEM.to_owned();
     for part in &request.system {
@@ -53,6 +66,12 @@ pub(super) fn instructions(request: &ProviderRequest) -> String {
     }
     text.push_str("\n\n");
     text.push_str(SIGNS);
+    if request.has_tools() {
+        text.push(' ');
+        text.push_str(SIGNS_OF_TOOLS);
+    }
+    text.push_str("\n\n");
+    text.push_str(SURROUNDINGS);
     guarded(&text)
 }
 
@@ -66,6 +85,11 @@ pub(super) fn conversation(request: &ProviderRequest) -> String {
         }
         text.push_str(&block.text);
         text = end_line(text);
+    }
+    // It is told about tools, and gets none this time.
+    if request.is_last() {
+        text.push('\n');
+        text.push_str(&last());
     }
     json!({
         "type": "user",

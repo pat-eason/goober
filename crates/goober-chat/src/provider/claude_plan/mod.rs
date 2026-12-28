@@ -2,31 +2,37 @@
 //! a plan of theirs.
 //!
 //! This crate can start nothing, so somebody else does: see [`Launcher`]. Here is
-//! what the program is given to read, in `writing`, and what its messages mean, in
-//! `reading`. One process answers one request. It has no tools, and nothing that it
-//! says is ever done.
+//! what the program is given to read, in `writing`, what its messages mean, in
+//! `reading`, and how it gets to use a tool, in `channel`.
+//!
+//! One process answers one reply. It has no tools of its own. An agent that has some
+//! of Goober's makes a request for each round, as with every other provider. Here the
+//! program keeps the conversation, so it waits in between for the next one, which has
+//! only what is new. So nothing goes on before whoever counts the requests has let the
+//! next one through.
 //!
 //! What it says is as little believed as what comes from a stranger. Only pieces of
-//! an answer of the model's are text. Everything else becomes one of the values
-//! here, and no word of the program's gets any further.
+//! an answer of the model's are text, and only what the model asks for in one is a
+//! call. Everything else becomes one of the values here, and no word of the program's
+//! gets any further.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use goober_secrets::Secret;
 
 use super::{
-    BoxFuture, ChatProvider, ChatStream, Chunk, ProviderError, ProviderId, ProviderRequest, Source,
+    BoxFuture, ChatProvider, ChatStream, Chunk, PlanFault, ProviderError, ProviderId,
+    ProviderRequest, Source, StopReason,
 };
+use crate::tools::ROUNDS_PER_REPLY;
 use reading::Reading;
 
+mod channel;
 mod reading;
 mod writing;
 
-/// How many answers the program may ask its model for. One, because nothing is
-/// there that could follow the first.
-const TURNS: u32 = 1;
-/// The tools that it may have.
-const TOOLS: &[&str] = &[];
+pub use channel::Offered;
 
 /// What to start the program with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +42,20 @@ pub struct Order {
     /// The conversation is not in it. Whoever starts the program keeps this where
     /// nobody else can read it, and no longer than the program needs it.
     pub system: String,
+    /// How many answers the program may ask its model for.
     pub turns: u32,
+    /// Goober's tools. None when the agent has none.
+    pub tools: Option<Offered>,
+}
+
+/// One, because nothing is there that could follow the first. With tools there is one
+/// after the last round. Goober counts the rounds itself, so this is only for a program
+/// that would go on without asking it.
+fn turns(request: &ProviderRequest) -> u32 {
+    match request.has_tools() {
+        true => u32::try_from(ROUNDS_PER_REPLY).map_or(1, |rounds| rounds + 1),
+        false => 1,
+    }
 }
 
 /// Starts the program for one reply.
@@ -60,6 +79,10 @@ pub trait Talk: Send {
 
     /// Give it this line.
     fn say(&mut self, line: String);
+
+    /// Whether it waits for Goober now, and not Goober for it. How long that takes is
+    /// not its fault.
+    fn waits(&mut self, it_does: bool);
 
     /// It gets no more, so it can end.
     fn close(&mut self);
@@ -110,12 +133,68 @@ pub enum News {
     Credits { resets_at: Option<SystemTime> },
 }
 
-/// The program as a provider, for as many requests as `launcher` allows.
-pub struct ClaudePlan<L>(L);
+/// The program as a provider, for one reply: a request, and one more after each round.
+/// Dropping this ends a program that waits.
+///
+/// Without rounds a request begins again, for as often as `launcher` allows.
+pub struct ClaudePlan<L> {
+    launcher: L,
+    waiting: Waiting,
+}
+
+/// The program between two requests of a reply. None before the first one, while it
+/// answers and when it is gone.
+type Waiting = Arc<Mutex<Option<Program>>>;
+
+fn put(waiting: &Waiting, program: Option<Program>) -> Option<Program> {
+    let mut place = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut place, program)
+}
 
 impl<L: Launcher> ClaudePlan<L> {
     pub fn new(launcher: L) -> Self {
-        Self(launcher)
+        Self {
+            launcher,
+            waiting: Waiting::default(),
+        }
+    }
+
+    fn stream_of(&self, program: Program) -> ChatStream {
+        ChatStream(Source::Program(Box::new(PlanStream {
+            program: Some(program),
+            waiting: Arc::clone(&self.waiting),
+            on_plan: false,
+        })))
+    }
+
+    async fn begin(
+        &self,
+        order: Order,
+        conversation: String,
+        reading: Reading,
+    ) -> Result<ChatStream, ProviderError> {
+        let has_tools = order.tools.is_some();
+        let talk = self.launcher.start(order).await?;
+        let mut program = Program {
+            talk,
+            reading,
+            is_over: false,
+            broken: None,
+        };
+        if has_tools {
+            program.talk.say(channel::opening());
+        }
+        // It may say how it is set up before it knows anything. Then it gets
+        // the conversation only if that is as it should be.
+        while !program.reading.is_checked() {
+            let Some(heard) = program.talk.first().await else {
+                break;
+            };
+            program.take(heard)?;
+        }
+        program.reading.told();
+        program.talk.say(conversation);
+        Ok(self.stream_of(program))
     }
 }
 
@@ -127,38 +206,38 @@ impl<L: Launcher> ChatProvider for ClaudePlan<L> {
     /// There is no key, and nothing is tried again. How long a reply can be is up to
     /// the program.
     ///
-    /// An error from here says that the conversation was not sent.
+    /// An error from here says that this request was not sent.
     fn stream<'a>(
         &'a self,
         request: &ProviderRequest,
         _key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>> {
+        // One that nobody goes on with ends here.
+        let waiting = put(&self.waiting, None);
+        if !request.rounds.is_empty() {
+            let goes_on = match waiting {
+                Some(mut program) => match program.goes_on(request) {
+                    Ok(()) => Ok(self.stream_of(program)),
+                    Err(error) => Err(error),
+                },
+                None => Err(ProviderError::Plan(PlanFault::NotStarted)),
+            };
+            return Box::pin(async { goes_on });
+        }
         let order = is_model(&request.model).then(|| Order {
             model: request.model.clone(),
             system: writing::instructions(request),
-            turns: TURNS,
+            turns: turns(request),
+            tools: request
+                .tools
+                .filter(|_| request.has_tools())
+                .map(|offer| Offered::of(offer.set)),
         });
         let conversation = writing::conversation(request);
-        let reading = Reading::new(request, TOOLS);
+        let reading = Reading::new(request);
         Box::pin(async move {
             let order = order.ok_or(ProviderError::ModelNotFound)?;
-            let talk = self.0.start(order).await?;
-            let mut stream = PlanStream {
-                talk,
-                reading,
-                is_over: false,
-            };
-            // It may say how it is set up before it knows anything. Then it gets
-            // the conversation only if that is as it should be.
-            while !stream.reading.is_checked() {
-                let Some(heard) = stream.talk.first().await else {
-                    break;
-                };
-                stream.take(heard)?;
-            }
-            stream.reading.told();
-            stream.talk.say(conversation);
-            Ok(ChatStream(Source::Program(Box::new(stream))))
+            self.begin(order, conversation, reading).await
         })
     }
 }
@@ -171,44 +250,32 @@ fn is_model(name: &str) -> bool {
         && name.chars().all(is_fine)
 }
 
-/// A reply of the program on its way in.
-pub(super) struct PlanStream {
+/// The program of one reply. Dropping it ends it.
+struct Program {
     talk: Box<dyn Talk>,
     reading: Reading,
+    /// It says nothing more, or nothing more that counts.
     is_over: bool,
+    /// What was wrong with something that it has said while nobody listened.
+    broken: Option<ProviderError>,
 }
 
-impl PlanStream {
-    pub(super) async fn next(&mut self) -> Option<Chunk> {
-        loop {
-            if let Some(chunk) = self.reading.chunk() {
-                return Some(chunk);
-            }
-            if self.is_over {
-                return None;
-            }
-            let heard = self.talk.next().await;
-            match self.take(heard) {
-                Ok(is_over) => self.is_over = is_over,
-                Err(error) => {
-                    self.is_over = true;
-                    return Some(Chunk::Error(error));
-                }
-            }
-        }
-    }
-
-    /// Whether that was the end.
-    fn take(&mut self, heard: Heard) -> Result<bool, ProviderError> {
+impl Program {
+    fn take(&mut self, heard: Heard) -> Result<(), ProviderError> {
+        let is_line = matches!(heard, Heard::Line(_));
         let taken = match heard {
-            Heard::Line(line) => self.reading.line(&line).map(|()| false),
-            Heard::Ended(ending) => self.reading.ended(ending).map(|()| true),
+            Heard::Line(line) => self.reading.line(&line),
+            Heard::Ended(ending) => self.reading.ended(ending),
             Heard::TooSlow => Err(ProviderError::TimedOut),
             Heard::TooMuch => Err(ProviderError::BadResponse),
         };
+        self.is_over = !is_line || taken.is_err();
         self.pass_on_news();
-        if matches!(taken, Ok(false)) && self.reading.has_result() {
-            self.talk.close();
+        if !self.is_over {
+            self.pass_on_lines();
+            if self.reading.has_result() {
+                self.talk.close();
+            }
         }
         taken
     }
@@ -219,21 +286,98 @@ impl PlanStream {
         }
     }
 
-    /// Whether the plan has paid for this, now that nobody wants more of it. It has
-    /// to be known: the program has said how it is set up, the plan has not refused
-    /// this, and nobody has seen that the user pays beside it.
-    pub(super) fn on_plan(&mut self) -> bool {
-        // Stopped by the user, for example. What it had said by then counts. After its
-        // end, which can be a line that is wrong, only what is about the plan does.
+    fn pass_on_lines(&mut self) {
+        for line in self.reading.lines() {
+            self.talk.say(line);
+        }
+    }
+
+    /// Take what it has said by now. After its end, which can be a line that is wrong,
+    /// only what is about the plan counts.
+    fn catch_up(&mut self) {
         while let Some(heard) = self.talk.left() {
             if !self.is_over {
-                self.is_over = self.take(heard).unwrap_or(true);
+                self.broken = self.take(heard).err();
             } else if let Heard::Line(line) = heard {
                 self.reading.line_after_the_end(&line);
                 self.pass_on_news();
             }
         }
+    }
+
+    /// Give it what the last round has brought. It was waiting for that.
+    fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
+        self.catch_up();
+        if let Some(error) = self.broken.take() {
+            return Err(error);
+        }
+        self.reading.goes_on(request)?;
+        self.talk.waits(false);
+        self.pass_on_lines();
+        Ok(())
+    }
+
+    /// Whether the plan has paid for the last answer. It has to be known: the program
+    /// has said how it is set up, the plan has not refused this, and nobody has seen
+    /// that the user pays beside it.
+    fn is_on_plan(&self) -> bool {
         self.reading.is_paid_by_plan() && self.talk.no_credits()
+    }
+}
+
+/// The answer to one request on its way in.
+pub(super) struct PlanStream {
+    /// None once it waits for the next request.
+    program: Option<Program>,
+    /// Where it does that.
+    waiting: Waiting,
+    /// Whether the plan has paid for this, for when it does.
+    on_plan: bool,
+}
+
+impl PlanStream {
+    pub(super) async fn next(&mut self) -> Option<Chunk> {
+        loop {
+            let program = self.program.as_mut()?;
+            if let Some(chunk) = program.reading.chunk() {
+                match chunk {
+                    Chunk::Done(StopReason::ToolUse) => self.wait(),
+                    // Also when the program would say more.
+                    Chunk::Done(_) => program.is_over = true,
+                    _ => {}
+                }
+                return Some(chunk);
+            }
+            if let Some(error) = program.broken.take() {
+                return Some(Chunk::Error(error));
+            }
+            if program.is_over {
+                return None;
+            }
+            let heard = program.talk.next().await;
+            program.broken = program.take(heard).err();
+        }
+    }
+
+    /// The program waits for the next request from now on.
+    fn wait(&mut self) {
+        let Some(mut program) = self.program.take() else {
+            return;
+        };
+        program.talk.waits(true);
+        program.catch_up();
+        self.on_plan = program.is_on_plan();
+        put(&self.waiting, Some(program));
+    }
+
+    /// Whether the plan has paid for this, now that nobody wants more of it.
+    pub(super) fn on_plan(&mut self) -> bool {
+        let Some(program) = &mut self.program else {
+            return self.on_plan;
+        };
+        // Stopped by the user, for example. What it had said by then counts.
+        program.catch_up();
+        program.is_on_plan()
     }
 }
 

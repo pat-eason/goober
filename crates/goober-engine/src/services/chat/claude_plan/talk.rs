@@ -27,6 +27,7 @@ use nix::sys::signal::Signal;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe::Sender;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::start::{NotStarted, Started};
@@ -106,6 +107,8 @@ struct Conversation {
     heard: UnboundedReceiver<Heard>,
     /// None once the program gets no more.
     say: Option<UnboundedSender<String>>,
+    /// Whether the program waits for somebody, and not somebody for it.
+    waits: watch::Sender<bool>,
     /// How long it is worth waiting for something that it says by itself.
     head_start: Instant,
     program: PlanProgram,
@@ -116,16 +119,18 @@ impl Conversation {
     fn begin(launch: &Launch, started: Started, seat: Seat, began: Began) -> Self {
         let (tell, heard) = unbounded_channel();
         let (say, told) = unbounded_channel();
+        let (waits, its_turn) = watch::channel(false);
         let limits = launch.setup.limits;
         let organization = launch.setup.organization.clone();
         tokio::spawn(async move {
-            attend(started, told, tell, limits, &organization).await;
+            attend(started, told, its_turn, tell, limits, &organization).await;
             // The program and everything that it has started is gone.
             drop(seat);
         });
         Self {
             heard,
             say: Some(say),
+            waits,
             head_start: Instant::now() + limits.head_start,
             program: launch.program.clone(),
             began,
@@ -158,6 +163,10 @@ impl Talk for Conversation {
         }
     }
 
+    fn waits(&mut self, it_does: bool) {
+        self.waits.send_replace(it_does);
+    }
+
     fn close(&mut self) {
         self.say = None;
     }
@@ -187,6 +196,7 @@ impl Talk for Conversation {
 async fn attend(
     started: Started,
     told: UnboundedReceiver<String>,
+    mut waits: watch::Receiver<bool>,
     tell: UnboundedSender<Heard>,
     limits: Limits,
     organization: &Path,
@@ -207,7 +217,12 @@ async fn attend(
         let mut is_told = false;
         let mut status = None;
         let end = Instant::now() + limits.whole;
-        let mut deadline = end.min(Instant::now() + limits.silence);
+        // It may be silent for as long as somebody else has to say something.
+        let silence = |it_waits: bool| match it_waits {
+            true => end,
+            false => end.min(Instant::now() + limits.silence),
+        };
+        let mut deadline = silence(false);
         let mut output = output;
         let mut piece = vec![0; 64 * 1024];
         loop {
@@ -215,6 +230,8 @@ async fn attend(
             if output.is_none() && status.is_some() {
                 break Last::Ended(status.flatten());
             }
+            // Close to its end other limits count.
+            let goes_on = !is_told && status.is_none() && output.is_some();
             let reading = async {
                 match &mut output {
                     Some(output) => output.read(&mut piece).await,
@@ -224,6 +241,9 @@ async fn attend(
             tokio::select! {
                 biased;
                 () = tell.closed() => break Last::Left,
+                Ok(()) = waits.changed(), if goes_on => {
+                    deadline = silence(*waits.borrow_and_update());
+                }
                 () = &mut writing, if !is_told => {
                     is_told = true;
                     // It has all that there is, so it can end now.
@@ -243,7 +263,7 @@ async fn attend(
                             break Last::Cut(Heard::TooMuch);
                         }
                         if !is_told {
-                            deadline = end.min(Instant::now() + limits.silence);
+                            deadline = silence(*waits.borrow());
                         }
                     }
                 },

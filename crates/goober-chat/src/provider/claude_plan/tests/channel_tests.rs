@@ -1,0 +1,1114 @@
+//! The program with Goober's tools, by a stand-in that says what the real one did when
+//! it was tried with a stand-in for its company.
+
+use super::*;
+use crate::rounds::{Answer, Asked};
+use crate::tools::{Arguments, ROUNDS_PER_REPLY, Support, ToolSet};
+
+/// What the stand-in does, one after the other.
+#[derive(Clone)]
+enum Does {
+    Says(Heard),
+    /// Waits for a line from Goober.
+    Takes,
+    /// Waits for the next request, without a line.
+    Waits,
+    /// Waits until the test says so.
+    Later,
+}
+use Does::{Later, Says, Takes, Waits};
+
+struct Actor {
+    does: Mutex<VecDeque<Does>>,
+    log: Arc<Mutex<Log>>,
+}
+
+struct Acting {
+    does: VecDeque<Does>,
+    /// How many lines it has taken.
+    taken: usize,
+    log: Arc<Mutex<Log>>,
+}
+
+impl Launcher for Actor {
+    fn start(&self, order: Order) -> BoxFuture<'_, Result<Box<dyn Talk>, ProviderError>> {
+        self.log.lock().expect("free").orders.push(order);
+        let acting = Acting {
+            does: std::mem::take(&mut self.does.lock().expect("free")),
+            taken: 0,
+            log: Arc::clone(&self.log),
+        };
+        Box::pin(async { Ok(Box::new(acting) as Box<dyn Talk>) })
+    }
+}
+
+impl Acting {
+    /// None when it has nothing more to say, or waits for a line.
+    fn says(&mut self) -> Option<Heard> {
+        loop {
+            match self.does.front()? {
+                Takes if self.log.lock().expect("free").said.len() == self.taken => return None,
+                Takes => self.taken += 1,
+                Waits if self.log.lock().expect("free").waits.last() != Some(&false) => {
+                    return None;
+                }
+                Later if !self.log.lock().expect("free").is_later => return None,
+                Waits | Later => {}
+                Says(_) => match self.does.pop_front() {
+                    Some(Says(it)) => return Some(it),
+                    _ => unreachable!("it was there"),
+                },
+            }
+            self.does.pop_front();
+        }
+    }
+}
+
+impl Talk for Acting {
+    fn first(&mut self) -> BoxFuture<'_, Option<Heard>> {
+        Box::pin(async { self.says() })
+    }
+
+    fn next(&mut self) -> BoxFuture<'_, Heard> {
+        // No test waits for a time to pass.
+        Box::pin(async { self.says().unwrap_or(Heard::TooSlow) })
+    }
+
+    fn left(&mut self) -> Option<Heard> {
+        self.says()
+    }
+
+    fn say(&mut self, line: String) {
+        self.log.lock().expect("free").said.push(line);
+    }
+
+    fn waits(&mut self, it_does: bool) {
+        self.log.lock().expect("free").waits.push(it_does);
+    }
+
+    fn close(&mut self) {
+        self.log.lock().expect("free").closed += 1;
+    }
+
+    fn learned(&mut self, news: News) {
+        self.log.lock().expect("free").learned.push(news);
+    }
+
+    fn no_credits(&self) -> bool {
+        let log = self.log.lock().expect("free");
+        !log.learned
+            .iter()
+            .any(|it| matches!(it, News::Credits { .. }))
+    }
+}
+
+impl Drop for Acting {
+    fn drop(&mut self) {
+        // Also after a test has failed while it looked at this.
+        let log = self.log.lock();
+        log.unwrap_or_else(PoisonError::into_inner).is_gone = true;
+    }
+}
+
+/// One reply, for as many requests as it takes.
+struct Reply {
+    provider: ClaudePlan<Actor>,
+    log: Arc<Mutex<Log>>,
+    request: ProviderRequest,
+}
+
+/// What came of one request.
+struct Leg {
+    text: String,
+    asked: Option<Asked>,
+    end: Result<StopReason, ProviderError>,
+    settlement: Settlement,
+}
+
+impl Reply {
+    fn new(does: Vec<Does>) -> Self {
+        Self::of(looking(), does)
+    }
+
+    fn of(request: ProviderRequest, does: Vec<Does>) -> Self {
+        let log = Arc::new(Mutex::new(Log::default()));
+        let provider = ClaudePlan::new(Actor {
+            does: Mutex::new(does.into()),
+            log: Arc::clone(&log),
+        });
+        Self {
+            provider,
+            log,
+            request,
+        }
+    }
+
+    async fn next(&self) -> Leg {
+        let prices = Prices::built_in();
+        let limits = Limits {
+            burst_ask: Limit::Unset,
+            daily_stop: Limit::Unset,
+            plan: PlanLimits {
+                burst_ask: Limit::Off,
+                daily_stop: Limit::Off,
+            },
+        };
+        let day = Ledger::default();
+        let terms = Terms {
+            prices: &prices,
+            limits: &limits,
+            day: &day,
+            burst: None,
+            known: None,
+            approval: None,
+        };
+        let call = Call::admit(&self.provider, self.request.clone(), terms).expect("no limits");
+        let key = Secret::new(String::new());
+        let mut reply = call.start(&key);
+        let (mut text, mut asked, mut end) = (String::new(), None, None);
+        while let Some(chunk) = reply.next().await {
+            assert!(end.is_none(), "{chunk:?} after the end");
+            match chunk {
+                Chunk::Text(more) => text.push_str(&more),
+                Chunk::Usage(_) => {}
+                Chunk::Asks(it) => asked = Some(it),
+                Chunk::Done(reason) => end = Some(Ok(reason)),
+                Chunk::Error(error) => end = Some(Err(error)),
+            }
+        }
+        Leg {
+            text,
+            asked,
+            end: end.expect("has an end"),
+            settlement: reply.finish(),
+        }
+    }
+
+    /// The request that asks for something, and what that is.
+    async fn asks(&self) -> (Leg, Asked) {
+        let mut leg = self.next().await;
+        assert_eq!(leg.end, Ok(StopReason::ToolUse));
+        let asked = leg.asked.take().expect("asks for something");
+        (leg, asked)
+    }
+
+    /// Each call brings this. `is_last`: and nothing more.
+    fn brings(&mut self, asked: Asked, answers: &[&str], is_last: bool) {
+        let answers = answers.iter().map(|it| Answer::new(*it)).collect();
+        let request = self.request.clone().after(asked.answered(answers));
+        self.request = if is_last { request.last() } else { request };
+    }
+
+    fn said(&self) -> Vec<Value> {
+        let log = self.log.lock().expect("free");
+        let said = log.said.iter();
+        said.map(|it| serde_json::from_str(it).expect("JSON"))
+            .collect()
+    }
+
+    fn is_gone(&self) -> bool {
+        self.log.lock().expect("free").is_gone
+    }
+}
+
+/// A request of an agent that can look at files.
+fn looking() -> ProviderRequest {
+    hello().offering(ToolSet::files(), Support::Unknown)
+}
+
+fn say(message: &Value) -> Does {
+    Says(line(message))
+}
+
+fn says_all(all: impl IntoIterator<Item = Value>) -> Vec<Does> {
+    all.into_iter().map(|it| say(&it)).collect()
+}
+
+fn control(id: &str, request: Value) -> Value {
+    json!({"type": "control_request", "request_id": id, "request": request})
+}
+
+/// It says something to the server that it takes Goober for.
+fn tells(id: &str, message: Value) -> Value {
+    control(
+        id,
+        json!({"subtype": "mcp_message", "server_name": "goober", "message": message}),
+    )
+}
+
+fn rpc(id: u64, method: &str, params: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+}
+
+fn wants_version() -> Value {
+    let client = json!({"name": "the-program", "version": "2.1.358"});
+    let params = json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": client});
+    tells("q0", rpc(0, "initialize", params))
+}
+
+fn wants_tools() -> Value {
+    tells("q2", rpc(1, "tools/list", json!({})))
+}
+
+/// How it says that it has Goober's tools and nothing else.
+fn init_with_tools() -> Value {
+    let mut first = init();
+    first["tools"] = json!(["mcp__goober__list_files", "mcp__goober__read_file"]);
+    first["mcp_servers"] = json!([{"name": "goober", "status": "connected", "source": "sdk"}]);
+    first
+}
+
+fn opened() -> Value {
+    json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": "init",
+        "response": {"account": {"email": "canary@example.com"}, "commands": []},
+    }})
+}
+
+/// All that comes before the first answer, up to where it has the conversation.
+fn sets_up() -> Vec<Does> {
+    let mut all = vec![Takes, say(&wants_version())];
+    all.push(say(&json!({"type": "system", "subtype": "ui_invalidate"})));
+    all.push(Takes);
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    all.extend([say(&tells("q1", ready)), Takes, say(&wants_tools()), Takes]);
+    all.extend([say(&opened()), say(&init_with_tools()), Takes]);
+    all
+}
+
+/// A call as the model writes it, up to where all of it is there.
+fn writes_call(index: u64, id: &str, name: &str, pieces: &[&str]) -> Vec<Value> {
+    let block = json!({"type": "tool_use", "id": id, "name": name, "input": {}});
+    let start = json!({"type": "content_block_start", "index": index, "content_block": block});
+    let mut all = vec![event(start)];
+    for piece in pieces {
+        let delta = json!({"type": "input_json_delta", "partial_json": piece});
+        all.push(event(
+            json!({"type": "content_block_delta", "index": index, "delta": delta}),
+        ));
+    }
+    let input = serde_json::from_str::<Value>(&pieces.concat()).unwrap_or_default();
+    let mut message = whole("");
+    message["message"]["content"] =
+        json!([{"type": "tool_use", "id": id, "name": name, "input": input}]);
+    all.extend([
+        message,
+        event(json!({"type": "content_block_stop", "index": index})),
+    ]);
+    all
+}
+
+/// How it asks for one of the calls.
+fn fetches(request: &str, id: &str, name: &str, arguments: Value) -> Value {
+    let meta = json!({"claudecode/toolUseId": id});
+    let params = json!({"name": name, "arguments": arguments, "_meta": meta});
+    tells(request, rpc(7, "tools/call", params))
+}
+
+fn brought(id: &str, text: &str) -> Value {
+    let block = json!({"type": "tool_result", "tool_use_id": id, "content": text});
+    json!({"type": "user", "parent_tool_use_id": null, "message": {"role": "user", "content": [block]}})
+}
+
+const READ: &str = "mcp__goober__read_file";
+const LIST: &str = "mcp__goober__list_files";
+
+/// Sets up, says something, and asks for one file.
+fn looks() -> Vec<Does> {
+    let mut all = sets_up();
+    all.extend(says_all([begins(), piece("Let me look.")]));
+    all.extend(says_all(writes_call(
+        1,
+        "toolu_1",
+        READ,
+        &["{\"path\":", "\"src/a.ts\"}"],
+    )));
+    all.push(say(&fetches(
+        "c1",
+        "toolu_1",
+        "read_file",
+        json!({"path": "src/a.ts"}),
+    )));
+    all.extend(says_all(stops("tool_use")));
+    all
+}
+
+/// Says something else in the place of the one line that has this in it.
+fn instead(mut all: Vec<Does>, has: &str, other: &Value) -> Vec<Does> {
+    let is_it = |it: &Does| match it {
+        Says(Heard::Line(line)) => String::from_utf8_lossy(line).contains(has),
+        _ => false,
+    };
+    assert_eq!(all.iter().filter(|it| is_it(it)).count(), 1, "{has}");
+    let at = all.iter().position(is_it).expect("is there");
+    all[at] = say(other);
+    all
+}
+
+/// Takes the answer to that, and answers with it.
+fn has_looked() -> Vec<Does> {
+    let mut all = vec![Takes, say(&brought("toolu_1", "export const a = 1;"))];
+    all.extend(says_all(answer()));
+    all.extend([say(&result()), Says(GOOD)]);
+    all
+}
+
+fn file(path: &str) -> Arguments {
+    let set = ToolSet::files();
+    let tool = set.find("read_file").expect("a tool");
+    let arguments = json!({"path": path}).to_string();
+    tool.arguments(&arguments).expect("fits")
+}
+
+const STRANGE: Result<StopReason, ProviderError> = Err(ProviderError::Plan(PlanFault::Strange));
+
+#[tokio::test]
+async fn a_tool_over_what_it_prints_and_reads() {
+    let mut reply = Reply::new([looks(), has_looked()].concat());
+    let (leg, asked) = reply.asks().await;
+    assert_eq!(leg.text, "Let me look.");
+    assert_eq!(asked.calls().collect::<Vec<_>>(), [&file("src/a.ts")]);
+    // One request of its own, and the plan has paid for it.
+    assert!(leg.settlement.billed);
+    assert_eq!(leg.settlement.basis, CostBasis::Plan);
+    assert_eq!(leg.settlement.takes_tools, Some(true));
+    assert_eq!(leg.settlement.usage.output_tokens, Some(4));
+
+    // It has asked, and gets nothing before the next request goes.
+    let said = reply.said();
+    assert_eq!(said.len(), 5);
+    assert!(!reply.is_gone());
+    assert_eq!(reply.log.lock().expect("free").waits, [true]);
+
+    reply.brings(asked, &["export const a = 1; // @x"], false);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, Ok(StopReason::EndTurn));
+    assert_eq!(leg.text, "Hello there.");
+    assert_eq!(leg.settlement.basis, CostBasis::Plan);
+    assert_eq!(reply.log.lock().expect("free").waits, [true, false]);
+    assert!(reply.is_gone());
+
+    // Everything that it was told.
+    let said = reply.said();
+    let answered = |id: &str, answer: Value| {
+        json!({"type": "control_response", "response": {
+            "subtype": "success", "request_id": id, "response": {"mcp_response": answer},
+        }})
+    };
+    let hello = json!({"subtype": "initialize", "hooks": null});
+    assert_eq!(said[0], control("init", hello));
+    let server = json!({
+        "protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+        "serverInfo": {"name": "goober", "version": "1"},
+    });
+    let version = json!({"jsonrpc": "2.0", "id": 0, "result": server});
+    assert_eq!(said[1], answered("q0", version));
+    let ready = json!({"jsonrpc": "2.0", "result": {}});
+    assert_eq!(said[2], answered("q1", ready));
+    let tools = &said[3]["response"]["response"]["mcp_response"]["result"]["tools"];
+    let tools = tools.as_array().expect("a list");
+    let names: Vec<_> = tools.iter().map(|it| it["name"].as_str()).collect();
+    assert_eq!(names, [Some("list_files"), Some("read_file")]);
+    for tool in tools {
+        // Not that one only reads: then it would ask for several at once.
+        let keys: Vec<_> = tool.as_object().expect("one").keys().collect();
+        assert_eq!(keys, ["description", "inputSchema", "name"]);
+    }
+    assert_eq!(said[4]["type"], "user");
+    let content = json!([{"type": "text", "text": "export const a = 1; // @x"}]);
+    let brought = json!({"content": content, "isError": false});
+    let brought = json!({"jsonrpc": "2.0", "id": 7, "result": brought});
+    assert_eq!(said[5], answered("c1", brought));
+    assert_eq!(said.len(), 6);
+
+    let log = reply.log.lock().expect("free");
+    let [order] = &log.orders[..] else {
+        panic!("one start for all of the reply")
+    };
+    assert_eq!(order.turns, 11);
+    assert_eq!(
+        usize::try_from(order.turns).expect("small"),
+        ROUNDS_PER_REPLY + 1
+    );
+    let offered = order.tools.as_ref().expect("has tools");
+    assert_eq!(offered.allowed, [LIST, READ].join(","));
+    let servers = json!({"mcpServers": {"goober": {"type": "sdk", "name": "goober"}}});
+    assert_eq!(
+        serde_json::from_str::<Value>(&offered.servers).expect("JSON"),
+        servers
+    );
+}
+
+/// An agent without tools gets what it got before there were any.
+#[tokio::test]
+async fn nothing_of_this_without_tools() {
+    let told = after(good()).await;
+    let [order] = &told.log.orders[..] else {
+        panic!("one start")
+    };
+    assert_eq!((order.turns, &order.tools), (1, &None));
+    assert_eq!(told.log.said.len(), 1);
+    assert!(told.log.waits.is_empty());
+    // With tools of Goober's in what it says it has, it is not what was started.
+    let told = after(lines([init_with_tools()])).await;
+    assert_eq!(told.error(), ProviderError::Plan(PlanFault::NotClean));
+    let told = after(lines([init(), begins(), wants_version()])).await;
+    assert_eq!(told.error(), ProviderError::BadResponse);
+}
+
+/// Two calls in one answer. The program asks for the second one once it has the answer
+/// to the first, or for both while the model still writes.
+#[tokio::test]
+async fn two_calls_in_one_answer() {
+    let first = |id| fetches(id, "toolu_1", "read_file", json!({"path": "a"}));
+    let second = |id| fetches(id, "toolu_2", "list_files", json!({}));
+    for at_once in [false, true] {
+        let mut all = sets_up();
+        all.extend(says_all([begins()]));
+        all.extend(says_all(writes_call(
+            0,
+            "toolu_1",
+            READ,
+            &["{\"path\":\"a\"}"],
+        )));
+        all.push(say(&first("c1")));
+        all.extend(says_all(writes_call(1, "toolu_2", LIST, &[])));
+        if at_once {
+            all.push(say(&second("c2")));
+        }
+        all.extend(says_all(stops("tool_use")));
+        all.extend([Takes, say(&brought("toolu_1", "one"))]);
+        if !at_once {
+            all.push(say(&second("c2")));
+        }
+        let progress = json!({"type": "tool_progress", "tool_use_id": "toolu_2"});
+        all.extend([say(&progress), Takes, say(&brought("toolu_2", "two"))]);
+        all.extend(says_all(answer()));
+        all.extend([say(&result()), Says(GOOD)]);
+
+        let mut reply = Reply::new(all);
+        let (_, asked) = reply.asks().await;
+        assert_eq!(asked.calls().count(), 2);
+        reply.brings(asked, &["one", "two"], false);
+        assert_eq!(reply.next().await.end, Ok(StopReason::EndTurn));
+        let said = reply.said();
+        for (at, id, text) in [(5, "c1", "one"), (6, "c2", "two")] {
+            assert_eq!(said[at]["response"]["request_id"], id);
+            let result = &said[at]["response"]["response"]["mcp_response"]["result"];
+            assert_eq!(result["content"][0]["text"], text);
+        }
+    }
+}
+
+/// What was not done is said so, and the model goes on with that.
+#[tokio::test]
+async fn a_call_that_does_not_fit() {
+    let mut all = sets_up();
+    all.extend(says_all([begins()]));
+    all.extend(says_all(writes_call(
+        0,
+        "toolu_1",
+        READ,
+        &["{\"file\":\"a\"}"],
+    )));
+    let call = fetches("c1", "toolu_1", "read_file", json!({"file": "a"}));
+    all.push(say(&call));
+    all.extend(says_all(stops("tool_use")));
+    // Nobody has read its arguments, but it is still a call of that tool.
+    let other = fetches("c1", "toolu_1", "list_files", json!({"file": "a"}));
+    let mut reply = Reply::new(instead(all.clone(), "tools/call", &other));
+    let (_, asked) = reply.asks().await;
+    reply.brings(asked, &[], false);
+    assert_eq!(reply.next().await.end, STRANGE);
+    all.extend(has_looked());
+    let mut reply = Reply::new(all);
+    let (_, asked) = reply.asks().await;
+    assert_eq!(asked.calls().count(), 0);
+    reply.brings(asked, &[], false);
+    assert_eq!(reply.next().await.end, Ok(StopReason::EndTurn));
+    let said = reply.said();
+    let result = &said[5]["response"]["response"]["mcp_response"]["result"];
+    assert_eq!(result["isError"], true);
+    let text = result["content"][0]["text"].as_str().expect("a text");
+    assert!(text.starts_with("This was not done"), "{text}");
+}
+
+/// The agent was shown another sign in the place of `@`, and may write that one. A file
+/// has the real one in its name.
+#[tokio::test]
+async fn an_at_sign_in_a_path() {
+    for (written, fetched) in [
+        ("{\"path\":\"@types/\u{ff20}x\"}", "@types/\u{ff20}x"),
+        ("{\"path\":\"\\uff20types/@x\"}", "\u{ff20}types/@x"),
+    ] {
+        let mut all = sets_up();
+        all.extend(says_all([begins()]));
+        // In pieces that mean nothing alone.
+        let (one, two) = written.split_at(12);
+        all.extend(says_all(writes_call(0, "toolu_1", READ, &[one, two])));
+        let call = fetches("c1", "toolu_1", "read_file", json!({"path": fetched}));
+        all.push(say(&call));
+        all.extend(says_all(stops("tool_use")));
+        all.extend(has_looked());
+        let mut reply = Reply::new(all);
+        let (_, asked) = reply.asks().await;
+        assert_eq!(asked.calls().collect::<Vec<_>>(), [&file("@types/@x")]);
+        reply.brings(asked, &["x"], false);
+        assert_eq!(reply.next().await.end, Ok(StopReason::EndTurn));
+    }
+}
+
+/// Whatever is not one of the few things that a server is asked gets no answer.
+#[tokio::test]
+async fn no_answer_to_anything_else() {
+    let call = || fetches("c9", "toolu_1", "read_file", json!({"path": "src/a.ts"}));
+    let with = |at: &str, value: Value| {
+        let mut call = call();
+        *call.pointer_mut(at).expect("is there") = value;
+        call
+    };
+    let without = |at: &str, name: &str| {
+        let mut call = call();
+        let of = call.pointer_mut(at).expect("is there");
+        of.as_object_mut().expect("an object").remove(name);
+        call
+    };
+    let long = "x".repeat(257);
+    let big = "x".repeat(2 * 1024);
+    let asks = [
+        control("c9", json!({"subtype": "can_use_tool", "tool_name": READ})),
+        control(
+            "c9",
+            json!({"subtype": "hook_callback", "callback_id": "h"}),
+        ),
+        control("c9", Value::Null),
+        json!({"type": "control_cancel_request", "request_id": "c1"}),
+        json!({"type": "tool_progress", "tool_use_id": "toolu_9"}),
+        json!({"type": "tool_use_summary", "summary": "canary"}),
+        json!({"type": "user", "message": {"content": [{"type": "mcp_tool_result"}]}}),
+        opened(),
+        // Another question, and somebody else's server.
+        with("/request/subtype", json!("canary")),
+        with("/request/server_name", json!("canary")),
+        with("/request/message/jsonrpc", json!("1.0")),
+        with("/request/message/method", json!("resources/list")),
+        with("/request/message/method", json!("prompts/list")),
+        with("/request/message/method", json!("notifications/cancelled")),
+        // A tool that is not in the table, one of the program's own, and one that this
+        // agent was not given.
+        with("/request/message/params/name", json!("run_command")),
+        with("/request/message/params/name", json!("Read")),
+        with("/request/message/params/name", json!(READ)),
+        with("/request/message/params/name", json!("edit_document")),
+        // Ids that are none, and a call without one.
+        with("/request_id", json!("")),
+        with("/request_id", json!(5)),
+        with("/request_id", json!("a b")),
+        with("/request_id", json!(long)),
+        with("/request/message/id", json!({"canary": 1})),
+        with("/request/message/id", json!(long)),
+        without("/request/message", "id"),
+        without("/request/message/params", "_meta"),
+        with(
+            "/request/message/params/_meta/claudecode~1toolUseId",
+            json!(long),
+        ),
+        with("/request/message/params/arguments", json!({"path": big})),
+    ];
+    // As it is there is nothing wrong with it.
+    let reply = Reply::new(instead(looks(), "tools/call", &call()));
+    assert_eq!(reply.next().await.end, Ok(StopReason::ToolUse));
+    for bad in asks {
+        // Before the model is done with its answer, so nothing has come of it.
+        let reply = Reply::new(instead(looks(), "tools/call", &bad));
+        let leg = reply.next().await;
+        assert_eq!(leg.end, STRANGE, "{bad}");
+        assert!(leg.asked.is_none() && reply.is_gone(), "{bad}");
+        assert_eq!(reply.said().len(), 5, "it got an answer: {bad}");
+        // It has the conversation, and the model has worked.
+        assert!(leg.settlement.billed, "{bad}");
+        assert_eq!(leg.end.expect_err("bad").code(), "plan_tool_unfit");
+    }
+    // The same once Goober has done what was asked for, and before anything at all.
+    let mut all = looks();
+    all.push(say(&control("c9", json!({"subtype": "can_use_tool"}))));
+    let mut reply = Reply::new(all);
+    let (_, asked) = reply.asks().await;
+    reply.brings(asked, &["canary"], false);
+    assert_eq!(reply.next().await.end, STRANGE);
+    assert_eq!(reply.said().len(), 5);
+    let reply = Reply::new(vec![Takes, say(&call())]);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, STRANGE);
+    assert!(!leg.settlement.billed, "it has not had the conversation");
+    assert_eq!(reply.said().len(), 1);
+
+    // What comes at the start: whether it has understood Goober, and who it is.
+    let opens = |subtype: &str, id: &str| {
+        let response = json!({"subtype": subtype, "request_id": id});
+        json!({"type": "control_response", "response": response})
+    };
+    let version = |version: Value| {
+        let mut wants = wants_version();
+        wants["request"]["message"]["params"]["protocolVersion"] = version;
+        wants
+    };
+    for (place, bad) in [
+        ("control_response", opens("error", "init")),
+        ("control_response", opens("success", "canary")),
+        ("protocolVersion", version(Value::Null)),
+        ("protocolVersion", version(json!("a b"))),
+        ("protocolVersion", version(json!(long))),
+    ] {
+        let reply = Reply::new(instead(sets_up(), place, &bad));
+        let leg = reply.next().await;
+        assert_eq!(leg.end, STRANGE, "{bad}");
+        assert!(!leg.settlement.billed);
+        assert!(reply.said().iter().all(|it| it["type"] != "user"), "{bad}");
+    }
+}
+
+/// The program says how it is set up only once it has the conversation, or ends before
+/// it has that.
+#[tokio::test]
+async fn with_and_without_the_conversation() {
+    let mut all = looks();
+    let first = all.remove(sets_up().len() - 2);
+    all.insert(sets_up().len() - 1, first);
+    let mut reply = Reply::new([all, has_looked()].concat());
+    let (leg, asked) = reply.asks().await;
+    assert_eq!(leg.settlement.basis, CostBasis::Plan);
+    reply.brings(asked, &["x"], false);
+    assert_eq!(reply.next().await.end, Ok(StopReason::EndTurn));
+
+    for end in [GOOD, Heard::Ended(Ending::Bad)] {
+        let reply = Reply::new(vec![Takes, say(&wants_version()), Takes, Says(end)]);
+        let leg = reply.next().await;
+        assert_eq!(leg.end, Err(ProviderError::Plan(PlanFault::Unfit)));
+        assert!(!leg.settlement.billed);
+        assert_eq!(reply.said().len(), 2);
+    }
+}
+
+/// What the program asks for is only believed as far as the model has asked for it.
+#[tokio::test]
+async fn only_the_calls_of_the_model() {
+    let path = |path: &str| json!({ "path": path });
+    let good = || fetches("c1", "toolu_1", "read_file", path("src/a.ts"));
+    let model = || {
+        let mut all = sets_up();
+        all.extend(says_all([begins()]));
+        let call = writes_call(0, "toolu_1", READ, &["{\"path\":\"src/a.ts\"}"]);
+        all.extend(says_all(call));
+        all.extend(says_all(stops("tool_use")));
+        all
+    };
+    let bad = [
+        // Another call, another tool, another file.
+        vec![fetches("c1", "toolu_2", "read_file", path("src/a.ts"))],
+        vec![fetches(
+            "c1",
+            "toolu_1",
+            "list_files",
+            json!({"path": "src/a.ts"}),
+        )],
+        vec![fetches("c1", "toolu_1", "read_file", path("src/b.ts"))],
+        // Twice at once.
+        vec![good(), good()],
+    ];
+    for asks in bad {
+        let mut all = model();
+        all.extend(says_all(asks.clone()));
+        all.extend(has_looked());
+        let mut reply = Reply::new(all);
+        let (_, asked) = reply.asks().await;
+        assert_eq!(asked.calls().collect::<Vec<_>>(), [&file("src/a.ts")]);
+        reply.brings(asked, &["canary"], false);
+        assert_eq!(reply.next().await.end, STRANGE, "{asks:?}");
+        assert_eq!(reply.said().len(), 5, "it got something: {asks:?}");
+        assert!(reply.is_gone());
+    }
+    // Once more, after it has the answer.
+    let mut all = model();
+    all.extend([say(&good()), Takes, say(&good())]);
+    let mut reply = Reply::new(all);
+    let (_, asked) = reply.asks().await;
+    reply.brings(asked, &["x"], false);
+    assert_eq!(reply.next().await.end, STRANGE);
+    assert_eq!(reply.said().len(), 6);
+
+    // The model has asked for nothing, or for nothing any more.
+    for after in [answer(), Vec::new()] {
+        let mut all = sets_up();
+        all.extend(says_all(after));
+        all.push(say(&good()));
+        let reply = Reply::new(all);
+        assert_eq!(reply.next().await.end, STRANGE);
+        assert_eq!(reply.said().len(), 5);
+    }
+    // It asks while the model writes, and then the model was done with something else.
+    let mut all = sets_up();
+    let mut told = answer();
+    told.insert(2, good());
+    all.extend(says_all(told));
+    assert_eq!(Reply::new(all).next().await.end, STRANGE);
+}
+
+/// The program answers its model itself, for something that it has not asked Goober for.
+/// That is a request that nobody has let through.
+#[tokio::test]
+async fn nothing_goes_on_without_goober() {
+    let begins_again = |all: &mut Vec<Does>| all.extend(says_all(answer()));
+    // The model's next answer begins before the last one was answered.
+    let mut all = looks();
+    begins_again(&mut all);
+    let mut reply = Reply::new(all);
+    let (leg, asked) = reply.asks().await;
+    assert!(leg.settlement.billed);
+    reply.brings(asked, &["x"], false);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, Err(ProviderError::BadResponse));
+    assert_eq!((leg.text.as_str(), reply.said().len()), ("", 5));
+
+    // It was never asked for, though Goober was ready to answer.
+    let mut all = looks();
+    all.retain(|it| match it {
+        Says(Heard::Line(line)) => !String::from_utf8_lossy(line).contains("tools/call"),
+        _ => true,
+    });
+    let quiet = all.clone();
+    all.push(Waits);
+    begins_again(&mut all);
+    let mut reply = Reply::new(all);
+    let (_, asked) = reply.asks().await;
+    reply.brings(asked, &["x"], false);
+    let leg = reply.next().await;
+    assert_eq!((leg.end, leg.text.as_str()), (STRANGE, ""));
+    assert_eq!(reply.said().len(), 5);
+
+    // It says that something has come of a call that Goober has not answered.
+    for id in ["toolu_1", "toolu_9"] {
+        for waits in [false, true] {
+            let mut all = quiet.clone();
+            all.extend(waits.then_some(Waits));
+            all.push(say(&brought(id, "canary")));
+            let mut reply = Reply::new(all);
+            let (_, asked) = reply.asks().await;
+            reply.brings(asked, &["x"], false);
+            assert_eq!(reply.next().await.end, STRANGE);
+        }
+    }
+}
+
+/// A tool of the program's own, or one of a server of the user's.
+#[tokio::test]
+async fn no_other_tool() {
+    let mut server = init_with_tools();
+    server["mcp_servers"] = json!([
+        {"name": "goober", "status": "connected", "source": "sdk"},
+        {"name": "canary", "status": "connected"},
+    ]);
+    let with = |name: &str, value: Value| {
+        let mut first = init_with_tools();
+        first[name] = value;
+        first
+    };
+    let one = |status: &str, source: Value| json!([{"name": "goober", "status": status, "source": source}]);
+    for first in [
+        server,
+        init(),
+        with("tools", json!([LIST, READ, "Read"])),
+        with("tools", json!([LIST])),
+        with("tools", json!([LIST, LIST])),
+        with("tools", json!([LIST, "mcp__goober__edit_document"])),
+        with("tools", json!(["list_files", "read_file"])),
+        with("mcp_servers", json!([])),
+        with("mcp_servers", one("pending", json!("sdk"))),
+        with("mcp_servers", one("failed", json!("sdk"))),
+        with("mcp_servers", one("connected", json!("user"))),
+        with(
+            "mcp_servers",
+            json!([{"name": "other", "status": "connected"}]),
+        ),
+        with("plugins", json!([{"name": "canary"}])),
+    ] {
+        let mut all = sets_up();
+        let at = all.len() - 2;
+        all[at] = say(&first);
+        let reply = Reply::new(all);
+        let leg = reply.next().await;
+        let error = Err(ProviderError::Plan(PlanFault::NotClean));
+        assert_eq!(leg.end, error, "{first}");
+        assert_eq!(reply.said().len(), 4, "it has the conversation: {first}");
+        assert!(!leg.settlement.billed);
+    }
+    // The model asks for one, in its pieces or in the whole answer.
+    for name in [
+        "Read",
+        "read_file",
+        "mcp__canary__read_file",
+        "mcp__goober__edit_document",
+    ] {
+        let calls = writes_call(0, "toolu_1", name, &["{}"]);
+        for part in [0, 2] {
+            let mut all = sets_up();
+            all.extend(says_all([begins(), calls[part].clone()]));
+            let leg = Reply::new(all).next().await;
+            assert_eq!(leg.end, Err(ProviderError::BadResponse), "{name} {part}");
+            assert!(leg.asked.is_none());
+        }
+    }
+    let ran = json!({"type": "server_tool_use", "id": "s", "name": READ, "input": {}});
+    let ran = json!({"type": "content_block_start", "index": 0, "content_block": ran});
+    let mut all = sets_up();
+    all.extend(says_all([begins(), event(ran)]));
+    let leg = Reply::new(all).next().await;
+    assert_eq!(leg.end, Err(ProviderError::BadResponse));
+}
+
+/// More than any call has.
+#[tokio::test]
+async fn too_much_at_once() {
+    // The arguments, as the model writes them. That is over before they are complete.
+    let long = format!("{{\"path\":\"{}\"}}", "x".repeat(2 * 1024));
+    let mut call = writes_call(0, "toolu_1", READ, &[&long]);
+    call.truncate(2);
+    let mut all = sets_up();
+    all.extend(says_all([begins()]));
+    all.extend(says_all(call));
+    let leg = Reply::new(all).next().await;
+    assert_eq!(leg.end, Err(ProviderError::BadResponse));
+
+    // Calls that wait at the same time.
+    for (count, end) in [(16, Err(ProviderError::TimedOut)), (17, STRANGE)] {
+        let mut all = sets_up();
+        all.extend(says_all([begins(), piece("Let me look.")]));
+        for at in 0..count {
+            let id = format!("toolu_{at}");
+            all.push(say(&fetches(&id, &id, "read_file", json!({"path": "a"}))));
+        }
+        assert_eq!(Reply::new(all).next().await.end, end, "{count}");
+    }
+
+    // Questions that every server is asked, again and again. It has had three.
+    for (count, end) in [(13, Err(ProviderError::TimedOut)), (14, STRANGE)] {
+        let mut all = sets_up();
+        for _ in 0..count {
+            all.push(say(&wants_tools()));
+        }
+        assert_eq!(Reply::new(all).next().await.end, end, "{count}");
+    }
+}
+
+/// A reply with several rounds, and one that is told that this was the last one.
+#[tokio::test]
+async fn round_after_round() {
+    let round = |number: usize| {
+        let id = format!("toolu_{number}");
+        let path = format!("file-{number}");
+        let written = json!({"path": path}).to_string();
+        let mut all = says_all([begins(), piece("[@ana]: More.")]);
+        all.extend(says_all(writes_call(1, &id, READ, &[&written])));
+        all.extend(says_all(stops("tool_use")));
+        all.push(say(&fetches(&id, &id, "read_file", json!({"path": path}))));
+        all.extend([Takes, say(&brought(&id, "x"))]);
+        all
+    };
+    let mut all = sets_up();
+    for number in 0..3 {
+        all.extend(round(number));
+    }
+    all.extend(says_all(answer()));
+    all.extend([say(&result()), Says(GOOD)]);
+    let mut reply = Reply::new(all);
+    for number in 0..3 {
+        let (leg, asked) = reply.asks().await;
+        // The tag of the agent is no part of any of them.
+        assert_eq!(leg.text, "More.");
+        let path = format!("file-{number}");
+        assert_eq!(asked.calls().collect::<Vec<_>>(), [&file(&path)]);
+        reply.brings(asked, &["x"], number == 2);
+    }
+    let leg = reply.next().await;
+    assert_eq!(
+        (leg.end, leg.text.as_str()),
+        (Ok(StopReason::EndTurn), "Hello there.")
+    );
+    assert_eq!(reply.log.lock().expect("free").orders.len(), 1);
+    let said = reply.said();
+    let text = |at: usize| {
+        let result = &said[at]["response"]["response"]["mcp_response"]["result"];
+        result["content"][0]["text"].as_str().expect("a text")
+    };
+    assert_eq!((text(5), text(6)), ("x", "x"));
+    assert!(text(7).starts_with("x\n\n[Goober]: No tool can be used any more"));
+}
+
+/// It was told that this is over, and asks all the same. It gets nothing, and what it
+/// has written beside that is the answer, as with every other provider.
+#[tokio::test]
+async fn asks_after_the_last_round() {
+    let again = |text: Option<&str>| {
+        let mut all = vec![Takes, say(&brought("toolu_1", "x")), say(&begins())];
+        all.extend(text.map(|text| say(&piece(text))));
+        all.extend(says_all(writes_call(
+            1,
+            "toolu_2",
+            READ,
+            &["{\"path\":\"b\"}"],
+        )));
+        let call = fetches("c2", "toolu_2", "read_file", json!({"path": "b"}));
+        all.push(say(&call));
+        all.extend(says_all(stops("tool_use")));
+        all
+    };
+    for (text, end) in [
+        (Some("I have read a."), Ok(StopReason::EndTurn)),
+        (None, Err(ProviderError::BadResponse)),
+    ] {
+        let mut reply = Reply::new([looks(), again(text)].concat());
+        let (_, asked) = reply.asks().await;
+        reply.brings(asked, &["x"], true);
+        let leg = reply.next().await;
+        assert_eq!(
+            (leg.end, leg.text.as_str()),
+            (end, text.unwrap_or_default())
+        );
+        assert!(leg.asked.is_none());
+        assert!(reply.is_gone(), "it waits for something that never comes");
+        assert_eq!(reply.said().len(), 6);
+    }
+    // Nothing comes after the end, and nobody waits for the program to say so.
+    let mut reply = Reply::new([looks(), again(Some("I have read a."))].concat());
+    let (_, asked) = reply.asks().await;
+    reply.brings(asked, &["x"], true);
+    let key = Secret::new(String::new());
+    let stream = reply.provider.stream(&reply.request, &key).await;
+    let mut stream = stream.expect("goes on");
+    while stream.next().await.expect("has an end") != Chunk::Done(StopReason::EndTurn) {}
+    assert_eq!(stream.next().await, None);
+    // One that is only to answer is given none from the start.
+    let reply = Reply::of(looking().last(), says_all([init()]));
+    reply.next().await;
+    let log = reply.log.lock().expect("free");
+    assert_eq!((log.orders[0].turns, &log.orders[0].tools), (1, &None));
+    assert_eq!(log.said.len(), 1);
+    assert!(log.said[0].contains("No tool can be used any more"));
+    assert!(!log.orders[0].system.contains("mcp__goober__"));
+}
+
+/// Nothing is left of a reply that nobody goes on with.
+#[tokio::test]
+async fn a_program_that_waits_for_nobody() {
+    let mut reply = Reply::new(looks());
+    let (_, asked) = reply.asks().await;
+    assert!(!reply.is_gone());
+    let log = Arc::clone(&reply.log);
+    let request = reply.request.clone();
+    reply.brings(asked.clone(), &["x"], false);
+    drop(reply);
+    assert!(log.lock().expect("free").is_gone);
+
+    // Begun anew, for example because the user came back after a long time.
+    let mut reply = Reply::new(looks());
+    let (_, asked) = reply.asks().await;
+    reply.request = request;
+    reply.next().await;
+    assert!(reply.is_gone());
+
+    // A round for a program that is not there.
+    let mut reply = Reply::new(Vec::new());
+    reply.brings(asked, &["x"], false);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, Err(ProviderError::Plan(PlanFault::NotStarted)));
+    assert!(!leg.settlement.billed);
+    assert!(reply.said().is_empty());
+}
+
+/// What it says while Goober does what it has asked for.
+#[tokio::test]
+async fn heard_between_two_requests() {
+    // That credits pay is known before the next request.
+    let mut all = looks();
+    all.push(say(&limits(
+        json!({"status": "allowed", "isUsingOverage": true}),
+    )));
+    let reply = Reply::new(all);
+    let (leg, _) = reply.asks().await;
+    assert_eq!(leg.settlement.basis, CostBasis::Unknown);
+    let learned = reply.log.lock().expect("free").learned.clone();
+    assert_eq!(learned, [News::Credits { resets_at: None }]);
+
+    // It has ended, was silent for too long in all, or said what is no message.
+    for (heard, error) in [
+        (GOOD, ProviderError::Interrupted),
+        (Heard::Ended(Ending::Bad), ProviderError::Interrupted),
+        (Heard::TooSlow, ProviderError::TimedOut),
+        (Heard::Line(b"canary".to_vec()), ProviderError::BadResponse),
+    ] {
+        // At once, or when Goober was busy with the tools for a while.
+        for later in [false, true] {
+            let mut all = looks();
+            all.extend(later.then_some(Later));
+            all.push(Says(heard.clone()));
+            let mut reply = Reply::new(all);
+            let (_, asked) = reply.asks().await;
+            reply.log.lock().expect("free").is_later = true;
+            reply.brings(asked, &["canary"], false);
+            let leg = reply.next().await;
+            assert_eq!(leg.end, Err(error));
+            assert_eq!(reply.said().len(), 5, "it got something");
+        }
+    }
+    // The plan is used up before the next answer begins, so nothing has paid for that.
+    let resets_at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(5));
+    let mut all = looks();
+    all.extend([Takes, say(&brought("toolu_1", "x"))]);
+    all.push(say(&limits(json!({"status": "rejected", "resetsAt": 5}))));
+    let mut end = result();
+    end["is_error"] = json!(true);
+    end["api_error_status"] = json!(429);
+    all.push(say(&end));
+    let mut reply = Reply::new(all);
+    let (leg, asked) = reply.asks().await;
+    assert_eq!(leg.settlement.basis, CostBasis::Plan);
+    reply.brings(asked, &["x"], false);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, Err(ProviderError::PlanUsedUp { resets_at }));
+    assert_eq!(leg.settlement.basis, CostBasis::Plan);
+}
+
+/// Its program was started for one try, so nobody asks once more without tools.
+#[tokio::test]
+async fn a_refusal_is_not_tried_without_tools() {
+    let mut all = sets_up();
+    let mut end = result();
+    end["is_error"] = json!(true);
+    end["api_error_status"] = json!(400);
+    all.push(say(&end));
+    let reply = Reply::new(all);
+    let leg = reply.next().await;
+    assert_eq!(leg.end, Err(ProviderError::Rejected { status: 400 }));
+    assert_eq!(reply.log.lock().expect("free").orders.len(), 1);
+}
+
+/// What an agent is told about this, and what the program adds by itself.
+#[test]
+fn what_the_agent_knows() {
+    let without = writing::instructions(&hello());
+    let with = writing::instructions(&looking());
+    let surroundings = "It is not the project that you talk about, and says nothing about the \
+                        project or its files.";
+    for text in [&without, &with] {
+        assert!(text.contains("a working directory, whether that is a git repository"));
+        assert!(text.contains(surroundings), "{text}");
+    }
+    assert!(!without.contains("mcp__goober__"), "{without}");
+    let names = "The name of a tool has mcp__goober__ before it here.";
+    assert!(with.contains(names), "{with}");
+    // As it is for the program.
+    let offered = Offered::of(ToolSet::files());
+    for name in offered.allowed.split(',') {
+        assert!(name.starts_with("mcp__goober__"), "{name}");
+    }
+}

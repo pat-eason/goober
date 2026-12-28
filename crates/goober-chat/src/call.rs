@@ -445,8 +445,12 @@ impl Reply<'_> {
 
     /// Only as long as nothing came. What came was paid for, and the user may
     /// have read it.
+    ///
+    /// Every model on a plan of Claude's takes tools, and its program was started for
+    /// this one try.
     fn can_do_without_tools(&self, error: ProviderError) -> bool {
-        !self.came && self.call.request.can_do_without_tools(error)
+        let is_worth_it = self.call.provider.id() != ProviderId::ClaudePlan;
+        is_worth_it && !self.came && self.call.request.can_do_without_tools(error)
     }
 
     /// The same once more without tools, on what was set aside for the first

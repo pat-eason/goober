@@ -31,7 +31,7 @@ mod stub;
 
 pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
-pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Order, Talk};
+pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Offered, Order, Talk};
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
 pub use fake::{FakeProvider, OpenReply, Seen};
@@ -403,10 +403,13 @@ pub enum PlanFault {
     /// It ended before it read anything. So it does not take what Goober passes to
     /// it.
     Unfit,
+    /// It asks for Goober's tools in another way than the one that Goober knows. By
+    /// then it can have had the conversation.
+    Strange,
 }
 
 impl PlanFault {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::NotStarted,
         Self::KeepsChanging,
         Self::SignedOut,
@@ -415,6 +418,7 @@ impl PlanFault {
         Self::NotClean,
         Self::NotAllowed,
         Self::Unfit,
+        Self::Strange,
     ];
 
     /// Stable machine-readable code. A question to the user has the same one.
@@ -427,7 +431,8 @@ impl PlanFault {
             Self::PaidByKey => "plan_paid_by_key",
             Self::NotClean => "plan_tool_not_clean",
             Self::NotAllowed => "plan_tool_not_allowed",
-            Self::Unfit => "plan_tool_unfit",
+            // For the user it is the same: another version of the program is needed.
+            Self::Unfit | Self::Strange => "plan_tool_unfit",
         }
     }
 

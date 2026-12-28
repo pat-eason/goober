@@ -97,6 +97,11 @@ pub(crate) struct Call {
 }
 
 impl Call {
+    /// What it asks for. None for a call that is not done.
+    pub(crate) fn asked(&self) -> Option<&Arguments> {
+        self.asks.as_ref().ok()
+    }
+
     /// The arguments, written anew. Nothing of what did not fit goes back.
     pub(crate) fn arguments(&self) -> Value {
         let known = self.asks.as_ref().ok();
