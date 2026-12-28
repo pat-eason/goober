@@ -275,8 +275,8 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
 
   // And where the model is chosen.
   await ws.open("agents", agent.id);
-  const goesIn = page.getByLabel("What goes in, dollars");
-  const comesOut = page.getByLabel("What comes out, dollars");
+  const goesIn = page.getByLabel("Reading, dollars");
+  const comesOut = page.getByLabel("Writing, dollars");
   await expect(goesIn).toHaveValue("");
   await goesIn.fill("0.375");
   await page.getByRole("button", { name: "Save price" }).click();
@@ -298,8 +298,19 @@ test("price_prompt: a model without a price asks for one", async ({ ws }) => {
 
   // It can be corrected, starting from what it is.
   await ws.open("agents", agent.id);
-  await page.getByRole("button", { name: "Change price" }).click();
+  const change = page.getByRole("button", { name: "Change price" });
+  await change.click();
+  await expect(goesIn).toBeFocused();
   await expect(goesIn).toHaveValue("0.375");
+  await goesIn.fill("7");
+  // Whoever didn't mean to leaves it as it was, by a click or by a key.
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(change).toBeFocused();
+  await expect(page.getByText("You entered $0.375 reading")).toBeVisible();
+  await change.press("Enter");
+  await goesIn.press("Escape");
+  await expect(change).toBeFocused();
+  await change.press("Enter");
   await goesIn.fill("0.5");
   await goesIn.press("Enter");
   await expect(page.getByText("You entered $0.50 reading")).toBeVisible();
