@@ -35,7 +35,15 @@ import { Grip, type GripProps } from "./drag.tsx";
 import { focusForm, focusIn, focusNext, rootOf, stayWith } from "./focus.ts";
 import { EditForm } from "./form.tsx";
 import { canMove, MoveMenu, usePlaces } from "./move-menu.tsx";
-import { Rest, Source, Title, usePlace, Versions, Warnings } from "./text.tsx";
+import {
+  AskedBefore,
+  Rest,
+  Source,
+  Title,
+  usePlace,
+  Versions,
+  Warnings,
+} from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
 import { MOVE, numberOf, TASK } from "./words.ts";
 
@@ -282,6 +290,7 @@ export function TaskRow({
                 isOpen={isOpen}
               />
               <Source of={task} />
+              <AskedBefore of={task} />
               <Before
                 task={task}
                 write={isOpen ? (words) => begin(at(), words) : undefined}

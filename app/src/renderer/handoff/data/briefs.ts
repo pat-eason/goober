@@ -28,6 +28,8 @@ export interface Brief {
 
 export interface Kept {
   brief?: Brief | undefined;
+  /** Where the user wants to take it from. Undefined for the conversation. */
+  source?: string | undefined;
   /**
    * The user pressed "Hand off" on this message, and there was a text of their
    * own already. Which of the two it is to be is for them to say.
@@ -39,6 +41,8 @@ export interface Kept {
   tool?: string | undefined;
   /** What the user has said about the open tasks of the plan. */
   tasks?: HandoffTasks | undefined;
+  /** Another tool was chosen after they had confirmed the tasks for this one. */
+  confirmedFor?: string | undefined;
   /** The tasks are all that there is to say, so there is no text. */
   isEmpty?: boolean | undefined;
 }

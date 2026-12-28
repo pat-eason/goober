@@ -5,7 +5,7 @@
 import type { ReviewedTask, Task, TaskReview } from "@goober/protocol";
 import { useEffect, useId, useRef } from "react";
 import { Button } from "../settings/parts/parts.tsx";
-import { Rest, Title, Warnings } from "../tasks/text.tsx";
+import { Rest, Source, Title, Warnings } from "../tasks/text.tsx";
 import { numberOf } from "../tasks/words.ts";
 import { type CheckState, hasEarlier, keyOf } from "./data/check.ts";
 import { whenSeen } from "./seen.ts";
@@ -106,6 +106,7 @@ function OneTask({
       </div>
       <Rest of={task} />
       <Warnings of={task} />
+      <Source of={task} />
       {after_not_in_build.map((each) => (
         <p key={each.task_id} className="task-soft">
           {comesAfter(each)}

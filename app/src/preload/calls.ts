@@ -177,6 +177,7 @@ import type {
   ReviewComment,
   ReviewList,
   ReviewTasks,
+  RunDecisions,
   RunTasks,
   SavePlanDocument,
   SearchFiles,
@@ -402,6 +403,7 @@ export interface Calls {
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "decisions.move": Call<MoveDecision, Versioned<Decision>>;
   "decisions.restore": Call<ById, Versioned<Decision>>;
+  "decisions.of_run": Call<ById, Versioned<RunDecisions>>;
   "docs.list": Call<ListPlanDocuments, Page<PlanDocument>>;
   "docs.get": Call<GetPlanDocument, Versioned<PlanDocumentText>>;
   "docs.history": Call<PlanDocumentHistory, Page<PlanDocumentVersion>>;

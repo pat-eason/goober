@@ -16,7 +16,7 @@ import {
 import { filesIn } from "../../chat/files.ts";
 import { Files } from "../../chat/text/text.tsx";
 import { setSessionState } from "../../nav/data/workspace.ts";
-import { placeOf } from "../../nav/places.ts";
+import { DOC, placeOf, RUN } from "../../nav/places.ts";
 import {
   Button,
   ButtonLink,
@@ -31,7 +31,7 @@ import {
   useRegistered,
 } from "./parts.ts";
 import { together } from "./together.ts";
-import { documentIn, scrolled, showView, usePlanView } from "./view.ts";
+import { openedIn, scrolled, showView, usePlanView } from "./view.ts";
 import { type Counted, coversElsewhere, coversHere } from "./words.ts";
 import "./plan.css";
 
@@ -57,7 +57,7 @@ export function PlanTab({ session, project }: PlanProps) {
   const isBare = !parts.some(
     ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
   );
-  const opened = documentIn(view);
+  const opened = openedIn(view);
   const Opened = parts.find((part) => part.Opened)?.Opened;
   const page = (
     <Sheet session={id} view={view}>
@@ -72,10 +72,19 @@ export function PlanTab({ session, project }: PlanProps) {
       {view === "handoff" && step && (
         <step.Panel session={session} project={project} back={back} />
       )}
-      {opened !== undefined && Opened && (
+      {opened?.what === DOC && Opened && (
         <Opened
-          key={opened}
-          id={opened}
+          key={opened.id}
+          id={opened.id}
+          session={session}
+          project={project}
+          back={back}
+        />
+      )}
+      {opened?.what === RUN && step?.Asked && (
+        <step.Asked
+          key={opened.id}
+          run={opened.id}
           session={session}
           project={project}
           back={back}
@@ -108,6 +117,9 @@ export function PlanTab({ session, project }: PlanProps) {
               isBare={isKnown && isBare}
             />
           ))}
+          {step?.Started && (
+            <step.Started session={session} project={project} />
+          )}
         </>
       )}
     </Sheet>

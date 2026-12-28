@@ -14,13 +14,13 @@ import { useEffect } from "react";
 import { showInDrawer, takeKeys } from "../drawer/wanted.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import {
-  DOC,
   goTo,
   MAIN,
   NEW,
   PLAN,
   PROJECTS,
   placeOf,
+  RUN,
   THREADS,
 } from "../nav/places.ts";
 import { toast } from "../settings/parts/messages.ts";
@@ -45,10 +45,10 @@ import {
 } from "../workarea/layout/tree.ts";
 import { openTab } from "../workarea/open-tab.ts";
 import {
-  documentIn,
+  type Opened,
+  openedIn,
   planView,
   showView,
-  viewOfDocument,
   watchViews,
 } from "../workarea/plan/view.ts";
 import { lastSessionOf } from "./last.ts";
@@ -73,8 +73,8 @@ export type Wish =
   | {
       kind: TabKind;
       ref: string | undefined;
-      /** One of the documents of the plan. */
-      doc?: string;
+      /** One thing of the plan, on all of its tab. */
+      opened?: Opened;
     };
 
 /** From what comes after the id of the session. */
@@ -83,8 +83,8 @@ export function wishOf([word = "", ref, id]: readonly string[]): Wish {
   const kind = KINDS.get(word);
   if (kind === undefined) return "as_left";
   // There is one of each in a session, and it is the session's.
-  if (kind === "plan" && ref === DOC && id !== undefined)
-    return { kind, ref: undefined, doc: id };
+  const { opened } = (kind === "plan" && openedIn(`${ref}/${id ?? ""}`)) || {};
+  if (opened) return { kind, ref: undefined, opened };
   if (kind === "session" || kind === "plan") return { kind, ref: undefined };
   return ref === undefined ? "as_left" : { kind, ref };
 }
@@ -93,13 +93,16 @@ export function wishOf([word = "", ref, id]: readonly string[]): Wish {
 export function addressOfTab(
   session: string,
   { kind, ref }: { kind: TabKind; ref: string | null },
-  doc?: string,
+  opened?: Opened,
 ): string {
   if (kind === "session" || ref === null) return placeOf.session(session);
-  if (kind === "plan")
-    return doc === undefined
-      ? placeOf.plan(session)
-      : placeOf.document(session, doc);
+  if (kind === "plan") {
+    const { what, id } = openedIn(opened ?? "") ?? {};
+    if (id === undefined) return placeOf.plan(session);
+    return what === RUN
+      ? placeOf.askedFor(session, id)
+      : placeOf.document(session, id);
+  }
   return addressOf(PROJECTS, "session", session, WORDS[kind], ref);
 }
 
@@ -159,11 +162,11 @@ function follow(area: Area, from: Element | null): () => void {
     at = navigation.currentEntry?.index ?? -1;
   };
 
-  /** What is on display, with the document that the plan shows. */
+  /** What is on display, with what is opened in the plan. */
   const sight = (seen = seenIn(area.state())): Seen | undefined => {
     if (!seen || session === undefined || !hasPlan(seen)) return seen;
-    const doc = documentIn(planView(session));
-    return doc === undefined ? seen : { ...seen, doc };
+    const { opened } = openedIn(planView(session)) ?? {};
+    return opened === undefined ? seen : { ...seen, opened };
   };
 
   const note = (isStep: boolean) => {
@@ -173,7 +176,7 @@ function follow(area: Area, from: Element | null): () => void {
     const address =
       session === undefined
         ? location.hash
-        : addressOfTab(session, seen.use, seen.doc);
+        : addressOfTab(session, seen.use, seen.opened);
     const kept: Kept = { goober: seen };
     if (isStep) history.pushState(kept, "", address);
     else if (
@@ -232,11 +235,14 @@ function follow(area: Area, from: Element | null): () => void {
     const { layout, inUse } = area.state();
     return layout && frontOf(stackOf(layout, inUse));
   };
-  /** On the way back a document is there again, or it is not. */
-  const showSeen = ({ doc, ...seen }: Seen) => {
-    if (session === undefined || !hasPlan(seen)) return;
-    if (doc !== undefined) showView(session, viewOfDocument(doc));
-    else if (documentIn(planView(session)) !== undefined)
+  /** On the way back a document is opened again, or it is not. */
+  const showSeen = ({ opened, ...seen }: Seen) => {
+    if (session !== undefined && hasPlan(seen)) showOpened(session, opened);
+  };
+  /** What has an address of its own is not there without that. */
+  const showOpened = (session: string, opened: Opened | undefined) => {
+    if (opened !== undefined) showView(session, opened);
+    else if (openedIn(planView(session)) !== undefined)
       showView(session, "page");
   };
   const asLeft = (start: Element | null) =>
@@ -266,11 +272,11 @@ function follow(area: Area, from: Element | null): () => void {
         inUse: pane.id,
         filled: now.filled === pane.id ? pane.id : undefined,
       });
-    const { doc } = seen;
+    const { opened } = seen;
     const isSame =
       last &&
       then &&
-      isSameSight(last, hasPlan(then) ? { ...then, doc } : then);
+      isSameSight(last, hasPlan(then) ? { ...then, opened } : then);
     if (!isFirst && (then === undefined || isSame)) {
       if (back ? navigation.canGoBack : navigation.canGoForward) {
         history.go(back ? -1 : 1);
@@ -307,12 +313,8 @@ function follow(area: Area, from: Element | null): () => void {
       });
       return;
     }
-    const { kind, doc } = wish;
-    // A document has an address of its own, so the one of the plan is its page.
-    if (doc !== undefined)
-      quietly(() => showView(session, viewOfDocument(doc)));
-    else if (kind === "plan" && documentIn(planView(session)) !== undefined)
-      quietly(() => showView(session, "page"));
+    const { kind, opened } = wish;
+    if (kind === "plan") quietly(() => showOpened(session, opened));
     // Without one it is the session's own, or its plan.
     const ref = wish.ref ?? session;
     const { layout } = area.state();

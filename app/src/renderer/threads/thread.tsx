@@ -26,6 +26,7 @@ import {
   type Threads,
   targetOf,
 } from "./data/tree.ts";
+import { useLeadsTo } from "./leads-to.ts";
 import { useOpen } from "./merge/endings.ts";
 import { MergeForm } from "./merge/form.tsx";
 import { LetGo } from "./merge/let-go.tsx";
@@ -107,6 +108,7 @@ export function ThreadView({
           isOver(status) || isEndingNow ? undefined : (
             <Actions
               {...where}
+              project={project}
               isOpen={isOpen}
               bringBack={() => setEnding(true)}
             />
@@ -370,12 +372,14 @@ function Parked({ thread }: { thread: Thread }) {
 /** Below the field, or below what is in its place. */
 function Actions({
   session,
+  project,
   threads,
   thread,
   isOpen,
   bringBack,
 }: {
   session: Session;
+  project: Project;
   threads: Threads;
   thread: Thread;
   isOpen: boolean;
@@ -386,6 +390,7 @@ function Actions({
   // Without anything said there is nothing to bring back.
   const isEmpty = useShown(useConversation(line)).chunks.length === 0;
   const [asking, setAsking] = useState(false);
+  const way = useLeadsTo();
   return (
     <div className="thread-actions">
       {isOpen && !isEmpty && (
@@ -393,6 +398,13 @@ function Actions({
         <Button weight="quiet" data-brings-back="" onClick={bringBack}>
           Bring it back
         </Button>
+      )}
+      {way && isOpen && !isEmpty && thread.status === "open" && (
+        <way.FromThread
+          session={session}
+          project={project}
+          thread={thread.id}
+        />
       )}
       {isOpen && thread.status === "open" && (
         <Button

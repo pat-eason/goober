@@ -191,14 +191,39 @@ export class Handoff {
   }
   /** To the end of what is there. How often it took a click. */
   async readAll(): Promise<number> {
-    let clicks = 0;
     await this.is("ready");
+    const clicks = await this.toEnd();
+    await this.isReady();
+    return clicks;
+  }
+  /** The same with the open tasks. After that they can be confirmed. */
+  async readTasks(): Promise<number> {
+    await this.is("open_tasks");
+    await expect(this.at.locator(".handoff-task")).not.toHaveCount(0);
+    return this.toEnd();
+  }
+  async toEnd(): Promise<number> {
+    let clicks = 0;
     while (await this.#goesOn()) {
       await this.readOn.click();
       clicks += 1;
     }
-    await this.isReady();
     return clicks;
+  }
+  /** The button for so many of them. */
+  confirm(tasks: number): Locator {
+    const name = tasks === 1 ? "Confirm 1 task" : `Confirm ${tasks} tasks`;
+    return this.bar.getByRole("button", { name, exact: true });
+  }
+  /** From the open tasks to the text, and to the tool at work. */
+  async confirmAndStart(tasks: number): Promise<CodingRun> {
+    await this.readTasks();
+    await expect(this.confirm(tasks)).toHaveAttribute("data-ready");
+    await this.confirm(tasks).click();
+    await this.readAll();
+    await this.start.click();
+    await this.is("started");
+    return this.run();
   }
   /** Whether there is more, once the page has noticed what is in view now. */
   async #goesOn(): Promise<boolean> {

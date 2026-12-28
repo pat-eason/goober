@@ -10,6 +10,7 @@ import type {
   HandoffPreview,
   NotInBuild,
   OutsideScope,
+  RunKickoff,
   WhyNotInBuild,
   WrittenOut,
 } from "@goober/protocol";
@@ -71,8 +72,12 @@ export const TEXT = {
 
 /** Where the text was taken from, above it. */
 export const FROM = {
-  said: (name: string) => `This is what ${name} said.`,
-  you: "This is what you said.",
+  /** Above a choice, when there is more than one place. */
+  source: "Taken from",
+  conversation: "The conversation",
+  /** `who` can be "you". With a place it was said in a thread. */
+  said: (who: string, place: string | undefined) =>
+    `This is what ${who} said${place === undefined ? "" : ` in ${place}`}.`,
   isChanged: "You have changed it.",
   own: "You wrote this yourself.",
   /** The user came from another message, and has a text of their own here. */
@@ -228,10 +233,33 @@ export const TASKS = {
 
   // The text beside them.
   background: "Background",
-  noBackground:
-    "None. It gets only the tasks and what is decided in the plan, unless you add some.",
+  /** Whoever has a document in the plan could think that the tool gets it. */
+  noBackground: (hasDocument: boolean) =>
+    hasDocument
+      ? "None. It gets only the tasks and what is decided in the plan. The document in the plan isn't part of that, unless you add what it says."
+      : "None. It gets only the tasks and what is decided in the plan, unless you add some.",
   addBackground: "Add background",
 } as const;
+
+/** Another tool was chosen since. What the user confirms is for one of them. */
+export const confirmedBefore = (
+  before: string,
+  tool: string,
+  of: number,
+): string =>
+  `You confirmed ${it(of)} for ${nameOf(before)}. Confirm ${it(of)} once more for ${nameOf(tool)}.`;
+
+/** Below the facts: which of what it gets an agent wrote after reading files. */
+export const afterReading = (
+  tasks: readonly number[],
+  questions: readonly string[],
+): string => {
+  const all = [
+    ...tasks.map(numberOf),
+    ...questions.map((question) => `"${question}"`),
+  ];
+  return `${and.format(all)} ${all.length === 1 ? "was" : "were"} written after reading files.`;
+};
 
 /** Among the facts. */
 export function tasksIn(tasks: number, left: number): string {
@@ -269,6 +297,74 @@ export const DECISIONS = {
   told: (tool: string | undefined) =>
     `${tool === undefined ? "Your coding tool" : nameOf(tool)} is told to ask you and not to choose.`,
 } as const;
+
+// To read it again ---------------------------------------------------------------------------
+
+const decisionsOf = (of: number): string =>
+  `${of.toLocaleString("en")} ${of === 1 ? "decision" : "decisions"}`;
+
+export const ASKED = {
+  /** Above those that were started from a plan. */
+  title: "Handed off",
+  all: (of: number) => `Show all ${of.toLocaleString("en")}`,
+  looking: "Looking for what it was asked for.",
+  /** There is nothing to read about these. */
+  gone: "This one isn't there any more, and what it was asked for went with it.",
+  nothing:
+    "Nothing was handed off to this one. What it should do was typed into its terminal.",
+
+  tasks: (of: number) => `Asked for ${tasksOf(of)}`,
+  decisions: (of: number) => `Told of ${decisionsOf(of)}`,
+  whole: "The whole text",
+  wholeLead:
+    "This is what it was started with, word for word. Only Goober's first line is missing here, which says that you sent it.",
+  someDeleted: "Some of it was deleted for good since, and it says where.",
+  /** In the place of one of these. */
+  deleted: "This text was deleted for good.",
+  notWhole:
+    "Goober can't show the whole text of this one word for word. The tasks and decisions are here as they were then. If it was given a background, that is missing.",
+
+  // What became of each since.
+  isDone: "You marked it done.",
+  isOpen: "It is open again.",
+  isDropped: "You dropped it since.",
+  saysMore: "Its words were changed since. Here it says what it said then.",
+  wasOpen: "It was open then, so the tool was told to ask you.",
+  decidedSince: "You have decided it since:",
+  changedTo: "You have changed it since, to:",
+  hasChanged: "It has changed since.",
+
+  /** The engine ended while it started, and the tasks were left as they were. */
+  unknown:
+    "Goober can't tell whether it began, because its engine ended meanwhile. The tasks stayed open.",
+} as const;
+
+/** In a list, for each of them. */
+export const toolAt = (run: CodingRun, now: number): string =>
+  `${nameOf(run.tool)}, ${momentOf(run.created_at, now)}`;
+
+/** What was in it, in a few words. */
+export function askedFor(tasks: number, decisions: number): string {
+  const parts = [
+    tasks > 0 && tasksOf(tasks),
+    decisions > 0 && decisionsOf(decisions),
+  ].filter((it) => it !== false);
+  return parts.length === 0 ? "Without any task." : `${and.format(parts)}.`;
+}
+
+/** What was in the plan and not in it. Undefined when nothing was. */
+export function startedWithout({
+  skipped,
+  left_out: left,
+}: Pick<RunKickoff, "skipped" | "left_out">): string | undefined {
+  if (skipped) return "It was started without a task list.";
+  if (left === 0) return undefined;
+  return `It was started without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
+}
+
+/** On a task: which builds had it. */
+export const ofTask = (run: CodingRun, now: number): string =>
+  `${nameOf(run.tool)} was asked for this ${momentOf(run.created_at, now)}.`;
 
 // About the text --------------------------------------------------------------------------
 

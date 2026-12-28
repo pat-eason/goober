@@ -15,7 +15,7 @@ import { setOpened, useOpened } from "./data/opened.ts";
 import { wordsOf } from "./data/writing.ts";
 import { focusNext, rootOf } from "./focus.ts";
 import { Head, reopen, walk } from "./row.tsx";
-import { Rest, Source, Versions, Warnings } from "./text.tsx";
+import { AskedBefore, Rest, Source, Versions, Warnings } from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
 import { momentOf } from "./when.ts";
 import { DONE, FORM, OFF, TASK } from "./words.ts";
@@ -198,6 +198,7 @@ function PastRow({
           <Rest of={task} />
           <Warnings of={task} />
           <Source of={task} />
+          <AskedBefore of={task} />
           {task.revision > 1 && (
             <>
               <p className="task-soft">{TASK.before}</p>

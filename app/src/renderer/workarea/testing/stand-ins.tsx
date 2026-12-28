@@ -5,6 +5,7 @@
 
 import type { TabKind } from "@goober/protocol";
 import { useEffect, useRef } from "react";
+import { registerBriefSource } from "../../handoff/sources.ts";
 import { type PanelProps, registerKind } from "../kinds/kinds.ts";
 import { openTab } from "../open-tab.ts";
 import { registerPlanPart, type Watched } from "../plan/parts.ts";
@@ -47,6 +48,18 @@ const standIns = {
       Panel: () => <p>Two notes of this session.</p>,
       groups: () => groups,
       Group: () => <p>Notes of one plan.</p>,
+    });
+  },
+  /** Something else that the text of a handoff can be taken from. */
+  addSource(text: string): void {
+    registerBriefSource({
+      id: "notes",
+      label: "A note",
+      Panel: ({ take }) => (
+        <button type="button" onClick={() => take({ text, isChanged: false })}>
+          Take the note
+        </button>
+      ),
     });
   },
 };

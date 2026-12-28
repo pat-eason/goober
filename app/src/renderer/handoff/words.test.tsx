@@ -6,13 +6,17 @@ import * as words from "./words.ts";
 
 // Those that take more than a number or a name.
 const {
+  afterReading,
   comesAfter,
   notTold,
+  ofTask,
   onBranch,
   nameOfFolder,
   outside,
   sizeOf,
   startedAt,
+  startedWithout,
+  toolAt,
   workingSince,
   writtenOutWords,
   ...simple
@@ -55,7 +59,31 @@ test("handoff_copy: it is handed off, and nobody says that it was done", () => {
     "PAGE.empty",
     "BAR.writing",
     "BAR.done",
+    // The user has said it of a task.
+    "ASKED.isDone",
   ]);
+});
+
+test("handoff_copy: a build is told by its tool, its time and what was in it", () => {
+  const now = new Date(2030, 0, 1, 12).getTime();
+  const run = { tool: "codex", created_at: now - 60_000 } as never;
+  expect(toolAt(run, now)).toMatch(/^Codex, today at .*\d [AP]M$/);
+  expect(ofTask(run, now)).toMatch(
+    /^Codex was asked for this today at .*\d [AP]M\.$/,
+  );
+  expect(words.askedFor(3, 1)).toBe("3 tasks and 1 decision.");
+  expect(words.askedFor(1, 0)).toBe("1 task.");
+  expect(words.askedFor(0, 0)).toBe("Without any task.");
+  const without = (skipped: boolean, left_out: number) =>
+    startedWithout({ skipped, left_out });
+  expect(without(true, 0)).toBe("It was started without a task list.");
+  expect(without(false, 0)).toBeUndefined();
+  expect(without(false, 1)).toBe(
+    "It was started without one open task of the plan. It stayed on the list.",
+  );
+  expect(without(false, 2)).toBe(
+    "It was started without 2 open tasks of the plan. They stayed on the list.",
+  );
 });
 
 test("handoff_copy: nothing is called what it isn't", () => {
@@ -85,6 +113,24 @@ test("each number has its own words", () => {
   expect(words.DECISIONS.title(1)).toBe("1 decision is still open.");
   expect(words.DECISIONS.told(undefined)).toBe(
     "Your coding tool is told to ask you and not to choose.",
+  );
+});
+
+test("tasks are confirmed for one tool, and the other one is named", () => {
+  expect(words.confirmedBefore("codex", "claude", 1)).toBe(
+    "You confirmed it for Codex. Confirm it once more for Claude Code.",
+  );
+  expect(words.confirmedBefore("claude", "codex", 3)).toBe(
+    "You confirmed them for Claude Code. Confirm them once more for Codex.",
+  );
+  expect(words.TASKS.noBackground(true)).toContain("The document in the plan");
+  expect(words.TASKS.noBackground(false)).not.toContain("document");
+});
+
+test("what an agent wrote after reading files is named, each of them", () => {
+  expect(afterReading([2], [])).toBe("#2 was written after reading files.");
+  expect(afterReading([2, 5], ["Which bed?"])).toBe(
+    '#2, #5, and "Which bed?" were written after reading files.',
   );
 });
 

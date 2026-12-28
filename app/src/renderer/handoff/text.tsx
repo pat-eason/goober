@@ -24,13 +24,15 @@ export function WholeText({
   noteRead,
 }: {
   pieces: readonly Piece[];
-  read: ReadonlySet<string>;
+  /** Undefined once it was sent. Then nothing waits for it to be read. */
+  read?: ReadonlySet<string>;
   /** These parts were on the screen, each to its end. */
-  noteRead: (parts: readonly string[]) => void;
+  noteRead?: (parts: readonly string[]) => void;
 }) {
   const box = useRef<HTMLPreElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `noteRead` is new each time, and the ends are those of `pieces`.
   useEffect(() => {
+    if (noteRead === undefined) return undefined;
     const ends = [
       ...(box.current?.querySelectorAll<HTMLElement>("[data-unread]") ?? []),
     ];
@@ -51,7 +53,7 @@ export function WholeText({
           className={isSaid ? "handoff-said" : undefined}
         >
           {parts.map((part, nth) => {
-            const isUnread = !isConfirmed && !read.has(part);
+            const isUnread = !isConfirmed && read?.has(part) === false;
             return [
               part,
               <span

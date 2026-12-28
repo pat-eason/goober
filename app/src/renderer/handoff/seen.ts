@@ -43,6 +43,35 @@ export function whenSeen(
   };
 }
 
+/** What does something of its own with Space, or takes it as a letter. */
+const TAKES_SPACE =
+  "a[href], button, input, select, summary, textarea, [contenteditable], [role]:not([role='status'])";
+
+/**
+ * Space does the same as "Read on", for as long as that button is there: it is the
+ * key that moves on in everything that is long. Whatever has the keyboard comes
+ * first, so it never presses anything and is never missing in a text.
+ */
+export function readOnWithSpace(button: HTMLElement): () => void {
+  const page = button.closest(".plan");
+  const listen = (event: KeyboardEvent) => {
+    const { key, target } = event;
+    if (key !== " " || event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
+    const at = target instanceof HTMLElement ? target : document.body;
+    // Another pane has the keyboard, or one of the controls.
+    if (at !== document.body && !page?.contains(at)) return;
+    if (at !== document.body && at.closest(TAKES_SPACE)) return;
+    // The tab is behind another one.
+    if (!button.checkVisibility()) return;
+    event.preventDefault();
+    readOn(button);
+  };
+  document.addEventListener("keydown", listen);
+  return () => document.removeEventListener("keydown", listen);
+}
+
 /** So much of what somebody has just read stays in view. */
 const STAYS = 48;
 

@@ -18,6 +18,7 @@ import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { call } from "../shell/engine.ts";
 import { useThreads } from "../threads/data/threads.ts";
 import { nameOfThread } from "../threads/names.tsx";
+import { useRegistered } from "../workarea/plan/parts.ts";
 import type { Words } from "./data/drafts.ts";
 import { wordsOf } from "./data/writing.ts";
 import { momentOf } from "./when.ts";
@@ -106,6 +107,12 @@ export function Source({ of }: { of: Task }) {
       )}
     </p>
   );
+}
+
+/** The builds that were started with it, and the way to what each was given. */
+export function AskedBefore({ of }: { of: Task }) {
+  const { step } = useRegistered();
+  return step?.OfTask && <step.OfTask task={of} />;
 }
 
 function CameUp({

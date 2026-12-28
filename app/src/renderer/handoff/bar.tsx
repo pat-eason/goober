@@ -28,7 +28,7 @@ import { changesBetween } from "./changes.ts";
 import { type CheckState, isAllSeen } from "./data/check.ts";
 import { contentOf, type HandoffState } from "./data/handoff.ts";
 import { NO_TOOL, refusalOf, type Way } from "./refusals.ts";
-import { readOn } from "./seen.ts";
+import { readOn, readOnWithSpace } from "./seen.ts";
 import { showRun, startShown } from "./start.ts";
 import { StartButton } from "./start-button.tsx";
 import type { ToolChoice } from "./tools.ts";
@@ -36,6 +36,7 @@ import {
   AFTER,
   asking,
   BAR,
+  confirmedBefore,
   NEWS,
   nameOfFolder,
   notTold,
@@ -70,6 +71,8 @@ export interface BarProps {
   state: HandoffState;
   check: CheckState;
   choice: ToolChoice;
+  /** The tool that the tasks were confirmed for, before this one was chosen. */
+  confirmedFor: string | undefined;
   /** The user is in the field. `done` says what they have written. */
   writing: { isEmpty: boolean; done: () => void } | undefined;
   /** All of the text was on the screen, or was confirmed before. */
@@ -222,14 +225,22 @@ function ToStart({ session, state, choice, isRead }: BarProps) {
 }
 
 /** In the place of the button that it leads to. */
-const ReadOn = ({ describedBy }: { describedBy: string }) => (
-  <Button
-    aria-describedby={describedBy}
-    onClick={({ currentTarget }) => readOn(currentTarget)}
-  >
-    {READ_ON}
-  </Button>
-);
+function ReadOn({ describedBy }: { describedBy: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (button.current) return readOnWithSpace(button.current);
+  }, []);
+  return (
+    <Button
+      ref={button}
+      aria-describedby={describedBy}
+      aria-keyshortcuts="Space"
+      onClick={({ currentTarget }) => readOn(currentTarget)}
+    >
+      {READ_ON}
+    </Button>
+  );
+}
 
 /** What is going on, or where it would start. */
 function useWords({ stage, shown }: HandoffState, { tool }: ToolChoice) {
@@ -296,7 +307,13 @@ function useIsSlow(isWaiting: boolean): boolean {
 // The tasks ------------------------------------------------------------------------
 
 /** The plan has open tasks, and nobody has said yet what is to be with them. */
-function Confirming({ state, check, choice, doing }: BarProps) {
+function Confirming({
+  state,
+  check,
+  choice,
+  confirmedFor: before,
+  doing,
+}: BarProps) {
   const id = useId();
   const { stage, news } = state;
   const open = stage.is === "open_tasks" ? stage.open.length : 0;
@@ -314,6 +331,8 @@ function Confirming({ state, check, choice, doing }: BarProps) {
     if (review !== undefined && count === 0) return TASKS.allOut;
     if (why === "handoff_too_large") return TASKS.tooLarge;
     if (why) return refusalOf(why, choice).words;
+    if (before !== undefined && before !== choice.tool)
+      return confirmedBefore(before, choice.tool, open);
     return TASKS.words(open);
   };
   const leadsOn = review !== undefined && count > 0 && !why && !isSeen;
