@@ -577,10 +577,12 @@ No event and no line in the log has a word of a document in it.
 Chat agents can have four tools for [plan documents](PLAN-DOCUMENTS.md): `list_documents`,
 `read_document`, `create_document` and `edit_document`.
 
-An agent gets none of them until you turn them on for it. No screen has that switch yet.
+An agent gets none of them until you turn them on for it.
 
-- **You decide, for each agent.** The switch is off at first, and only your own click turns
-  it on: no agent, no assistant and no connected tool can. It has nothing to do with
+- **You decide, for each agent.** The switch is on the page of the agent. It is off at
+  first, and only your own click turns it on: no agent, no assistant and no connected tool
+  can. "Ask … to write the plan" is such a click as well, and before it the page says
+  that it turns this on. It has nothing to do with
   [reading files](#agents-reading-files), so an agent can have one, both or neither. After
   a no nothing more is read or written, also not for a reply that is being written.
 - **Where they write.** Agents write plan documents in Goober and nothing in your project.
