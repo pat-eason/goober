@@ -22,7 +22,7 @@ import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
-import { KeyOrPlan } from "../providers/plan-instead.tsx";
+import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -172,6 +172,7 @@ export function Start({
         // What else is missing is said above the field.
         nobody={project && all.length > 0 ? NOBODY : ""}
         after={<UsingPlans participants={participants} />}
+        isHeld={need !== undefined && !limitsMissing}
         before={
           <>
             <Heading className="home-greeting" id={heading}>
@@ -229,6 +230,7 @@ export function Missing({
       <div className="home-need-text">
         <p className="home-need-title">{title}</p>
         <p className="soft">{text}</p>
+        {keyless && <InsteadNotice agent={keyless} />}
       </div>
       <div className="buttons">
         {keyless ? (

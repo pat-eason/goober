@@ -244,7 +244,7 @@ function Heading({
       </div>
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
-      {!isOver && <p className="soft">{item.waits}</p>}
+      {!isOver && <p className="soft">{held?.waits ?? item.waits}</p>}
     </header>
   );
 }

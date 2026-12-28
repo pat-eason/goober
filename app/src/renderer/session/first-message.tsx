@@ -121,6 +121,7 @@ export function FirstMessage({
           participants={all}
           lead={lead}
           after={<UsingPlans participants={all} />}
+          isHeld={need !== undefined && !limitsMissing}
           send={send}
           busy={false}
           action={{

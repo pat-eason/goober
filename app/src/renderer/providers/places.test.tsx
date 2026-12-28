@@ -445,11 +445,30 @@ describe("the models to pick from", () => {
       // A later engine can have a reason that this app doesn't know.
       expect(said("something_new")).toEqual(said());
       expect(said("chatgpt_unreachable")?.text).toContain("couldn't reach");
-      expect(said("plan_limits_not_set")?.needsLimits).toBe(true);
+      expect(said("chatgpt_unreachable")?.next).toBe("again");
+      expect(said("plan_limits_not_set")?.next).toBe("limits");
+      expect(said("chatgpt_not_eligible")?.next).toBe("row");
       expect(sourcesOf(listed([]))[0]).toEqual([
         "chatgpt",
         "Your ChatGPT plan",
       ]);
+    });
+
+    test("while OpenAI is asked there is nothing to do, and no id to enter", () => {
+      const coming: Offer = {
+        ...listed([], "chatgpt_not_asked"),
+        isComing: true,
+      };
+      const none = { provider: "chatgpt", model: "", other: false } as const;
+      expect(usual(coming)).toEqual(none);
+      expect(groupsOf(coming, none).groups[0]?.unlisted).toEqual({
+        text: "Getting the list of its models from OpenAI.",
+      });
+      const now = { state: "answered", value: coming } as const;
+      expect(wrongModel(none, now)).toMatch(/still getting the list/);
+      // Somebody who enters one, or takes one from elsewhere, doesn't wait.
+      expect(wrongModel({ ...none, other: true }, now)).toMatch(/id/);
+      expect(wrongModel(at("openai", ""), now)).toBe("Pick one of the models.");
     });
 
     test("whoever is signed out reads that, and not that a list is missing", () => {

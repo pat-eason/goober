@@ -11,7 +11,7 @@ import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
 import { MakerLink } from "../providers/maker-link.tsx";
 import { theirSettings } from "../providers/place-words.ts";
-import { KeyOrPlan } from "../providers/plan-instead.tsx";
+import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -331,6 +331,9 @@ export function Asking({
         </p>
         <p className="soft">{text}</p>
         {exact !== undefined && <p className="soft exact">{exact}</p>}
+        {question.code === "no_key" && who && (
+          <InsteadNotice agent={who.agent} />
+        )}
       </div>
       <div className="buttons">
         {/* What has to come first is the main thing to do. */}

@@ -52,6 +52,7 @@ export function Composer({
   action,
   nobody = "Nobody here can answer.",
   after,
+  isHeld = false,
   ref,
 }: {
   line: Line;
@@ -77,6 +78,8 @@ export function Composer({
   nobody?: string;
   /** More about the answers, after who gives them. */
   after?: ReactNode;
+  /** Above the field it says why no answer can come, so nobody is promised here. */
+  isHeld?: boolean;
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
@@ -169,16 +172,18 @@ export function Composer({
           {buttons}
           <div className="composer-end">
             <p className="note composer-note" id={note}>
-              <WhoAnswers
-                text={text}
-                participants={participants}
-                lead={lead}
-                busy={busy}
-                nobody={nobody}
-              />
+              {(!isHeld || participants.length === 0) && (
+                <WhoAnswers
+                  text={text}
+                  participants={participants}
+                  lead={lead}
+                  busy={busy}
+                  nobody={nobody}
+                />
+              )}
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
-              {after}
+              {!isHeld && after}
             </p>
             <Button
               type="submit"

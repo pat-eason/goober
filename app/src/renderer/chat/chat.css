@@ -58,6 +58,12 @@
   align-self: center;
 }
 
+/* It is read before the buttons, so they come after it. */
+.session-join > .goes-to-plan {
+  flex: 1 0 100%;
+  max-width: 72ch;
+}
+
 .session-end {
   display: flex;
   flex: none;

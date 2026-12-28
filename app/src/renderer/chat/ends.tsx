@@ -81,6 +81,10 @@ function wordsFor(
         text: "The reply got longer than Goober keeps, so it was cut off here.",
         ways: ["go on"],
       };
+    case "chatgpt_failed":
+      return { text: explainCode(code), ways: ["again"] };
+    case "chatgpt_incomplete":
+      return { text: explainCode(code), ways: some ? ["go on"] : ["again"] };
     case "plan_used_up":
       // The question above the field says when there is more, and tries again.
       return {

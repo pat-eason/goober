@@ -18,6 +18,7 @@ import {
   providerName,
   yourPlan,
 } from "../settings/providers.ts";
+import { GoesToPlan } from "./goes-to-plan.tsx";
 import type { KnownModels } from "./model-names.ts";
 import { useKnownModels } from "./offer.ts";
 import { choosePlan, useFacts } from "./place-facts.ts";
@@ -84,6 +85,16 @@ export function KeyOrPlan({
       {instead}
     </>
   );
+}
+
+/**
+ * What to know before that one click, for the text beside the buttons. With a key
+ * OpenAI had it already, and from then on it may also learn from it.
+ */
+export function InsteadNotice({ agent }: { agent: AgentEntry }) {
+  const facts = useFacts({ look: false });
+  const plan = planInstead(agent, facts, useKnownModels());
+  return plan === "chatgpt" ? <GoesToPlan provider={plan} /> : null;
 }
 
 const NEXT = ".buttons .button, textarea";
