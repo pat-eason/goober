@@ -283,6 +283,7 @@ fn what_it_is_given() {
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
             "DISABLE_AUTOUPDATER",
+            "DISABLE_AUTO_COMPACT",
             "HOME",
             "LANG",
             "LOGNAME",

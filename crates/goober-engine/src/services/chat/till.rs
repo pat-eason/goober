@@ -80,7 +80,7 @@ use goober_chat::call::{
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{
     Address, BoxFuture, ChatProvider, Chunk, ModelList, ProviderError, ProviderId, ProviderRequest,
-    StopReason,
+    StopReason, Usage,
 };
 use goober_chat::rounds::Asked;
 use goober_chat::spend::{Approval, Ask, Ledger, Pays};
@@ -669,7 +669,7 @@ impl Till {
         let row = Id::new();
         let started = errand.started(call.context());
         let under_way = (id.pays() == Pays::Plan).then(|| self.under_way.add(&row));
-        let books = opened(&row, id, token, purpose, &belongs, call.reserve());
+        let books = opened(&row, id, token.clone(), purpose, &belongs, call.reserve());
         // The key can have taken a while, so this is looked at once more. After
         // this it leaves.
         let its = same.clone();
@@ -728,6 +728,7 @@ impl Till {
         // connection open.
         let mut settlement = reply.finish();
         let (known, approval) = (settlement.known.clone(), settlement.approval.take());
+        let further = further(&settlement, id, &token, purpose, &belongs);
         let ended = errand.ended(how);
         // Before anybody can be told of its end, and ask what it has cost.
         drop(under_way);
@@ -736,7 +737,11 @@ impl Till {
             if let Some((same, takes)) = same.zip(settlement.takes_tools) {
                 same.learn(tx, takes)?;
             }
-            tx.append(settled(&row, &settlement)).map(drop)
+            tx.append(settled(&row, &settlement))?;
+            for event in further {
+                tx.append(event)?;
+            }
+            Ok(())
         })
         .await?;
         Ok(Done {
@@ -1098,6 +1103,44 @@ fn settled(row: &Id, settlement: &Settlement) -> NewEvent {
                 ("cost_basis", settlement.basis.as_str().into()),
             ],
         ))
+}
+
+/// Those that whoever answers for a plan can have made by itself. Nothing is known of
+/// them but who would pay. No message names them, because each has one request that
+/// its text came with, and they are no replies.
+fn further(
+    of: &Settlement,
+    provider: ProviderId,
+    model: &Value,
+    purpose: &'static str,
+    belongs: &Belongs,
+) -> Vec<NewEvent> {
+    let purpose = match purpose {
+        "reply" => "reply_round",
+        other => other,
+    };
+    let belongs = Belongs {
+        message: None,
+        ..belongs.clone()
+    };
+    let all = (0..of.further).flat_map(|_| {
+        let row = Id::new();
+        let settlement = Settlement {
+            billed: true,
+            usage: Usage::default(),
+            cost: None,
+            basis: of.basis,
+            further: 0,
+            known: None,
+            takes_tools: None,
+            approval: None,
+        };
+        [
+            opened(&row, provider, model.clone(), purpose, &belongs, None),
+            settled(&row, &settlement),
+        ]
+    });
+    all.collect()
 }
 
 fn amount(amount: Option<MicroUsd>) -> Value {

@@ -458,6 +458,17 @@ impl Reservation {
         self.sent = true;
     }
 
+    /// So many more requests can have been made for this one, and nobody was asked.
+    /// They count even when that is more than a limit allows.
+    pub(crate) fn with_further(&mut self, requests: u64) {
+        if let Held::Request = self.held {
+            for ledger in &self.ledgers {
+                let mut amounts = ledger.lock();
+                amounts.requests = amounts.requests.saturating_add(requests);
+            }
+        }
+    }
+
     /// The most it can cost. None when nobody knows, or a plan pays.
     pub(crate) fn amount(&self) -> Option<MicroUsd> {
         match self.held {

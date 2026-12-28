@@ -1746,7 +1746,9 @@ case at the end, and when the engine starts after a crash.
 **No file and no command by its name.** The program could take `@` with a path for a
 file to read, and `/` or `!` at the start of a line for a command. Anybody whose text an
 agent sees could write that. The program is told not to, and these signs are written
-differently in all that it gets.
+differently in all that it gets. It takes one message in each line, so every sign that a
+reader can take for the end of a line is written as an escape. Nobody can write
+something that becomes a message of its own.
 
 **Whose words are whose.** All messages come in one text, each with the tag of whoever
 wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
@@ -1771,6 +1773,13 @@ the plan is used up, and for a day at most. **No limit in dollars holds what cre
 cost**, because the program doesn't say how much that is. The limits in requests count
 every reply, whoever has paid for it. See
 [CLAUDE-PLAN.md](CLAUDE-PLAN.md#when-the-plan-is-used-up).
+
+**One request can go out unasked.** When an answer has reached the longest that it can
+be, the program asks its model to go on by itself, within milliseconds. Goober ends the
+program at that moment, which can be too late for that one request. So it counts one
+more for the limits, whether it went out or not, and that can be one more than a limit
+allows. For long conversations the program would also make requests for a summary. That
+is turned off.
 
 **What it prints is not trusted.** One line is one message, and nothing inside a text is
 read as one. Only an answer of the model is what the agent said, and it is complete only
