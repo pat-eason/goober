@@ -3,6 +3,7 @@
 import type { CodingRun, Message } from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { written } from "../../identifiers/names.tsx";
+import { unsent } from "../../nav/data/unsent.ts";
 import { listen } from "../../nav/data/workspace.ts";
 import { call } from "../../shell/engine.ts";
 import { type Brief, Briefs, isWritten, type Kept } from "./briefs.ts";
@@ -10,7 +11,7 @@ import { Check, type CheckState } from "./check.ts";
 import { Handoff, type HandoffState } from "./handoff.ts";
 import { Reads } from "./reads.ts";
 
-export const briefs = new Briefs(localStorage);
+export const briefs = new Briefs(unsent);
 window.addEventListener("storage", ({ key }) => briefs.changed(key));
 
 export const reads = new Reads();

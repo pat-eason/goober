@@ -1,11 +1,11 @@
 // What a session is handed off with, for as long as nothing was started with it:
 // the text, where it came from, and which tool was chosen for it.
 //
-// It is in the same place as the drafts of the chat, which is the memory of the
-// app and no file: see chat/data/outbox.ts. So nothing that the user has typed is
-// lost by going back, to another session, or by loading the page again, and all
-// windows have the same one. It is gone once a build was started with it, and
-// with the message or the session that it came from.
+// It is in the same place as the drafts of the chat: see nav/data/unsent-texts.ts. So
+// nothing that the user has typed is lost by going back, to another session, by
+// loading the page again or by quitting the app, and all windows have the same one. It
+// is gone once a build was started with it, and with the message or the session that it
+// came from. The engine finds the ids of both in what is kept here.
 
 import type { HandoffTasks } from "@goober/protocol";
 

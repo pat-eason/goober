@@ -1,11 +1,10 @@
 // What the user is writing in tasks and has not saved: one draft for each task or
 // suggestion, and one for a new task in each plan.
 //
-// It is in the same place as the drafts of the chat, which is the memory of the
-// app and no file: see chat/data/outbox.ts. So it survives going to another tab
-// or session, a page that is loaded again, and a tab that is closed. A draft
-// knows which text it was begun with, so nobody's change is written over without
-// the user having seen it.
+// It is in the same place as the drafts of the chat: see nav/data/unsent-texts.ts. So
+// it survives going to another tab or session, a page that is loaded again, a tab that
+// is closed, and quitting the app. A draft knows which text it was begun with, so
+// nobody's change is written over without the user having seen it.
 
 import type { Plan } from "./lists.ts";
 

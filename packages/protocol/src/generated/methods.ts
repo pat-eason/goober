@@ -227,6 +227,8 @@ export const METHODS = [
   "thread.rename",
   "thread.reopen",
   "thread.restore",
+  "unsent.keep",
+  "unsent.list",
   "usage.session",
   "usage.today",
   "work.overview",

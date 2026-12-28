@@ -277,6 +277,17 @@
   translate: 50% -50%;
 }
 
+.tree-written {
+  color: var(--color-ink-soft);
+}
+
+.tree .tree-written > svg {
+  position: absolute;
+  inset-block: 50% auto;
+  inset-inline: auto 13px;
+  translate: 50% -50%;
+}
+
 .tree-waiting {
   background: none;
   border: 0;

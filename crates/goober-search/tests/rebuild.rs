@@ -401,6 +401,8 @@ fn a_start_knows_whether_the_index_is_good() {
     raw(dir.path())
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
+             DROP TRIGGER unsent_goes_with_a_purge;
+             DROP TABLE unsent;
              ALTER TABLE coding_run DROP COLUMN title_content_id;
              DROP INDEX review_comment_client;
              ALTER TABLE review_comment DROP COLUMN client_id;

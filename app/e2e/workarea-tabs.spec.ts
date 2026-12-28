@@ -456,7 +456,7 @@ test("top_bar_focused_only: the bar is about the tab in use, and each can be rea
 
 // What stays when nobody looks ---------------------------------------------------------
 
-test("hidden_tab_keeps_state: a draft and a place are there again, and never on disk", async ({
+test("hidden_tab_keeps_state: a draft and a place are there again, and the page has no file", async ({
   ws,
 }) => {
   const { desk, session } = await talkIn(ws);
@@ -513,11 +513,17 @@ test("hidden_tab_keeps_state: a draft and a place are there again, and never on 
   await expect(fieldOf(page, "thread")).toHaveValue(`${CANARY} thread`);
   await expect(fieldOf(page, "main")).toHaveValue(`${CANARY} main`);
 
-  expect(await filesWith(ws.goober.dir, CANARY)).toEqual([]);
-  // What was sent is there, so it would have been found.
-  expect(await filesWith(ws.goober.dir, "First 5")).not.toEqual([]);
+  // The engine has a copy of the drafts, and nothing else has one.
+  const isOfTheEngine = (path: string) => /\/goober\.db(-wal)?$/.test(path);
+  const others = async () =>
+    (await filesWith(ws.goober.dir, CANARY)).filter((it) => !isOfTheEngine(it));
+  await expect
+    .poll(async () => (await ws.call("unsent.list", {})).items.length)
+    .toBe(2);
+  expect(await others()).toEqual([]);
   await ws.goober.close();
-  expect(await filesWith(ws.goober.dir, CANARY)).toEqual([]);
+  expect(await others()).toEqual([]);
+  expect(await filesWith(ws.goober.dir, CANARY)).not.toEqual([]);
 });
 
 test("hidden_tab_keeps_state: of thirty threads only the one in front is on the page", async ({
@@ -845,14 +851,12 @@ test("begun_thread_tab_stored: a thread that has just begun has a tab, also afte
   );
   await desk.dialog.getByRole("button", { name: "Cancel" }).click();
   await desk.shows(shown);
-  expect(await filesWith(ws.goober.dir, CANARY)).toEqual([]);
 
   await ws.restart();
   await desk.show();
   await desk.shows(shown);
   expect((await desk.settled()).layout).toEqual(before.layout);
-  await expect(fieldOf(desk.page, "thread")).toHaveValue("");
-  expect(await filesWith(ws.goober.dir, CANARY)).toEqual([]);
+  await expect(fieldOf(desk.page, "thread")).toHaveValue(CANARY);
 });
 
 test("close_rules_safe: closing a thread ends nothing, and what is being said goes on", async ({

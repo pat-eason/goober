@@ -436,6 +436,18 @@ fn workspace_nothing_logged() {
     ask("work.overview", json!({"look_at": [word]}));
     ask("work.overview", json!({"look_at": word}));
 
+    for text in [json!(word), json!(null)] {
+        ask(
+            "unsent.keep",
+            json!({"name": "goober.draft/A", "text": text}),
+        );
+        ask("unsent.list", json!({}));
+    }
+    ask(
+        "unsent.keep",
+        json!({"name": word, "text": word, word: word}),
+    );
+
     ask("models.list", json!({"provider": word}));
     ask("models.list", json!({"provider": "openai", word: word}));
     ask("models.list", json!({"provider": "chatgpt", "ask": word}));

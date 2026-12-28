@@ -10,7 +10,7 @@ import { MayTrain } from "../chatgpt/notice.tsx";
 import { useNotice } from "../chatgpt/sign-in.tsx";
 import { type Comers, useNewReader, type Where } from "../reading/newcomers.ts";
 import { announce } from "../settings/parts/messages.ts";
-import { isPlan, type PlanId } from "../settings/providers.ts";
+import { isPlan } from "../settings/providers.ts";
 import { theirSettings } from "./place-words.ts";
 import "./places.css";
 

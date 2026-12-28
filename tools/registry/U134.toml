@@ -1,0 +1,20 @@
+# What the user is still writing, kept for the next start of the app. See schema.md.
+
+[[entry]]
+method = "unsent.keep"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+undo = "unsent.keep"
+does = "Keeps a copy of what you are still writing."
+does_not = "Sends it to nobody."
+withheld = "It is what you have not said yet, and only the app that you write it in has a use for it."
+
+[[entry]]
+method = "unsent.list"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Gives the app what you were still writing when it was closed."
+withheld = "It is what you have not said yet. You say it to agents and tools by sending it."
