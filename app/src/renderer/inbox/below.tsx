@@ -9,7 +9,7 @@ import { useNews } from "./data/news.ts";
 import "./inbox.css";
 import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { backAt } from "./later.ts";
-import { ProjectOf, useGist, What } from "./line.tsx";
+import { isSaid, ProjectOf, useGist, What } from "./line.tsx";
 import { wayToNews } from "./places.ts";
 import { Since, useTime } from "./state.tsx";
 import { showAgain } from "./view.ts";
@@ -100,6 +100,7 @@ function PutOff({ item, time }: { item: InboxItem; time: number }) {
             title={titleOf(item)}
             about={gist}
             isQuestion={"decision" in item.detail}
+            isSaid={isSaid(item)}
           />
           <ProjectOf id={item.project_id} />
           <span className="soft kept-when">

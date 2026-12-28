@@ -7,10 +7,11 @@
 //! What counts is short:
 //! 1. The message `system` with the subtype `init` says how the program is set up.
 //!    It has to come before any answer, and to say that no key pays and that there
-//!    are no tools and no servers.
-//! 2. `stream_event` has the pieces of the answer. They are the only text. The
-//!    whole answer comes once more in `assistant`, which is not added again. The
-//!    program also writes such messages itself, for example that a limit is
+//!    are no tools and no servers but those of Goober's. If it says which mode it is
+//!    in, that has to be the one that Goober asked for.
+//! 2. `stream_event` has the pieces of the answer. They are the only text, and the
+//!    only calls. The whole answer comes once more in `assistant`, which is not added
+//!    again. The program also writes such messages itself, for example that a limit is
 //!    reached, and those are errors.
 //! 3. `rate_limit_event` says how much is left of the plan, and who pays. What it
 //!    leaves out nobody knows: that a request is allowed is no word about money.
@@ -21,30 +22,51 @@
 //! The program would ask its model to go on, whatever it was told about how many
 //! answers it may ask for.
 //!
+//! An agent that has tools gets an answer for each round. One that asks for something
+//! is the end of a request, as it is for every other provider, and the program waits
+//! until [`Reading::goes_on`]. `control_request` is how it fetches what the calls have
+//! brought: see `channel`. It can begin to while the model still writes the next call.
+//!
 //! Everything else that is not about a tool is skipped, so that a later version of
 //! the program can say more than this one.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, SystemTime};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::channel::{self, Channel, Strange};
 use super::writing::AT;
 use super::{Ending, News};
 use crate::provider::anthropic::Events;
 use crate::provider::http::Decoder;
 use crate::provider::{Chunk, PlanFault, ProviderError, ProviderRequest, StopReason};
+use crate::rounds::{Asked, Round};
 
 /// Moments below this are in seconds since 1970, and in milliseconds from there
 /// on. In seconds it is a day in the year 5138.
 const SECONDS_BELOW: u64 = 100_000_000_000;
+
+/// The mode that Goober starts it in. It refuses every tool by itself that it was not
+/// allowed by name. In another one it would ask somebody, or nobody at all.
+const MODE: &str = "dontAsk";
 
 pub(super) struct Reading {
     /// Reads the pieces of an answer.
     events: Events,
     /// The same as it was before the first one.
     fresh: ProviderRequest,
-    tools: &'static [&'static str],
+    /// Stands for the rounds that the program knows about.
+    rounds: u64,
+    /// What the last answer has asked for, until the program gets that.
+    asked: Option<Asked>,
+    /// None when the agent has no tools.
+    channel: Option<Channel>,
+    /// The call that is being written.
+    call: Option<Written>,
+    /// The model has asked for something, although it was told that this is over.
+    is_uninvited: bool,
     /// The program has the conversation.
     is_told: bool,
     /// It has said how it is set up, and that was as it should be.
@@ -66,16 +88,49 @@ pub(super) struct Reading {
     has_result: bool,
     /// The answer has ended because it could be no longer.
     is_cut: bool,
+    /// The answer asks for something in words that are no JSON.
+    is_garbled: bool,
+    /// The program has made another request that nobody let it make, or was about to.
+    is_beyond: bool,
     chunks: VecDeque<Chunk>,
     news: Vec<News>,
 }
 
-/// The answer of the model's. There is one.
+/// The answer of the model's. There is one for each request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answer {
     NotBegun,
-    Begun { has_text: bool },
+    Begun {
+        has_text: bool,
+    },
+    /// It has asked for something, and the program waits.
+    Asked,
     Done(StopReason),
+}
+
+/// What becomes of an event of the answer.
+enum Asks {
+    /// It goes on as it is.
+    Nothing,
+    /// Nothing goes on before the call is complete.
+    Later,
+    Instead(Vec<Value>),
+}
+
+/// What a model asks for, while it is written.
+struct Written {
+    /// Which piece of the answer it is.
+    index: Option<u64>,
+    /// How long the arguments can be.
+    most: usize,
+    arguments: String,
+}
+
+/// Two that differ are never taken for the same in one reply. It is for nothing else.
+fn mark(rounds: &[Round]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    rounds.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Kinds of errors, as the program calls them.
@@ -88,10 +143,18 @@ enum Trouble {
     Model,
     Server,
     Request,
+    /// The conversation is longer than the model reads. The program counts that by
+    /// itself, and then it asks nobody. Or the company says so.
+    TooLong,
     Unknown,
 }
 
 impl Trouble {
+    /// The program has a code of its own for this one, and only that counts.
+    fn is_too_long(message: &Value) -> bool {
+        message.get("api_error").and_then(Value::as_str) == Some("prompt_too_long")
+    }
+
     fn named(name: &str) -> Self {
         match name {
             "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" => Self::SignIn,
@@ -119,14 +182,19 @@ impl Trouble {
 }
 
 impl Reading {
-    pub(super) fn new(request: &ProviderRequest, tools: &'static [&'static str]) -> Self {
+    pub(super) fn new(request: &ProviderRequest) -> Self {
         // Only whether it has tools matters for reading, and that takes no copy of
         // the conversation.
-        let fresh = ProviderRequest::new(String::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut fresh = ProviderRequest::new(String::new(), Vec::new(), Vec::new(), Vec::new());
+        fresh.tools = request.tools.filter(|offer| !offer.closed);
         Self {
             events: Events::new(&fresh),
+            rounds: mark(&request.rounds),
+            asked: None,
+            channel: fresh.tools.map(|offer| Channel::new(offer.set)),
             fresh,
-            tools,
+            call: None,
+            is_uninvited: false,
             is_told: false,
             is_checked: false,
             answer: Answer::NotBegun,
@@ -139,6 +207,8 @@ impl Reading {
             knows_limits: false,
             has_result: false,
             is_cut: false,
+            is_garbled: false,
+            is_beyond: false,
             chunks: VecDeque::new(),
             news: Vec::new(),
         }
@@ -147,6 +217,40 @@ impl Reading {
     /// The program gets the conversation now.
     pub(super) fn told(&mut self) {
         self.is_told = true;
+    }
+
+    /// Whether this is the request before with one more round, for what the last answer
+    /// has asked for. A program can't forget anything, so with a round that was cut
+    /// down since then it is another one.
+    pub(super) fn waits_for(&self, request: &ProviderRequest) -> bool {
+        let Some((last, before)) = request.rounds.split_last() else {
+            return false;
+        };
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|it| last.is_of(it)) && self.rounds == mark(before)
+    }
+
+    /// What the last answer asked for is done, and the program can have it. After that
+    /// comes the next answer. Only for one that it [waits for](Self::waits_for).
+    pub(super) fn goes_on(&mut self, request: &ProviderRequest) -> Result<(), ProviderError> {
+        let (Some(channel), Answer::Asked) = (&mut self.channel, self.answer) else {
+            return Err(ProviderError::Interrupted);
+        };
+        channel.answers(request)?;
+        self.asked = None;
+        self.rounds = mark(&request.rounds);
+        self.fresh.tools = request.tools;
+        self.opening = Opening::new(request.me.as_deref());
+        self.answer = Answer::NotBegun;
+        // Nothing has come of this one yet.
+        self.has_worked = false;
+        Ok(())
+    }
+
+    /// What the program gets now, beside the conversation.
+    pub(super) fn lines(&mut self) -> Vec<String> {
+        let channel = self.channel.as_mut();
+        channel.map(Channel::lines).unwrap_or_default()
     }
 
     pub(super) fn is_checked(&self) -> bool {
@@ -160,6 +264,11 @@ impl Reading {
         self.is_checked && (self.refused.is_none() || self.is_turned_away)
     }
 
+    /// Whether the model has worked on the request that is open now.
+    pub(super) fn has_worked(&self) -> bool {
+        self.has_worked
+    }
+
     /// Whether it has said the last thing that matters.
     pub(super) fn has_result(&self) -> bool {
         self.has_result
@@ -168,6 +277,27 @@ impl Reading {
     /// Whether the reply is over though the program goes on.
     pub(super) fn is_cut(&self) -> bool {
         self.is_cut
+    }
+
+    /// Whether the program can have made another request than those it was let to.
+    pub(super) fn is_beyond(&self) -> bool {
+        self.is_beyond
+    }
+
+    /// Something was wrong with what it has said.
+    pub(super) fn is_wrong(&mut self) {
+        // Nobody had let it go on, so that can be of another request.
+        self.is_beyond |= self.answer == Answer::Asked;
+    }
+
+    /// The other one is counted as one that somebody has asked for.
+    pub(super) fn counts_as_asked(&mut self) {
+        self.is_beyond = false;
+    }
+
+    /// Whether the program can begin: it knows which tools there are, or there are none.
+    pub(super) fn knows_tools(&self) -> bool {
+        self.channel.as_ref().is_none_or(Channel::has_told_tools)
     }
 
     pub(super) fn chunk(&mut self) -> Option<Chunk> {
@@ -190,14 +320,28 @@ impl Reading {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
         };
+        let parent = message.get("parent_tool_use_id").filter(|it| !it.is_null());
+        // It says every 30 seconds that a call still waits. It gives that sign of life an
+        // id of its own then, and the call is what it belongs to.
+        if text("type") == "tool_progress" {
+            let call = parent.map_or(text("tool_use_id"), |it| it.as_str().unwrap_or_default());
+            return match &self.channel {
+                Some(channel) if channel.knows(call) => Ok(()),
+                Some(_) => Err(Strange.into()),
+                None => Err(ProviderError::BadResponse),
+            };
+        }
         // From an agent that the program would have started for a tool.
-        if message
-            .get("parent_tool_use_id")
-            .is_some_and(|it| !it.is_null())
-        {
+        if parent.is_some() {
             return Err(ProviderError::BadResponse);
         }
         match (text("type"), text("subtype")) {
+            // It makes the conversation shorter, which takes requests of its own, and what
+            // comes after that answers something else. It was told not to.
+            ("system", about) if about.contains("compact") || text("status") == "compacting" => {
+                self.is_beyond = true;
+                Err(Strange.into())
+            }
             ("system", "init") => self.is_set_up(&message),
             ("system", about) if about.starts_with("hook") => {
                 Err(ProviderError::Plan(PlanFault::NotClean))
@@ -215,11 +359,32 @@ impl Reading {
                 self.needs_check()?;
                 self.piece(message.get("event").unwrap_or(&Value::Null))
             }
-            ("user", _) if has_tool(&message) => Err(ProviderError::BadResponse),
-            // It asks Goober for something, such as to use a tool.
-            ("control_request", _) => Err(ProviderError::BadResponse),
-            (kind, _) if kind.contains("tool") => Err(ProviderError::BadResponse),
-            _ => Ok(()),
+            (kind, _) => {
+                let Some(channel) = &mut self.channel else {
+                    // It has none, and nothing to ask Goober for.
+                    let is_fine = !kind.contains("tool")
+                        && kind != "control_request"
+                        && !(kind == "user" && has_tool(&message));
+                    return is_fine.then_some(()).ok_or(ProviderError::BadResponse);
+                };
+                match kind {
+                    "control_request" => {
+                        let may_call = match self.answer {
+                            Answer::NotBegun => channel.has_answers(),
+                            Answer::Begun { .. } | Answer::Asked => true,
+                            Answer::Done(_) => false,
+                        };
+                        channel.asks(&message, may_call)?;
+                    }
+                    "control_response" => channel.is_answered(&message)?,
+                    "user" if has_tool(&message) => channel.brings(&message)?,
+                    _ if kind.contains("tool") || kind.starts_with("control") => {
+                        return Err(Strange.into());
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
         }
     }
 
@@ -241,6 +406,9 @@ impl Reading {
                     false => PlanFault::Unfit,
                 }))
             }
+            // With tools it has read a line of Goober's by then, and nothing that anybody
+            // has written.
+            _ if !self.is_told => Err(ProviderError::Plan(PlanFault::Unfit)),
             (Ending::Good, Answer::Done(reason)) if self.has_result => {
                 self.chunks.push_back(Chunk::Done(reason));
                 Ok(())
@@ -257,17 +425,18 @@ impl Reading {
             return Err(self.key());
         }
         let list = |name| message.get(name).and_then(Value::as_array);
-        let tools = list("tools").is_some_and(|there| {
-            there.len() == self.tools.len()
-                && self
-                    .tools
-                    .iter()
-                    .all(|tool| there.iter().any(|it| it == tool))
-        });
-        let servers = list("mcp_servers").is_some_and(Vec::is_empty);
-        // Not every version may say this one.
+        let is_ours = match (list("tools"), list("mcp_servers")) {
+            (Some(tools), Some(servers)) => match &self.channel {
+                Some(channel) => channel.is_all(tools, servers),
+                None => tools.is_empty() && servers.is_empty(),
+            },
+            _ => false,
+        };
+        // Not every version may say these two.
         let plugins = list("plugins").is_none_or(Vec::is_empty);
-        if !(tools && servers && plugins) {
+        let mode = message.get("permissionMode");
+        let mode = mode.is_none_or(|it| it.as_str() == Some(MODE));
+        if !(is_ours && plugins && mode) {
             return Err(ProviderError::Plan(PlanFault::NotClean));
         }
         self.is_checked = true;
@@ -344,23 +513,31 @@ impl Reading {
                 // brought nothing.
                 self.events = Events::new(&self.fresh);
                 self.answer = Answer::Begun { has_text: false };
+                self.call = None;
+                (self.is_uninvited, self.is_garbled) = (false, false);
+                if let Some(channel) = &mut self.channel {
+                    channel.begins()?;
+                }
             }
-            // A second answer, or a piece of none.
-            (Some("message_start"), _) => return Err(ProviderError::BadResponse),
+            // A second answer, which takes a second request.
+            (Some("message_start"), _) => {
+                self.is_beyond = true;
+                return Err(ProviderError::BadResponse);
+            }
             (Some("ping"), _) => return Ok(()),
             (_, Answer::Begun { .. }) => {}
             _ => return Err(ProviderError::BadResponse),
         }
-        // It has none to ask for.
-        let has_tool = |at| {
-            let name = event.pointer(at).and_then(Value::as_str);
-            name.is_some_and(|name| name.contains("tool"))
-        };
-        if has_tool("/content_block/type") || has_tool("/delta/stop_reason") {
-            return Err(ProviderError::BadResponse);
-        }
         let mut chunks = VecDeque::new();
-        self.events.event(event, &mut chunks);
+        match self.asks(event)? {
+            Asks::Nothing => self.events.event(event, &mut chunks),
+            Asks::Later => {}
+            Asks::Instead(events) => {
+                for event in &events {
+                    self.events.event(event, &mut chunks);
+                }
+            }
+        }
         for chunk in chunks {
             match chunk {
                 Chunk::Text(text) => {
@@ -369,25 +546,117 @@ impl Reading {
                     self.add(text);
                 }
                 Chunk::Usage(_) => self.chunks.push_back(chunk),
-                Chunk::Asks(_) | Chunk::Done(StopReason::ToolUse) => {
-                    return Err(ProviderError::BadResponse);
+                // The end of this request. The program waits for the next one.
+                Chunk::Asks(asked) => {
+                    if self.is_garbled {
+                        // The program doesn't: it tells its model to try again.
+                        self.is_beyond = true;
+                        return Err(ProviderError::Plan(PlanFault::Garbled));
+                    }
+                    let text = self.opening.end();
+                    self.add(text);
+                    self.answer = Answer::Asked;
+                    self.asked = Some(asked.clone());
+                    self.chunks.push_back(Chunk::Asks(asked));
                 }
+                Chunk::Done(StopReason::ToolUse) if self.answer == Answer::Asked => {
+                    self.chunks.push_back(chunk);
+                }
+                Chunk::Done(StopReason::ToolUse) => return Err(ProviderError::BadResponse),
+                // Beside these two it is not the end of the reply: that is what the
+                // program says it is.
                 Chunk::Done(reason) => {
                     let text = self.opening.end();
                     self.add(text);
                     self.answer = Answer::Done(reason);
-                    // Any other is not the end of the reply: that is what the program
-                    // says it is.
                     if matches!(reason, StopReason::MaxTokens | StopReason::ContextWindow) {
-                        self.is_cut = true;
+                        // Also with a call in it, which can be cut as well. The next
+                        // request comes within milliseconds.
+                        (self.is_cut, self.is_beyond) = (true, true);
                         self.is_answered();
                         self.chunks.push_back(chunk);
+                    } else if self.is_uninvited {
+                        // The program waits for something that it does not get. What
+                        // the model has written beside that is its answer.
+                        self.is_beyond |= self.is_garbled;
+                        self.chunks.push_back(chunk);
+                    } else if let Some(channel) = &self.channel {
+                        channel.ends()?;
                     }
                 }
                 Chunk::Error(error) => return Err(self.on_a_plan(error)),
             }
         }
         Ok(())
+    }
+
+    /// What an event says about a call. What the model asks for has the program's names
+    /// in it, and is written in pieces that mean something only together. So it goes on
+    /// as Goober knows it, once all of it is there.
+    fn asks(&mut self, event: &Value) -> Result<Asks, ProviderError> {
+        let text = |at| {
+            let text = event.pointer(at).and_then(Value::as_str);
+            text.unwrap_or_default()
+        };
+        let index = event.get("index").and_then(Value::as_u64);
+        let Some(channel) = &self.channel else {
+            // It has none to ask for.
+            let is_about_tools = ["/content_block/type", "/delta/stop_reason"]
+                .iter()
+                .any(|at| text(at).contains("tool"));
+            return match is_about_tools {
+                true => Err(ProviderError::BadResponse),
+                false => Ok(Asks::Nothing),
+            };
+        };
+        match text("/type") {
+            "content_block_start" if text("/content_block/type") == "tool_use" => {
+                let tool = channel.tool(text("/content_block/name"));
+                let tool = tool.ok_or(ProviderError::BadResponse)?;
+                if self.call.is_some() {
+                    return Err(ProviderError::BadResponse);
+                }
+                self.is_uninvited |= self.fresh.tools.is_some_and(|offer| offer.closed);
+                self.call = Some(Written {
+                    index,
+                    most: tool.argument_limit(),
+                    arguments: String::new(),
+                });
+                let mut event = event.clone();
+                event["content_block"]["name"] = json!(tool.name());
+                Ok(Asks::Instead(vec![event]))
+            }
+            "content_block_delta" if text("/delta/type") == "input_json_delta" => {
+                let call = self.call.as_mut().filter(|it| it.index == index);
+                let call = call.ok_or(ProviderError::BadResponse)?;
+                let piece = text("/delta/partial_json");
+                if call.arguments.len() + piece.len() > call.most {
+                    return Err(ProviderError::BadResponse);
+                }
+                call.arguments.push_str(piece);
+                Ok(Asks::Later)
+            }
+            "content_block_stop" => {
+                let Some(call) = self.call.take() else {
+                    return Ok(Asks::Nothing);
+                };
+                if call.index != index {
+                    return Err(ProviderError::BadResponse);
+                }
+                // One without a word asks for all that there is.
+                let arguments = match serde_json::from_str(&call.arguments) {
+                    Ok(it) => channel::plain(&it),
+                    Err(_) => {
+                        self.is_garbled |= !call.arguments.trim().is_empty();
+                        call.arguments
+                    }
+                };
+                let delta = json!({"type": "input_json_delta", "partial_json": arguments});
+                let all = json!({"type": "content_block_delta", "index": index, "delta": delta});
+                Ok(Asks::Instead(vec![all, event.clone()]))
+            }
+            _ => Ok(Asks::Nothing),
+        }
     }
 
     fn add(&mut self, text: String) {
@@ -401,11 +670,15 @@ impl Reading {
     fn whole(&mut self, message: &Value) -> Result<(), ProviderError> {
         self.limits(message.get("rate_limit_info"));
         let error = message.get("error").and_then(Value::as_str);
-        let is_flagged = message.get("isApiErrorMessage").and_then(Value::as_bool);
+        let is_flagged = ["is_api_error_message", "isApiErrorMessage"]
+            .iter()
+            .any(|name| message.get(name).and_then(Value::as_bool) == Some(true));
         let model = message.pointer("/message/model").and_then(Value::as_str);
-        if let Some(name) = error {
+        if Trouble::is_too_long(message) {
+            self.trouble = Some(Trouble::TooLong);
+        } else if let Some(name) = error {
             self.trouble = Some(Trouble::named(name));
-        } else if is_flagged == Some(true) || model == Some("<synthetic>") {
+        } else if is_flagged || model == Some("<synthetic>") {
             self.trouble.get_or_insert(Trouble::Unknown);
         } else {
             self.needs_check()?;
@@ -413,11 +686,29 @@ impl Reading {
             if !self.has_worked {
                 self.works();
             }
-            if has_tool(message) {
+            if has_tool(message) && !self.asks_for_ours(message) {
                 return Err(ProviderError::BadResponse);
             }
         }
         Ok(())
+    }
+
+    /// Whether all that a complete message asks for is one of the tools that there are.
+    /// What the calls are is known from the pieces.
+    fn asks_for_ours(&self, message: &Value) -> bool {
+        let Some(channel) = &self.channel else {
+            return false;
+        };
+        let blocks = message
+            .pointer("/message/content")
+            .and_then(Value::as_array);
+        blocks.into_iter().flatten().all(|block| {
+            let text = |name| block.get(name).and_then(Value::as_str).unwrap_or_default();
+            match text("type") {
+                "tool_use" => channel.tool(text("name")).is_some(),
+                other => !other.contains("tool"),
+            }
+        })
     }
 
     fn result(&mut self, message: &Value, how: &str) -> Result<(), ProviderError> {
@@ -456,8 +747,9 @@ impl Reading {
     fn why(&self, message: &Value) -> ProviderError {
         let status = message.get("api_error_status").and_then(Value::as_u64);
         let status = status.and_then(|it| u16::try_from(it).ok());
-        let trouble = self
-            .trouble
+        let too_long = Trouble::is_too_long(message).then_some(Trouble::TooLong);
+        let trouble = too_long
+            .or(self.trouble)
             .filter(|it| *it != Trouble::Unknown)
             .or(status.map(Trouble::of_status))
             .unwrap_or(Trouble::Unknown);
@@ -477,6 +769,7 @@ impl Reading {
             Trouble::Request => ProviderError::Rejected {
                 status: status.filter(|it| *it < 500).unwrap_or(400),
             },
+            Trouble::TooLong => ProviderError::ContextFull,
             Trouble::Unknown => match self.refused {
                 Some(resets_at) => used_up(resets_at),
                 None => ProviderError::BadResponse,

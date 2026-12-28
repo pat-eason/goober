@@ -33,7 +33,7 @@ mod stub;
 pub use address::{Address, AddressError};
 pub use anthropic::Anthropic;
 pub use chatgpt::{ChatGpt, ChatGptFault, ChatGptPlan, PlanModel, PlanModels, SignIn};
-pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Order, Talk};
+pub use claude_plan::{ClaudePlan, Ending, Heard, Launcher, News, Offered, Order, Talk};
 pub use compatible::{Fireworks, OpenAi};
 #[cfg(any(test, feature = "fake-provider"))]
 pub use fake::{FakeProvider, OpenReply, Seen};
@@ -103,6 +103,12 @@ impl ProviderId {
     /// says which of the two did. A key never pays for it.
     pub fn plan_or_credits(self) -> bool {
         self == Self::ChatGpt
+    }
+
+    /// Whether one program answers for all of a reply. It is started for that and for
+    /// nothing else, so what has failed is never asked for in another way.
+    pub fn is_a_program(self) -> bool {
+        self == Self::ClaudePlan
     }
 
     /// Whether the tokens it reports are taken as they are. A proxy can report
@@ -240,6 +246,12 @@ impl ProviderRequest {
         self
     }
 
+    /// Whether it brings along what the agent has looked at or written for this
+    /// reply, and what it thought about it.
+    pub fn has_rounds(&self) -> bool {
+        !self.rounds.is_empty()
+    }
+
     /// Whether the agent has written something for this reply.
     pub fn has_written(&self) -> bool {
         self.rounds.iter().any(Round::has_written)
@@ -278,7 +290,9 @@ impl ProviderRequest {
     pub(crate) fn can_do_without_tools(&self, error: ProviderError) -> bool {
         let refused = matches!(
             error,
-            ProviderError::Rejected { status: 400 | 422 } | ProviderError::ModelNotFound
+            ProviderError::Rejected { status: 400 | 422 }
+                | ProviderError::ModelNotFound
+                | ProviderError::ChatGpt(ChatGptFault::Unsupported)
         );
         refused && self.tools.is_some() && self.rounds.is_empty()
     }
@@ -459,10 +473,16 @@ pub enum PlanFault {
     /// It ended before it read anything. So it does not take what Goober passes to
     /// it.
     Unfit,
+    /// It asks for Goober's tools in another way than the one that Goober knows. By
+    /// then it can have had the conversation.
+    Strange,
+    /// The model has asked for something in words that are none. The program tells it so
+    /// by itself and lets it try again, without asking Goober.
+    Garbled,
 }
 
 impl PlanFault {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::NotStarted,
         Self::KeepsChanging,
         Self::SignedOut,
@@ -471,6 +491,8 @@ impl PlanFault {
         Self::NotClean,
         Self::NotAllowed,
         Self::Unfit,
+        Self::Strange,
+        Self::Garbled,
     ];
 
     /// Stable machine-readable code. A question to the user has the same one.
@@ -483,7 +505,10 @@ impl PlanFault {
             Self::PaidByKey => "plan_paid_by_key",
             Self::NotClean => "plan_tool_not_clean",
             Self::NotAllowed => "plan_tool_not_allowed",
-            Self::Unfit => "plan_tool_unfit",
+            // For the user it is the same: another version of the program is needed.
+            Self::Unfit | Self::Strange => "plan_tool_unfit",
+            // No other version helps. The next try can.
+            Self::Garbled => "plan_call_unreadable",
         }
     }
 
@@ -594,6 +619,36 @@ pub trait ChatProvider: Send + Sync {
         request: &ProviderRequest,
         key: &'a Secret,
     ) -> BoxFuture<'a, Result<ChatStream, ProviderError>>;
+
+    /// Whether this has all of the reply so far and waits for what the last round has
+    /// brought. Only a program does that. The request goes to this very one then, and
+    /// to no other. If not, the next one gets everything from the start.
+    fn waits_for(&self, _request: &ProviderRequest) -> bool {
+        false
+    }
+
+    /// Reads on while it waits. Returns only when it does not wait any more although
+    /// nobody has let it go on. It is ended then, and so is the reply. One that had to
+    /// wait for too long is only ended: this never returns then, and [`waits_for`] says
+    /// no.
+    ///
+    /// Nothing is lost when the future is dropped before it is ready.
+    ///
+    /// [`waits_for`]: Self::waits_for
+    fn strays(&self) -> BoxFuture<'_, Strayed> {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// What came of something that was to wait and did not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strayed {
+    /// How the reply ends for that.
+    pub error: ProviderError,
+    /// Requests that it can have made by itself.
+    pub further: u64,
+    /// Whether it is known that a plan has paid for those.
+    pub on_plan: bool,
 }
 
 /// A reply as it arrives.
@@ -630,6 +685,18 @@ impl ChatStream {
             Source::SignedIn(stream) => stream.on_plan(),
             #[cfg(any(test, feature = "fake-provider"))]
             Source::Fake(stream) => stream.on_plan,
+        }
+    }
+
+    /// Whether a model may have begun on this one, whatever became of it. Beside what
+    /// the chunks show: they have no word of what a model only thinks.
+    pub(crate) fn may_have_begun(&self) -> bool {
+        match &self.0 {
+            Source::Http(stream) => stream.may_have_begun(),
+            Source::SignedIn(stream) => stream.may_have_begun(),
+            Source::Program(stream) => stream.may_have_begun(),
+            #[cfg(any(test, feature = "fake-provider"))]
+            Source::Fake(_) => false,
         }
     }
 

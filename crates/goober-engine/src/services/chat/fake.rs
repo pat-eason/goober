@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 use super::claude_plan::stand_in::StandIn;
 use super::clock::Clock;
 use super::providers::{ChatGptRoute, ClaudeRoute};
-use super::reading::access::let_plans_take_tools;
 use super::till::PlanRoute;
 use super::{Chat, settings};
 use crate::connection::AppOrigin;
@@ -354,11 +353,9 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
             holds_for_ms,
             call_ms,
             search_ms,
-            plans,
         } = params;
         let reading = &it.inner.reading;
         reading.set(live, holds_for_ms, call_ms, search_ms);
-        let_plans_take_tools(plans);
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
     registry.method("fake.documents", |_: AppOrigin, params: Documents| {
@@ -407,8 +404,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
 /// Parameters of `fake.reading`: whether agents are given tools at all, how long
 /// a reply keeps what its agent has read while it waits for an answer, how long
 /// one look at something can take, and how long a search can go through files,
-/// which is as long without a word about it. With `plans` agents on a plan are given
-/// tools too.
+/// which is as long without a word about it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Files {
@@ -419,8 +415,6 @@ struct Files {
     call_ms: Option<u64>,
     #[serde(default)]
     search_ms: Option<u64>,
-    #[serde(default)]
-    plans: bool,
 }
 
 /// Parameters of `fake.documents`: whether what is about to be written into a plan

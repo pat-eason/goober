@@ -1020,7 +1020,20 @@ have put something into a file for an agent to repeat.
   which passes it on to a company that Goober doesn't know. When the agent gets another
   provider, model or address in the middle of a reply, that reply ends and the new one
   gets nothing of what was read. A provider keeps what it got for as long as its own
-  terms say, and nothing in Goober can take it back.
+  terms say, and nothing in Goober can take it back. When one of these agents answers
+  with your ChatGPT plan, the question for the files also says that OpenAI may train on
+  what it reads unless you opted out, in the same words and with the same link as
+  [before the sign-in](#signing-in-with-chatgpt).
+- **A yes holds for whoever comes later, and you are told.** An agent can join the
+  project or its channel, the project can go to another channel, or an agent can get
+  another provider. When that brings a company that nobody in the project had before, the
+  app says that the agent can also read the files, and where they go. It says so before
+  the click. Where a click saves at once it says so right after, with a way back if there
+  is one. A ChatGPT plan
+  counts as new beside a key for OpenAI, because of what OpenAI may do with it. The
+  project's settings name each agent with its company at any time. When an archived agent
+  or a closed project comes back, or the address of LiteLLM changes, only the settings
+  say it.
 - **The folder is a wall.** An agent names a path in the project. It can't name another
   folder, a command or an address. The engine looks up where the folder is and goes
   from there as in [Reading files](#reading-files), so no `..`, no link and no swap in
@@ -1338,7 +1351,7 @@ output of the tool can set it, so it is treated as text from anybody:
 - It is only shown. It is never reported back to the program, never written to a log
   or an event, never given to an agent, an outside tool or a search, never in the text
   that starts a tool or goes on with it, and never used as a command.
-- Only the last one is kept, with its run, as text that a purge removes, so that runs
+- The last one alone is kept with its run, as text that a purge removes, so that runs
   whose terminal is gone can be told apart. It is stored when the program ends, and at
   most once in a minute before that. The one before it is gone from the database's
   files then. A purge of the session or of the project takes it, and what the tool said
@@ -1698,17 +1711,33 @@ page that is only looked at. An old list of models is renewed in the background,
 when the user has opened it. The assistant and tools outside of Goober can't make Goober
 ask for the list, and an outside tool isn't told whether somebody is signed in.
 
-**What comes back is text.** No tools are offered, and an event that would call one
-ends the reply as one that isn't understood. A line, a reply, the list of models and
-each name in it have a longest size, and a model whose id has a hidden character is not
-in the list. What OpenAI writes about an error is in no message and no log: only its
-code, when that is plain.
+**What comes back is text, or a call of Goober's own tools.** OpenAI's tools, which would
+run there, are never asked for. A call counts when it is whole and is for a tool that was
+offered with this request, and in no namespace but Goober's. Every other call, and every
+other kind of item but text and what the model has thought, ends the reply as one that
+isn't understood, and nothing is looked up for it. What an agent may do
+with the tools, and the yes that it needs, is the same as
+[with a key](#agents-reading-files). What it reads goes to OpenAI with the next request
+of the reply, so OpenAI's settings for the account apply to that too. What the model has
+thought comes encrypted, goes back to OpenAI with the results, and is never written down.
+
+A line, a reply, the list of models and each name in it have a longest size, and a model
+whose id has a hidden character is not in the list. What OpenAI writes about an error is
+in no message and no log: only its code, when that is plain.
 
 **When it ends.** Signing out ends a reply that is being written, and so does somebody
 else who signs in. After a 401 the token is renewed once, and the request is sent once
 more. When that is refused too, the sign-in is over and nothing goes on trying. What
 began in one sign-in never goes out with the token of the next, also when it is the same
-person: the reply ends, and the user is asked.
+person: the reply ends, and the user is asked. The same holds for a reply that has read
+files and waits between two of its requests, for an answer about the limits or for a
+sign-in. Nothing of what it has read or thought goes to the next sign-in. It begins again
+from the conversation, or ends and says why if it had used a tool that writes plan
+documents.
+
+**What counts.** A request on which the model has begun to work is never free in the
+books, also when it had only thought when the reply broke off. Only one that brought
+nothing at all is.
 
 What stays open:
 
@@ -1723,13 +1752,14 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
   agent is in, its persona, what you say about yourself, tasks and decisions, and the
   text of the files that it reads. See [Chat and spending](#chat-and-spending),
   [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
-- **To Anthropic, through the Claude Code that you have installed:** the same without
-  files and plan documents, for an agent that
-  [answers with your Claude plan](#answers-from-the-users-claude-plan).
-- **To OpenAI, with your sign-in:** the same without files and plan documents, for an
-  agent that [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and
-  the question which models you have there, when you open that list. Before that the
-  sign-in itself, when you [sign in with ChatGPT](#signing-in-with-chatgpt).
+- **To Anthropic, through the Claude Code that you have installed:** the same, for an
+  agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
+  program adds a few things about your Mac, among them the path of an empty folder with
+  the name of your account in it.
+- **To OpenAI, with your sign-in:** the same, for an agent that
+  [answers with your ChatGPT plan](#answers-from-the-users-chatgpt-plan), and the question
+  which models you have there, when you open that list. Before that the sign-in itself,
+  when you [sign in with ChatGPT](#signing-in-with-chatgpt).
 - **To GitHub, through `gh`:** questions about [pull requests](#pull-request-status), when
   you have turned that on.
 
@@ -1775,14 +1805,41 @@ something that becomes a message of its own.
 wrote it, also those of the agent itself. A tag that somebody wrote is escaped, as for
 every other provider.
 
-**No tools, servers, plugins or hooks.** The program is told to load none, and works in
-an empty folder that nobody can write to. When its first message says that it has any,
-or a hook tells of itself, the reply ends. If it asks for a tool or for a yes, the reply
-ends too. Nothing but the conversation is ever written to it. An agent on a plan gets
-none of Goober's own tools either, whatever you have switched on for its project or for
-it. It is told that it can't look at files, and gets no list of plan documents.
-**The settings of an organization still apply.** They can have hooks, another address
-and a helper for keys, and Goober can't turn them off.
+**No tools, servers, plugins or hooks of its own.** The program is told to load none, and
+works in an empty folder that nobody can write to. When its first message says that it
+has any, or that it asks for permission in another way than it was told, or a hook tells
+of itself, the reply ends. If it asks for a tool that is not
+Goober's or for a yes, the reply ends too. Nothing but the conversation and what
+Goober's tools bring is ever written to it. **The settings of an organization still
+apply.** They can have hooks, another address and a helper for keys, and Goober can't
+turn them off. Such a hook can see what an agent asks for and what a tool brings, so also
+the text of your files, and can put something else in its place.
+
+**Goober's tools go over its input and output.** There is no socket, no helper program and
+no token, so there is nothing that another process could use or steal. The program asks,
+and nothing is done because it does: what a tool does follows from the answer of the
+model alone, as with every other provider. What the program asks for has to be a call of
+the last answer, with the same id, tool and arguments, and it is answered once.
+Everything else gets no answer and ends the reply. What an agent may do with them, and the
+yes that it needs, is the same as [with a key](#agents-reading-files). See
+[CLAUDE-PLAN.md](CLAUDE-PLAN.md#goobers-tools).
+
+**Each further request needs all that the first one did.** Before the program gets
+anything, Goober looks at your switches, at the agent and at whether usage credits pay by
+now, and takes one request from the limits. A no to one of these ends the program with
+nothing. While it waits for that, Goober reads what it says. A program that goes on
+without its answer is ended at once, what was being looked at for it is given up, and the
+request that it can have made counts. One program is for one reply, waits for 20 minutes
+at most, and is never tried again after an error. **Who is signed in is asked once for
+each reply**, before it begins, and the program's first message has to say the same. So
+when you sign out in the program itself, or in as somebody else, that is noticed at the
+next reply and not between two requests of one.
+
+**What the program keeps about them.** It writes a log with the name of each tool and how
+long it took, in `~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. When it
+was tried there were no arguments in it, and no results but those that were marked as an
+error. So Goober marks none, and says in the text what didn't work. It can't turn the log
+off.
 
 **Who pays.** Only a sign-in with a plan answers. The program is asked before each
 reply, and its first message has to say the same. A key of the user's in Goober is never
@@ -1806,7 +1863,8 @@ is turned off.
 read as one. Only an answer of the model is what the agent said, and it is complete only
 with a good result and a good end. What the program says in words of its own, about
 errors too, becomes a code. No reply takes more than 30 minutes or 16 MiB, no line more
-than 1 MiB, and 2 minutes without a word end it. Numbers of tokens that no reply has
+than 1 MiB, and 2 minutes without a word end it. While it waits for Goober those don't
+count, and the 30 minutes do. Numbers of tokens that no reply has
 are dropped, and the amount in dollars that it prints is shown nowhere.
 
 **Nothing is left behind.** Stop, the end of a reply and the end of the engine end the

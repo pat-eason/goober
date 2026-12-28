@@ -13,7 +13,6 @@ import { IdentityPicker } from "../identifiers/picker.tsx";
 import { useAnswer } from "../nav/data/answer.ts";
 import { newestFirst } from "../nav/data/arrange.ts";
 import {
-  moveProject,
   purgeProject,
   setLook,
   setProjectOpen,
@@ -22,6 +21,7 @@ import {
 } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
 import { ReadingSetting } from "../reading/ask.tsx";
+import { moveToChannel } from "../reading/newcomers.ts";
 import { call } from "../shell/engine.ts";
 import { DecisionsSetting, SuggestSetting } from "../tasks/setting.tsx";
 import { ProjectTool } from "../tools/project.tsx";
@@ -94,7 +94,7 @@ export function ProjectSettings({ project }: { project: Project }) {
                 ? `${plainName(name)}, archived`
                 : plainName(name),
             ])}
-            save={(channel) => moveProject(id, channel)}
+            save={(channel) => moveToChannel(project, channel)}
           />
         </div>
         {!purged && (

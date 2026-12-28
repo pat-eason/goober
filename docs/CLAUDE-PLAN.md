@@ -27,7 +27,9 @@ doesn't say that it may.
    is sent.
 5. **The reply.** The program starts with the arguments below and gets the conversation
    on its standard input, as one message. Its first message has to say that no key pays
-   (`apiKeySource` is `none`) and that it has no tools, servers or plugins.
+   (`apiKeySource` is `none`) and that it has no tools, servers or plugins. Only
+   [Goober's own tools](#goobers-tools) can be there, and then exactly those. When it
+   names a `permissionMode`, that has to be `dontAsk`, as it was told.
 6. **The end.** The reply is complete when the program says so and ends with 0. After
    that it is gone, with everything that it has started. An answer that could be no
    longer is the end too, see [below](#an-answer-that-could-be-no-longer).
@@ -81,6 +83,130 @@ So a key, an address or a folder for settings from the user's shell has no effec
 and `claude auth status` is asked with the same environment in the same folder. That
 folder is empty, and nobody can write to it.
 
+**The program adds something of its own.** After the first message it puts one that
+begins with "# Environment": the working directory, which is that empty folder, that it is
+no git repository, the platform, the shell, the version of macOS, two rules about
+downloads, the model and the date. No argument that is known turns it off, so **this goes
+to Anthropic with each request**. The path of that folder is in the user's home, so it has
+the name of their account on this Mac in it. An agent could take it for the project and say that
+there is nothing in it. So its instructions say that this is about the program and not
+about the project.
+
+## Goober's tools
+
+An agent can have tools of Goober's, for example to look at files. The program gets none
+of its own for that: `--tools ""` stays. It asks Goober for them in what it prints, and is
+answered on its standard input. There is no server, no socket, no other program and no
+token, so nobody but the program of this one reply can ask.
+
+The tools are the same as for an agent with a key, with the same rules, and each needs the
+same yes: [files](SECURITY.md#agents-reading-files) that of the project, and
+[plan documents](SECURITY.md#agents-and-plan-documents) that of the agent. Reading files
+is not turned on yet for anybody.
+
+These arguments come after the others then, and `--max-turns` is 11, for ten rounds and
+the answer. `crates/goober-engine/tests/golden/claude_plan_reply_tools.txt` has the list:
+
+```text
+  --mcp-config '{"mcpServers":{"goober":{"name":"goober","type":"sdk"}}}'
+  --allowedTools mcp__goober__list_files,mcp__goober__read_file,mcp__goober__search_files
+```
+
+What goes back and forth, one message in each line:
+
+1. Goober begins with a `control_request` with the subtype `initialize`.
+2. The program sends a `control_request` with the subtype `mcp_message` for the server
+   `goober` for each thing that it wants. In it is what every tool server is asked:
+   `initialize`, `notifications/initialized` and `tools/list`. Goober answers each with a
+   `control_response`. Before the program has asked for the list it gets no conversation.
+3. Its message `system` with the subtype `init` has to name exactly these tools, and this
+   one server as `connected`. Otherwise the reply ends with `plan_tool_not_clean`. **It
+   comes only once the program has the conversation**, a few milliseconds before the first
+   request. So nobody can wait for it, and that request can be out by then.
+4. The model asks for a tool in its answer. That is the end of a request, as with every
+   other provider: Goober reads the call from the answer and does what it says.
+5. The program sends `tools/call` for each call, one after the other. It gets what is
+   there for it once the next request may go. The id, the tool and the arguments have to
+   be those of a call that the model has made in its last answer, and each is answered
+   once.
+
+Before each further request Goober looks again at the switch of the plan, at the project
+and the agent, at whether the user still lets agents read files or work on documents, and
+at whether [usage credits](#when-the-plan-is-used-up) pay by now. Then it takes one
+request from the limits. If one of these says no, the program gets nothing. After ten
+rounds there is one request for the answer. When the model asks for something in that one
+too, the reply is over.
+
+**Anything else gets no answer and ends the reply** with `plan_tool_unfit`: another
+server, another method, a tool that this agent doesn't have, a call that the model has not
+made, more than 16 calls that wait, more than 16 questions that are no calls. Arguments
+have 2 KiB, and those with the text of a plan document 12 KiB. Arguments that are no JSON
+end it with `plan_call_unreadable`: the program tells its model so by itself then, and
+makes a request that nobody has let through.
+
+**Nothing is tried twice.** An error or an answer without a word after a round is the end
+of the reply. Another try would read the files again, and nobody knows what was paid for.
+
+An at sign in what an agent gives to a tool can be `＠`, because it was shown that one. It
+counts as `@`. What a tool brings isn't changed, so that an agent can name a passage
+letter for letter. In the trial a line with `@` and a path, `/help` or `!ls` in it reached
+the model as it was, and nothing was read or run.
+
+### While the program waits
+
+It waits for Goober to look at something, and for the user when a limit asks in the middle
+of a reply. Its silence doesn't count then, and Goober goes on reading what it says. Every
+30 seconds that is a `tool_progress` with `heartbeat`, for the call that it waits for.
+
+**When it does something else, it is ended at once**: another answer, a result that Goober
+didn't give, a task, its end. What Goober was looking at is given up, the question to the
+user is taken back, and a request that the program can have made is in the books.
+
+**It waits for 20 minutes at most**, and a whole reply has 30. Then it is ended and its
+place is free. The same happens when the user turns the plan off, and after the time for
+which Goober keeps what an agent has read. The question stays. A yes after that starts
+another program, which finds in the conversation what was read and written so far, if
+Goober still has it, and begins the reply again otherwise. That is a request like any
+other, and everything is looked at again before it goes. Nothing goes on in the one that
+was ended.
+
+### What was tried
+
+**A later version can change all of this.** Anthropic has documented this way for its own
+Agent SDK and not for others. These were seen with version 2.1.358, all arguments above,
+no network and a stand-in for Anthropic's API. Try them again with a new version:
+
+- [x] One argument with commas is enough for `--allowedTools`.
+- [x] The program asks for the list of the tools before it has the conversation, and says
+      `init` only after that.
+- [x] A call comes before the end of the model's answer. For two calls in one answer the
+      second is asked for once the first is answered.
+- [x] A call that is answered after 95 seconds, 150 seconds, 6 minutes and 20 minutes. The
+      program waits, takes the answer and makes one request more. All that it says
+      meanwhile is `tool_progress`.
+- [x] Four results of 16 KiB each. They arrive whole.
+- [x] A result with U+2028, U+2029 or U+0085 in it. It stays one message.
+- [x] Arguments with a number in place of a text, or with a field that doesn't exist. The
+      program asks Goober all the same.
+- [x] Arguments that are no JSON. The program doesn't ask Goober. It answers its model and
+      makes the next request at once.
+- [x] A result that says of itself that it is an error (`isError`). The model gets it, and
+      the program writes its text into [a log of its own](#what-stays-on-the-drive). So
+      Goober never says that. The text says what didn't work.
+- [x] The file with the instructions can go once the program has printed its first line.
+      They are in every request all the same.
+- [x] What the program adds: a tool with the name `DeferredToolPlaceholder`, which does
+      nothing and isn't in `init`, and after about five rounds a message to the model that
+      it should tell the user how it is going.
+
+What the program says in all of that, and what it is told, is in two tests. If a new
+version does something else, they have to say so too:
+
+```sh
+cargo test -p goober-chat --lib channel_tests
+cargo test -p goober-engine --test plan_tools_channel --test plan_tools_ends
+```
+
 ## An answer that could be no longer
 
 A model can write only so much in one answer, and more than most replies ever need. When
@@ -93,7 +219,7 @@ has reached the longest reply allowed, as with a key. **One more request can hav
 out by then.** Nobody can tell, so it counts for the limits as if it had. It is in the
 books like a further request of the reply, and nothing of its answer is ever read. The
 same goes for an answer that ends because the model can read no more
-(`model_context_window_exceeded`), which was not tried.
+(`model_context_window_exceeded`): the program does exactly the same then.
 
 ## When the plan is used up
 
@@ -106,9 +232,10 @@ begun to use them. **Goober can't notice it any earlier**, so up to two replies 
 used credits by then. When the model begins although the plan has refused, credits pay as
 well, whatever the program says about them and however much of the answer comes.
 
-**The reply in which the credits show up runs to its end**, and its text is kept. Most
+**The request in which the credits show up runs to its end**, and its text is kept. Most
 of it is paid for by then. Ending it would lose the text, and asking once more would
-cost the same again. Nothing else starts until the user has said yes.
+cost the same again. Nothing else starts until the user has said yes, also no further
+request of that reply or of another one that is under way.
 
 That yes is for one session with its threads, and for this one time that the plan is
 used up. It ends when the plan has usage again, as the question said, or 24 hours after
@@ -164,6 +291,11 @@ What Goober writes itself:
 
 What the program prints about errors is thrown away unread.
 
+When an agent uses a tool of Goober's, the program writes a log of its own, in
+`~/Library/Caches/claude-cli-nodejs/<folder>/mcp-logs-goober/`. It has the name of each
+tool and how long it took. In the trial it had no arguments and no results, except for
+those that said of themselves that they were an error. None of Goober's does.
+
 ## What can go wrong
 
 Every reason has a code, and [PROTOCOL.md](PROTOCOL.md#questions) lists them. These
@@ -199,8 +331,9 @@ It checks:
 - all arguments are accepted together, `--setting-sources ""` above all;
 - text arrives in pieces, with numbers of tokens;
 - the first message comes, and says what it should. The test prints whether it comes
-  before the conversation is sent. If it never does, `head_start` in `claude_plan.rs` can
-  be zero, which saves a second for each reply;
+  before the conversation is sent. Version 2.1.358 never did that when it was tried
+  without a network. If it doesn't here either, `head_start` in `claude_plan.rs` can be
+  zero, which saves a second for each reply without tools. One with tools doesn't wait;
 - a file that is named with `@` in a message and in the instructions is not known to the
   model;
 - nothing of the program is left after Stop and at the end.

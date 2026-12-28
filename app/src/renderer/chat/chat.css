@@ -500,7 +500,7 @@
   margin-block-start: var(--space-2);
 }
 
-.text :not(pre) > code {
+:is(.text :not(pre) > code, .coded) {
   padding: 1px 5px;
   background: var(--color-well);
   border: var(--edge) solid var(--color-panel-edge);
@@ -610,7 +610,7 @@
   unicode-bidi: isolate;
 }
 
-.text :is(.code, .hidden-character) {
+:is(.text :is(.code, .hidden-character), .coded, .coded .hidden-character) {
   font-size: var(--text-code-inside);
 }
 

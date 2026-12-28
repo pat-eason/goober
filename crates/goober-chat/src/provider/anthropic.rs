@@ -231,7 +231,7 @@ impl<'a> Messages<'a> {
 /// can only go on if its thinking comes back as it was.
 fn goes_back(step: &Step) -> Option<Content<'_>> {
     Some(match step {
-        Step::Text(text) => Content::Text(Text {
+        Step::Text(text, _) => Content::Text(Text {
             r#type: "text",
             text,
             cache_control: None,
@@ -245,8 +245,8 @@ fn goes_back(step: &Step) -> Option<Content<'_>> {
             r#type: "redacted_thinking",
             data,
         },
-        // Of the other format, and never read here.
-        Step::Thinking(Thinking::Plain(_)) => return None,
+        // Of other formats, and never read here.
+        Step::Thinking(Thinking::Plain(_) | Thinking::Named { .. }) => return None,
         Step::Call(call) => Content::ToolUse {
             r#type: "tool_use",
             id: &call.id,
@@ -259,6 +259,8 @@ fn goes_back(step: &Step) -> Option<Content<'_>> {
 /// The state of one reply. The program that answers for a plan passes the same
 /// events on.
 pub(super) struct Events {
+    /// The answer has begun, whatever is in it.
+    may_have_begun: bool,
     usage: Usage,
     stop: Option<StopReason>,
     gathering: Gathering,
@@ -269,6 +271,7 @@ pub(super) struct Events {
 impl Events {
     pub(super) fn new(request: &ProviderRequest) -> Self {
         Self {
+            may_have_begun: false,
             usage: Usage::default(),
             stop: None,
             gathering: Gathering::for_request(request, true),
@@ -359,7 +362,9 @@ impl Decoder for Events {
     fn event(&mut self, event: &Value, out: &mut VecDeque<Chunk>) {
         // Thinking comes in blocks and deltas of other types. It is not shown,
         // and kept only until the next request of the same reply.
-        let (gathered, text) = match event.get("type").and_then(Value::as_str) {
+        let kind = event.get("type").and_then(Value::as_str);
+        self.may_have_begun |= !matches!(kind, Some("ping" | "error"));
+        let (gathered, text) = match kind {
             Some("message_start") => {
                 self.count(event.pointer("/message/usage"), out);
                 return;
@@ -414,6 +419,10 @@ impl Decoder for Events {
             Some(stop) => out.extend(self.gathering.end(stop)),
             None => out.push_back(Chunk::Error(ProviderError::Interrupted)),
         }
+    }
+
+    fn may_have_begun(&self) -> bool {
+        self.may_have_begun
     }
 }
 

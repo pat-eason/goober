@@ -251,11 +251,12 @@ What Goober does with this:
 
 | Moment | Goober |
 |---|---|
-| What is sent | `model`, `store: false`, `stream: true`, `instructions` and `input`, and nothing else. No tools, and no longest reply, so Goober ends a reply itself that gets too long |
+| What is sent | `model`, `store: false`, `stream: true`, `instructions` and `input`, and for an agent that has some [its tools](#tools-read-on-2026-12-28). Nothing else. No longest reply, so Goober ends a reply itself that gets too long |
 | Before anything is sent | The user has chosen both limits for plans, the plan is switched on, somebody is signed in, and the request is in the books. The list of models costs nothing and is in no book, and still isn't asked for before the limits are chosen, and only when the user wants to see it |
 | Who paid | It is told as "plan or credits" (`plan_or_credits`), because it was one of them and OpenAI doesn't say which. It counts for the limits, and has no amount. Only a request that OpenAI turned away because nothing is left, before there was any sign of the model, is told as the plan's |
 | Nothing left | `plan_used_up`. Nothing is sent again by itself, no time is told, and nothing is remembered: the user's next try is a request. What was written until then stays |
 | A 401 | One more try with a renewed token, and never a third |
+| The first request of a reply is refused for its tools | One more without them, see below |
 | Every other refusal, no connection, a time-out | One request, and no second one by itself |
 | The end of the connection before `response.completed` | The reply is interrupted. What is there stays |
 | The user signs out, or somebody else signs in | A reply that is being written ends at once, and nothing that was meant for the first sign-in goes out with the next |
@@ -298,6 +299,59 @@ nothing breaks if it isn't:
 - How long a conversation a model takes, and how much of it is cached.
 - That a request that is turned away with "nothing left" takes nothing from credits.
 - Other values of `visibility` than `list`. Those models are left out.
+
+## Tools, read on 2026-12-28
+
+**Preview limitations**, the same page as above
+
+- Functions are taken only inside of a namespace. OpenAI's own tools that run at OpenAI
+  are refused, and so are `tool_search` and `programmatic_tool_calling`.
+- Beside the fields above it doesn't take `moderation`, `multi_agent`, `prompt`,
+  `safety_identifier` and `top_logprobs`. It says nothing of `tool_choice`,
+  `parallel_tool_calls`, `strict`, `include` and `reasoning`.
+
+**The guides of the Responses API**, which are not about this route:
+<https://developers.openai.com/api/docs/guides/function-calling>,
+<https://developers.openai.com/api/docs/guides/reasoning> and
+<https://developers.openai.com/api/docs/guides/migrate-to-responses>
+
+- A namespace is `{"type": "namespace", "name", "description", "tools"}`, and each tool
+  in it `{"type": "function", "name", "description", "parameters", "strict"}`. Without
+  `strict` OpenAI tries to make the parameters strict by itself.
+- A call is an item `function_call` with `call_id`, `name`, `arguments` as JSON in a text,
+  and a `namespace`. What came of it goes back as an item `function_call_output` with
+  the same `call_id` and an `output`.
+- What the model has thought is an item `reasoning`. With `store: false` it has
+  `encrypted_content`, which only OpenAI can read, and it has to go back together with
+  the outputs. It is only sure to be whole in `response.output_item.done`.
+- A text can have a `phase`, `commentary` or `final_answer`, which is to go back as well.
+- `tool_choice: "none"` forbids a call.
+
+What Goober does with this:
+
+- An agent has the same tools as with an API key, under the same rules: which files it can
+  see, how much, what is left out, and what the user has said yes to. They are in
+  one namespace, `goober`, and run in Goober. Nothing of OpenAI's own is asked for.
+- Each request that a reply takes is one for the limits and in the books. The conversation
+  goes along every time, because OpenAI keeps none (`store: false`).
+- The last request of a reply has the tools and `tool_choice: "none"`.
+- A call is taken when it is whole. A name that wasn't offered, another namespace,
+  arguments that are too long, a second call before the end of the first, or any other
+  kind of item ends the reply as one that isn't understood, and nothing is looked up.
+- What the model has thought is kept in memory until the reply is over, goes back to OpenAI
+  and to nobody else, and is never shown or written down.
+- When the first request of a reply is refused with `subscription_sharing_unsupported_capability`,
+  or with a 400 about a field that begins with `tool`, Goober sends it once more without
+  tools. OpenAI has done nothing for one that it refused. Goober remembers that for this
+  model, and does without tools there until the user tries again. A later request of a
+  reply isn't sent again, because it refers to calls.
+
+Not confirmed, because no page says it:
+
+- That `tool_choice: "none"` is taken together with a namespace.
+- That a call can go back without the `id` that it had. The API reference has it as
+  optional.
+- Which models of a plan take tools. That is why Goober tries.
 
 ## What the user reads
 

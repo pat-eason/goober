@@ -94,7 +94,14 @@ export function KeyOrPlan({
 export function InsteadNotice({ agent }: { agent: AgentEntry }) {
   const facts = useFacts({ look: false });
   const plan = planInstead(agent, facts, useKnownModels());
-  return plan === "chatgpt" ? <GoesToPlan provider={plan} /> : null;
+  const { id, name } = agent;
+  return plan === "chatgpt" ? (
+    <GoesToPlan
+      who={{ names: [plainName(name)], ids: [id], provider: plan }}
+      where="everywhere"
+      wasSaid
+    />
+  ) : null;
 }
 
 const NEXT = ".buttons .button, textarea";
