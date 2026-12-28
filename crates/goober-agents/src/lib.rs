@@ -231,6 +231,13 @@ pub trait CodingAgentAdapter: Send + Sync {
     /// silence says nothing, and the run is not taken to be asking something.
     fn reports_start(&self) -> bool;
 
+    /// Whether the end of a turn says what still goes on beside it. If not, nobody
+    /// knows what ending the program would end, and a run is never parked after a
+    /// turn: see [`status::Status::may_park`].
+    fn tells_background(&self) -> bool {
+        true
+    }
+
     /// What the user has to trust in the tool before it reports anything. None
     /// for a tool that runs Goober's hooks without asking.
     fn to_trust(&self, _hook: &Path) -> Option<ToTrust> {
