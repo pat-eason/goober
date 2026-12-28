@@ -326,11 +326,9 @@ test("inbox_dismiss: what the user doesn't need is off the list, one or all of t
   await dismiss.dblclick();
   await expect.poll(count).toBe(4);
   await expect(
-    page
-      .getByRole("paragraph")
-      .filter({
-        hasText: /^Dismissed\. What it did is still in \W*checkout\W*\.$/,
-      }),
+    page.getByRole("paragraph").filter({
+      hasText: /^Dismissed\. What it did is still in \W*checkout\W*\.$/,
+    }),
   ).toBeVisible();
   await expect(itemOn(page)).toBeFocused();
   await expect(itemOn(page)).not.toHaveAttribute("data-item", first ?? "");
