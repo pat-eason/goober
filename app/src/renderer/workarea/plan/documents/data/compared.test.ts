@@ -41,3 +41,12 @@ test("lines that are there twice keep their order", () => {
     " a\n \n+x\n+\n b",
   ]);
 });
+
+test("an empty line is no place to begin or to end at", () => {
+  expect(
+    told(text("a", "", "b", "", "c"), text("a", "", "B", "", "c")),
+  ).toEqual([" a\n \n-b\n+B\n \n c"]);
+  expect(
+    told(text("a", "", "", "b", "", ""), text("a", "", "", "B", "", "")),
+  ).toEqual(["-b\n+B"]);
+});

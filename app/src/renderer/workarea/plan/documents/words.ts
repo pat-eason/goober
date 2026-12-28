@@ -3,6 +3,7 @@
 
 import type { AgentFiles, PlanDocumentMarks } from "@goober/protocol";
 import { AFTER_READING } from "../../../reading/words.ts";
+import { counted } from "../../../workspaces/words.ts";
 import type { What } from "./data/asked.ts";
 
 export const NOUNS = ["document", "documents"] as const;
@@ -25,7 +26,10 @@ export const DOCUMENTS = {
   nothing: "There is nothing in it yet.",
   wentOn: "More was said or decided since this was written.",
   gone: "This document isn't there any more.",
-  inArchive: "In the archive",
+  /** Beside one in a list, when others have written in it. */
+  isNew: "New",
+  hasNews: "Changed since you looked",
+  whatIsNew: "See what is new",
   closed: "The session is closed, so this can only be read.",
   own: "Write it yourself",
   add: "New document",
@@ -122,7 +126,7 @@ export const EDITOR = {
 export const CONFLICT = {
   title: "changed this while you were writing.",
   elsewhere: "This was changed somewhere else while you were writing.",
-  what: "Both texts are safe. Say which one counts. The other one is kept.",
+  what: "Both texts are safe. Say which one counts. The other one stays under Versions.",
   mine: "Keep mine",
   /** `name` is that of an agent. The others have none to call the text by. */
   theirs: (name: string | undefined) =>
@@ -135,7 +139,95 @@ export const CONFLICT = {
   onlyTheirs: (name: string | undefined) =>
     name === undefined ? "Only in the other one" : `Only in ${name}'s`,
   took: (name: string | undefined) =>
-    `${name === undefined ? "The other text" : `${name}'s text`} is here now. Yours is kept.`,
+    `${name === undefined ? "The other text" : `${name}'s text`} is here now. Yours stays under Versions.`,
+} as const;
+
+// What is new -----------------------------------------------------------------------
+
+/** Above lines that are only in one of two texts. The name comes after it. */
+export const WHOSE = {
+  added: "New, by",
+  removed: "Gone, written by",
+  taken: ", taken by you",
+} as const;
+
+export const NEWS = {
+  since: (version: number) => `New since version ${version}`,
+  /** The user never said that they have read any. */
+  first: "Changed since the first version",
+  counts: (added: number, removed: number) =>
+    [
+      added > 0 && `${counted(added, "new line", "new lines")}`,
+      removed > 0 && `${counted(removed, "line gone", "lines gone")}`,
+    ]
+      .filter(Boolean)
+      .join(", "),
+  same: (version: number) => `The text is the same as in version ${version}.`,
+  title: "The title was",
+  read: "Mark as read",
+  why: "Then you see here only what is new after this version.",
+  isRead: "Marked as read.",
+  back: "Take this back",
+} as const;
+
+export const SUGGESTED = {
+  title: "suggests a change",
+  /** An agent and the assistant change what they wrote without asking. */
+  yours: "It touches what you wrote, so nothing changes until you take it.",
+  outside: "Nothing changes until you take it.",
+  over: "The text has changed since, so this doesn't fit any more.",
+  added: "Would be new",
+  removed: "Would be gone",
+  take: "Take it",
+  leave: "Leave it",
+  took: (version: number) => `Taken. The text is version ${version} now.`,
+  left: "Left out. The text is as it was.",
+  notTaken: "Not taken.",
+} as const;
+
+export const VERSIONS = {
+  title: "Versions",
+  looking: "Looking for the versions.",
+  one: (from: number, last: number) =>
+    from === last ? `Version ${last}` : `Versions ${from} to ${last}`,
+  backTo: (version: number) => `back to version ${version}`,
+  taken: "taken by you",
+  now: "the text above",
+  first: "It began with this.",
+  same: "The text stayed the same.",
+  each: "Show each version",
+  goBack: "Go back to this version",
+  isBack: (from: number, version: number) =>
+    `The text of version ${from} is back. That is version ${version} now.`,
+  notBack: "Not changed.",
+  more: "Show earlier ones",
+} as const;
+
+// Where it is -----------------------------------------------------------------------
+
+export const PLACE = {
+  what: "Move to another plan",
+  archive: "Archive",
+  isArchived: (title: string) => `"${title}" is in the archive.`,
+  unarchive: "Take out of the archive",
+  isBack: (title: string) => `"${title}" is in the plan again.`,
+  archived: "In the archive",
+  isIn: (title: string, plan: string | undefined) =>
+    plan === undefined
+      ? `"${title}" is in no plan now.`
+      : `"${title}" is in the plan of ${plan} now.`,
+  delete: "Delete for good...",
+  asks: (title: string) => `Delete "${title}" for good?`,
+  goes: (versions: number) =>
+    versions === 1
+      ? "Its text goes, and so does every change that was suggested for it."
+      : `Its text goes with all ${versions.toLocaleString("en")} versions, and so does every change that was suggested for it.`,
+  stays:
+    "What was said about it in the conversation stays, and so does an instruction that a coding tool got from it.",
+  deletes: "Delete for good",
+  isGone: "Deleted for good, with every earlier version.",
+  isNotOver: (why: string) =>
+    `Not finished yet, because ${why}. Nothing shows it any more, and Goober keeps trying.`,
 } as const;
 
 // In the conversation ------------------------------------------------------------

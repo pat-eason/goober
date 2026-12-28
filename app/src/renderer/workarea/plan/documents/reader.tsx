@@ -5,6 +5,7 @@ import type { Project, Session } from "@goober/protocol";
 import { useAll } from "../../../nav/data/workspace.ts";
 import { BackIcon } from "../everything.tsx";
 import { useDocument } from "./data/documents.ts";
+import { keepKeyboard } from "./keyboard.ts";
 import { Document } from "./reading.tsx";
 import { DOCUMENTS } from "./words.ts";
 import "./documents.css";
@@ -27,7 +28,7 @@ export function OpenedDocument({
   const isOpen =
     project.state === "open" && (plan === null || owner?.state === "open");
   return (
-    <>
+    <div ref={keepKeyboard} className="docs" tabIndex={-1}>
       <button type="button" className="plan-link plan-back" onClick={back}>
         <BackIcon />
         <span>{DOCUMENTS.back}</span>
@@ -39,6 +40,6 @@ export function OpenedDocument({
         isOpen={isOpen}
         heading="h2"
       />
-    </>
+    </div>
   );
 }

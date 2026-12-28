@@ -10,12 +10,10 @@ take a change that somebody else wants.
 How a client works with documents is in [PROTOCOL.md](PROTOCOL.md#plan-documents), and
 what keeps them safe in [SECURITY.md](SECURITY.md#plan-documents).
 
-The engine can do everything on this page. In the app you can
-[read, write and find](#in-the-app) documents and ask an agent to write one. The screens
-for what is new, for changes that wait, for older versions, for the archive and for
-deleting are still to come, and so is a way for the assistant and connected tools to reach
-a document. Agents get their [tools](SECURITY.md#agents-and-plan-documents) for it when
-you turn that on, for one agent at a time.
+Everything that you can do on this page is [in the app](#in-the-app). A way for the
+assistant and connected tools to reach a document is still to come. Agents get their
+[tools](SECURITY.md#agents-and-plan-documents) for it when you turn that on, for one agent
+at a time.
 
 ## In the app
 
@@ -35,8 +33,19 @@ for each, with its title, its version, who wrote it and when.
 - **Write it.** You write the text as it is stored, with the signs for headings and lists.
   There is nothing to save: Goober makes a version when you pause and when you leave. If
   somebody else changes the document in the meantime, you see both texts and say which one
-  counts, and the other one is kept. If you quit before that, yours is the newest version
-  and the other one is before it.
+  counts, and the other one stays under "Versions". If you quit before that, yours is the
+  newest version and the other one is before it.
+- **See what is new.** Above the text stands what others have changed since the version
+  that you marked as read, with the name of who wrote each line. "Mark as read" is at the
+  end of that, and works once that end has been on the screen. If you never marked one,
+  you see what has changed since the first version, and the button is at the end of the
+  text.
+- **Take a change or leave it.** What waits for you is above that, with the lines that
+  would go and those that would come. "Take it" has an Undo.
+- **Look back.** "Versions" below the text has every version with what it changed, and the
+  way back to it. What you wrote in one go is one line there, which can show each version.
+- **Put it somewhere else.** The menu at a document moves it to another plan, puts it into
+  the archive or deletes it for good. The archive is below the documents.
 - **Find it.** The search has them under "Plans".
 
 Below a reply that wrote in a document there is a line that says so and opens it.

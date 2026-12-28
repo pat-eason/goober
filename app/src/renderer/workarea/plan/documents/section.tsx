@@ -2,20 +2,30 @@
 // so that whoever opens the plan reads it. With several there is a line for each.
 // Without any there is the way to get one.
 
-import type { PlanDocument, Session } from "@goober/protocol";
+import type { PlanDocument, Project, Session } from "@goober/protocol";
 import { type ReactNode, useId } from "react";
 import { Name } from "../../../identifiers/names.tsx";
 import { placeOf } from "../../../nav/places.ts";
 import { Button, PlusIcon } from "../../../settings/parts/parts.tsx";
+import { setOpened, useOpened } from "../../../tasks/data/opened.ts";
 import type { PlanGroupProps, PlanPartProps } from "../parts.ts";
 import { showView, viewOfDocument } from "../view.ts";
 import { AskForPlan } from "./ask.tsx";
-import { papers, useHere, usePapers } from "./data/documents.ts";
+import {
+  type Plan,
+  papers,
+  useHere,
+  usePapers,
+  useShelf,
+} from "./data/documents.ts";
 import { Editor } from "./editor.tsx";
 import { Facts } from "./facts.tsx";
+import { Fold } from "./fold.tsx";
+import { keepKeyboard } from "./keyboard.ts";
 import { beginAt } from "./place.ts";
 import { Document } from "./reading.tsx";
-import { DOCUMENTS } from "./words.ts";
+import { Ways } from "./ways.tsx";
+import { DOCUMENTS, PLACE } from "./words.ts";
 import "./documents.css";
 
 export function DocumentsPanel({
@@ -83,6 +93,7 @@ export function DocumentsPanel({
           <Several
             documents={others}
             session={session}
+            project={project}
             begin={isOpen && fresh === undefined ? begin : undefined}
           >
             {ask()}
@@ -103,18 +114,58 @@ export function DocumentsPanel({
           )}
         </section>
       )}
+      <Archived project={project} plan={session.id} session={session} />
     </div>
+  );
+}
+
+/** Out of the way, and there for who looks for one. */
+export function Archived({
+  project,
+  plan,
+  session,
+}: {
+  project: Project;
+  plan: Plan | "all";
+  /** In whose tab this is. Undefined in the list of everything. */
+  session?: Session;
+}) {
+  const shelf = useShelf(project.id, "archived");
+  const documents = shelf?.filter(
+    ({ plan_session_id }) => plan === "all" || plan_session_id === plan,
+  );
+  const name = `archived/${project.id}/${plan}`;
+  const isOpened = useOpened(name);
+  if (documents === undefined || documents.length === 0) return null;
+  return (
+    <section className="plan-part doc-archive" aria-label={PLACE.archived}>
+      <Fold
+        title={PLACE.archived}
+        count={documents.length}
+        isOpened={isOpened}
+        toggle={() => setOpened(name, !isOpened)}
+      >
+        <Rows
+          documents={documents}
+          session={session}
+          project={project}
+          isArchive
+        />
+      </Fold>
+    </section>
   );
 }
 
 function Several({
   documents,
   session,
+  project,
   begin,
   children,
 }: {
   documents: readonly PlanDocument[];
   session: Session;
+  project: Project;
   begin: (() => void) | undefined;
   children: ReactNode;
 }) {
@@ -136,7 +187,7 @@ function Several({
         )}
       </header>
       {children}
-      <Rows documents={documents} session={session} />
+      <Rows documents={documents} session={session} project={project} />
     </section>
   );
 }
@@ -145,32 +196,45 @@ function Several({
 function Rows({
   documents,
   session,
+  project,
   isHere = true,
+  isArchive = false,
 }: {
   documents: readonly PlanDocument[];
-  /** In whose plan it is opened. */
-  session: Session;
+  /** In whose plan each is opened. Without one, in its own. */
+  session: Session | undefined;
+  project: Project;
   isHere?: boolean;
+  isArchive?: boolean;
 }) {
   return (
     <ul className="doc-rows">
       {documents.map((document) => {
-        const { id, title } = document;
+        const { id, title, plan_session_id } = document;
+        const plan = session?.id ?? plan_session_id;
         return (
           <li key={id} className="doc-row" data-document={id}>
-            <a
-              className="doc-link"
-              href={placeOf.document(session.id, id)}
-              onClick={(event) => {
-                // Another session has its own plan, and that is somewhere else.
-                if (!isHere || event.metaKey || event.ctrlKey) return;
-                event.preventDefault();
-                showView(session.id, viewOfDocument(id));
-              }}
-            >
-              <Name of={title} />
-            </a>
-            <Facts of={document} hasSize />
+            <div>
+              {plan === null ? (
+                <Name of={title} />
+              ) : (
+                <a
+                  className="doc-link"
+                  href={placeOf.document(plan, id)}
+                  onClick={(event) => {
+                    // Another session has its own plan, and that is somewhere else.
+                    if (!isHere || session === undefined) return;
+                    if (event.metaKey || event.ctrlKey) return;
+                    event.preventDefault();
+                    showView(session.id, viewOfDocument(id));
+                  }}
+                >
+                  <Name of={title} />
+                </a>
+              )}
+              <Facts of={document} hasSize isArchive={isArchive} />
+            </div>
+            <Ways of={document} project={project} />
           </li>
         );
       })}
@@ -186,23 +250,8 @@ export function DocumentsGroup({ project, session, here }: PlanGroupProps) {
     <Rows
       documents={documents}
       session={session ?? here}
+      project={project}
       isHere={session === undefined || session.id === here.id}
     />
   );
-}
-
-/**
- * What had the keyboard can go away without a click on something else: the button
- * that asked, and then what said that somebody is writing.
- */
-function keepKeyboard(box: HTMLElement | null) {
-  const left = ({ target }: FocusEvent) =>
-    // The browser says it just before the element goes.
-    queueMicrotask(() => {
-      const isGone = target instanceof Element && !target.isConnected;
-      if (isGone && document.activeElement === document.body)
-        box?.focus({ preventScroll: true });
-    });
-  box?.addEventListener("focusout", left);
-  return () => box?.removeEventListener("focusout", left);
 }

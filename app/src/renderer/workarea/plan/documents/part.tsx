@@ -4,7 +4,7 @@
 import { NO_SESSION, registerPlanPart, type Watched } from "../parts.ts";
 import { type Shelf, shelfOf } from "./data/documents.ts";
 import { OpenedDocument } from "./reader.tsx";
-import { DocumentsGroup, DocumentsPanel } from "./section.tsx";
+import { Archived, DocumentsGroup, DocumentsPanel } from "./section.tsx";
 import { DOCUMENTS, NOUNS } from "./words.ts";
 
 /** Something that is read from the shelf, made once for each of its answers. */
@@ -50,4 +50,5 @@ registerPlanPart({
     }),
   Group: DocumentsGroup,
   Opened: OpenedDocument,
+  Rest: ({ project }) => <Archived project={project} plan="all" />,
 });

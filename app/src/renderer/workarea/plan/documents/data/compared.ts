@@ -93,5 +93,11 @@ export function compared(before: string, now: string): Part[] {
     if (at === 0 || !isNear[at - 1]) parts.push([]);
     parts.at(-1)?.push(row);
   });
-  return parts;
+  return parts.map(withoutEdges);
+}
+
+/** An empty line around them tells nobody where they are. */
+function withoutEdges(rows: readonly Row[]): Part {
+  const says = ({ kind, text }: Row) => kind !== "line" || text.trim() !== "";
+  return rows.slice(rows.findIndex(says), rows.findLastIndex(says) + 1);
 }

@@ -321,7 +321,7 @@ test("edit_conflict_loses_nothing: an agent writes while the user does", async (
   const theirs = "One, and mine.\nFrom Margo, second.\n";
   await expect(fieldOn(page)).toHaveValue(theirs);
   await expect(toastOn(page)).toContainText(
-    `${MARGO}'s text is here now. Yours is kept.`,
+    `${MARGO}'s text is here now. Yours stays under Versions.`,
   );
   await expect
     .poll(async () => (await textsOf(ws, id)).slice(3))

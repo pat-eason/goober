@@ -4,6 +4,7 @@
 import type {
   Page,
   PlanDocument,
+  PlanDocumentState,
   PlanDocumentText,
   Project,
   Versioned,
@@ -29,13 +30,20 @@ export type Plan = string | null;
 
 // Those of a project ------------------------------------------------------------
 
-/** All that are in use, the oldest first. */
+/** All of them in this state, the oldest first. */
 export type Shelf = readonly PlanDocument[];
 
 const shelves = new Map<string, Asked<Shelf>>();
+const nameOf = (project: Project["id"], state: PlanDocumentState): string =>
+  `${state}/${project}`;
 
-export function shelfOf(project_id: Project["id"]): Asked<Shelf> {
-  let shelf = shelves.get(project_id);
+/** Those that are in use, or those in the archive. */
+export function shelfOf(
+  project_id: Project["id"],
+  state: PlanDocumentState = "active",
+): Asked<Shelf> {
+  const name = nameOf(project_id, state);
+  let shelf = shelves.get(name);
   if (shelf === undefined) {
     shelf = new Asked(
       async () => {
@@ -45,7 +53,7 @@ export function shelfOf(project_id: Project["id"]): Asked<Shelf> {
           const found: Page<PlanDocument> = await call("docs.list", {
             project_id,
             scope: "all",
-            state: "active",
+            state,
             ...(after === null ? {} : { after }),
           });
           all.push(...found.items);
@@ -56,14 +64,17 @@ export function shelfOf(project_id: Project["id"]): Asked<Shelf> {
       canChange,
       TOGETHER_MS,
     );
-    shelves.set(project_id, shelf);
+    shelves.set(name, shelf);
   }
   return shelf;
 }
 
 /** Undefined until they are known. */
-export function useShelf(project: string): Shelf | undefined {
-  const { watch, now } = shelfOf(project);
+export function useShelf(
+  project: string,
+  state: PlanDocumentState = "active",
+): Shelf | undefined {
+  const { watch, now } = shelfOf(project, state);
   return useSyncExternalStore(watch, now);
 }
 
@@ -71,16 +82,19 @@ export const planIn = (shelf: Shelf, plan: Plan): Shelf =>
   shelf.filter(({ plan_session_id }) => plan_session_id === plan);
 
 /** At once, so that the page has it before the keyboard goes on from there. */
-function putOnShelf(document: PlanDocument): void {
-  const shelf = shelves.get(document.project_id);
-  const before = shelf?.now();
-  if (shelf === undefined || before === undefined) return;
-  const isThere = before.some(({ id }) => id === document.id);
-  shelf.put(
-    isThere
-      ? before.map((it) => (it.id === document.id ? document : it))
-      : [...before, document],
-  );
+export function putOnShelf(document: PlanDocument): void {
+  for (const state of ["active", "archived"] as const) {
+    const shelf = shelves.get(nameOf(document.project_id, state));
+    const before = shelf?.now();
+    if (shelf === undefined || before === undefined) continue;
+    const isThere = before.some(({ id }) => id === document.id);
+    const belongs = document.state === state;
+    if (!isThere && !belongs) continue;
+    if (!belongs) shelf.put(before.filter(({ id }) => id !== document.id));
+    else if (isThere)
+      shelf.put(before.map((it) => (it.id === document.id ? document : it)));
+    else shelf.put([...before, document]);
+  }
 }
 
 // One of them ---------------------------------------------------------------------
@@ -218,7 +232,11 @@ papers.watch(watchOthers);
 watchOthers();
 
 /** All documents of a plan are drawn anew only when one of them changes. */
-export function useHere(project: string, plan: Plan): Shelf | undefined {
-  const shelf = useShelf(project);
+export function useHere(
+  project: string,
+  plan: Plan,
+  state: PlanDocumentState = "active",
+): Shelf | undefined {
+  const shelf = useShelf(project, state);
   return useMemo(() => shelf && planIn(shelf, plan), [shelf, plan]);
 }
