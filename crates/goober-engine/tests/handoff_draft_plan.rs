@@ -4,6 +4,7 @@
 
 mod chat;
 mod chatgpt;
+mod claude_plan;
 mod common;
 mod delivery;
 mod drafts;
@@ -11,9 +12,10 @@ mod workspace;
 
 use chat::{MODEL, PLAN, Talk, start};
 use chatgpt::{CHATGPT, Reply, Stand, USED_UP, created, delta, refuses, says};
+use claude_plan::says::{credits, good, good_with};
 use common::wait_for;
 use delivery::Follower;
-use drafts::{ask, click, from, look, offer, stop, until_asked};
+use drafts::{ask, begun, click, from, look, offer, stop, until_asked};
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -41,7 +43,9 @@ fn handoff_draft_on_the_claude_plan() {
 
     // Limits in dollars don't stand in for those of a plan.
     app.no_limits();
-    let any = json!({"agent_id": room.agents[0], "micro_usd": null, "on_plan": true});
+    let any = json!({
+        "agent_id": room.agents[0], "provider": PLAN, "micro_usd": null, "on_plan": true,
+    });
     assert_eq!(refused(&mut app, &any), "plan_limits_not_set");
 
     app.plan_limits(json!("off"), json!(3));
@@ -70,12 +74,16 @@ fn handoff_draft_on_the_claude_plan() {
     // Every window is told who pays, also when nobody says how it went.
     app.script(PLAN, json!([{"text": ["Goal"], "open": true}]));
     let asked = other.send("handoff.draft", click(&here, &shown));
-    let running = json!({"agent_id": room.agents[0], "shown_micro_usd": null, "on_plan": true});
-    // After those that were refused.
-    while app.until("handoff.drafting")["payload"]["running"] != running {}
     until_asked(&mut app, PLAN, 1);
-    assert_eq!(look(&mut app, &here)["running"], running);
-    stop(&mut app, &here);
+    let running = look(&mut app, &here)["running"].clone();
+    let expected = json!({
+        "id": running["id"], "agent_id": room.agents[0], "provider": PLAN,
+        "shown_micro_usd": null, "on_plan": true, "on_credits": false,
+    });
+    assert_eq!(running, expected);
+    // After those that were refused.
+    while begun(&mut app) != running {}
+    stop(&mut app, &running);
     let done = other.answer(asked)["result"]["value"].clone();
     assert_eq!(done["why"], "stopped");
     assert_eq!(done["cost"]["micro_usd"], Value::Null);
@@ -127,6 +135,97 @@ fn handoff_draft_does_not_change_who_pays() {
     assert_eq!(sent(&mut app), before);
 }
 
+/// The plan is used up, and usage credits pay, which cost money. The offer says so, and
+/// somebody who was shown the plan has not said yes to that. A yes to credits in the
+/// session is still needed as well.
+#[test]
+fn handoff_draft_on_usage_credits() {
+    let mut stand = claude_plan::Stand::new();
+    let room = stand.room(&["ana"]);
+    let session = &room.session;
+    let here = from(session, None);
+    stand.reply(good("Beans."));
+    stand.talk(session, "Beans or peas?");
+    let on_plan = offer(&mut stand.app, &here);
+    assert_eq!(on_plan["credits"], "no");
+
+    stand.reply(good_with("Peas.", [credits(Value::Null)]));
+    stand.talk(session, "And peas?");
+    let asks = offer(&mut stand.app, &here);
+    assert_eq!(
+        (&asks["credits"], &asks["on_plan"], &asks["micro_usd"]),
+        (&json!("asks"), &json!(true), &Value::Null)
+    );
+    for shown in [&on_plan, &asks] {
+        let code = stand.app.code("handoff.draft", click(&here, shown));
+        assert_eq!(code, "plan_usage_credits");
+    }
+    assert_eq!(stand.held(session, "More?"), "plan_usage_credits");
+    stand.reply(good("No."));
+    stand.go_on(session);
+    stand.app.until("burst.finished");
+
+    let allowed = offer(&mut stand.app, &here);
+    assert_eq!(allowed["credits"], "allowed");
+    let before = (stand.answered(), stand.counted());
+    let mut silent = click(&here, &on_plan);
+    let fields = silent.as_object_mut().expect("an object");
+    fields.remove("shown_credits");
+    for old in [click(&here, &on_plan), silent] {
+        assert_eq!(stand.app.code("handoff.draft", old), "price_changed");
+    }
+    assert_eq!((stand.answered(), stand.counted()), before);
+    // Whoever saw it before the yes has seen that credits pay.
+    for shown in [&asks, &allowed] {
+        stand.reply(good(BRIEF));
+        let done = stand.app.value("handoff.draft", click(&here, shown));
+        assert_eq!(done["text"], BRIEF);
+        assert_eq!(done["cost"], json!({"micro_usd": null, "basis": "unknown"}));
+        while begun(&mut stand.app)["on_credits"] != true {}
+    }
+    assert_eq!(stand.answered(), before.0 + 2);
+}
+
+/// Two programs write at once, and a draft has to wait for one of them. Its project is
+/// closed meanwhile, so it is never sent.
+#[test]
+fn handoff_draft_that_waits_for_a_closed_project() {
+    let mut stand = claude_plan::Stand::new();
+    let room = stand.room(&["ana"]);
+    let here = from(&room.session, None);
+    stand.reply(good("Beans."));
+    stand.talk(&room.session, "Beans or peas?");
+    let shown = offer(&mut stand.app, &here);
+    let elsewhere = stand.app.room(&[&format!("ben@{PLAN}")]);
+    let busy = [
+        elsewhere.session.clone(),
+        stand.app.session(&elsewhere.project),
+    ];
+    for session in &busy {
+        let waits = [json!("@wait both")];
+        stand.reply(good_with("Done.", waits));
+        stand.app.say(session, "Hello.");
+    }
+    wait_for("both programs", || (stand.answered() == 3).then_some(()));
+
+    let mut other = Follower::enter(&stand.engine);
+    let asked = other.send("handoff.draft", click(&here, &shown));
+    begun(&mut stand.app);
+    stand
+        .app
+        .value("project.close", json!({"id": room.project}));
+    let done = other.answer(asked)["result"]["value"].clone();
+    assert_eq!(
+        (&done["why"], &done["cost"]),
+        (&json!("stopped"), &Value::Null)
+    );
+    stand.say("both", "");
+    for _ in &busy {
+        stand.app.until("burst.finished");
+    }
+    assert_eq!((stand.answered(), stand.counted()), (3, 3));
+}
+
 /// OpenAI never says whether the plan or credits have paid, so neither does the draft.
 #[test]
 fn handoff_draft_on_the_chatgpt_plan() {
@@ -164,7 +263,8 @@ fn handoff_draft_on_the_chatgpt_plan() {
     wait_for("the request", || {
         (stand.openai.seen().len() > before).then_some(())
     });
-    stop(&mut stand.app, &here);
+    let running = look(&mut stand.app, &here)["running"].clone();
+    stop(&mut stand.app, &running);
     let done = other.answer(asked)["result"]["value"].clone();
     assert_eq!((&done["why"], &done["cost"]), (&json!("stopped"), &paid));
 

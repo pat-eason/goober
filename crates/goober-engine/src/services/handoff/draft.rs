@@ -6,19 +6,22 @@
 //! cache. The text goes to whoever asked and nowhere else: it is stored nowhere,
 //! starts nothing and takes the place of nothing.
 //!
-//! It costs money, or a request of the user's plan. So the user has seen which of
-//! the two and the most that it can cost, it keeps to the limits like every other
-//! request, and there is one at a time of a conversation, which anybody who has the
-//! app can stop.
+//! It costs money, or a request of the user's plan. So the user has seen who gets the
+//! conversation, who pays and the most that it can cost, and with anything else it is
+//! not sent. It keeps to the limits like every other request, and there is one at a
+//! time of a conversation, which anybody who has the app can stop.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::pin::pin;
 use std::sync::Mutex;
 
+use goober_protocol::chat::ModelName;
+use goober_protocol::claude_plan::UsageCredits;
 use goober_protocol::handoff::{
-    DraftHandoff, HandoffDraft, HandoffDraftOffer, HandoffDraftPrice, HandoffDraftRunning,
-    HandoffDrafted, HandoffDrafting, PriceHandoffDraft, StopHandoffDraft, UnfinishedHandoffDraft,
-    WhyUnfinished,
+    DraftHandoff, DraftTakenOff, HandoffDraft, HandoffDraftOffer, HandoffDraftPrice,
+    HandoffDraftRunning, HandoffDrafted, HandoffDrafting, PriceHandoffDraft, StopHandoffDraft,
+    UnfinishedHandoffDraft, WhyUnfinished,
 };
 use goober_protocol::message::Empty;
 use goober_protocol::workspace::Versioned;
@@ -103,7 +106,6 @@ struct Running {
 struct Turn<'a> {
     handoffs: &'a Handoffs,
     place: Place,
-    stop: Stop,
 }
 
 impl<'a> Turn<'a> {
@@ -111,7 +113,7 @@ impl<'a> Turn<'a> {
         handoffs: &'a Handoffs,
         place: &Place,
         shown: HandoffDraftRunning,
-    ) -> Result<Self, WorkspaceError> {
+    ) -> Result<(Self, Stop), WorkspaceError> {
         // Held until everybody was told, so that no window hears of the end of one
         // draft after the beginning of the next.
         let mut running = lock(&handoffs.inner.drafts.0);
@@ -128,11 +130,35 @@ impl<'a> Turn<'a> {
             stop: sender,
         });
         handoffs.tell_drafting(place, Some(shown));
-        Ok(Self {
+        let turn = Self {
             handoffs,
             place: place.clone(),
-            stop,
-        })
+        };
+        Ok((turn, stop))
+    }
+
+    /// Returns once no build could begin with this any more, because the project, the
+    /// session or the thread was closed meanwhile. Then nobody has to pay for it, also
+    /// when it only waits to be sent.
+    async fn place_is_closed(&self) {
+        let mut news = self.handoffs.inner.database.watch();
+        loop {
+            let here = self.place.clone();
+            let open = self.handoffs.read(move |r| check(r, &here)).await;
+            if let Err(WorkspaceError::Refused(_)) = open {
+                return;
+            }
+            if news.changed().await.is_err() {
+                // The engine ends, and with it all of this.
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    fn end(&self) {
+        if let Some(running) = lock(&self.handoffs.inner.drafts.0).get(&self.place) {
+            running.stop.send_replace(Some(Actor::System));
+        }
     }
 }
 
@@ -185,8 +211,11 @@ impl Handoffs {
             value: HandoffDraftPrice {
                 offer: offer.map(|it| HandoffDraftOffer {
                     agent_id: it.costs.agent.to_string(),
+                    provider: it.model.provider,
+                    model: it.model.model,
                     micro_usd: it.costs.micro_usd[0],
                     on_plan: it.costs.on_plan,
+                    credits: it.credits,
                     messages: number(it.counts.messages),
                     left_out: number(it.counts.left_out),
                 }),
@@ -209,21 +238,36 @@ impl Handoffs {
             .map_err(|_| refused("agent_not_found", "there is no such agent"))?;
         let here = place.clone();
         self.read(move |r| check(r, &here)).await?;
+        let credits = params.shown_credits.unwrap_or(UsageCredits::No);
         let shown = HandoffDraftRunning {
+            id: Id::new().to_string(),
             agent_id: agent.to_string(),
+            provider: params.shown_provider.clone(),
             shown_micro_usd: params.shown_micro_usd,
             on_plan: params.shown_on_plan == Some(true),
+            on_credits: chat::credits_pay(credits),
         };
-        let turn = Turn::begin(self, &place, shown)?;
+        let (turn, stop) = Turn::begin(self, &place, shown)?;
         let draft = Draft {
             place,
             purpose: DraftPurpose::Brief,
             agent: Some(agent),
             instruction: INSTRUCTION.to_owned(),
-            shown: Shown::of(params.shown_micro_usd, params.shown_on_plan),
+            shown: Shown::of(params.shown_micro_usd, params.shown_on_plan).with_credits(credits),
+            model: Some(ModelName {
+                provider: params.shown_provider,
+                model: params.shown_model,
+            }),
         };
-        let stop = Some(turn.stop.clone());
-        match self.inner.chat.draft_until(draft, stop).await {
+        let mut draft = pin!(self.inner.chat.draft_until(draft, Some(stop)));
+        let done = tokio::select! {
+            done = &mut draft => done,
+            () = turn.place_is_closed() => {
+                turn.end();
+                draft.await
+            }
+        };
+        match done {
             Ok(done) => Ok(Versioned {
                 seq: done.seq,
                 value: drafted(done),
@@ -242,18 +286,14 @@ impl Handoffs {
         }
     }
 
-    /// End the draft of this conversation, if there is one. Whoever asked for it is
-    /// told how it ended.
-    pub fn draft_stop(
-        &self,
-        _origin: &AppOrigin,
-        params: &StopHandoffDraft,
-    ) -> Result<Empty, WorkspaceError> {
-        let place = place(&params.session_id, params.thread_id.as_deref())?;
-        if let Some(running) = lock(&self.inner.drafts.0).get(&place) {
-            running.stop.send_replace(Some(Actor::User));
+    /// End this draft, if it is still being written. Whoever asked for it is told how it
+    /// ended.
+    pub fn draft_stop(&self, _origin: &AppOrigin, params: &StopHandoffDraft) -> Empty {
+        let running = lock(&self.inner.drafts.0);
+        if let Some(it) = running.values().find(|it| it.shown.id == params.draft_id) {
+            it.stop.send_replace(Some(Actor::User));
         }
-        Ok(Empty {})
+        Empty {}
     }
 }
 
@@ -271,22 +311,35 @@ fn check(db: &impl Rows, place: &Place) -> Result<(), WorkspaceError> {
     check_open(db, place)
 }
 
+/// An agent can end a brief like any other message of its own all the same. The tasks
+/// and the questions in the plan are what counts, and they come below it. So this is
+/// what stands before such an end, and what that was.
+fn without_list(written: &str) -> (&str, Option<DraftTakenOff>) {
+    let before = decisions::before(written);
+    if before.len() < written.len() {
+        return (before.trim(), Some(DraftTakenOff::Question));
+    }
+    let before = block::before(written);
+    let is_list = before.len() < written.len();
+    (before.trim(), is_list.then_some(DraftTakenOff::Tasks))
+}
+
 fn drafted(done: Drafted) -> HandoffDrafted {
-    // An agent can end it like any other message of its own all the same. The tasks
-    // and the questions in the plan are what counts, and they come below this.
-    let text = block::before(decisions::before(&done.text)).trim();
+    let (text, taken_off) = without_list(&done.text);
     let agent_id = done.agent.to_string();
     let why = match (done.complete, done.why) {
         (true, _) if !text.is_empty() => {
             return HandoffDrafted::Draft(HandoffDraft {
                 agent_id,
                 text: text.to_owned(),
+                taken_off,
                 messages: number(done.counts.messages),
                 left_out: number(done.counts.left_out),
-                after_reading: done.after_reading,
+                marks: done.has_read.into(),
                 cost: done.cost,
             });
         }
+        (true, _) if taken_off.is_some() => WhyUnfinished::OnlyList,
         (true, _) => WhyUnfinished::Empty,
         (false, Some(Why::Stopped)) => WhyUnfinished::Stopped,
         (false, Some(Why::TooLong)) => WhyUnfinished::TooLong,

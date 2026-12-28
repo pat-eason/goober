@@ -121,10 +121,18 @@ fn handoff_draft_costs() {
     let done = app.value("handoff.draft", click(&here, &shown));
     let expected = json!({
         "outcome": "draft", "agent_id": room.agents[0], "text": BRIEF,
-        "messages": 2, "left_out": 0, "after_reading": false,
+        "taken_off": null, "messages": 2, "left_out": 0,
+        "marks": {"read_files": false, "read_web": false, "outside": false},
         "cost": {"micro_usd": REPLY_COST, "basis": "measured"},
     });
-    assert_eq!(shown["on_plan"], false);
+    for (what, is) in [
+        ("on_plan", json!(false)),
+        ("credits", json!("no")),
+        ("provider", json!("openai")),
+        ("model", json!(MODEL)),
+    ] {
+        assert_eq!(shown[what], is);
+    }
     assert_eq!(done, expected);
     assert_eq!(spent(&mut app), before + REPLY_COST);
     let books = app.query(
@@ -153,6 +161,57 @@ fn handoff_draft_costs() {
         app.code("handoff.draft", click(&here, &shown)),
         "price_unknown"
     );
+}
+
+/// The agent gets another model between the look and the click. The whole conversation
+/// would go to somebody whom the user was not shown, so nothing is sent, also when that
+/// one is cheaper. The new offer says who it is.
+#[test]
+fn handoff_draft_goes_to_who_was_shown() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let (room, _) = app.started(&["ana"]);
+    let here = from(&room.session, None);
+    let key = json!({"provider": "anthropic", "key": "fake-key"});
+    app.run("secrets.set", key);
+    let free = json!({"input": 0, "output": 0, "cache_read": 0, "cache_write": 0});
+    let sent = |app: &mut Follower| ["openai", "anthropic"].map(|it| app.requests(it).len());
+    let before = sent(&mut app);
+    let first = offer(&mut app, &here);
+    let mut shown = vec![first.clone()];
+    for (provider, model) in [("anthropic", MODEL), ("openai", "a-cheaper-one")] {
+        let mut price = free.clone();
+        price["provider"] = json!(provider);
+        price["model"] = json!(model);
+        app.run("price.set", price);
+        let to = json!({"id": room.agents[0], "provider": provider, "model": model});
+        app.run("agent.update", to);
+        let now = offer(&mut app, &here);
+        assert_eq!(
+            (&now["provider"], &now["model"], &now["micro_usd"]),
+            (&json!(provider), &json!(model), &json!(0))
+        );
+        for old in &shown {
+            assert_eq!(
+                app.code("handoff.draft", click(&here, old)),
+                "price_changed",
+                "{old}"
+            );
+        }
+        shown.push(now);
+    }
+    assert_eq!(sent(&mut app), before);
+    // Both have to be said, and there is no default for them.
+    for missing in ["shown_provider", "shown_model"] {
+        let mut click = click(&here, &shown[2]);
+        click.as_object_mut().expect("an object").remove(missing);
+        assert_eq!(app.code("handoff.draft", click), "bad_params");
+    }
+    assert_eq!(sent(&mut app), before);
+
+    let done = draft(&mut app, &here, BRIEF);
+    assert_eq!(done["cost"]["micro_usd"], 0);
+    assert_eq!(sent(&mut app), [before[0] + 1, before[1]]);
 }
 
 /// It is held back like everything else that costs money, and then nothing is sent.
@@ -289,7 +348,8 @@ fn handoff_draft_of_a_thread() {
 
 /// The tasks and the questions come below the brief, from the plan. An agent that
 /// lists them all the same, in the form in which it always does that, has said
-/// nothing that a tool could take for a second plan.
+/// nothing that a tool could take for a second plan. The user is told of it: they
+/// can't see what isn't there, and it can be what must not be done.
 #[test]
 fn handoff_draft_has_no_list() {
     let engine = start();
@@ -297,28 +357,45 @@ fn handoff_draft_has_no_list() {
     let (room, _) = app.started(&["ana"]);
     let here = from(&room.session, None);
     let tasks = "TASKS:\n- Plant beans | In the shade | done when: they grow";
+    // It has the form of a list, and no line in it is a task.
+    let warning = "TASKS:\n- Never touch the billing code";
     let question = "DECISION: Which beans?\n- Red\n- White";
-    for (written, left) in [
-        (format!("{BRIEF}\n\n{tasks}"), BRIEF),
-        (format!("{BRIEF}\n\n{question}\n"), BRIEF),
-        (format!("\n\n{BRIEF}\n\n"), BRIEF),
+    for (written, left, taken_off) in [
+        (format!("{BRIEF}\n\n{tasks}"), BRIEF, json!("tasks")),
+        (format!("{BRIEF}\n\n{warning}"), BRIEF, json!("tasks")),
+        (format!("{BRIEF}\n\n{question}\n"), BRIEF, json!("question")),
+        (format!("\n\n{BRIEF}\n\n"), BRIEF, Value::Null),
         // This is what the brief is about, and no list of the agent's.
         (
             format!("{BRIEF}\nTASKS: is a word"),
             "{BRIEF}\nTASKS: is a word",
+            Value::Null,
         ),
-        (format!("{tasks}\n\n{BRIEF}"), "{tasks}\n\n{BRIEF}"),
+        (
+            format!("{tasks}\n\n{BRIEF}"),
+            "{tasks}\n\n{BRIEF}",
+            Value::Null,
+        ),
     ] {
         let left = left.replace("{BRIEF}", BRIEF).replace("{tasks}", tasks);
-        assert_eq!(draft(&mut app, &here, &written)["text"], left);
+        let done = draft(&mut app, &here, &written);
+        assert_eq!(
+            (&done["text"], &done["taken_off"]),
+            (&json!(left), &taken_off)
+        );
     }
     // Then there is no brief at all.
-    for nothing in [tasks, question, "", " \n\t"] {
+    for (nothing, why) in [
+        (tasks, "only_list"),
+        (question, "only_list"),
+        ("", "empty"),
+        (" \n\t", "empty"),
+    ] {
         app.replies(&[nothing]);
         let done = ask(&mut app, &here);
         assert_eq!(
             (&done["outcome"], &done["why"]),
-            (&json!("unfinished"), &json!("empty"))
+            (&json!("unfinished"), &json!(why))
         );
         assert_eq!(done["cost"]["micro_usd"], REPLY_COST, "it was paid for");
     }
@@ -340,7 +417,7 @@ fn handoff_draft_after_reading() {
     desk.write(path, &format!("one\n{}\n", inside.0));
     desk.talk("Hello.", json!([says("Hello.")]));
     let before = draft(desk.app(), &here, BRIEF);
-    assert_eq!(before["after_reading"], false);
+    assert_eq!(before["marks"]["read_files"], false);
 
     let look = asks_after("Let me look.", &[read(path)]);
     let answer = says(&format!("There is {} in it.", quoted.0));
@@ -357,7 +434,8 @@ fn handoff_draft_after_reading() {
             (&json!(4), &json!(0))
         );
     }
-    assert_eq!(done["after_reading"], true);
+    let marks = json!({"read_files": true, "read_web": false, "outside": false});
+    assert_eq!(done["marks"], marks);
     let request = last_request(desk.app());
     assert!(tools(&request).is_empty() && answers(&request).is_empty());
     let whole = request.to_string();

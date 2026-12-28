@@ -565,7 +565,7 @@ pub(super) fn register(registry: &mut Registry, service: &Handoffs) {
         "handoff.draft_stop",
         move |origin: AppOrigin, params: StopHandoffDraft| {
             let it = it.clone();
-            async move { it.draft_stop(&origin, &params).map_err(ErrorBody::from) }
+            async move { Ok::<_, ErrorBody>(it.draft_stop(&origin, &params)) }
         },
     );
     let it = service.clone();

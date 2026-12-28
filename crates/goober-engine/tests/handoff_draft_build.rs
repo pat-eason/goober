@@ -40,13 +40,18 @@ fn with_agent(desk: &mut Desk) {
 fn looked_up(desk: &Desk, like: &str, number: u8, kind: &str, text: &str) {
     let [message, body] = ["m", "c"].map(|it| format!("{it}{number:0>25}"));
     let columns = "session_id, thread_id, state, created_seq, placed_seq";
+    // Goober itself tells of a decision.
+    let author = match kind {
+        "decision" | "system" => "system",
+        _ => "assistant",
+    };
     let done = sql(
         &desk.data(),
         &format!(
             "INSERT INTO content (id, kind, body, created_seq)
                SELECT '{body}', 'message', '{text}', created_seq FROM message WHERE id = '{like}';
              INSERT INTO message (id, kind, author, body_content_id, {columns})
-               SELECT '{message}', '{kind}', 'assistant', '{body}', {columns}
+               SELECT '{message}', '{kind}', '{author}', '{body}', {columns}
                FROM message WHERE id = '{like}';
              SELECT changes();"
         ),
@@ -138,6 +143,87 @@ fn handoff_draft_inputs() {
     let seen = blocks(&request);
     assert_eq!(seen.len(), 6, "{seen:?}");
     assert!(seen.last().is_some_and(|it| it.starts_with(ASKED)));
+}
+
+/// Every kind of message that the database allows, and whether a brief is made from
+/// those. A new one has to be put into this list by somebody who has thought about it:
+/// what was looked up in a file or a web page stays out. `review` is written by nobody
+/// yet.
+const KINDS: [(&str, bool); 9] = [
+    ("assistant_card", false),
+    ("assistant_tool", false),
+    ("chat", true),
+    ("decision", true),
+    ("handoff", true),
+    ("merge", true),
+    ("recap", true),
+    ("review", false),
+    ("system", true),
+];
+
+#[test]
+fn handoff_draft_kinds() {
+    let (mut desk, _) = Desk::in_repository("codex");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    let here = from(&session, None);
+    let rule = "SELECT sql FROM sqlite_schema WHERE name = 'message'";
+    let rule = desk.app().query(rule)[0][0].clone();
+    let (_, rule) = rule.split_once("kind IN (").expect("a list of kinds");
+    let (rule, _) = rule.split_once(')').expect("its end");
+    let mut allowed: Vec<_> = rule
+        .split(',')
+        .map(|it| it.trim().trim_matches('\''))
+        .collect();
+    allowed.sort_unstable();
+    assert_eq!(allowed, KINDS.map(|(kind, _)| kind));
+
+    let said = desk.app().talk(&session, None, "Beans?", &["Beans."]);
+    let all = KINDS.map(|_| Canary::new());
+    for (number, ((kind, _), canary)) in (1..).zip(KINDS.iter().zip(&all)) {
+        looked_up(&desk, &said[1], number, kind, &canary.0);
+    }
+    let done = draft(desk.app(), &here, BRIEF);
+    let request = last_request(desk.app()).to_string();
+    for ((kind, goes_in), canary) in KINDS.iter().zip(&all) {
+        assert_eq!(canary.is_in(request.as_bytes()), *goes_in, "{kind}");
+    }
+    let left_out = KINDS.iter().filter(|(_, goes_in)| !goes_in).count();
+    assert_eq!(done["left_out"], json!(left_out));
+}
+
+/// Agents can have read files, pages of the web and what a connected tool has written.
+/// The text can repeat each of the three, and each is said for itself.
+#[test]
+fn handoff_draft_marks() {
+    let (mut desk, _) = Desk::in_repository("codex");
+    with_agent(&mut desk);
+    let session = desk.session.clone();
+    let here = from(&session, None);
+    let said = desk.app().talk(&session, None, "Beans?", &["Beans."]);
+    let columns = ["mark_read_files", "mark_read_web", "mark_outside"];
+    let marks = ["read_files", "read_web", "outside"];
+    for (column, mark) in columns.iter().zip(marks) {
+        // Of a document in the plan that somebody else has written. No unit does yet.
+        let values = columns.map(|it| if it == *column { "1" } else { "0" });
+        let row = format!(
+            "DELETE FROM message_read_document;
+             INSERT INTO message_read_document
+               (message_id, document_id, version, burst_id, created_seq, {})
+               SELECT id, 'x', 1, burst_id, created_seq, {} FROM message WHERE id = '{}';
+             SELECT changes();",
+            columns.join(", "),
+            values.join(", "),
+            said[1],
+        );
+        assert_eq!(sql(&desk.data(), &row), "1");
+        let done = draft(desk.app(), &here, BRIEF);
+        let expected: serde_json::Map<_, _> = marks
+            .iter()
+            .map(|it| ((*it).to_owned(), json!(*it == mark)))
+            .collect();
+        assert_eq!(done["marks"], Value::Object(expected));
+    }
 }
 
 /// Whoever has asked gets the brief, and it is nowhere else.

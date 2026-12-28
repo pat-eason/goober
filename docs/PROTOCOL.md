@@ -1806,8 +1806,9 @@ although the plan has refused it is paid with credits too.
   question about credits has to say so.
 - A draft is made in a session: `thread.merge.draft`, `handoff.draft` and `tasks.check`
   run when that session has a yes. Without one they are refused with
-  `plan_usage_credits`, and nothing is sent. `provider.test` is in no session and is
-  always refused then.
+  `plan_usage_credits`, and nothing is sent. The offer of `handoff.draft_price` also says
+  that credits would pay, and its click has to give that back. `provider.test` is in no
+  session and is always refused then.
 
 `used_up.credits` of the state is one value for the plan. `no`: nothing has said that
 credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
@@ -3143,48 +3144,69 @@ nowhere, no agent is shown it, and it starts nothing. The user can change it or 
 away, and it gets into a build only as the text of a preview, like one that they typed.
 
 **First what it costs.** `handoff.draft_price` has an `offer`, or null when there is
-nothing to write from or nobody who could. The offer says who would write it and what it
-is made from, and either the most that it can cost in `micro_usd` or, with `on_plan`, that
-a [plan](#plans) of the user's pays for it. Say so on the button: "Up to $0.05", "On your
-plan", or that nobody knows the price. When `agent_id` is left out, or that agent can't
-write, it is the lead of the session.
+nothing to write from or nobody who could. The offer says who would write it, with which
+model, and what it is made from. It has either the most that it can cost in `micro_usd` or,
+with `on_plan`, says that a [plan](#plans) of the user's pays for it. Say so on the button:
+"Up to $0.05", "On your plan", or that nobody knows the price. When `agent_id` is left out,
+or that agent can't write, it is the lead of the session.
 
-**Then the click.** `handoff.draft` takes the agent, the amount and `on_plan` of that
-offer, the last two as `shown_micro_usd` and `shown_on_plan`. If it could cost more by now,
-or something else would pay for it, the answer is `price_changed` and nothing is sent. No
+`credits` is what `claude_plan.used_up` says about the session. When it is not `no`,
+[usage credits](#usage-credits) would pay and not the plan. They cost money and nobody says
+how much, so "On your plan" would not be true: say "On usage credits". With `asks` the user
+has not said yes to them in this session, and the click is refused with
+`plan_usage_credits`.
+
+**Then the click.** `handoff.draft` takes what the offer said: the agent, and
+`shown_provider`, `shown_model`, `shown_micro_usd`, `shown_on_plan` and `shown_credits`. If
+it could cost more by now, or something else would pay for it, or the agent has another
+model, the answer is `price_changed` and nothing is sent. That is so for a cheaper model as
+well, because all of the conversation would go to somebody whom the user was not shown. No
 other agent takes the place of the one that was shown. It counts toward the limit of the
 day, in dollars or in requests to a plan, and nobody is asked about it.
 
 **What it is made from.** What people and agents have said in this conversation and what
 came back from threads: with `thread_id` that of the thread, with what it began with.
-`messages` says how many that is. No file, no task and no decision is in it, because Goober
-puts the tasks and the decisions below the brief itself. `left_out` counts messages with
-something that was looked up, which it is not made from. An answer that an agent gave after
-it had read a file is a message like any other, and can repeat what is in the file. Then
-`after_reading` is true.
+`messages` says how many that is. No file is in it and no list of tasks. The agent is not
+given the decisions of the plan either, because Goober puts those below the brief itself,
+as they are when the build starts. But when the user decides something, Goober tells the
+agents in the conversation, and that is a part of it. So a brief can repeat an answer that
+the user has changed since. The coding tool is told that the list below counts.
+
+`left_out` counts messages of a kind that it is not made from, such as those with something
+that was looked up. A kind that is new stays out until the engine says that it goes in. An
+answer that an agent gave after it had read something is a message like any other, and can
+repeat what it has read. `marks` says what that was, as for a
+[document of the plan](#plan-documents): files, pages of the web, or something from a
+connected tool.
 
 The answer has an `outcome`:
 
 - `draft`, with the `text`. It is never empty. Show it as plain text, in a field that the
-  user can change.
+  user can change. An agent can end it with a list of tasks or a question for the user all
+  the same, like any other message. That is no part of the text, and `taken_off` says which
+  of the two it was. Tell the user, who can't see it.
 - `unfinished`, without any text. Half a brief is never given out, because what is missing
-  could be what must not be done. `why` is `stopped`, `too_long`, `declined`, `empty` or
-  `failed`, and with the last one `problem` says what the provider did. Whatever the user
-  had written stays as it was.
+  could be what must not be done. `why` is `stopped`, `too_long`, `declined`, `empty`,
+  `only_list` for nothing but what `taken_off` stands for, or `failed`, and with the last
+  one `problem` says what the provider did. Whatever the user had written stays as it was.
 
 Both have a `cost` like that of a message. After most stops it is `estimated`, the most
 that it can have been, so call it "up to". It is null when it was free, because nothing
 was sent or the provider refused.
 
 There is one draft at a time of a conversation. It goes on when the window that asked for
-it is closed, and any window can end it with `handoff.draft_stop`. That is no error when
-there is none. `running` of the price says that somebody is at it. When one begins and
-when it is over, a live message says so:
+it is closed, and any window can end it with `handoff.draft_stop`. That takes the `id` of
+the draft that is meant, so that a stop that comes too late does not end the next one. It
+is no error when that one is over. A draft also ends, as if somebody had stopped it, when
+its project, its session or its thread is closed, because no build could start with it.
+`running` of the price says that somebody is at it. When one begins and when it is over, a
+live message says so:
 
 ```json
 { "push": "live", "kind": "handoff.drafting", "payload": {
   "session_id": "...", "thread_id": null,
-  "running": { "agent_id": "...", "shown_micro_usd": 48000, "on_plan": false } } }
+  "running": { "id": "...", "agent_id": "...", "provider": "openai",
+    "shown_micro_usd": 48000, "on_plan": false, "on_credits": false } } }
 ```
 
 `running` is null when it is over. No live message is sent twice, so ask for the price
@@ -3265,7 +3287,7 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `draft_running` | An agent is already writing a brief from this conversation. Wait for it or stop it |
 | `nothing_said` | Nobody has said anything here yet that a brief could be written from |
 | `agent_not_found`, `nobody_to_answer` | From `handoff.draft`: there is no such agent, or it is archived or not in this session |
-| `price_changed` | The draft can cost more than the user was shown, or something else would pay for it |
+| `price_changed` | The draft can cost more than the user was shown, something else would pay for it, or the agent has another model |
 | `handoff_empty` | There is neither a brief nor a confirmed task |
 | `handoff_too_large` | With everything written out it is longer than `limit` |
 | `placement_not_available` | This engine starts builds in the project's own folder only |

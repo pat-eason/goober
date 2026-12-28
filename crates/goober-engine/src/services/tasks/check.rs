@@ -68,6 +68,7 @@ impl Tasks {
                 agent: None,
                 instruction: asked.instruction,
                 shown: Shown::of(params.shown_micro_usd, params.shown_on_plan),
+                model: None,
             })
             .await?;
         // Half an answer can say the opposite of the whole.

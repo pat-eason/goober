@@ -9,7 +9,9 @@ use ts_rs::TS;
 
 use crate::agents::CodingRun;
 use crate::chat::{Cost, ProviderProblem};
+use crate::claude_plan::UsageCredits;
 use crate::decisions::HandoffDecisions;
+use crate::plan_documents::PlanDocumentMarks;
 use crate::project_workspace::SetupFailure;
 use crate::tasks::OutsideScope;
 use crate::workspace::StoredText;
@@ -443,10 +445,17 @@ pub struct HandoffDraftPrice {
 pub struct HandoffDraftOffer {
     /// Who would write it.
     pub agent_id: String,
+    /// With what that agent answers now. All of the conversation goes there.
+    pub provider: String,
+    pub model: String,
     /// The most it can cost. Null when the price is not known or a plan pays.
     pub micro_usd: Option<u64>,
     /// A plan of the user's pays: it is one request and has no amount.
     pub on_plan: bool,
+    /// Usage credits, which cost money, would pay and not the plan: with `asks` once
+    /// the user has said yes in this session, and until then nothing is sent. With
+    /// `allowed` they have. As in `claude_plan.used_up`, and `no` for everybody else.
+    pub credits: UsageCredits,
     /// So many messages it would be made from: what people and agents have said and
     /// what came back from threads. What was deleted does not count.
     pub messages: u32,
@@ -467,6 +476,10 @@ pub struct DraftHandoff {
     /// Who writes it: the agent of the offer that the user has seen. No other one
     /// takes its place.
     pub agent_id: String,
+    /// The provider and the model of that offer. If the agent has another one by now,
+    /// nothing is sent, also when that is cheaper.
+    pub shown_provider: String,
+    pub shown_model: String,
     /// The amount of that offer. If it could cost more by now, or is paid for in
     /// another way, nothing is sent.
     pub shown_micro_usd: Option<u64>,
@@ -474,6 +487,11 @@ pub struct DraftHandoff {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub shown_on_plan: Option<bool>,
+    /// What `credits` of the offer was. Left out, it is `no`: whoever was not told of
+    /// usage credits has not said yes to them.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub shown_credits: Option<UsageCredits>,
 }
 
 /// The answer of `handoff.draft`, once it is over. Half a brief is never given
@@ -495,14 +513,29 @@ pub struct HandoffDraft {
     /// Never empty. An agent has written it from what others said, so show it as
     /// text.
     pub text: String,
+    /// What the agent wrote at the end and is not in the text. Say so: the user can't
+    /// see it. Null when all of it is there.
+    pub taken_off: Option<DraftTakenOff>,
     /// As in [`HandoffDraftOffer`].
     pub messages: u32,
     pub left_out: u32,
-    /// An agent has read files for something in the conversation, so the text can
-    /// repeat what is in one. What was read itself is not there to write from.
-    pub after_reading: bool,
+    /// What was read for something in the conversation, by any agent, so that the text
+    /// can repeat it. What was read itself is not there to write from.
+    pub marks: PlanDocumentMarks,
     /// As with a reply.
     pub cost: Option<Cost>,
+}
+
+/// What an agent put at the end of a brief that has no place in one, because the
+/// tasks and the decisions of the plan come below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub enum DraftTakenOff {
+    /// A list of tasks.
+    Tasks,
+    /// A question for the user, with answers.
+    Question,
 }
 
 /// There is no brief. What the user had stays as it was.
@@ -531,33 +564,36 @@ pub enum WhyUnfinished {
     Declined,
     /// The model said nothing.
     Empty,
+    /// It wrote what is in [`DraftTakenOff`], and no brief above it.
+    OnlyList,
     /// The provider did not get to the end.
     Failed,
 }
 
-/// Parameters of `handoff.draft_stop`. There is one draft at a time of a
-/// conversation.
+/// Parameters of `handoff.draft_stop`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(
-    test,
-    derive(TS),
-    ts(export, export_to = "handoff.ts", optional_fields)
-)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub struct StopHandoffDraft {
-    pub session_id: String,
-    #[serde(default)]
-    pub thread_id: Option<String>,
+    /// The `id` of the one that is meant. Nothing happens when that is over, also when
+    /// another one is being written from the same conversation by now.
+    pub draft_id: String,
 }
 
-/// A draft that is being written.
+/// A draft that is being written. There is one at a time of a conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub struct HandoffDraftRunning {
+    /// Every draft has another one.
+    pub id: String,
     pub agent_id: String,
+    /// The provider of that agent.
+    pub provider: String,
     /// The most it can cost, as the user was shown it.
     pub shown_micro_usd: Option<u64>,
     pub on_plan: bool,
+    /// Usage credits pay, and not the plan.
+    pub on_credits: bool,
 }
 
 /// The payload of the live message `handoff.drafting`. It is sent when a draft

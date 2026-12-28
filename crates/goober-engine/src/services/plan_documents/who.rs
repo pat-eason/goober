@@ -239,6 +239,16 @@ impl From<Marks> for HasRead {
     }
 }
 
+impl From<HasRead> for Marks {
+    fn from(read: HasRead) -> Self {
+        Self {
+            read_files: read.files,
+            read_web: read.web,
+            outside: read.outside,
+        }
+    }
+}
+
 /// Whose words something is, with everything that is stored about that.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct By {

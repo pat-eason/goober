@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::chat::Talk;
+use crate::chat::{MODEL, Talk};
 use crate::common::wait_for;
 use crate::delivery::Follower;
 use crate::workspace::App;
@@ -35,12 +35,16 @@ pub fn offer(app: &mut Follower, from: &Value) -> Value {
     offer
 }
 
-/// The click on this offer.
+/// The click on this offer. One that a test has made up has the usual model, if it says
+/// nothing else.
 pub fn click(from: &Value, offer: &Value) -> Value {
     let mut params = from.clone();
     params["agent_id"] = offer["agent_id"].clone();
+    params["shown_provider"] = json!(offer["provider"].as_str().unwrap_or("openai"));
+    params["shown_model"] = json!(offer["model"].as_str().unwrap_or(MODEL));
     params["shown_micro_usd"] = offer["micro_usd"].clone();
     params["shown_on_plan"] = offer["on_plan"].clone();
+    params["shown_credits"] = offer["credits"].clone();
     params
 }
 
@@ -58,8 +62,21 @@ pub fn draft(app: &mut Follower, from: &Value, text: &str) -> Value {
     done
 }
 
-pub fn stop(app: &mut Follower, from: &Value) {
-    assert_eq!(app.call("handoff.draft_stop", from.clone()), json!({}));
+/// The next one that begins, as every window is told of it.
+pub fn begun(app: &mut Follower) -> Value {
+    loop {
+        let running = app.until("handoff.drafting")["payload"]["running"].take();
+        if running.is_object() {
+            return running;
+        }
+    }
+}
+
+/// Stop the one that was told of like this.
+pub fn stop(app: &mut Follower, running: &Value) {
+    assert!(running["id"].is_string(), "{running}");
+    let stop = json!({"draft_id": running["id"]});
+    assert_eq!(app.call("handoff.draft_stop", stop), json!({}));
 }
 
 /// Wait until this provider has more requests than these. An event tells of each one

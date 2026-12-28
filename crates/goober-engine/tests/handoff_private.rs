@@ -78,7 +78,7 @@ fn a_handoff_stays_private() {
             ("handoff.draft", json!({ "agent_id": brief_text })),
             ("handoff.draft", json!({ "shown_micro_usd": brief_text })),
             ("handoff.draft", json!({ "brief": brief_text })),
-            ("handoff.draft_stop", json!({ "thread_id": brief_text })),
+            ("handoff.draft_stop", json!({ "draft_id": [brief_text] })),
         ] {
             fails(&mut desk, method, with(here.clone(), wrong));
         }

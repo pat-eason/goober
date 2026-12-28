@@ -10,7 +10,7 @@ use goober_protocol::context_meter::LastReply;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
-use super::merges::{self, LeaveOut};
+use super::merges::{self, Kinds};
 use super::names::Names;
 use super::reading::access::{Access, Given};
 use super::told;
@@ -215,18 +215,18 @@ pub(super) fn view(
     agent: &Id,
     tools: Tools,
 ) -> Result<Option<View>, StoreError> {
-    view_without(db, place, agent, tools, &[])
+    view_of(db, place, agent, tools, None)
 }
 
-/// The same without the messages of these kinds.
-pub(super) fn view_without(
+/// The same with `only` the messages of these kinds. None is for all of them.
+pub(super) fn view_of(
     db: &impl Rows,
     place: &Place,
     agent: &Id,
     tools: Tools,
-    kinds: &[&str],
+    only: Option<&[&str]>,
 ) -> Result<Option<View>, StoreError> {
-    let conversation = conversation_without(db, place, tools, kinds)?;
+    let conversation = conversation_of(db, place, tools, only)?;
     Ok(conversation.and_then(|it| it.view(agent)))
 }
 
@@ -261,14 +261,14 @@ pub(super) fn conversation(
     place: &Place,
     tools: Tools,
 ) -> Result<Option<Conversation>, StoreError> {
-    conversation_without(db, place, tools, &[])
+    conversation_of(db, place, tools, None)
 }
 
-fn conversation_without(
+fn conversation_of(
     db: &impl Rows,
     place: &Place,
     tools: Tools,
-    kinds: &[&str],
+    only: Option<&[&str]>,
 ) -> Result<Option<Conversation>, StoreError> {
     let Some(all) = participants(db, &place.session)? else {
         return Ok(None);
@@ -287,7 +287,7 @@ fn conversation_without(
             Tools::Given { files } => Access::read(db, &place.session, &all, files)?,
         },
         started: started.unwrap_or(0),
-        said: said(db, place, &names, kinds)?,
+        said: said(db, place, &names, only)?,
         replies: replies(db, place)?,
         names,
         all,
@@ -460,8 +460,14 @@ pub(super) fn lead(all: &Participants) -> Option<Id> {
 
 /// What has been said. Left out is what nobody has seen: messages that wait for
 /// their turn, the reply that is being written, and replies that broke off
-/// before their first word. And the messages of these kinds, which are counted.
-fn said(db: &impl Rows, place: &Place, names: &Names, kinds: &[&str]) -> Result<Said, StoreError> {
+/// before their first word. And with `only` the messages of all other kinds, which
+/// are counted.
+fn said(
+    db: &impl Rows,
+    place: &Place,
+    names: &Names,
+    only: Option<&[&str]>,
+) -> Result<Said, StoreError> {
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
@@ -484,12 +490,12 @@ fn said(db: &impl Rows, place: &Place, names: &Names, kinds: &[&str]) -> Result<
         ))
     })?;
     let mut said = Said::default();
-    let mut leave_out = LeaveOut { kinds, count: 0 };
-    rows.retain(|row| !leave_out.takes(&row.7));
+    let mut kinds = Kinds { only, left_out: 0 };
+    rows.retain(|row| kinds.takes(&row.7));
     let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
-    let mut came_back = merges::read(db, names, &ids, Some(&mut leave_out))?;
-    said.counts.left_out = leave_out.count;
+    let mut came_back = merges::read(db, names, &ids, Some(&mut kinds))?;
+    said.counts.left_out = kinds.left_out;
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;

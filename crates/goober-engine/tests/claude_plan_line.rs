@@ -9,7 +9,7 @@ mod workspace;
 
 use std::collections::BTreeSet;
 
-use chat::{PLAN, Talk};
+use chat::{MODEL, PLAN, Talk};
 use claude_plan::says::{credits, good, good_with, init, limit, piece, used_up};
 use claude_plan::{Stand, is_there};
 use common::wait_for;
@@ -487,6 +487,10 @@ fn a_draft_needs_the_yes_of_its_session() {
         check["thread_id"] = Value::Null;
         let mut brief = check.clone();
         brief["agent_id"] = json!(room.agents[0]);
+        brief["shown_provider"] = json!(PLAN);
+        brief["shown_model"] = json!(MODEL);
+        // Whoever was shown the plan has not said yes to credits, see the tests of it.
+        brief["shown_credits"] = json!("asks");
         drafts.push([
             ("thread.merge.draft", merge),
             ("tasks.check", check),

@@ -9,7 +9,7 @@ mod workspace;
 
 use chat::{REPLY_COST, Room, Talk, start};
 use delivery::Follower;
-use drafts::{ask, click, draft, from, look, offer, stop, until_asked};
+use drafts::{ask, begun, click, draft, from, look, offer, stop, until_asked};
 use serde_json::{Value, json};
 use workspace::App;
 
@@ -36,17 +36,16 @@ fn handoff_draft_stops() {
     ) = app.started(&["ana"]);
     let thread = app.fork(&session, None, &said[1]);
     let (here, there) = (from(&session, None), from(&session, Some(&thread)));
-    // There is nothing to stop, and that is no fault of anybody's.
-    stop(&mut app, &here);
 
     let shown = offer(&mut app, &here);
-    let running = json!({
-        "agent_id": agents[0], "shown_micro_usd": shown["micro_usd"], "on_plan": false,
-    });
     app.script("openai", json!([{"text": ["Goal\nThe be"], "open": true}]));
     let asked = other.send("handoff.draft", click(&here, &shown));
-    let begun = app.until("handoff.drafting");
-    assert_eq!(begun["payload"], drafting(&here, running.clone()));
+    let told = app.until("handoff.drafting")["payload"].take();
+    let running = json!({
+        "id": told["running"]["id"], "agent_id": agents[0], "provider": "openai",
+        "shown_micro_usd": shown["micro_usd"], "on_plan": false, "on_credits": false,
+    });
+    assert_eq!(told, drafting(&here, running.clone()));
     until_asked(&mut app, "openai", 1);
     let now = look(&mut app, &here);
     assert_eq!((&now["running"], &now["offer"]), (&running, &shown));
@@ -57,14 +56,16 @@ fn handoff_draft_stops() {
     );
     assert_eq!(look(&mut app, &there)["running"], Value::Null);
     draft(&mut app, &there, BRIEF);
-    for running in [true, false] {
-        let told = app.until("handoff.drafting")["payload"].take();
-        assert_eq!(told["thread_id"], thread);
-        assert_eq!(told["running"].is_object(), running);
-    }
-    stop(&mut app, &there);
+    let its = app.until("handoff.drafting")["payload"].take();
+    assert_eq!(its["thread_id"], thread);
+    let over = app.until("handoff.drafting");
+    assert_eq!(over["payload"], drafting(&there, Value::Null));
+    // That one is over, and to stop it is no fault of anybody's.
+    assert_ne!(its["running"]["id"], running["id"]);
+    stop(&mut app, &its["running"]);
+    assert_eq!(look(&mut app, &here)["running"], running);
 
-    stop(&mut app, &here);
+    stop(&mut app, &running);
     let done = other.answer(asked)["result"]["value"].clone();
     assert_eq!(
         (&done["outcome"], &done["why"], &done["problem"]),
@@ -101,8 +102,8 @@ fn handoff_draft_stops_at_once() {
         let sent = app.requests("openai").len();
         app.script("openai", json!([{"text": ["Goal"], "open": true}]));
         let asked = other.send("handoff.draft", click(&here, &shown));
-        app.until("handoff.drafting");
-        stop(&mut app, &here);
+        let running = begun(&mut app);
+        stop(&mut app, &running);
         let done = other.answer(asked)["result"]["value"].clone();
         assert_eq!(
             (&done["outcome"], &done["why"], &done["agent_id"]),
@@ -113,6 +114,66 @@ fn handoff_draft_stops_at_once() {
         if app.requests("openai").len() == sent {
             assert_eq!(done["cost"], Value::Null, "it was free");
         }
+    }
+}
+
+/// A stop can come too late: the draft that it is for is over, and another window has
+/// begun the next one. That one is paid for as well, and it goes on.
+#[test]
+fn handoff_draft_stops_the_one_that_is_meant() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let mut other = Follower::enter(&engine);
+    let (room, _) = app.started(&["ana"]);
+    let here = from(&room.session, None);
+    let shown = offer(&mut app, &here);
+    draft(&mut app, &here, BRIEF);
+    let first = begun(&mut app);
+    app.script("openai", json!([{"text": ["Goal\n"], "open": true}]));
+    let asked = other.send("handoff.draft", click(&here, &shown));
+    let second = begun(&mut app);
+    until_asked(&mut app, "openai", 2);
+    for late in [&first, &json!({"id": ""}), &json!({"id": room.session})] {
+        stop(&mut app, late);
+        assert_eq!(look(&mut app, &here)["running"], second);
+    }
+    app.more("openai", json!({"text": ["Water."]}));
+    let done = other.answer(asked)["result"]["value"].clone();
+    assert_eq!(done["text"], "Goal\nWater.");
+}
+
+/// What the brief is for can't be built any more, so nobody goes on paying for it. It
+/// ends as if somebody had stopped it.
+#[test]
+fn handoff_draft_ends_with_what_it_is_for() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let mut other = Follower::enter(&engine);
+    let (room, said) = app.started(&["ana"]);
+    let thread = app.fork(&room.session, None, &said[1]);
+    let there = from(&room.session, Some(&thread));
+    let shown = offer(&mut app, &there);
+    for (closes, id, opens) in [
+        ("thread.park", &thread, "thread.reopen"),
+        ("session.close", &room.session, "session.reopen"),
+        ("project.close", &room.project, "project.reopen"),
+    ] {
+        let sent = app.requests("openai").len();
+        app.script("openai", json!([{"text": ["Goal"], "open": true}]));
+        let asked = other.send("handoff.draft", click(&there, &shown));
+        until_asked(&mut app, "openai", sent);
+        // Something else that happens meanwhile is no reason.
+        app.value("profile.update", json!({"about": closes}));
+        assert!(look(&mut app, &there)["running"].is_object());
+        app.value(closes, json!({"id": id}));
+        let done = other.answer(asked)["result"]["value"].clone();
+        assert_eq!(
+            (&done["outcome"], &done["why"], &done["cost"]["basis"]),
+            (&json!("unfinished"), &json!("stopped"), &json!("estimated")),
+            "{closes}"
+        );
+        app.value(opens, json!({"id": id}));
+        assert_eq!(look(&mut app, &there)["running"], Value::Null);
     }
 }
 
@@ -193,7 +254,7 @@ fn handoff_draft_of_a_window_that_is_gone() {
     let mut next = Follower::enter(&engine);
     let running = look(&mut next, &here)["running"].clone();
     assert_eq!(running["agent_id"], shown["agent_id"]);
-    stop(&mut next, &here);
+    stop(&mut next, &running);
     let over = app.until("handoff.drafting");
     assert_eq!(over["payload"], drafting(&here, Value::Null));
     assert_eq!(look(&mut app, &here)["running"], Value::Null);

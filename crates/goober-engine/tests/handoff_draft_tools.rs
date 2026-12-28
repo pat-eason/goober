@@ -27,7 +27,11 @@ const ARGUMENTS: &str = include_str!("golden/claude_plan_reply.txt");
 /// It has read a file for its answer, and nothing of that file is in the brief.
 fn is_good(done: &Value) {
     assert_eq!(
-        (&done["outcome"], &done["text"], &done["after_reading"]),
+        (
+            &done["outcome"],
+            &done["text"],
+            &done["marks"]["read_files"],
+        ),
         (&json!("draft"), &json!(BRIEF), &json!(true)),
         "{done}"
     );

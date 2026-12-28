@@ -583,10 +583,11 @@ test("a brief is written only after a click, and one click pays for one", async 
 
   // Neither what it can cost nor its end takes a click, or uses one up.
   click(page);
-  for (const free of ["handoff.draft_price", "handoff.draft_stop"])
-    expect(await send(CHANNEL.invoke, [free, { session_id: "s" }])).toEqual({
-      result: "done",
-    });
+  for (const free of [
+    ["handoff.draft_price", { session_id: "s" }],
+    ["handoff.draft_stop", { draft_id: "d" }],
+  ])
+    expect(await send(CHANNEL.invoke, free)).toEqual({ result: "done" });
   expect(await draft()).toEqual({ result: "done" });
   expect(await draft()).toMatchObject(refused);
   expect(asked.filter(([method]) => method === "handoff.draft")).toEqual([

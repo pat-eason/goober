@@ -162,36 +162,37 @@ struct Inside {
     decided: Option<Decision>,
 }
 
-/// Kinds of messages that are not shown to an agent, and how many those were.
-pub(super) struct LeaveOut<'a> {
-    pub kinds: &'a [&'a str],
-    pub count: usize,
+/// Which kinds of messages an agent is shown, and how many are not among them.
+pub(super) struct Kinds<'a> {
+    /// None for all that there are.
+    pub only: Option<&'a [&'a str]>,
+    pub left_out: usize,
 }
 
-impl LeaveOut<'_> {
+impl Kinds<'_> {
     pub(super) fn takes(&mut self, kind: &str) -> bool {
-        let is_one = self.kinds.contains(&kind);
-        self.count += usize::from(is_one);
+        let is_one = self.only.is_none_or(|only| only.contains(&kind));
+        self.left_out += usize::from(!is_one);
         is_one
     }
 }
 
 /// What these messages are, by their ids. With `whole` also what is in the
-/// threads they stand for, except for what it leaves out. A few queries, however
+/// threads they stand for, as far as that is of its kinds. A few queries, however
 /// many there are and however deep they go. A message that is missing in the
 /// answer did not come out of a thread.
 pub(super) fn read(
     db: &impl Rows,
     names: &Names,
     ids: &[String],
-    whole: Option<&mut LeaveOut<'_>>,
+    whole: Option<&mut Kinds<'_>>,
 ) -> Result<HashMap<String, Found>, StoreError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
     let mut inside: HashMap<String, Vec<Inside>> = HashMap::new();
     let mut all: Vec<String> = ids.to_vec();
-    if let Some(leave_out) = whole {
+    if let Some(kinds) = whole {
         let mut rows = db.rows(INSIDE, [json!(ids).to_string()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -203,7 +204,7 @@ pub(super) fn read(
                 row.get::<_, String>(6)?,
             ))
         })?;
-        rows.retain(|row| !leave_out.takes(&row.6));
+        rows.retain(|row| kinds.takes(&row.6));
         let tell = rows.iter().filter(|row| row.6 == told::KIND);
         let tell: Vec<_> = tell.map(|row| row.1.clone()).collect();
         let mut told = told::read(db, &tell)?;
