@@ -755,6 +755,97 @@ async fn an_answer_after_a_refusal_was_paid_for() {
     assert_eq!(told.settlement.basis, CostBasis::Plan);
 }
 
+/// It says how it is set up once more, and the last time counts.
+#[tokio::test]
+async fn a_key_in_the_second_first_message() {
+    let mut second = init();
+    second["apiKeySource"] = json!("ANTHROPIC_API_KEY");
+    let all = [&lines([init()])[..], &[line(&second)], &good()[1..]].concat();
+    // Whether Goober reads that far, or somebody stops it before.
+    let begun = lines([init(), begins(), piece("Half"), second]);
+    for (says, most) in [(all, usize::MAX), (begun, 1)] {
+        let (told, _) = read(Log::default(), hello(), Vec::new(), says, most).await;
+        assert_eq!(told.settlement.basis, CostBasis::Unknown, "{most}");
+    }
+    let twice = [&lines([init()])[..], &good()].concat();
+    let told = after(twice).await;
+    assert_eq!(told.end, Ok(StopReason::EndTurn));
+    assert_eq!(told.settlement.basis, CostBasis::Plan);
+}
+
+/// The plan has refused it, and then the model answers without any pieces. That the
+/// program ends it with an error does not undo that.
+#[tokio::test]
+async fn a_whole_answer_after_a_refusal() {
+    let rejected = limits(json!({"status": "rejected"}));
+    let mut own = whole("You've hit your limit");
+    own["error"] = json!("rate_limit");
+    let mut end = result();
+    end["is_error"] = json!(true);
+    let told = after(lines([init(), rejected, whole("Hello"), own, end])).await;
+    let resets_at = None;
+    assert_eq!(told.error(), ProviderError::PlanUsedUp { resets_at });
+    assert_eq!(told.settlement.basis, CostBasis::Unknown);
+    let learned = [News::UsedUp { resets_at }, News::Credits { resets_at }];
+    assert_eq!(told.log.learned, learned);
+}
+
+/// What has come right behind the line that ends a reply is about money as much as
+/// what came before it. Nothing else is taken from there.
+#[tokio::test]
+async fn credits_behind_an_error() {
+    let resets_at = None;
+    let bad = json!({"type": "control_request", "request": {}});
+    let credits = limits(json!({"status": "allowed", "isUsingOverage": true}));
+    let rejected = limits(json!({"status": "rejected"}));
+    let mut in_an_answer = whole("Hello");
+    in_an_answer["rate_limit_info"] = credits["rate_limit_info"].clone();
+    let (used_up, on_credits) = (News::UsedUp { resets_at }, News::Credits { resets_at });
+    for (behind, learned) in [
+        (vec![credits.clone()], vec![on_credits]),
+        (vec![piece("more"), credits], vec![on_credits]),
+        (vec![in_an_answer], vec![on_credits]),
+        (vec![rejected], vec![used_up]),
+        (vec![begins(), whole("Hello"), result()], vec![]),
+        (vec![json!("canary"), json!(null)], vec![]),
+    ] {
+        let begun = [init(), begins(), piece("Half"), bad.clone()];
+        let told = after(lines(begun.into_iter().chain(behind))).await;
+        assert_eq!(told.error(), ProviderError::BadResponse);
+        assert_eq!(told.log.learned, learned);
+        let basis = match learned.is_empty() {
+            true => CostBasis::Plan,
+            false => CostBasis::Unknown,
+        };
+        assert_eq!(told.settlement.basis, basis, "{learned:?}");
+    }
+}
+
+/// Once the model begins although the plan has refused, something else pays. It does
+/// not matter how much of the answer comes.
+#[tokio::test]
+async fn half_an_answer_after_a_refusal() {
+    let resets_at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000));
+    let info = json!({"status": "rejected", "resetsAt": 1_900_000_000});
+    let half = || lines([init(), limits(info.clone()), begins(), piece("Half")]);
+    let breaks_off = [half(), vec![Heard::Ended(Ending::Bad)]].concat();
+    let again = lines([
+        init(),
+        begins(),
+        piece("Half"),
+        limits(info.clone()),
+        begins(),
+    ]);
+    let all = usize::MAX;
+    for (says, most) in [(half(), 2), (half(), all), (breaks_off, all), (again, all)] {
+        let (told, _) = read(Log::default(), hello(), Vec::new(), says, most).await;
+        assert_eq!(told.text, "Half");
+        let learned = [News::UsedUp { resets_at }, News::Credits { resets_at }];
+        assert_eq!(told.log.learned, learned);
+        assert_eq!(told.settlement.basis, CostBasis::Unknown);
+    }
+}
+
 /// That the plan has paid is only said when it is known. However a reply ends, it
 /// counts.
 #[tokio::test]

@@ -83,8 +83,8 @@ the user is asked. A time is only shown if the program gave one that can be righ
 A plan can go on with **usage credits**, which cost money, if the user has turned them on
 in their account (<https://claude.ai/settings/usage>). The program says so once it has
 begun to use them. **Goober can't notice it any earlier**, so up to two replies can have
-used credits by then. An answer that comes although the plan has refused it was paid
-with credits as well, whatever the program says about them.
+used credits by then. When the model begins although the plan has refused, credits pay as
+well, whatever the program says about them and however much of the answer comes.
 
 **The reply in which the credits show up runs to its end**, and its text is kept. Most
 of it is paid for by then. Ending it would lose the text, and asking once more would

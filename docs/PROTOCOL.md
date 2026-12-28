@@ -1655,8 +1655,8 @@ ask for the state again.
 
 When the Claude plan is used up, it can go on with usage credits, which the user pays
 for beside the plan. The program says so once a reply has begun to use them. That
-reply goes on to its end, and nothing else starts without a yes. An answer that comes
-although the plan has refused it was paid with credits too.
+reply goes on to its end, and nothing else starts without a yes. An answer that begins
+although the plan has refused it is paid with credits too.
 
 - The yes is `burst.continue` for the question `plan_usage_credits`, and there is no
   other way to give one. It is good for the session of that question, with all of its

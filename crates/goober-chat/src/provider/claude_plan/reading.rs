@@ -53,6 +53,10 @@ pub(super) struct Reading {
     refused: Option<Option<SystemTime>>,
     /// That was the end of it, and the model never began.
     is_turned_away: bool,
+    /// The model has worked on it, whatever came of that.
+    has_worked: bool,
+    /// It is known that something beside the plan pays.
+    on_credits: bool,
     /// It has said who pays, or that nothing is left.
     knows_limits: bool,
     has_result: bool,
@@ -124,6 +128,8 @@ impl Reading {
             trouble: None,
             refused: None,
             is_turned_away: false,
+            has_worked: false,
+            on_credits: false,
             knows_limits: false,
             has_result: false,
             chunks: VecDeque::new(),
@@ -205,6 +211,13 @@ impl Reading {
         }
     }
 
+    /// A line that came behind the one that has ended the reply. Only what it says
+    /// about the plan counts, and nothing that is wrong with it.
+    pub(super) fn line_after_the_end(&mut self, line: &[u8]) {
+        let message = serde_json::from_slice::<Value>(line).unwrap_or_default();
+        self.limits(message.get("rate_limit_info"));
+    }
+
     /// Whether the reply is complete, now that the program has ended.
     pub(super) fn ended(&mut self, how: Ending) -> Result<(), ProviderError> {
         match (how, self.answer) {
@@ -224,8 +237,10 @@ impl Reading {
         }
     }
 
-    /// How the program is set up. What is missing is as bad as what is wrong.
+    /// How the program is set up. What is missing is as bad as what is wrong. When it
+    /// says so again, only the last time counts.
     fn is_set_up(&mut self, message: &Value) -> Result<(), ProviderError> {
+        self.is_checked = false;
         if message.get("apiKeySource").and_then(Value::as_str) != Some("none") {
             return Err(self.key());
         }
@@ -274,6 +289,7 @@ impl Reading {
         let status = info.get("status").and_then(Value::as_str);
         // Before the status, which can say of either that all is well.
         let news = if credits.contains(&Some(true)) {
+            self.on_credits = true;
             News::Credits { resets_at }
         } else if status == Some("rejected") {
             self.refused = Some(resets_at);
@@ -282,6 +298,7 @@ impl Reading {
             && credits.contains(&Some(false))
         {
             self.refused = None;
+            self.on_credits = false;
             News::Fine
         } else {
             // That it is allowed does not say who pays.
@@ -291,9 +308,24 @@ impl Reading {
         self.news.push(news);
     }
 
+    /// The model works on it. When the plan has refused this, something else pays.
+    fn works(&mut self) {
+        self.has_worked = true;
+        if let Some(resets_at) = self.refused
+            && !self.on_credits
+        {
+            self.on_credits = true;
+            self.news.push(News::Credits { resets_at });
+        }
+    }
+
     /// One event of the answer, as the model's company sends it.
     fn piece(&mut self, event: &Value) -> Result<(), ProviderError> {
         let kind = event.get("type").and_then(Value::as_str);
+        // Also when it should not begin now.
+        if kind == Some("message_start") {
+            self.works();
+        }
         match (kind, self.answer) {
             (Some("message_start"), Answer::NotBegun | Answer::Begun { has_text: false }) => {
                 // The second one is another try of the program's, after one that
@@ -359,6 +391,10 @@ impl Reading {
             self.trouble.get_or_insert(Trouble::Unknown);
         } else {
             self.needs_check()?;
+            // It can come without any piece before it.
+            if !self.has_worked {
+                self.works();
+            }
             if has_tool(message) {
                 return Err(ProviderError::BadResponse);
             }
@@ -372,7 +408,7 @@ impl Reading {
         if is_error || how != "success" || self.trouble.is_some() {
             let error = self.why(message);
             if let ProviderError::PlanUsedUp { resets_at } = error {
-                self.is_turned_away = self.answer == Answer::NotBegun;
+                self.is_turned_away = !self.has_worked;
                 if self.refused.is_none() {
                     self.news.push(News::UsedUp { resets_at });
                 }
@@ -384,11 +420,10 @@ impl Reading {
             return Err(ProviderError::BadResponse);
         };
         self.has_result = true;
-        if let Some(resets_at) = self.refused {
-            // The plan has refused this, and here is the answer all the same. So
-            // something else has paid for it.
-            self.news.push(News::Credits { resets_at });
-        } else if !self.knows_limits {
+        // Also when the plan has refused it only after the model had begun: here is the
+        // answer all the same.
+        self.works();
+        if !self.knows_limits {
             self.news.push(News::Answered);
         }
         Ok(())

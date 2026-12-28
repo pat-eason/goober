@@ -206,24 +206,32 @@ impl PlanStream {
             Heard::TooSlow => Err(ProviderError::TimedOut),
             Heard::TooMuch => Err(ProviderError::BadResponse),
         };
-        for news in self.reading.news() {
-            self.talk.learned(news);
-        }
+        self.pass_on_news();
         if matches!(taken, Ok(false)) && self.reading.has_result() {
             self.talk.close();
         }
         taken
     }
 
+    fn pass_on_news(&mut self) {
+        for news in self.reading.news() {
+            self.talk.learned(news);
+        }
+    }
+
     /// Whether the plan has paid for this, now that nobody wants more of it. It has
     /// to be known: the program has said how it is set up, the plan has not refused
     /// this, and nobody has seen that the user pays beside it.
     pub(super) fn on_plan(&mut self) -> bool {
-        // Stopped by the user, for example. What it had said by then counts.
-        while !self.is_over
-            && let Some(heard) = self.talk.left()
-        {
-            self.is_over = self.take(heard).unwrap_or(true);
+        // Stopped by the user, for example. What it had said by then counts. After its
+        // end, which can be a line that is wrong, only what is about the plan does.
+        while let Some(heard) = self.talk.left() {
+            if !self.is_over {
+                self.is_over = self.take(heard).unwrap_or(true);
+            } else if let Heard::Line(line) = heard {
+                self.reading.line_after_the_end(&line);
+                self.pass_on_news();
+            }
         }
         self.reading.is_paid_by_plan() && self.talk.no_credits()
     }
