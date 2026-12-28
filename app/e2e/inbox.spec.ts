@@ -608,6 +608,8 @@ test("inbox_came: Home that is open stays as it is until the user wants the list
   const { session } = await talkAway(ws);
   await ws.open("home");
   await box(page).fill("A new idea");
+  // It stands above the box, and comes once Home knows that nothing is there.
+  await expect(page.locator(".home-picture")).toBeVisible();
   const before = await box(page).boundingBox();
   await askDecision(ws, session, "Which color?");
   const came = page.locator(".waiting-came");
