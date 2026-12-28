@@ -186,7 +186,7 @@ export const papers = new Papers(
   unsent,
 );
 
-window.addEventListener("pagehide", () => papers.saveAll());
+window.addEventListener("pagehide", () => papers.goAway());
 // What was there when the app was closed. Other windows have their own papers.
 window.addEventListener("storage", ({ key }) => {
   if (key === null) papers.comeBack();
