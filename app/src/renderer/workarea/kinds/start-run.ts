@@ -97,6 +97,27 @@ export async function startRun(
   });
 }
 
+/** In a new terminal. The program waits there for what the user types. */
+async function resume(
+  id: string,
+  room: typeof usualSize,
+  shown?: (run: CodingRun) => Promise<void>,
+): Promise<void> {
+  const run = readRuns().get(id);
+  if (run === undefined || goesOn(run)) return;
+  await once(id, `Starting ${nameOf(run.tool)} again.`, async () => {
+    const answer = await call("coding_run.resume", { id, ...room });
+    learnRun(answer);
+    await shown?.(answer.value);
+    // Its last screen is of no use beside the new one.
+    if (
+      run.terminal_id !== null &&
+      run.terminal_id !== answer.value.terminal_id
+    )
+      await terminals.closeTerminal(run.terminal_id).catch(() => {});
+  });
+}
+
 /**
  * Go on with the conversation of one that has ended, in a new terminal. It keeps
  * its tab, or gets one `where` it has none.
@@ -116,18 +137,36 @@ export async function goOnWith(
     layout && stack
       ? (roomOnDisplay(area, { layout, stack: stack.id }) ?? usualSize)
       : sizeFor(area, where);
-  await once(id, `Starting ${nameOf(run.tool)} again.`, async () => {
-    const answer = await call("coding_run.resume", { id, ...room });
-    learnRun(answer);
+  await resume(id, room, async (now) => {
     if (tab) await area.goTo(tab.id, true);
-    else await show(area, answer.value, where);
-    // Its last screen is of no use beside the new one.
-    if (
-      run.terminal_id !== null &&
-      run.terminal_id !== answer.value.terminal_id
-    )
-      await terminals.closeTerminal(run.terminal_id).catch(() => {});
+    else await show(area, now, where);
   });
+}
+
+/** At a time. Each looks for its tool in a login shell first. */
+const AT_ONCE = 3;
+
+/**
+ * Go on with the conversations of several that have ended, each in the tab it has.
+ * The user stays where they are. Answers with why one of them didn't start.
+ */
+export async function goOnWithAll(
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, unknown>> {
+  const left = [...ids];
+  const failed = new Map<string, unknown>();
+  const next = async (): Promise<void> => {
+    const id = left.shift();
+    if (id === undefined) return;
+    try {
+      await resume(id, usualSize);
+    } catch (error) {
+      failed.set(id, error);
+    }
+    await next();
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, next));
+  return failed;
 }
 
 /** The codes after which only the page about the tools helps. */

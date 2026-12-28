@@ -133,6 +133,11 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "workarea/kinds/coding-run.tsx",
     "workarea/kinds/start-run.ts",
   ]);
+  expect(using(/\bgoOnWithAll\(/)).toEqual([
+    // "Go on" on Home, for one or for all that a restart has ended.
+    "inbox/go-on.tsx",
+    "workarea/kinds/start-run.ts",
+  ]);
   expect(using(/"coding_run\.(start|resume)"/)).toEqual([
     "workarea/kinds/start-run.ts",
   ]);

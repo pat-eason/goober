@@ -58,6 +58,21 @@ export const SEE_CHANGES = "See changes";
 export const cutOffTogether = (count: number, isMore: boolean): string =>
   `${NUMBERS[count - 1] ?? count.toLocaleString("en")} ${isMore ? "more " : ""}coding tools ended in the middle of their work`;
 
+export const GO_ON = "Go on with it";
+/** `of` is how many there are in all. */
+export const goOnWithThem = (count: number, of: number): string => {
+  const number = (
+    NUMBERS[count - 1] ?? count.toLocaleString("en")
+  ).toLowerCase();
+  if (count < of) return `Go on with ${number} of them`;
+  return count === 2 ? "Go on with both" : `Go on with all ${number}`;
+};
+/** Nothing is said to them, so they do nothing yet. */
+export const goesOnAgain = (count: number): string =>
+  count === 1
+    ? "It is open again, and waits for what you type."
+    : `${NUMBERS[count - 1] ?? count.toLocaleString("en")} coding tools are open again. Each waits for what you type.`;
+
 /** On the row of a project. A single one is said as it is on Home. */
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined

@@ -14,8 +14,11 @@ export interface Entry {
   isMore: boolean;
 }
 
-const isCutOff = ({ item, isOver }: DrawnItem): boolean =>
-  item.kind === "run_cut_off" && !isOver;
+/** `going` are those that the user goes on with right now, one after the other. */
+const isCutOff =
+  (going: ReadonlySet<string>) =>
+  ({ item, isOver }: DrawnItem): boolean =>
+    item.kind === "run_cut_off" && (!isOver || going.has(item.id));
 
 /**
  * In the same order, and those that are together where the first of them is. The
@@ -25,8 +28,9 @@ const isCutOff = ({ item, isOver }: DrawnItem): boolean =>
 export function entriesOf(
   items: readonly DrawnItem[],
   alone: string | undefined,
+  going: ReadonlySet<string> = new Set(),
 ): Entry[] {
-  const cut = items.filter(isCutOff);
+  const cut = items.filter(isCutOff(going));
   const rest = cut.filter(({ item }) => item.id !== alone);
   const isMore = rest.length < cut.length;
   return items.flatMap((it) => {

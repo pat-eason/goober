@@ -125,6 +125,24 @@ p.waiting-line {
   transform: rotate(180deg);
 }
 
+/* The button is for all of them, so it isn't in the line that shows them. */
+.waiting-together {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.waiting-together > .waiting-line {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.waiting-together > .button {
+  flex: none;
+  margin-inline-end: var(--space-3);
+}
+
 /* Below the line that they were, and still of one kind with each other. */
 .home-waiting .waiting-apart {
   padding-inline-start: calc(8px + var(--space-3));

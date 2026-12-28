@@ -96,7 +96,7 @@ test("what waits doesn't hide what is at work", () => {
   const items = [item("run_cut_off", "gone")];
   const [a, b] = [run("a", "working"), run("b", "working")];
   const more = (goesOn: Partial<GoesOn>) => state({ items, ...goesOn })?.more;
-  expect(state({ items, runs: [a] })?.words).toBe("The title of run_cut_off");
+  expect(state({ items, runs: [a] })?.words).toBe("Claude Code: ended early");
   expect(more({ runs: [a] })).toBe("At work: Claude Code");
   expect(more({ runs: [{ ...a, title: "Round fees" }] })).toBe(
     "At work: Round fees",

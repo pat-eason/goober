@@ -301,3 +301,51 @@ test("inbox_together: what a restart ends is one line, and each has its own answ
   await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(3);
   await expect(page.getByText("their work")).toHaveCount(0);
 });
+
+test("inbox_go_on: tools that a restart ended go on from Home, one or all of them", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { project } = await talkAway(ws);
+  await installTool(ws);
+  const ended: string[] = [];
+  for (let at = 0; at < 5; at += 1) {
+    const run = await startRun(ws, project);
+    await run.works();
+    await run.ends();
+    ended.push(run.id);
+  }
+  const stillOver = async () => {
+    const { items } = await ws.call("coding_run.list", {});
+    return items.filter(
+      ({ id, state }) =>
+        ended.includes(id) && ["ended", "lost"].includes(state),
+    ).length;
+  };
+  await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(5);
+  await goHome(ws);
+  // One is open, and the button is for that one as well.
+  await expect(
+    listOn(page).getByRole("button", { name: "Go on with all five" }),
+  ).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await itemOn(page).getByRole("button", { name: "Go on with it" }).click();
+  await expect.poll(stillOver).toBe(4);
+  // It is in front, because something has to be typed into it.
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain("run/");
+
+  await goHome(ws);
+  await listOn(page)
+    .getByRole("button", { name: "Go on with all four" })
+    .click();
+  await expect.poll(stillOver).toBe(0);
+  // The user is where they were, and nothing is left on the list.
+  await expect(
+    page.getByText("Nothing is waiting for you").first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Four coding tools are open again.").first(),
+  ).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toMatch(/^#\/home/);
+  expect((await inboxOf(ws)).items).toEqual([]);
+});

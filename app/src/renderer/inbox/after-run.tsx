@@ -9,6 +9,7 @@ import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { useOverview } from "../work/data.ts";
 import { files, NONE } from "../work/words.ts";
 import { useRuns } from "../workarea/data/runs.ts";
+import { GoOn, useCanGoOnWith } from "./go-on.tsx";
 import { type WayThere, wayTo, wayToChanges } from "./places.ts";
 import { changedSince, SEE_CHANGES } from "./words.ts";
 
@@ -70,6 +71,7 @@ export function AfterRun({ item }: { item: InboxItem }) {
   const { busy, problem, run } = useAction();
   const there = wayTo(item);
   const changes = changed && changed.files > 0 ? wayToChanges(item) : undefined;
+  const canGoOn = useCanGoOnWith(item);
   const button = (way: WayThere | undefined, isMain: boolean) =>
     way && (
       <Button
@@ -82,8 +84,10 @@ export function AfterRun({ item }: { item: InboxItem }) {
     );
   return (
     <>
-      {button(changes && { label: SEE_CHANGES, go: changes }, true)}
-      {button(there, changes === undefined)}
+      {/* It was cut off, so nobody has to look at what it did before it is done. */}
+      {canGoOn && <GoOn item={item} />}
+      {button(changes && { label: SEE_CHANGES, go: changes }, !canGoOn)}
+      {button(there, changes === undefined && !canGoOn)}
       {problem !== undefined && <Problem>{problem}</Problem>}
     </>
   );

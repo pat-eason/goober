@@ -66,6 +66,12 @@ function ofRun(run: Run, now: number): Pick<WorkState, "words" | "more"> {
 
 const isAtWork = ({ state }: Run) => WORKS.includes(state);
 
+/** The program is gone, so it is in no run that goes on. As short as the others. */
+const cutOff = (items: readonly InboxItem[]): string | undefined =>
+  items.length === 1 && items[0]?.kind === "run_cut_off"
+    ? `${nameOf(items[0].about.tool ?? "")}: ended early`
+    : undefined;
+
 /** Work has stopped for the first one, so that is the one to name. */
 const ofMany = (
   items: readonly InboxItem[],
@@ -111,7 +117,7 @@ export function stateOfWork(
           )
         : waits
           ? ofMany(items)
-          : { words: inProject(items), ...besides(runs) }),
+          : { words: cutOff(items) ?? inProject(items), ...besides(runs) }),
       // What work waits for is said alone. The rest is a list, and that is on Home.
       way:
         waits || items.length === 1
