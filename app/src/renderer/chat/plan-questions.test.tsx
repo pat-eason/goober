@@ -198,6 +198,7 @@ test("ChatGPT that has nothing left says so in its own way, and no time", () => 
 
 describe("an agent on a ChatGPT plan that can't answer", () => {
   const HELD = { ...MARGO, provider: "chatgpt" };
+  const SIGN_IN = /^Margo waits until you sign in\.$/;
   const AGAIN = /^Margo waits until you try again\.$/;
   const OR_ELSE = /^Margo waits until you try again or choose another model\.$/;
   /**
@@ -207,9 +208,12 @@ describe("an agent on a ChatGPT plan that can't answer", () => {
   const REASONS: Readonly<
     Record<ChatGptTrouble, readonly [way?: RegExp, waits?: RegExp] | null>
   > = {
-    chatgpt_off: [/^Open Models and keys$/],
-    chatgpt_signed_out: [/^Continue with ChatGPT$/],
-    chatgpt_sign_in_again: [/^Continue with ChatGPT$/],
+    chatgpt_off: [
+      /^Open Models and keys$/,
+      /^Margo waits until you use that plan again\.$/,
+    ],
+    chatgpt_signed_out: [/^Continue with ChatGPT$/, SIGN_IN],
+    chatgpt_sign_in_again: [/^Continue with ChatGPT$/, SIGN_IN],
     chatgpt_unreachable: [undefined, AGAIN],
     chatgpt_keychain: [undefined, AGAIN],
     chatgpt_setting_unread: [undefined, AGAIN],

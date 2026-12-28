@@ -41,13 +41,14 @@ export function planUse(
   told: ClaudePlanUsedUp | undefined,
   now = Date.now(),
 ): PlanUse | undefined {
+  // It says no time and can't be asked, so what it refused was only that reply. The
+  // question above the field says that, and there is nothing to add to it.
+  if (plan === "chatgpt") return { by: "plan" };
   if (question && NOTHING_LEFT.includes(question.code)) {
     const until = question.plan?.resets_at ?? null;
     // The question stays when that time has come, and the plan has usage again.
     if (until === null || until > now) return { by: "nobody", until };
   }
-  // It says no time and can't be asked, so what it refused was only that reply.
-  if (plan === "chatgpt") return { by: "plan" };
   if (told === undefined) return undefined;
   const { used_up } = told;
   if (used_up === null) return { by: "plan" };

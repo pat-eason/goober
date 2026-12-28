@@ -157,8 +157,9 @@ export class Plans {
             said.answers["chatgpt.sign_in_state"] = said.cancelled;
             return { result: { cancelled: true } };
           case "models.list": {
-            // This engine hasn't heard of it yet, and says that by itself.
-            if (!isChatGpt || said.unknown.includes("chatgpt")) return ask();
+            if (!isChatGpt) return ask();
+            if (said.unknown.includes("chatgpt"))
+              return { error: { code: "provider_unknown", message: "" } };
             // The list comes with a sign-in, and nobody is asked before the limits.
             const missing = async () => {
               const signIn = said.answers["chatgpt.sign_in_state"] as Thing;

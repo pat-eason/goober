@@ -204,9 +204,10 @@ const AFTER = {
     "A newer Goober may help. Until then add other models.",
   ],
   chatgpt_unavailable: [
-    (name) => `${OPENAI} turned ${name} away.`,
-    "Goober doesn't know the reason. Try again later.",
+    (name) => `${OPENAI} turned ${name} away, and Goober doesn't know why.`,
+    "Try again later, or choose another model.",
     "model",
+    "Try again later, or add other models.",
   ],
 } as const satisfies Record<string, Trouble>;
 
@@ -375,16 +376,21 @@ export function askAboutPlan(
     undefined,
   ];
   const link = held && wayOut(first, held, isOnly);
+  const until = untilWhat(first, isOnly);
   return {
     title: title(name),
     text: isOnly ? alone : text,
     yes: again,
     ...(link && { link }),
-    ...(first === undefined && { waits }),
-    ...(first === "model" && {
-      waits: isOnly
-        ? waits
-        : `${name} waits until you try again or choose another model.`,
-    }),
+    ...(until && { waits: `${name} waits until ${until}.` }),
   };
+}
+
+/** Undefined for a tool that has to come first. The engine says that by itself. */
+function untilWhat(first: First, isOnly: boolean): string | undefined {
+  if (first === undefined) return "you try again";
+  if (first === "model")
+    return isOnly ? "you try again" : "you try again or choose another model";
+  if ("maker" in first) return undefined;
+  return first === OPEN ? "you use that plan again" : "you sign in";
 }

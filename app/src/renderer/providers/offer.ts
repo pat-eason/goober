@@ -349,15 +349,20 @@ export function sourcesOf({ facts }: Offer): [Source, string][] {
   ];
 }
 
+const SHUT = ["chatgpt_not_eligible", "chatgpt_not_allowed"];
+
 /** What is chosen before the user has chosen anything. */
 export function useUsual(offer: Answer<Offer>): Chosen | undefined {
   if (offer.state === "asking") return undefined;
   const other = { provider: "anthropic", model: "", other: true } as const;
   if (offer.state === "failed") return other;
-  const { known, facts, proxied } = offer.value;
+  const { known, facts, proxied, missing } = offer.value;
+  // No model there would answer for this account, whatever its id is.
+  const isShut = SHUT.includes(missing?.chatgpt ?? "");
   // A plan that has to be signed in to again is still where the user wants to be.
   const place =
-    usualOf(inUse(facts)) ?? PLANS.find((plan) => facts[plan].chosen);
+    usualOf(inUse(facts).filter((id) => !(isShut && id === "chatgpt"))) ??
+    PLANS.find((plan) => facts[plan].chosen);
   if (place === "litellm") {
     const [first = "", ...more] = proxied;
     // Goober knows nothing about these, so it doesn't say which one is right.

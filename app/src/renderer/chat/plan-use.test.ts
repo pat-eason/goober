@@ -51,10 +51,10 @@ describe("what pays for the next reply on a Claude plan", () => {
   });
 });
 
-test("ChatGPT says no time, so only an open question says that nothing is left", () => {
+test("ChatGPT says no time, so the question that nothing is left says it all", () => {
   const use = (held?: ReturnType<typeof question>) =>
     planUse("chatgpt", held, undefined, NOW);
-  expect(use(question("plan_used_up", null))).toEqual(usedUp(null));
+  expect(use(question("plan_used_up", null))).toEqual(PLAN);
   expect(use()).toEqual(PLAN);
   // What is known of the other plan says nothing about this one.
   expect(planUse("chatgpt", undefined, told("asks"), NOW)).toEqual(PLAN);

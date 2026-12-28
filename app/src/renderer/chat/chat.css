@@ -58,10 +58,11 @@
   align-self: center;
 }
 
-/* It is read before the buttons, so they come after it. */
+/* Below the field that it is about, and before the buttons. */
 .session-join > .goes-to-plan {
   flex: 1 0 100%;
-  max-width: 72ch;
+  box-sizing: border-box;
+  padding-inline-end: max(0px, 100% - 72ch);
 }
 
 .session-end {
@@ -663,7 +664,7 @@
   flex-basis: 100%;
 }
 
-/* It is read before the buttons, so they come after it. */
+/* It is read before the buttons, so they come after it: beside it if there is room. */
 .bar > .goes-to-plan {
   display: block;
   flex: 1 0 100%;

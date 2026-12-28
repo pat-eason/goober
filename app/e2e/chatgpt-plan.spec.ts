@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { OpenAi } from "./openai.ts";
 import { Installed } from "./stand-ins.ts";
+import { come, itemOn } from "./waiting.ts";
 import {
   test as base,
   expect,
@@ -91,7 +92,6 @@ test("chatgpt_asked_on_click: OpenAI hears nothing until the user opens the list
   for (const place of [
     ["home"],
     ["home", "models"],
-    ["inbox"],
     ["settings", "keys"],
     ["settings", "limits"],
     ["agents"],
@@ -262,12 +262,18 @@ test("chatgpt_used_up: the first reply, nothing left, and the next try", async (
   await expect(
     bar(page).getByRole("link", { name: "Open Models and keys" }),
   ).toBeVisible();
+  // It is said once here, and not below the field as well.
+  await expect(page.locator(".using-plan")).toContainText(
+    "Using your ChatGPT plan.",
+  );
   expect(await violations(page)).toEqual([]);
 
   // Nothing goes out by itself.
   await ws.open("home");
-  await ws.open("inbox");
-  await expect(main(page)).toContainText("ChatGPT says that there's no usage");
+  await come(page);
+  await expect(itemOn(page)).toContainText(
+    "ChatGPT says that there's no usage",
+  );
   await ws.open("projects", "session", session);
   await expect(bar(page)).toBeVisible();
   expect(openai.asked).toHaveLength(2);
@@ -313,8 +319,8 @@ test("chatgpt_says_no: each reason above the field, in the inbox and at the end 
     [
       "something_new",
       "chatgpt_unavailable",
-      `OpenAI turned ${SOL} away.`,
-      "Goober doesn't know the reason. Try again later.",
+      `OpenAI turned ${SOL} away, and Goober doesn't know why.`,
+      "Try again later, or add other models.",
     ],
   ];
   for (const [at, [code, ours, title, text]] of held.entries()) {
@@ -327,9 +333,9 @@ test("chatgpt_says_no: each reason above the field, in the inbox and at the end 
     await expect(main(page)).not.toContainText(/canary|chatpass|subscription_/);
     expect(await violations(page), ours).toEqual([]);
   }
-  await ws.open("inbox");
-  await expect(main(page)).toContainText(`OpenAI turned ${SOL} away.`);
-  await expect(main(page)).toContainText(`${SOL} waits until you try again.`);
+  await come(page);
+  await expect(itemOn(page)).toContainText(`OpenAI turned ${SOL} away, and`);
+  await expect(itemOn(page)).toContainText(`${SOL} waits until you try again.`);
 
   await ws.open("projects", "session", session);
   openai.replies.push({ text: "Then the", end: "failed" });
@@ -363,17 +369,19 @@ test("chatgpt_signed_out: in the middle of a reply, and back in from there", asy
   await expect(talk(page)).toContainText("You aren't signed in with ChatGPT.");
   await expect(talk(page)).toContainText("Then the tax,");
 
-  // Home says one thing, and not that she answers as well.
+  // Home says one thing, and not that the agent answers as well.
   await ws.open("home");
   await expect(main(page)).toContainText(`${SOL} can't answer right now.`);
   await expect(main(page)).not.toContainText(`${SOL} answers`);
 
   await ws.open("projects", "session", session);
-  await send(page, "And then?");
   await expect(bar(page)).toHaveAttribute("data-code", "chatgpt_signed_out");
   await expect(bar(page)).toContainText(
     `${SOL} can't answer until you sign in.`,
   );
+  await come(page);
+  await expect(itemOn(page)).toContainText(`${SOL} waits until you sign in.`);
+  await ws.open("projects", "session", session);
   expect(openai.asked).toHaveLength(1);
   const saysYes = await openai.insteadOfBrowser(ws);
   await bar(page).getByRole("link", { name: "Continue with ChatGPT" }).click();

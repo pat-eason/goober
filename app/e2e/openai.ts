@@ -137,8 +137,11 @@ export class OpenAi {
   async insteadOfBrowser(ws: Workspace): Promise<() => Promise<void>> {
     await ws.goober.app.evaluate(({ ipcMain }, channel) => {
       ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, (_, ticket: string) => {
-        Object.assign(globalThis, { ticket });
+      // The page hears that it waits once the engine does, and not before.
+      ipcMain.handle(channel, async (_, ticket: string) => {
+        await new Promise<void>((begun) =>
+          Object.assign(globalThis, { ticket, begun }),
+        );
         return { state: "waiting" };
       });
     }, CHANNEL.chatgptSignIn);
@@ -153,6 +156,9 @@ export class OpenAi {
         const { address } = await engine.call("chatgpt.sign_in_start", {
           ticket,
         });
+        await ws.goober.app.evaluate(() =>
+          (globalThis as unknown as { begun(): void }).begun(),
+        );
         await this.#sayYes(`${address}`);
       });
       await this.#signedIn(ws);

@@ -471,6 +471,21 @@ describe("the models to pick from", () => {
       expect(wrongModel(at("openai", ""), now)).toBe("Pick one of the models.");
     });
 
+    test("a plan that OpenAI keeps shut is no place for a new agent, unless there is no other", () => {
+      const beside = (keys: Facts["keys"], code: string): Offer => {
+        const { facts, ...more } = listed([], code);
+        return { ...more, facts: { ...facts, keys } };
+      };
+      const [there, not] = [A_KEY, NOTHING.keys];
+      const [no, never] = ["chatgpt_not_eligible", "chatgpt_not_allowed"];
+      expect(usual(beside(there, no))?.provider).toBe("openai");
+      expect(usual(beside(there, never))?.provider).toBe("openai");
+      expect(usual(beside(not, no))?.provider).toBe("chatgpt");
+      // Without the list only, a model can still be entered by its id.
+      const away = beside(there, "chatgpt_unreachable");
+      expect(usual(away)?.provider).toBe("chatgpt");
+    });
+
     test("whoever is signed out reads that, and not that a list is missing", () => {
       const { groups } = groupsOf(
         {

@@ -15,6 +15,7 @@ import { sideBySide } from "./desk.ts";
 import { NO_TOOL, ON_MAX, Plans, SIGNED_OUT } from "./plans.ts";
 import { Installed } from "./stand-ins.ts";
 import { screenOf } from "./terminals.ts";
+import { come, itemOn } from "./waiting.ts";
 import {
   checkout,
   expect,
@@ -983,8 +984,8 @@ test("plan_credits_known: the engine says where the user said yes, also after th
   await expect(paying(ws.page)).not.toContainText("usage credits");
 
   // What the inbox says of it is what it waits for.
-  await ws.open("inbox");
-  await expect(main(ws.page)).toContainText(
+  await come(ws.page);
+  await expect(itemOn(ws.page)).toContainText(
     `${MARGO} waits for your answer about usage credits.`,
   );
   await expect(main(ws.page)).not.toContainText("have stopped until it is");
@@ -1032,6 +1033,8 @@ test("plan_credits_draft: a draft says where a yes can be given, and goes by it"
   const [end, top] = [await refused.boundingBox(), await notYet.boundingBox()];
   expect((end?.y ?? 0) + (end?.height ?? 0)).toBeLessThan(top?.y ?? 0);
   await notYet.click();
+  // The keyboard goes back to where it came from, and Enter would press that.
+  await expect(bringBack).toBeFocused();
 
   await thread.locator("textarea").fill("And then?");
   await page.keyboard.press("Enter");
