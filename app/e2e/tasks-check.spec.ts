@@ -626,6 +626,8 @@ test("check_not_started: when the tool can't be started the tasks stay open, and
   expect(tasks.map(({ state }) => state)).toEqual(["open", "open", "open"]);
 
   // It is there again. Nothing was used up, so there is nothing to confirm again.
+  // Before the page has looked for itself there is no button for that.
+  await it.is("refused");
   await it.installed.install("claude");
   await it.button("Look again").click();
   await it.isReady();

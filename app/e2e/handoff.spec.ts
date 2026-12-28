@@ -512,7 +512,7 @@ test("handoff_tools: one that is too old is there all the same, and it says so",
 test("handoff_one_at_a_time: another build is named, and when it ends the page knows", async ({
   ws,
 }) => {
-  const it = await Handoff.open(ws);
+  const it = await Handoff.open(ws, { tools: ["claude", "codex"] });
   const other = await it.another("Receipts", "Print the amount.");
   await it.fromTop.click();
   await it.isReady();
@@ -521,7 +521,6 @@ test("handoff_one_at_a_time: another build is named, and when it ends the page k
   const run = await it.run();
 
   // Another tool can't be sent to that one, and can't start beside it.
-  await it.installed.install("codex");
   await other.show();
   await other.fromTop.click();
   await other.tools.getByText("Codex").click();
@@ -549,14 +548,15 @@ test("handoff_one_at_a_time: one that waits for its user is in nobody's way", as
   const run = await startRun(ws, it.project);
   await run.works();
   await it.fromTop.click();
-  // Nobody started it from a session, so none is named.
   await expect(it.news).toContainText(
-    /It was started [^,]*\. Only one can at a time/,
+    "Claude Code already works in this folder.",
   );
   await expect(it.start).toHaveCount(0);
 
-  // Its turn is over, and the user can go on in it whenever they like.
+  // Its turn is over, and the user can go on in it whenever they like. This can go to
+  // that one, or to another one beside it.
   await run.fire("Stop", { background_tasks: [], session_crons: [] });
+  await expect(it.start).toHaveText("Start another one");
   await it.isReady();
   await it.start.click();
   await it.hasStarted();
