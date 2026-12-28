@@ -139,9 +139,10 @@ fn review_send_bytes_equal_preview() {
         assert_eq!(got(&tool_of_it), text);
         assert_eq!(bench.stored(&id(&sent_now["send"])), text);
         assert_eq!(shown["size"], text.len());
-        assert!(
-            text.ends_with("1. src/é.ts, line 7\n| \tlet x = \"ü\";\n Two  spaces.\n\n\tA tab.")
-        );
+        assert!(text.ends_with(
+            "1. Line 7 of this file:\n| src/é.ts\nThe line:\n| \tlet x = \"ü\";\n Two  \
+             spaces.\n\n\tA tab."
+        ));
 
         // The run says the same about itself, before it is written out for a tool.
         let run = id(&sent_now["run"]);
@@ -192,9 +193,10 @@ fn review_secrets_not_in_argv() {
     let shown = bench.preview(&ids, &new_run());
     let text = shown["text"].as_str().expect("a text");
     assert!(!text.contains("canary-in-a-file"), "{text}");
-    let left_out = "(quote left out, because the file may contain secrets)";
+    let left_out = "The line is left out, because the file may contain secrets.\n";
     assert_eq!(text.matches(left_out).count(), 5, "{text}");
-    assert!(text.contains(".env, line 3 (quote") && text.contains("| seen\n"));
+    let named = format!("Line 3 of this file:\n| .env\n{left_out}Why");
+    assert!(text.contains(&named) && text.contains("| seen\n"));
     let without = shown["without_quote"].as_array().expect("a list");
     assert_eq!(without.len(), 5);
     let (_, got) = bench.goes(&shown);
