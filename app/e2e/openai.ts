@@ -13,6 +13,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { CHANNEL } from "../src/preload/api.ts";
+import type { Asks } from "./claude-tool.ts";
 import { expect } from "./goober.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -23,6 +24,8 @@ const SIGN_IN = "/goober-chatgpt-auth-stub";
 type End = "completed" | "failed" | "incomplete" | "open";
 export type Reply =
   | { text?: string; end?: End }
+  /** It asks Goober for these, and says nothing yet. */
+  | { asks: readonly Asks[] }
   /** What it is turned away with. */
   | { status: number; code: string };
 
@@ -57,7 +60,7 @@ export class OpenAi {
   /** How often it was asked for its models. */
   lists = 0;
   /** What was asked for a reply. */
-  readonly asked: { model: string; input: unknown }[] = [];
+  readonly asked: { model: string; input: unknown; tools: string[] }[] = [];
   /** How often the server for the sign-in was asked. */
   signIns = 0;
 
@@ -212,8 +215,12 @@ export class OpenAi {
     }
     if (path === "/v1/models") return this.#answerModels(response);
     if (path !== "/v1/responses") return void response.writeHead(404).end();
-    const { model, input } = JSON.parse(text);
-    this.asked.push({ model, input });
+    const { model, input, tools } = JSON.parse(text);
+    // All of Goober's are in one namespace.
+    const names = (tools?.[0]?.tools ?? []).map(
+      ({ name }: { name: string }) => name,
+    );
+    this.asked.push({ model, input, tools: names });
     this.#reply(this.replies.shift() ?? { text: "Hello." }, response);
   }
 
@@ -272,7 +279,8 @@ export class OpenAi {
   #reply(reply: Reply, response: ServerResponse): void {
     if ("status" in reply)
       return void refuse(response, reply.status, reply.code);
-    const { text, end = "completed" } = reply;
+    const asks = "asks" in reply ? reply.asks : [];
+    const { text, end = "completed" } = "asks" in reply ? {} : reply;
     response.writeHead(200, { "content-type": "text/event-stream" });
     const say = (type: string, more: object = {}) =>
       response.write(
@@ -280,6 +288,22 @@ export class OpenAi {
       );
     say("created", { response: { id: "resp_1", status: "in_progress" } });
     if (text !== undefined) say("output_text.delta", { delta: text });
+    for (const { tool: name, arguments: input } of asks) {
+      this.#number += 1;
+      const id = this.#number;
+      const item = {
+        type: "function_call",
+        id: `fc_${id}`,
+        call_id: `call_${id}`,
+        namespace: "goober",
+        name,
+        arguments: "",
+        status: "in_progress",
+      };
+      const whole = { arguments: JSON.stringify(input), status: "completed" };
+      say("output_item.added", { item });
+      say("output_item.done", { item: { ...item, ...whole } });
+    }
     // The engine hangs up when it is over there.
     if (end === "open") return;
     const usage = { input_tokens: 100, output_tokens: 10 };

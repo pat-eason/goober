@@ -35,7 +35,7 @@ use super::history::{self, Place, Recorded, Tools};
 use super::reading::access::{Changed, Leave};
 use super::reading::kept::{New, has_read};
 use super::runner::{Answer, Asking, Next, Yes};
-use super::till::{Belongs, Held, How, Order, Stop};
+use super::till::{Astray, Belongs, Held, How, Order, Parked, Stop};
 use super::turn::{Step, Turn};
 use super::{Chat, lock, look_up};
 use crate::services::plan_documents::HasRead;
@@ -96,6 +96,37 @@ impl Ahead {
 enum Over {
     Stopped(Actor),
     Changed(Changed),
+    /// Whoever was to wait for it has gone on without it.
+    Astray(Astray),
+}
+
+/// What came after a question in the middle of a reply.
+enum Then {
+    Yes(Yes),
+    Stopped(Actor),
+    /// Nobody has answered yet, and the reply is over all the same.
+    Astray(Astray),
+}
+
+impl From<Answer> for Then {
+    fn from(answer: Answer) -> Self {
+        match answer {
+            Answer::Yes(yes) => Self::Yes(yes),
+            Answer::Stopped(by) => Self::Stopped(by),
+        }
+    }
+}
+
+/// The question that comes after a reply that has failed like this. The others would
+/// only hear the same, and nobody but the user can do something about it, or may
+/// decide to go on with something else. None when the next one may try.
+fn asks_anew(error: ProviderError) -> Option<Asking> {
+    match error {
+        ProviderError::PlanUsedUp { resets_at } => Some(Asking::used_up(resets_at)),
+        ProviderError::Plan(fault) => Some(Asking::plain(fault.code())),
+        ProviderError::ChatGpt(fault) if fault.holds() => Some(Asking::plain(fault.code())),
+        _ => None,
+    }
 }
 
 impl Chat {
@@ -137,8 +168,12 @@ impl Chat {
         // write counts for the message.
         let session = within.place.session.clone();
         let mut writing = Writing::new(agent.clone(), session, turn.message.clone());
+        // Whoever answers and waits meanwhile. It is ended with this, however the reply
+        // ends.
+        let mut parked = Parked::default();
+        let mut sign_in = None;
         // Read again each time: while the user thought about a question they may
-        // have changed the agent.
+        // have changed the agent. Nobody waits by then, see `ask`.
         'anew: loop {
             // What was looked at for a request that never left was not sent.
             turn.new = New::default();
@@ -153,6 +188,7 @@ impl Chat {
                 Some(_) => Step::First,
                 None => Step::Alone,
             };
+            turn.is_one_go = ahead.provider.is_a_program();
             if only_answers {
                 ahead.last(turn);
             }
@@ -175,6 +211,8 @@ impl Chat {
                     approval: &mut approval,
                     shown: None,
                     leave: ahead.leave.as_ref(),
+                    parked: &mut parked,
+                    sign_in: &mut sign_in,
                 };
                 let had_begun = turn.has_begun;
                 let held = match self.inner.till.call(order, turn, within.stop.clone()).await {
@@ -188,10 +226,16 @@ impl Chat {
                         match (done.how, done.asked) {
                             (How::Asked, Some(asked)) => {
                                 *rounds += 1;
-                                let done = self.look(within, &mut ahead, turn, &mut writing, asked);
+                                let writing = &mut writing;
+                                let parked = &mut parked;
+                                let done =
+                                    self.look(within, &mut ahead, turn, writing, parked, asked);
                                 match done.await? {
                                     None if *rounds >= ROUNDS_PER_BURST => ahead.last(turn),
                                     None => {}
+                                    Some(Over::Astray(astray)) => {
+                                        return self.astray(within, agent, turn, astray).await;
+                                    }
                                     Some(Over::Stopped(by)) => {
                                         return self.stopped(turn, by).await.map(Some);
                                     }
@@ -209,23 +253,8 @@ impl Chat {
                                 }
                             }
                             _ if turn.goes_on => ahead.last(turn),
-                            // The others would only hear the same, and nobody but
-                            // the user may decide to go on with something else.
-                            (How::Failed(ProviderError::PlanUsedUp { resets_at }), _) => {
-                                return self
-                                    .ask_anew(within, agent, Asking::used_up(resets_at))
-                                    .await;
-                            }
-                            // The same: only the user can do something about it.
-                            (How::Failed(ProviderError::Plan(fault)), _) => {
-                                return self
-                                    .ask_anew(within, agent, Asking::plain(fault.code()))
-                                    .await;
-                            }
-                            (How::Failed(ProviderError::ChatGpt(fault)), _) if fault.holds() => {
-                                return self
-                                    .ask_anew(within, agent, Asking::plain(fault.code()))
-                                    .await;
+                            (How::Failed(error), _) => {
+                                return self.failed(within, agent, error).await;
                             }
                             (how, _) => return Ok(Some(self.ended(turn, how).await)),
                         }
@@ -250,6 +279,11 @@ impl Chat {
                     }
                     // Nothing was read for the one that it is not any more.
                     Held::Changed(_) if !turn.has_begun => continue 'anew,
+                    // What was read was for another sign-in. Begun again, the agent can
+                    // read it for this one. But it would also write again what it wrote.
+                    Held::Changed(Changed::SignIn) if !ahead.request.has_written() => {
+                        continue 'anew;
+                    }
                     Held::Changed(changed) => {
                         return self.no_more(turn, changed.code(), None).await.map(Some);
                     }
@@ -263,10 +297,14 @@ impl Chat {
                     return Err(err);
                 }
                 let asking = Asking::about(&held, turn);
-                let (answer, kept) = self.ask(within, turn, asking, ahead).await?;
-                let yes = match answer {
-                    Answer::Yes(yes) => yes,
-                    Answer::Stopped(by) => return self.stopped(turn, by).await.map(Some),
+                let asked = self.ask(within, turn, asking, ahead, &mut parked);
+                let (then, kept) = asked.await?;
+                let yes = match then {
+                    Then::Yes(yes) => yes,
+                    Then::Stopped(by) => return self.stopped(turn, by).await.map(Some),
+                    Then::Astray(astray) => {
+                        return self.astray(within, agent, turn, astray).await;
+                    }
                 };
                 approval = allowed(held, yes);
                 only_answers = yes == Yes::AnswerNow;
@@ -320,12 +358,16 @@ impl Chat {
 
     /// Do what the agent asked for, one after the other, and put it into the next
     /// request. Gives the reason if it may not be done any more.
+    ///
+    /// Whoever waits for it is listened to meanwhile. Once it has gone on by itself
+    /// nothing more is done for it.
     async fn look(
         &self,
         within: &Within<'_>,
         ahead: &mut Ahead,
         turn: &mut Turn<'_>,
         writing: &mut Writing,
+        parked: &mut Parked,
         asked: Asked,
     ) -> Result<Option<Over>, StoreError> {
         let Some(Leave { same, room }) = ahead.leave.clone() else {
@@ -346,6 +388,9 @@ impl Chat {
             if let Some(by) = stop.by() {
                 return Ok(Some(Over::Stopped(by)));
             }
+            if let Some(astray) = parked.strayed().await {
+                return Ok(Some(Over::Astray(astray)));
+            }
             // The user can have said no in the meantime. Then no file is opened
             // and nothing written, and not only nothing sent.
             let now = same.clone();
@@ -362,6 +407,7 @@ impl Chat {
             let looked = tokio::select! {
                 biased;
                 by = stop.asked() => return Ok(Some(Over::Stopped(by))),
+                astray = parked.strays() => return Ok(Some(Over::Astray(astray))),
                 looked = looker.look(database, &same.project, asks, most) => looked,
             };
             let files = !looked.seen.is_empty();
@@ -407,6 +453,33 @@ impl Chat {
         Next::GoOn
     }
 
+    /// The last request has failed, and the conversation says so.
+    async fn failed(
+        &self,
+        within: &Within<'_>,
+        agent: &Id,
+        error: ProviderError,
+    ) -> Result<Option<Next>, StoreError> {
+        match asks_anew(error) {
+            Some(asking) => self.ask_anew(within, agent, asking).await,
+            None => Ok(Some(Next::GoOn)),
+        }
+    }
+
+    /// Whoever was to wait has gone on by itself. It is ended by now, and so is the
+    /// reply: what it was to get is for nobody.
+    async fn astray(
+        &self,
+        within: &Within<'_>,
+        agent: &Id,
+        turn: &Turn<'_>,
+        astray: Astray,
+    ) -> Result<Option<Next>, StoreError> {
+        self.inner.till.strayed(&astray, within.spent).await?;
+        self.append(turn.failed(astray.error())).await?;
+        self.failed(within, agent, astray.error()).await
+    }
+
     /// Nothing more is asked of this agent, and the conversation says why.
     async fn no_more(
         &self,
@@ -446,25 +519,40 @@ impl Chat {
     /// Ask the user and wait, for as long as it takes. Gives back what would be
     /// sent, unless it was let go of: what agents have read is not kept until
     /// somebody comes back from their holidays.
+    ///
+    /// Whoever waits for the answer as well is not made to wait for that long, see
+    /// `claude_plan`. The question stays, and with a yes another one goes on. When it
+    /// does something by itself instead, there is nothing to ask about any more.
     async fn ask(
         &self,
         within: &Within<'_>,
         turn: &mut Turn<'_>,
         asking: Asking,
         ahead: Ahead,
-    ) -> Result<(Answer, Option<Ahead>), StoreError> {
+        parked: &mut Parked,
+    ) -> Result<(Then, Option<Ahead>), StoreError> {
         let mut question = self.question(within, turn.agent(), asking).await?;
-        if ahead.holds_read {
-            let some_time = self.inner.reading.holds_for();
-            let answer = tokio::time::timeout(some_time, question.answer()).await;
-            if let Ok(answer) = answer {
-                return Ok((answer, Some(ahead)));
+        let some_time = self.inner.reading.holds_for();
+        let too_long = async {
+            match ahead.holds_read {
+                true => tokio::time::sleep(some_time).await,
+                false => std::future::pending().await,
             }
-            let rest = ahead.let_go(turn);
-            self.let_go(within, &question).await?;
-            return Ok((question.answer().await, rest));
+        };
+        tokio::select! {
+            biased;
+            answer = question.answer() => return Ok((answer.into(), Some(ahead))),
+            astray = parked.strays() => {
+                self.withdraw(within, &question).await?;
+                return Ok((Then::Astray(astray), None));
+            }
+            () = too_long => {}
         }
-        Ok((question.answer().await, Some(ahead)))
+        // It has all of that, and nobody could take it back.
+        parked.end();
+        let rest = ahead.let_go(turn);
+        self.let_go(within, &question).await?;
+        Ok((question.answer().await.into(), rest))
     }
 }
 

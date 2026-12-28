@@ -2,8 +2,9 @@
 // switch. A project that was there before this is asked about once, above the field,
 // and until there is an answer no agent is given anything to read with.
 
-import type { Project } from "@goober/protocol";
+import type { AgentFiles, Project } from "@goober/protocol";
 import { Bar } from "../chat/bar.tsx";
+import { MayTrain } from "../chatgpt/notice.tsx";
 import { plainName } from "../identifiers/names.tsx";
 import { setAgentReading, useAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
@@ -11,7 +12,7 @@ import { toast } from "../settings/parts/messages.ts";
 import { About, Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { Toggle } from "../settings/parts/saved.tsx";
 import { WaitingDot } from "../shell/icons.tsx";
-import { useOffered, useProjectReading } from "./data.ts";
+import { useMayTrain, useOffered, useProjectReading } from "./data.ts";
 import {
   AFTER_READING,
   ANSWERED,
@@ -19,8 +20,10 @@ import {
   LET_READ,
   WHY_THAT_MATTERS,
   whatItMeans,
+  whoReads,
   whyNot,
 } from "./words.ts";
+import "./reading.css";
 
 /**
  * Whether there is something to ask. Nobody is asked before Goober can say who gets
@@ -43,6 +46,8 @@ export function ReadingQuestion({
   places: NonNullable<ReturnType<typeof useAsksToRead>>;
 }) {
   const { busy, problem, run } = useAction("Not changed.");
+  const training = useMayTrain(places);
+  if (training === undefined) return null;
   const answer = (on: boolean) =>
     void run(async () => {
       await setAgentReading(id, on);
@@ -59,6 +64,11 @@ export function ReadingQuestion({
           <span>{ASK_READ}</span>
         </p>
         <p className="soft">{whatItMeans(places)}</p>
+        {training !== null && (
+          <p className="soft may-train">
+            <MayTrain text={training} />
+          </p>
+        )}
       </div>
       <div className="buttons">
         <Button weight="main" busy={busy} onClick={() => answer(true)}>
@@ -82,8 +92,15 @@ export function ReadingSetting({
   disabled: boolean;
 }) {
   const reading = useProjectReading(id);
+  const training = useMayTrain(reading?.places);
   const agents = useAll("agents");
+  const nameOf = ({ agent_id }: AgentFiles) =>
+    plainName(agents.get(agent_id)?.name);
   const cant = reading?.agents.filter(({ can_read }) => can_read === "no");
+  const can = reading?.agents
+    .filter(({ can_read }) => can_read !== "no")
+    .map((each) => ({ name: nameOf(each), place: each.place }));
+  const isOn = agent_reading === "on";
   return (
     <Toggle
       name={LET_READ}
@@ -91,21 +108,37 @@ export function ReadingSetting({
         reading && (
           <>
             {whatItMeans(reading.places)}
+            {can && can.length > 0 && (
+              <span className="reading-who">{whoReads(can)}</span>
+            )}
             {cant?.map((each) => (
               <span key={each.agent_id} className="reading-cant">
-                {whyNot(plainName(agents.get(each.agent_id)?.name), each)}
+                {whyNot(nameOf(each), each)}
               </span>
             ))}
           </>
         )
       }
-      on={agent_reading === "on"}
-      // Nobody says yes before they could see who gets it.
-      disabled={disabled || reading === undefined}
+      end={<Training text={training} />}
+      on={isOn}
+      // Nobody says yes before they could see who gets it, and what for. A no is
+      // always possible.
+      disabled={disabled || (training === undefined && !isOn)}
+      aria-describedby={training ? TRAINING_ID : undefined}
       save={(on) => setAgentReading(id, on)}
     />
   );
 }
+
+export const TRAINING_ID = "may-train";
+
+/** Below the row of a switch. A link has no place in the label of one. */
+export const Training = ({ text }: { text: string | null | undefined }) =>
+  text ? (
+    <p id={TRAINING_ID} className="note may-train">
+      <MayTrain text={text} />
+    </p>
+  ) : null;
 
 /** In the form for a new project, where nothing is saved before all of it is. */
 export function ReadingChoice({
@@ -119,16 +152,20 @@ export function ReadingChoice({
   onChoose: (on: boolean) => void;
 }) {
   const places = useOffered(channel);
+  const training = useMayTrain(places);
   return (
     <div className="row toggle">
       <label>
         <input
           type="checkbox"
           checked={value}
+          disabled={training === undefined}
+          aria-describedby={training ? TRAINING_ID : undefined}
           onChange={({ target }) => onChoose(target.checked)}
         />
         <About name={LET_READ} note={whatItMeans(places)} />
       </label>
+      <Training text={training} />
     </div>
   );
 }

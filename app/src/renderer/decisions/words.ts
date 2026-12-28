@@ -182,10 +182,13 @@ export const TOLD = {
   dropped: "You dropped this question, so no answer to it counts:",
 } as const;
 
+/** The same when the answer is right above it. */
+export const TOLD_ABOVE = "told the agents your answer";
+
 /** Below a message with a question that is no decision of its own. */
 export const BELOW = {
   other: "It had other answers this time:",
-  /** A question that found no room. */
+  /** A question that found no room, or that is not in the form that Goober reads. */
   answerInChat: "You can answer it in a message.",
   /** Before the words of the agent. */
   would: "It would take:",

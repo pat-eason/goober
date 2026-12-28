@@ -377,7 +377,7 @@ pub struct Reply<'a> {
     key: &'a Secret,
     stage: Stage<'a>,
     usage: Usage,
-    /// Something of the reply was there.
+    /// Something of the reply was there, or shows that the model had begun.
     came: bool,
     /// It was sent once more without marks.
     refused_marks: bool,
@@ -420,6 +420,9 @@ impl Reply<'_> {
                 Stage::Streaming(stream) => {
                     let mut chunk = stream.next().await;
                     if matches!(chunk, None | Some(Chunk::Done(_) | Chunk::Error(_))) {
+                        // Before anything is said to be free. A model that has only
+                        // thought is paid for too.
+                        self.came |= stream.may_have_begun();
                         self.on_plan = stream.on_plan();
                         self.further = stream.further();
                     }
@@ -440,6 +443,11 @@ impl Reply<'_> {
                             continue;
                         }
                         Some(Chunk::Error(ProviderError::Plan(fault))) if fault.is_unread() => {
+                            self.stage = Stage::Ended(Billed::No);
+                        }
+                        // It was not read either. The program of a plan sees that by
+                        // itself and doesn't even ask.
+                        Some(Chunk::Error(ProviderError::ContextFull)) if !self.came => {
                             self.stage = Stage::Ended(Billed::No);
                         }
                         // Whatever the error, the model had begun to work.
@@ -467,9 +475,14 @@ impl Reply<'_> {
 
     /// Only as long as nothing came. What came was paid for, and the user may
     /// have read it.
+    ///
+    /// Every model on a plan of Claude's takes tools, and its program was started for
+    /// this one try.
     fn can_do_with_less(&self, error: ProviderError) -> bool {
         let request = &self.call.request;
-        !self.came && (request.can_do_without_marks(error) || request.can_do_without_tools(error))
+        let is_worth_it =
+            request.can_do_without_marks(error) || request.can_do_without_tools(error);
+        !self.came && !self.call.provider.id().is_a_program() && is_worth_it
     }
 
     /// The same once more on what was set aside for the first try, which was

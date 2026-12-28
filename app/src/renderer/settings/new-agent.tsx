@@ -26,6 +26,7 @@ import {
   useUsual,
   wrongModel,
 } from "../providers/offer.ts";
+import type { Where } from "../reading/newcomers.ts";
 import { handlesOf, sayHandle, suggestHandle, unlessTaken } from "./handle.ts";
 import { CreateForm, type Problems } from "./parts/form.tsx";
 import { announce, toast } from "./parts/messages.ts";
@@ -177,7 +178,11 @@ export function NewAgent({
                 provider: model && providerName(model.provider),
               })}
             </p>
-            {hasBegun(session) && <GoesToPlan provider={model?.provider} />}
+            <GoesToPlan
+              who={{ names: [who ?? "The agent"], provider: model?.provider }}
+              where={whereTo(way?.joins, session?.project_id)}
+              wasSaid={hasBegun(session)}
+            />
           </>
         )}
       />
@@ -187,6 +192,24 @@ export function NewAgent({
 
 const problemOf = (field: string, said: string | undefined): Problems =>
   said === undefined ? {} : { [field]: said };
+
+/** The projects that the agent comes into with it. */
+function whereTo(
+  joins: Joins | undefined,
+  /** The project of the session, if it is one. */
+  ofSession: string | undefined,
+): Where {
+  switch (joins?.what) {
+    case "channel":
+      return { channel: joins.id };
+    case "project":
+      return { project: joins.id };
+    case "session":
+      return ofSession === undefined ? "nowhere" : { project: ofSession };
+    default:
+      return "nowhere";
+  }
+}
 
 /** What will happen with the agent, before the button is pressed. */
 function sayJoins(

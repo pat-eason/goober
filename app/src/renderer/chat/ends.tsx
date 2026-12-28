@@ -94,6 +94,11 @@ function wordsFor(
         text: `You turned off plan documents for ${name} while it was at it, so the reply stopped here.`,
         ways: ["again"],
       };
+    case "sign_in_changed":
+      return {
+        text: `You signed in to ChatGPT again while ${name} was at it, and a reply can't move to another sign-in, so it stopped here. The plan documents it wrote are still there.`,
+        ways: ["again"],
+      };
     case "agent_changed":
       return {
         text: `The model of ${name} was changed while it was looking things up, so the reply stopped here.`,

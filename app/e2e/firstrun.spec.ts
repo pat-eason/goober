@@ -928,6 +928,8 @@ test("all_channels_archived: the sidebar says so, and where they are", async ({
     "New project",
     "New channel",
   ]);
+  // The screen beside it can come later.
+  await expect(heading(page)).toBeVisible();
   expect(await violations(page)).toEqual([]);
   await offered.first().click();
   await expect(main(page)).toContainText("Growth");

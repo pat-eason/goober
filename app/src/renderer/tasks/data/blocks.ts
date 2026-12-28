@@ -72,7 +72,7 @@ export function useBlock({ id, session_id }: Message): TaskBlock | undefined {
 export function useDecisionBlock({
   id,
   session_id,
-}: Message): DecisionBlock | undefined {
+}: Pick<Message, "id" | "session_id">): DecisionBlock | undefined {
   const { watch, now } = decisions.of(session_id);
   return useSyncExternalStore(watch, () => now()?.get(id));
 }

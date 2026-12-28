@@ -398,6 +398,7 @@ fn what_the_program_says_it_has_is_nothing() {
         vec![init_with("tools", json!(["Read"]))],
         vec![init_with("mcp_servers", server)],
         vec![init_with("plugins", json!([{"name": "canary"}]))],
+        vec![init_with("permissionMode", json!("acceptEdits"))],
         vec![hook, init()],
     ] {
         let mut says = vec![json!(READ)];

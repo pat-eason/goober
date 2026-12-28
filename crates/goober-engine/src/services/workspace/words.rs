@@ -87,15 +87,15 @@ fn within(field: &'static str, text: &str, most: usize) -> Result<(), WorkspaceE
 /// How a text begins, on one line: as many whole words as fit, and a sign that
 /// there is more. None when there are no words in it. What is hidden in it stays,
 /// so whoever shows it has to show that.
-pub(super) fn first(text: &str) -> Option<String> {
+fn first(text: &str) -> Option<String> {
     on_one_line(text.split_whitespace())
 }
 
-/// The same for what was said in a thread, without the agents that it is for. The
-/// app begins a message there with one of them, so all threads that branched from
-/// answers of one agent would look alike. When nothing else was said it is that.
-/// `handles` are those of all agents, and any other word with an `@` stays.
-pub(in crate::services) fn first_in_thread(text: &str, handles: &[String]) -> Option<String> {
+/// The same for what the user said first in a session or a thread, without the
+/// agents that it is for: all that begin with one agent would look alike. The app
+/// itself begins a message in a thread like that. When nothing else was said it is
+/// that. `handles` are those of all agents, and any other word with an `@` stays.
+pub(in crate::services) fn first_words(text: &str, handles: &[String]) -> Option<String> {
     let is_agent = |word: &&str| {
         let name = word.strip_prefix('@').unwrap_or_default();
         let name = name.trim_end_matches([',', ':', '.', '!', '?']);
@@ -340,12 +340,12 @@ mod tests {
             (" @finch \n", "@finch"),
         ] {
             assert_eq!(
-                first_in_thread(text, &handles).as_deref(),
+                first_words(text, &handles).as_deref(),
                 Some(expected),
                 "{text:?}"
             );
         }
-        assert_eq!(first_in_thread(" \n", &handles), None);
+        assert_eq!(first_words(" \n", &handles), None);
     }
 
     /// Everything this accepts can also be spoken under in a chat.

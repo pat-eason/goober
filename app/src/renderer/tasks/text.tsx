@@ -1,5 +1,5 @@
 // What a task says, who wrote that, and what it said before. Anybody can have
-// written it, so it is plain text here, and nothing in it can be clicked.
+// written it, so nothing in it can be clicked, and code is all that looks different.
 
 import type {
   StoredText,
@@ -8,7 +8,7 @@ import type {
   TaskVersion,
 } from "@goober/protocol";
 import { type ReactNode, useEffect, useState } from "react";
-import { Plain } from "../chat/text/text.tsx";
+import { Coded } from "../chat/text/text.tsx";
 import { Name, plainName, plainSession } from "../identifiers/names.tsx";
 import { useAll } from "../nav/data/workspace.ts";
 import { AfterReading } from "../reading/ask.tsx";
@@ -25,7 +25,7 @@ import { TASK } from "./words.ts";
 /** Some lines that somebody wrote, with every line break where it was. */
 export const Lines = ({ children }: { children: string }) => (
   <p className="task-text" dir="auto">
-    <Plain>{children}</Plain>
+    <Coded>{children}</Coded>
   </p>
 );
 
@@ -33,7 +33,7 @@ export function Title({ of }: { of: StoredText }) {
   if (of === "purged") return <Name of={of} />;
   return (
     <bdi className="task-title">
-      <Plain>{of.text}</Plain>
+      <Coded>{of.text}</Coded>
     </bdi>
   );
 }

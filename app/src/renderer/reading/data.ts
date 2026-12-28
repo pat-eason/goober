@@ -10,7 +10,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { Delivery } from "../../preload/api.ts";
 import { Asked } from "../nav/data/asked.ts";
 import { useAll, useOne, useSetting } from "../nav/data/workspace.ts";
-import { isPlan, LITELLM } from "../settings/providers.ts";
+import { LITELLM } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 
 const TOGETHER_MS = 300;
@@ -19,6 +19,7 @@ const TOGETHER_MS = 300;
 const canChange = (message: Delivery): boolean =>
   message.push === "event" &&
   (/^(channel|model|project|setting|settings)\./.test(message.kind) ||
+    /^session\.(agent_added|archived|closed|reopened)$/.test(message.kind) ||
     (message.kind.startsWith("agent.") && message.kind !== "agent.read"));
 
 const NOTHING = { watch: () => () => {}, now: () => undefined };
@@ -43,7 +44,7 @@ export function useProjectReading(
 
 /**
  * Where the agents of a new project would send what they read: those of its channel,
- * or everybody where the channel is new as well. On a plan nobody reads yet.
+ * or everybody where the channel is new as well.
  */
 export function useOffered(channel: string | undefined): ReadingPlace[] {
   const agents = useAll("agents");
@@ -52,7 +53,7 @@ export function useOffered(channel: string | undefined): ReadingPlace[] {
   const places = new Map<string, ReadingPlace>();
   for (const id of its ?? agents.keys()) {
     const agent = agents.get(id);
-    if (!agent || agent.archived || isPlan(agent.provider)) continue;
+    if (!agent || agent.archived) continue;
     const { provider } = agent;
     places.set(provider, {
       provider,
@@ -60,6 +61,29 @@ export function useOffered(channel: string | undefined): ReadingPlace[] {
     });
   }
   return [...places.values()];
+}
+
+/**
+ * What OpenAI may do with what agents on a ChatGPT plan read, in the engine's own
+ * words. Null where none of them is on that plan, and undefined until it is known.
+ */
+export function useMayTrain(
+  places: readonly ReadingPlace[] | undefined,
+): string | null | undefined {
+  const isAsked = places?.some(({ provider }) => provider === "chatgpt");
+  const { watch, now } = useMemo(
+    () =>
+      isAsked
+        ? new Asked(
+            async () => (await call("chatgpt.sign_in_notice", {})).training,
+            () => false,
+            TOGETHER_MS,
+          )
+        : NOTHING,
+    [isAsked],
+  );
+  const text = useSyncExternalStore(watch, now);
+  return isAsked === false ? null : text;
 }
 
 /** Those of them whose model takes nothing to read with, once it has refused. */

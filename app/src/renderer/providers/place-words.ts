@@ -91,10 +91,6 @@ export const USAGE_CREDITS: Readonly<Record<PlanId, string>> = {
 export const creditsCost = (hasDollars: boolean): string =>
   `Goober can't see what these replies cost${hasDollars ? ", so no limit in dollars counts them" : ""}.`;
 
-/** So far only what is said in the session goes to a plan. */
-export const CANT_READ = (name: string): string =>
-  `${name} can't read files yet. On a plan an agent only knows what is said in the session.`;
-
 /** What holds for all that is sent to a plan. */
 export const theirSettings = (plan: PlanId): string =>
   `${COMPANIES[BEHIND[plan]]}'s settings for your ${PLAN_NAMES[plan]} account apply there.`;

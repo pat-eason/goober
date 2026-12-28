@@ -3,7 +3,6 @@
 
 import type { AgentFiles, PlanDocumentMarks } from "@goober/protocol";
 import { AFTER_READING } from "../../../reading/words.ts";
-import { isPlan, yourPlan } from "../../../settings/providers.ts";
 import type { What } from "./data/asked.ts";
 
 export const NOUNS = ["document", "documents"] as const;
@@ -94,17 +93,13 @@ export const ASK = {
 } as const;
 
 /** Why this agent can't be asked, in the words that the chat has for it. */
-export function whyNobodyWrites(
+export const whyNobodyWrites = (
   name: string,
   { why_not }: Pick<AgentFiles, "why_not">,
-  provider: string,
-): string {
-  if (why_not === "refused")
-    return `${name} can't write the plan. Its model refused when it was offered to look something up, so it can only answer.`;
-  if (isPlan(provider))
-    return `${name} can't write the plan yet. With ${yourPlan(provider)} an agent only knows what is said in the session, and can only answer there.`;
-  return `${name} can't write the plan. Its provider doesn't offer that for this model.`;
-}
+): string =>
+  why_not === "refused"
+    ? `${name} can't write the plan. Its model refused when it was offered to look something up, so it can only answer.`
+    : `${name} can't write the plan. Its provider doesn't offer that for this model.`;
 
 // Writing ------------------------------------------------------------------------
 
@@ -158,7 +153,7 @@ export const SWITCH = {
   on: (name: string, company: string) =>
     `On. While ${name} answers in a session, it can read and write the documents of that session's plan. What it reads is sent to ${company}. What you wrote yourself it can only suggest to change.`,
   cant: (name: string) =>
-    `${name} can't use this with its model right now, so it makes no difference yet.`,
+    `${name} can't use this with its model right now, so it makes no difference.`,
   off: (name: string) =>
     `Off. ${name} gets nothing of a plan document, and writes none.`,
 } as const;

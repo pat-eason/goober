@@ -266,7 +266,13 @@ function Ask({
           note={
             areOff || newOnes.length > 0 ? (
               <>
-                {newOnes.length > 0 && <GoesThereToo who={newOnes} />}{" "}
+                {newOnes.length > 0 && (
+                  <GoesThereToo
+                    who={newOnes}
+                    project={session.project_id}
+                    inMenu
+                  />
+                )}{" "}
                 {areOff && ASK.letsWhom}
               </>
             ) : undefined
@@ -276,7 +282,9 @@ function Ask({
       )}
       <p className="note">
         {ASK.sends(name)}{" "}
-        {strangers.includes(who) && <GoesThereToo who={[who]} />}
+        {strangers.includes(who) && (
+          <GoesThereToo who={[who]} project={session.project_id} />
+        )}
         {isOff && ` ${ASK.lets(name)}`}{" "}
         {isOff && (
           <a className="plan-link" href={placeOf.agent(who.id, here())}>
@@ -304,7 +312,7 @@ function Unable({
   return (
     <div className="doc-problem" data-cant-write={why.why_not}>
       <p>
-        {whyNobodyWrites(plainName(agent.name), why, agent.provider)}
+        {whyNobodyWrites(plainName(agent.name), why)}
         {isEmpty && ` ${ASK.orYou}`}
       </p>
       <div className="buttons">

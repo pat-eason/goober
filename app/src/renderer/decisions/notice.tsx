@@ -4,9 +4,34 @@
 
 import type { DecisionNotice } from "@goober/protocol";
 import { written } from "../identifiers/names.tsx";
-import { Words } from "../inbox/quote.tsx";
+import { Said } from "../inbox/quote.tsx";
+import { useDecisionBlock } from "../tasks/data/blocks.ts";
+import { useDecision } from "./data/decisions.ts";
 import { TOLD } from "./words.ts";
 import "./decisions.css";
+
+/**
+ * Whether all that it says is right above it: the question was asked there, and has
+ * the answer that the agents are told here. Then nobody has to read it twice.
+ */
+export function useIsAbove(
+  { decision_id, said, answer }: DecisionNotice,
+  session_id: string,
+  above: string | undefined,
+): boolean {
+  const asked = useDecisionBlock({ id: above ?? "", session_id })?.decision;
+  const decision = useDecision(decision_id);
+  const now = decision?.answers.find(
+    ({ position }) => position === decision.decided?.position,
+  );
+  return (
+    said === "decided" &&
+    asked?.id === decision_id &&
+    now !== undefined &&
+    answer !== null &&
+    written(now.text) === written(answer)
+  );
+}
 
 export const Notice = ({
   of: { said, question, answer },
@@ -15,11 +40,11 @@ export const Notice = ({
 }) => (
   <div className="decision-notice" data-said={said}>
     <p className="soft">
-      {TOLD[said]} <Words of={written(question)} />
+      {TOLD[said]} <Said of={written(question)} />
     </p>
     {answer !== null && (
       <p className="decision-answer">
-        <Words of={written(answer)} />
+        <Said of={written(answer)} />
       </p>
     )}
   </div>

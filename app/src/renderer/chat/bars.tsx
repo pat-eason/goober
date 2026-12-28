@@ -9,9 +9,8 @@ import { useHasKey } from "../nav/data/keys.ts";
 import { explainCode, hasCode, Refusal } from "../nav/data/problems.ts";
 import { here, placeOf } from "../nav/places.ts";
 import { nameWithPlace, usePlace } from "../providers/data.ts";
-import { GoesToPlan } from "../providers/goes-to-plan.tsx";
+import { AlsoReads, GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { MakerLink } from "../providers/maker-link.tsx";
-import { theirSettings } from "../providers/place-words.ts";
 import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { roundDollars, showDollars, spentDollars } from "../settings/money.ts";
 import { announce } from "../settings/parts/messages.ts";
@@ -22,7 +21,7 @@ import {
   useAction,
   type Weight,
 } from "../settings/parts/parts.tsx";
-import { isPlan, LITELLM, PLANS, providerName } from "../settings/providers.ts";
+import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { call } from "../shell/engine.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import { addressOf } from "../shell/routes.ts";
@@ -487,11 +486,14 @@ export function newProviders(
 /** Somebody is mentioned who isn't asked, because they are not in the session. */
 export function OutsideNotice({
   who,
+  project,
   due,
   add,
   hasRoom,
   hasBegun,
 }: {
+  /** The one that the session is in. */
+  project: string;
   who: readonly Participant[];
   /** Who answers instead. */
   due: readonly Participant[];
@@ -513,19 +515,15 @@ export function OutsideNotice({
         {!hasRoom && " No more agents fit in here."}
       </p>
       {hasRoom &&
-        hasBegun &&
-        PLANS.map((plan) => {
-          const theirs = who.filter(({ agent }) => agent.provider === plan);
-          return (
-            theirs.length > 0 && (
-              <GoesToPlan
-                key={plan}
-                provider={plan}
-                before={`Once added, ${names.format(theirs.map(nameOf))} ${theirs.length === 1 ? "reads" : "read"} everything said here so far.`}
-              />
-            )
-          );
-        })}
+        byProvider(who).map((theirs) => (
+          <GoesToPlan
+            key={theirs.provider}
+            who={theirs}
+            where={{ project }}
+            wasSaid={hasBegun}
+            before={`Once added, ${names.format(theirs.names)} ${theirs.names.length === 1 ? "reads" : "read"} everything said here so far.`}
+          />
+        ))}
       {hasRoom && (
         <div className="buttons">
           {who.map((each) => (
@@ -544,32 +542,61 @@ export function OutsideNotice({
   );
 }
 
-export function ProviderNotice({ who }: { who: readonly Participant[] }) {
+export function ProviderNotice(props: {
+  who: readonly Participant[];
+  project: string;
+}) {
   return (
     <Bar kind="provider">
       <p>
-        <GoesThereToo who={who} />
+        <span>
+          <GoesThereToo {...props} />
+        </span>
       </p>
     </Bar>
   );
 }
 
 /** Wherever they are asked, it is said before. `who` is from `newProviders`. */
-export function GoesThereToo({ who }: { who: readonly Participant[] }) {
-  const providers = [...new Set(who.map(({ agent }) => agent.provider))];
+export function GoesThereToo({
+  who,
+  project,
+  inMenu,
+}: {
+  who: readonly Participant[];
+  /** The one that the session is in. */
+  project: string;
+  inMenu?: boolean;
+}) {
+  const all = byProvider(who);
   const place = usePlace();
-  const places = providers.map((each) => nameWithPlace(each, place));
+  const places = all.map(({ provider }) => nameWithPlace(provider, place));
   return (
     <>
       {names.format(who.map(nameOf))} {who.length === 1 ? "answers" : "answer"}{" "}
       through {names.format(places)}. Everything said here so far goes there too
-      {providers.includes(LITELLM)
+      {all.some(({ provider }) => provider === LITELLM)
         ? ", and from LiteLLM to whichever company it asks."
         : "."}
-      {providers
-        .filter(isPlan)
-        .map((plan) => ` ${theirSettings(plan)}`)
-        .join("")}
+      {all.map((theirs) => (
+        <AlsoReads
+          key={theirs.provider}
+          who={theirs}
+          where={{ nowIn: project }}
+          inMenu={inMenu ?? false}
+        />
+      ))}
     </>
   );
 }
+
+/** Those with the same provider together. */
+const byProvider = (who: readonly Participant[]) =>
+  [...new Set(who.map(({ agent }) => agent.provider))].map((provider) => {
+    const theirs = who.filter(({ agent }) => agent.provider === provider);
+    return {
+      provider,
+      names: theirs.map(nameOf),
+      ids: theirs.map(({ id }) => id),
+    };
+  });

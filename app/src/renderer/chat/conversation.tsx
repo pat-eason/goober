@@ -568,11 +568,13 @@ function Notices({
           participants.filter(({ id }) => answered.has(id)),
         );
   const absent = outsiders(text, participants, others);
-  if (strangers.length > 0) return <ProviderNotice who={strangers} />;
+  if (strangers.length > 0)
+    return <ProviderNotice who={strangers} project={project} />;
   if (absent.length > 0)
     return (
       <OutsideNotice
         who={absent}
+        project={project}
         due={due}
         add={async ({ agent }) => {
           await join(line, agent);
@@ -583,7 +585,7 @@ function Notices({
         hasBegun={line.thread !== undefined || hasBegun}
       />
     );
-  if (joined) return <JoinedNotice joined={joined} />;
+  if (joined) return <JoinedNotice joined={joined} project={project} />;
   // A question comes first, and there is less to read beside it.
   if (blind.length > 0 && line.thread === undefined && !burst?.question)
     return <CantReadNotice session={line.session} who={blind} />;

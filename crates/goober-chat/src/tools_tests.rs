@@ -109,7 +109,9 @@ fn a_tool_comes_only_from_its_exact_name() {
         }
     }
     found.sort();
-    assert_eq!(found, ["rounds.rs", "tools.rs"]);
+    // In the first one it is what the program of a plan asks for. That does nothing by
+    // itself: it has to be a call of the model's, and those are read in the second.
+    assert_eq!(found, ["channel.rs", "rounds.rs", "tools.rs"]);
 }
 
 fn sources() -> Vec<(String, String)> {

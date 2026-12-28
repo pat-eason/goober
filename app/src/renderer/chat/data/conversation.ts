@@ -152,7 +152,7 @@ export class Conversation {
   readonly #watchers = new Map<string, Set<() => void>>();
   /** Without one nothing is going on, and since when that is known. */
   #before:
-    | { of: Shown; times: Map<string, number | null | undefined> }
+    | { of: Shown; all: Map<string, Message | null | undefined> }
     | undefined;
   #burst: { seq: number; burst: Burst | undefined } = {
     seq: LONG_AGO,
@@ -226,23 +226,23 @@ export class Conversation {
   }
 
   /**
-   * When the one before it was written. Undefined when it is the first of all,
-   * and null while what comes before it isn't here.
+   * The one before it. Undefined when it is the first of all, and null while what
+   * comes before it isn't here.
    */
-  timeBefore(id: string): number | null | undefined {
+  before(id: string): Message | null | undefined {
     if (this.#before?.of !== this.#shown) {
       // For all of them at once, because each one in the page asks.
-      const times = new Map<string, number | null | undefined>();
-      let before: number | null | undefined = this.#shown.more
+      const all = new Map<string, Message | null | undefined>();
+      let before: Message | null | undefined = this.#shown.more
         ? null
         : undefined;
       for (const message of this.messages()) {
-        times.set(message.id, before);
-        before = message.created_at;
+        all.set(message.id, before);
+        before = message;
       }
-      this.#before = { of: this.#shown, times };
+      this.#before = { of: this.#shown, all };
     }
-    return this.#before.times.get(id);
+    return this.#before.all.get(id);
   }
 
   /** Whether this message belongs to the last thing that the user has asked. */

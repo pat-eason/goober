@@ -1,6 +1,6 @@
-//! Agents on a Claude plan in the same place as agents with a key, which can look at
-//! files, write plan documents and ask in the middle of a reply. Nothing of that is
-//! for a plan yet, and neither kind answers for the other.
+//! Agents on a Claude plan in the same place as agents with a key. Both can look at
+//! files, write plan documents and ask in the middle of a reply, and neither kind
+//! answers for the other.
 
 mod chat;
 mod claude_plan;
@@ -13,7 +13,8 @@ use std::fs;
 
 use chat::{MODEL, PLAN, Room, Talk};
 use claude_plan::Stand;
-use claude_plan::says::{credits, good, good_with, piece};
+use claude_plan::says::{credits, piece};
+use claude_plan::tools::{FOR_DOCUMENTS, FOR_FILES, good, good_with};
 use common::wait_for;
 use delivery::Follower;
 use goober_chat::abilities::{WITH_DOCUMENTS, WITHOUT_FILES};
@@ -52,11 +53,10 @@ fn state(stand: &mut Stand) -> Value {
     stand.state()["used_up"]["credits"].clone()
 }
 
-/// Both switches are on. The agent with a key gets the tools, what they are for and
-/// the list of documents. The one on the plan is told that it can't look at
-/// anything, and hears nothing of documents, because it could not open one.
+/// Both switches are on. The agent on the plan gets the same tools as the one with a
+/// key, is told the same about them, and has the same list of documents.
 #[test]
-fn an_agent_on_a_plan_gets_no_tools() {
+fn an_agent_on_a_plan_gets_the_same_tools() {
     let mut stand = Stand::new();
     let room = stand.room(&["ana", "ben@openai"]);
     let session = &room.session;
@@ -69,40 +69,38 @@ fn an_agent_on_a_plan_gets_no_tools() {
     stand.app.replies(&["I can."]);
     stand.talk(session, "@ben can you?");
     let by_key = stand.app.requests("openai").remove(0);
-    let tools = by_key["tools"].as_array().expect("a list");
-    assert_eq!(tools.len(), 7, "{tools:?}");
+    let all = [&FOR_FILES[..], &FOR_DOCUMENTS].concat();
+    assert_eq!(by_key["tools"], json!(all));
     let by_key = by_key.to_string();
     assert!(title.is_in(by_key.as_bytes()) && !by_key.contains(WITHOUT_FILES));
 
-    stand.reply(good("I can't."));
+    // The program is set up with exactly these, or there is no reply.
+    stand.reply(good("I can too."));
     stand.talk(session, "@ana can you?");
-    assert_eq!(last(&mut stand.app, session), "agent: I can't.");
+    assert_eq!(last(&mut stand.app, session), "agent: I can too.");
     let system = fs::read_to_string(stand.says("system")).expect("is there");
-    assert!(system.contains(WITHOUT_FILES), "{system}");
-    let all = ["system", "inputs", "args"].map(|it| fs::read_to_string(stand.says(it)));
-    for given in all {
-        let given = given.expect("is there");
-        assert!(!title.is_in(given.as_bytes()) && !text.is_in(given.as_bytes()));
-        let of_tools = ["read_file", "list_files", "list_documents", WITH_DOCUMENTS];
-        for word in of_tools {
-            assert!(!given.contains(word), "{word} in {given}");
-        }
+    assert!(system.contains(WITH_DOCUMENTS), "{system}");
+    assert!(!system.contains(WITHOUT_FILES), "{system}");
+    // What people and agents have written is in the conversation, and not in there.
+    let inputs = fs::read(stand.says("inputs")).expect("is there");
+    assert!(title.is_in(&inputs) && !title.is_in(system.as_bytes()));
+    for given in ["system", "inputs", "args"] {
+        let given = fs::read(stand.says(given)).expect("is there");
+        assert!(!text.is_in(&given), "nobody has asked for the document");
     }
 
-    // The app is told the same: this agent can't, and nothing that is read goes there.
+    // The app is told the same: this agent can, and what is read goes there too.
     let ana = json!({"id": room.agents[0]});
-    let access = stand.app.value("agent.file_access", ana.clone());
+    let access = stand.app.value("agent.file_access", ana);
     assert_eq!(
         (&access["can_read"], &access["why_not"]),
-        (&json!("no"), &json!("route"))
+        (&json!("yes"), &Value::Null)
     );
-    let again = stand.app.value("agent.try_files_again", ana);
-    assert_eq!(again["can_read"], "no", "it is no matter of trying");
     let project = json!({"id": room.project});
     let reading = stand.app.value("project.agent_reading", project);
-    let places = reading["places"].as_array().expect("a list");
-    assert_eq!(places.len(), 1);
-    assert_eq!(places[0]["provider"], "openai");
+    let places = reading["places"].as_array().expect("a list").iter();
+    let places: Vec<_> = places.map(|it| &it["provider"]).collect();
+    assert_eq!(places, ["claude_plan", "openai"]);
 }
 
 /// How an agent that is paid by the token is answered for.

@@ -9,7 +9,9 @@
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
@@ -66,6 +68,34 @@ pub fn says(text: &str) -> Reply {
     Reply::Events(vec![created(), delta(text), completed()])
 }
 
+/// What the model has thought before it asked for something. Only OpenAI can read it.
+pub const THOUGHT: &str = "sealed-canary-qwzxvbkt";
+
+/// The model asks for all of these: the name of a tool, and what it is to do.
+pub fn asks(calls: &[(&str, Value)]) -> Reply {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let begins = |item: &Value| json!({"type": "response.output_item.added", "item": item});
+    let ends = |item: Value| json!({"type": "response.output_item.done", "item": item});
+    let thought = json!({
+        "type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": THOUGHT,
+    });
+    let mut events = vec![created(), begins(&thought), ends(thought)];
+    for (name, arguments) in calls {
+        // Another one each time, as OpenAI has it.
+        let id = COUNT.fetch_add(1, Ordering::Relaxed);
+        let mut item = json!({
+            "type": "function_call", "id": format!("fc_{id}"), "call_id": format!("call_{id}"),
+            "namespace": "goober", "name": name, "arguments": "", "status": "in_progress",
+        });
+        events.push(begins(&item));
+        item["arguments"] = json!(arguments.to_string());
+        item["status"] = json!("completed");
+        events.push(ends(item));
+    }
+    events.push(completed());
+    Reply::Events(events)
+}
+
 /// A refusal with one of the codes of the pages.
 pub fn refuses(status: u16, code: &str) -> Reply {
     let error = json!({"code": code, "message": "A canary of OpenAI's."});
@@ -82,6 +112,21 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// What the tools have brought so far.
+    pub fn brought(&self) -> Vec<String> {
+        let input = self.body["input"].as_array().expect("a list").iter();
+        let brought = input.filter(|it| it["type"] == "function_call_output");
+        let text = |it: &Value| it["output"].as_str().expect("a text").to_owned();
+        brought.map(text).collect()
+    }
+
+    /// The names of the tools that came with it.
+    pub fn tools(&self) -> Vec<String> {
+        let tools = self.body["tools"][0]["tools"].as_array();
+        let name = |it: &Value| it["name"].as_str().expect("a name").to_owned();
+        tools.map_or(Vec::new(), |all| all.iter().map(name).collect())
+    }
+
     /// The token that it came with.
     pub fn token(&self) -> &str {
         let mut lines = self.head.lines();
@@ -365,7 +410,21 @@ impl Stand {
             project,
             session,
             agents,
+            top: path,
             _dir: dir,
+        }
+    }
+
+    /// The user says yes to everything that agents can do in this project.
+    pub fn allow_all(&mut self, room: &Room) {
+        // A machine with much to do can need longer than an agent waits.
+        let live = json!({"live": true, "call_ms": 120_000});
+        self.app.run("fake.reading", live);
+        let project = json!({"id": room.project, "on": true});
+        self.app.value("project.set_agent_reading", project);
+        for agent in &room.agents {
+            let on = json!({"id": agent, "on": true});
+            self.app.value("agent.set_plan_documents", on);
         }
     }
 
@@ -423,5 +482,7 @@ pub struct Room {
     pub project: String,
     pub session: String,
     pub agents: Vec<String>,
+    /// The folder of the project.
+    pub top: PathBuf,
     _dir: TempDir,
 }

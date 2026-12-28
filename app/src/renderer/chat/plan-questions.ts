@@ -167,6 +167,11 @@ const AFTER = {
     "It doesn't take what Goober says. Update it and try again.",
     UPDATE,
   ],
+  plan_call_unreadable: [
+    (name) => `${name} asked for something in a garbled way.`,
+    "That can happen once in a while. Try again.",
+    undefined,
+  ],
   chatgpt_unreachable: [
     () => `Goober couldn't reach ${OPENAI}.`,
     "You are still signed in. Check your internet connection.",

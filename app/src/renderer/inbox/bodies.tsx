@@ -23,7 +23,7 @@ import { unhidden } from "../shell/hidden.ts";
 import { StoppedIcon } from "../shell/icons.tsx";
 import { explainFailure } from "../workspaces/failure.ts";
 import { counted } from "../workspaces/words.ts";
-import { Quote, Words } from "./quote.tsx";
+import { Quote, Said, Words } from "./quote.tsx";
 import { ANSWER_THERE, asks, CHANGES, NOT_SAID } from "./words.ts";
 
 /** The agent that a held reply is from, as the conversation knows it. */
@@ -206,7 +206,7 @@ function Tasks({
               {title === null ? (
                 <span className="purged">Deleted</span>
               ) : (
-                <Words of={title} />
+                <Said of={title} />
               )}
               {agent !== null && (
                 <span className="note">
