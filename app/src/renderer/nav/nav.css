@@ -47,11 +47,27 @@
   outline-offset: calc(-1 * var(--edge-focus));
 }
 
-/* All that is left of the sidebar, and more if it needs it. */
+/* All that is left of the sidebar. The list moves in it, and what is above and
+   below stays. In a very low window all of it moves together. */
 .tree {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 0 0;
   flex-direction: column;
+  min-height: 240px;
+}
+
+/* As wide as the panel, so that its scrollbar is at the edge. */
+.tree-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--pad-panel));
+  padding: 2px var(--pad-panel);
+  overflow-y: auto;
+}
+
+/* One can see that the list goes on. */
+.tree-list :is(.tree-item, .tree-line) {
+  scroll-margin-block: 34px;
 }
 
 .tree ul {
@@ -91,7 +107,7 @@
   font-weight: var(--weight-strong);
 }
 
-.tree li + li > .tree-channel {
+.tree li + li > .tree-head {
   margin-block-start: 9px;
 }
 
@@ -111,6 +127,54 @@
 
 :is(.tree-line, .tree-own):has([data-many]) {
   --marks: 42px;
+}
+
+/* In the place of the mark, while somebody is on the row. */
+.tree-fold {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 5px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  opacity: 0;
+}
+
+.tree-fold:hover {
+  color: var(--color-ink);
+}
+
+.tree-fold > svg {
+  transition: rotate var(--time-hover);
+}
+
+.tree-fold[aria-expanded="false"] > svg {
+  rotate: -90deg;
+}
+
+.tree-line:is(:hover, :has(:focus-visible)) > .tree-fold {
+  opacity: 1;
+}
+
+.tree-line:is(:hover, :has(:focus-visible)):has(> .tree-fold)
+  > .tree-item
+  > .mark {
+  opacity: 0;
+}
+
+.tree-hidden {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-normal);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Beside that column, on the row that the pointer or the keyboard is at. Without
@@ -139,7 +203,7 @@
   color: var(--color-ink);
 }
 
-:is(.tree-line, .tree-own):is(:hover, :focus-within)
+:is(.tree-line, .tree-own):is(:hover, :has(:focus-visible))
   > :is(.tree-plus, .tree-more),
 .tree-more[aria-expanded="true"] {
   opacity: 1;
@@ -168,16 +232,21 @@
   padding-inline-end: 44px;
 }
 
-.tree-line:has(> .tree-waiting) > .tree-project {
+.tree-line:has(> .tree-waiting) > .tree-item {
   padding-inline-end: calc(var(--marks) + 2px);
 }
 
-.tree-line:is(:hover, :focus-within) > a.tree-project {
+.tree-line:is(:hover, :has(:focus-visible)) > a.tree-project {
   padding-inline-end: calc(var(--marks) + 54px);
 }
 
-.tree-own:is(:hover, :focus-within) > a.tree-session {
+.tree-own:is(:hover, :has(:focus-visible)) > a.tree-session {
   padding-inline-end: calc(var(--marks) + 28px);
+}
+
+/* The button says it there, and the name needs the room. */
+.tree-line:is(:hover, :has(:focus-visible)) .tree-hidden {
+  display: none;
 }
 
 /* The menu is about this row, wherever the pointer has gone since. */
@@ -202,6 +271,17 @@
 
 .tree .row-state > .tab-mark[data-state],
 .tree-waiting > .waiting-state {
+  position: absolute;
+  inset-block: 50% auto;
+  inset-inline: auto 13px;
+  translate: 50% -50%;
+}
+
+.tree-written {
+  color: var(--color-ink-soft);
+}
+
+.tree .tree-written > svg {
   position: absolute;
   inset-block: 50% auto;
   inset-inline: auto 13px;

@@ -11,18 +11,21 @@ import type { PartProps } from "./parts.ts";
 
 export interface Opening {
   /** Until the next one is looked at. */
-  look: (path: string) => void;
+  look: (path: string, line?: number) => void;
   /** In a tab of its own. */
-  keep: (path: string) => void;
+  keep: (path: string, line?: number) => void;
   /** The first time to look at it, and the second time to keep it and go there. */
-  enter: (path: string) => void;
+  enter: (path: string, line?: number) => void;
 }
 
 export function openingIn(
   { area, session, folder: { id: folder }, choose }: PartProps,
   view: FileView,
 ): Opening {
-  const open = (path: string, how?: { keep: boolean; keyboard: boolean }) => {
+  const open = (
+    path: string,
+    how: { keep?: boolean; keyboard?: boolean; line: number | undefined },
+  ) => {
     // Now it is the user who has chosen what the drawer shows.
     choose({});
     openFile(area, { session, folder, path }, view, how)
@@ -32,11 +35,11 @@ export function openingIn(
       .catch((error) => toast({ text: explain(error) }));
   };
   return {
-    look: (path) => open(path),
-    keep: (path) => open(path, { keep: true, keyboard: false }),
-    enter(path) {
+    look: (path, line) => open(path, { line }),
+    keep: (path, line) => open(path, { keep: true, line }),
+    enter(path, line) {
       const again = isInFront(area, { folder, path }, view);
-      open(path, { keep: again, keyboard: again });
+      open(path, { keep: again, keyboard: again, line });
     },
   };
 }

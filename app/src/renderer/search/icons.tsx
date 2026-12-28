@@ -12,6 +12,13 @@ export const SessionIcon = () => (
   </Icon>
 );
 
+/** A page with writing on it. A file has the same corner and nothing on it. */
+export const PlanIcon = () => (
+  <Icon>
+    <path d="M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 10.500h4" />
+  </Icon>
+);
+
 export const FileIcon = () => (
   <Icon>
     <path d="M4 2h5l3 3v9H4zM9 2v3h3" />

@@ -142,6 +142,12 @@ export function arrange(
   };
 }
 
+/** The coding tools that have stopped for an answer, the one that waits longest first. */
+export const longestWaiting = (all: readonly Program[]): Program[] =>
+  all
+    .filter(({ run }) => run?.state === "needs_you")
+    .sort((a, b) => (a.run?.changed_at ?? 0) - (b.run?.changed_at ?? 0));
+
 /** In no order. */
 export function useRunning(): readonly Program[] {
   const [all, runs] = [terminals.useTerminals(), useRuns()];

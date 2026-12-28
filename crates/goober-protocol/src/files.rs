@@ -14,6 +14,10 @@ impl FileLimits {
     /// Workspaces that are watched at the same time, by all connections
     /// together.
     pub const WATCHES: usize = 2;
+    /// Lines in the answer of `files.search`.
+    pub const FOUND: usize = 300;
+    /// Characters of each of those lines.
+    pub const FOUND_LINE: usize = 200;
 }
 
 /// Parameters of `files.list`.
@@ -169,6 +173,58 @@ pub struct LongLine {
     pub line: u32,
     /// How long it is, in characters.
     pub chars: u32,
+}
+
+/// Parameters of `files.search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub struct SearchFiles {
+    /// The workspace, or a worktree that a build has for itself.
+    pub workspace_id: String,
+    /// At most 200 characters, in one line. Capitals do not matter, and nothing in
+    /// it stands for something else.
+    pub text: String,
+}
+
+/// The answer of `files.search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub struct FoundLines {
+    /// The lines with the text, at most `FILE_LIMITS.found`. Those of a file are
+    /// together, and so are the files of a folder.
+    pub lines: Vec<FoundLine>,
+    /// How many files were looked through.
+    pub files: u32,
+    /// How many entries were not, because of their names: what usually holds
+    /// secrets, and other repositories. What git ignores is not counted.
+    pub left_out: u32,
+    pub end: SearchEnd,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub struct FoundLine {
+    /// From the top of the workspace on.
+    pub path: String,
+    pub line: u32,
+    /// The line, or the part of it around the text. Keys in it are left out.
+    pub text: String,
+    pub cut_before: bool,
+    pub cut_after: bool,
+}
+
+/// Where a search ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "files.ts"))]
+pub enum SearchEnd {
+    /// Everything was looked through.
+    All,
+    /// There are more lines with this text.
+    MoreLines,
+    /// There were too many files, or it took too long.
+    NotAllFiles,
 }
 
 /// Parameters of `files.watch` and `files.unwatch`.

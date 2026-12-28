@@ -16,6 +16,14 @@ const LATER = [
   "agent_changed",
   // Starting a coding tool with a text.
   "prompt_empty",
+  // What only agents and tools do: they change passages, and the user the text.
+  "edit_empty",
+  "edits_too_long",
+  "no_edits",
+  "no_match",
+  "overlapping_edits",
+  "several_matches",
+  "too_many_edits",
   // For the assistant and for tools outside of Goober.
   "setting_contrast",
   "setting_needs_card",
@@ -60,6 +68,7 @@ test("every error that the protocol lists has words of its own", () => {
     codesUnder("### Errors of the chat"),
     codesUnder("### Errors of the tasks"),
     codesUnder("### Errors of the decisions"),
+    codesUnder("### Errors of plan documents"),
     codesUnder("### Errors of the search"),
     codesUnder("### Errors", /./, "## Coding runs"),
     codesUnder("### Errors of a handoff"),

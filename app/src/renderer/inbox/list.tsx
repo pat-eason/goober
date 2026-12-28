@@ -9,6 +9,7 @@ import { useAll } from "../nav/data/workspace.ts";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { Button } from "../settings/parts/parts.tsx";
 import { DownIcon } from "../shell/icons.tsx";
+import { HowMuch } from "./after-run.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
@@ -83,8 +84,10 @@ function Items({ list }: { list: List }) {
         <h2 id={id} ref={heading} tabIndex={-1}>
           {headline(now?.count.open ?? items.length)}
         </h2>
-        {more.length > 0 && (
+        {more.length > 0 && now && (
           <Button onClick={() => list.update(more[0])}>
+            {/* It can be more urgent than all that is in the list. */}
+            <StateOfAll of={now.items.filter(({ id }) => more.includes(id))} />
             Show {more.length.toLocaleString("en")} new
           </Button>
         )}
@@ -216,6 +219,7 @@ function Line({
         isQuestion={"decision" in item.detail}
         isSaid={isSaid(item)}
       />
+      {item.kind === "run_finished" && !isOver && <HowMuch item={item} />}
       {isOver ? (
         <span className="soft">over</span>
       ) : (

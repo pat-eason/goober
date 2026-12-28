@@ -1,8 +1,10 @@
 // The terminals and the coding tools that run, for somebody who types what one of
-// them works on, or the name of its tool. Return goes to its tab, wherever that is.
+// them works on, or the name of its tool. The tools are there before that too.
+// Return goes to its tab, wherever that is.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { marked, written } from "../identifiers/names.tsx";
+import { AskedBy } from "../inbox/asked.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { readAll } from "../nav/data/workspace.ts";
 import { type Program, programOf } from "../running/data.ts";
@@ -44,6 +46,7 @@ function toEntry({ kind, id, project, run }: Program): Own {
     itself: (
       <>
         {now !== undefined && <p>{now}.</p>}
+        {run && asks && <AskedBy run={run.id} />}
         <p className="note">
           {what} in {where}
           {branch !== "" && `, on the branch ${marked(branch)}`}.
@@ -77,4 +80,30 @@ export function runningEntries(programs: readonly Program[]): Own[] {
         (b.run?.changed_at ?? 0) - (a.run?.changed_at ?? 0),
     )
     .map(toEntry);
+}
+
+/**
+ * One that has said nothing about its work has only the name of its tool, and so
+ * would all the others. Then it is called like the project that it is in.
+ */
+const byPlace = (tool: Own): Own =>
+  tool.synonyms.length > 0 || !tool.of?.text
+    ? tool
+    : { ...tool, label: tool.of, about: tool.label };
+
+/**
+ * The coding tools alone, for the list before anything is typed. They keep the
+ * order of when it was opened. Each one says what it does now, and none moves away
+ * from under a finger because another one asks.
+ */
+export function useTools(programs: readonly Program[]): readonly Own[] {
+  const [order] = useState(() => new Map<string, number>());
+  return useMemo(() => {
+    const tools = runningEntries(programs.filter(({ run }) => run)).map(
+      byPlace,
+    );
+    for (const { id } of tools) if (!order.has(id)) order.set(id, order.size);
+    const at = ({ id }: Own) => order.get(id) ?? 0;
+    return tools.toSorted((a, b) => at(a) - at(b));
+  }, [programs, order]);
 }

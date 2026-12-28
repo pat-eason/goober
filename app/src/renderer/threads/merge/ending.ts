@@ -7,9 +7,8 @@
 // - What the user has written stays through all of that. A text that an agent
 //   wrote before the change is asked about: it can miss something, or repeat
 //   what was deleted.
-// - It is kept like a draft in the chat, in the memory of the app and in no file.
-//   It goes when the thread has ended, when the text of the session is deleted,
-//   and when the app quits.
+// - It is kept like a draft in the chat, also when the app quits. It goes when the
+//   thread has ended, and when the text of the session is deleted.
 
 import type {
   ConfirmHow,

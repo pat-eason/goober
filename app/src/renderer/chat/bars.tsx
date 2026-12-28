@@ -542,37 +542,51 @@ export function OutsideNotice({
   );
 }
 
-export function ProviderNotice({
+export function ProviderNotice(props: {
+  who: readonly Participant[];
+  project: string;
+}) {
+  return (
+    <Bar kind="provider">
+      <p>
+        <span>
+          <GoesThereToo {...props} />
+        </span>
+      </p>
+    </Bar>
+  );
+}
+
+/** Wherever they are asked, it is said before. `who` is from `newProviders`. */
+export function GoesThereToo({
   who,
   project,
+  inMenu,
 }: {
   who: readonly Participant[];
   /** The one that the session is in. */
   project: string;
+  inMenu?: boolean;
 }) {
   const all = byProvider(who);
   const place = usePlace();
   const places = all.map(({ provider }) => nameWithPlace(provider, place));
   return (
-    <Bar kind="provider">
-      <p>
-        <span>
-          {names.format(who.map(nameOf))}{" "}
-          {who.length === 1 ? "answers" : "answer"} through{" "}
-          {names.format(places)}. Everything said here so far goes there too
-          {all.some(({ provider }) => provider === LITELLM)
-            ? ", and from LiteLLM to whichever company it asks."
-            : "."}
-          {all.map((theirs) => (
-            <AlsoReads
-              key={theirs.provider}
-              who={theirs}
-              where={{ nowIn: project }}
-            />
-          ))}
-        </span>
-      </p>
-    </Bar>
+    <>
+      {names.format(who.map(nameOf))} {who.length === 1 ? "answers" : "answer"}{" "}
+      through {names.format(places)}. Everything said here so far goes there too
+      {all.some(({ provider }) => provider === LITELLM)
+        ? ", and from LiteLLM to whichever company it asks."
+        : "."}
+      {all.map((theirs) => (
+        <AlsoReads
+          key={theirs.provider}
+          who={theirs}
+          where={{ nowIn: project }}
+          inMenu={inMenu ?? false}
+        />
+      ))}
+    </>
   );
 }
 

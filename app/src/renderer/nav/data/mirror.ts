@@ -73,6 +73,7 @@ const keyOf = ({ name, id }: Place) => `${name}/${id}`;
 export class Mirror<K extends Kinds> {
   readonly #kinds: K;
   readonly #follow: Follow;
+  readonly #before: () => Promise<void>;
   readonly #listeners = new Set<() => void>();
   /** What the engine said last, without the patches. */
   readonly #stored = new Map<string, Map<string, Stored>>();
@@ -90,9 +91,15 @@ export class Mirror<K extends Kinds> {
   #failures = 0;
   #pause: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(kinds: K, follow: Follow) {
+  /** Nothing is ready before `before` is done. It is asked each time anew. */
+  constructor(
+    kinds: K,
+    follow: Follow,
+    before: () => Promise<void> = () => Promise.resolve(),
+  ) {
     this.#kinds = kinds;
     this.#follow = follow;
+    this.#before = before;
     const names = Object.keys(kinds);
     for (const name of names) this.#stored.set(name, new Map());
     const things = Object.fromEntries(names.map((name) => [name, new Map()]));
@@ -201,6 +208,7 @@ export class Mirror<K extends Kinds> {
     this.#loading = true;
     try {
       const names = Object.keys(this.#kinds);
+      const before = this.#before();
       const found = await Promise.all(
         names.map(async (name) => {
           const { seq, items } = await (
@@ -209,6 +217,7 @@ export class Mirror<K extends Kinds> {
           return { name, seq, items: new Map(items) };
         }),
       );
+      await before;
       for (const { name, seq, items } of found) this.#replace(name, seq, items);
       this.#failures = 0;
       this.#state = { phase: "ready", things: this.#everything() };

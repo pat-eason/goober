@@ -151,6 +151,7 @@ test("the engine is asked for what there is a row for, and no more", async () =>
         "session",
         "message",
         "thread",
+        "plan_document",
         "project",
         "channel",
         "agent",

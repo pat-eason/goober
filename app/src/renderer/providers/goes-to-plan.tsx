@@ -10,7 +10,7 @@ import { MayTrain } from "../chatgpt/notice.tsx";
 import { useNotice } from "../chatgpt/sign-in.tsx";
 import { type Comers, useNewReader, type Where } from "../reading/newcomers.ts";
 import { announce } from "../settings/parts/messages.ts";
-import { isPlan, type PlanId } from "../settings/providers.ts";
+import { isPlan } from "../settings/providers.ts";
 import { theirSettings } from "./place-words.ts";
 import "./places.css";
 
@@ -83,28 +83,37 @@ function Line({
 }
 
 /** The same at the end of a sentence about somebody who is there by now. */
-export function AlsoReads({ who, where }: { who: Comers; where: Where }) {
+export function AlsoReads({
+  who,
+  where,
+  inMenu = false,
+}: {
+  who: Comers;
+  where: Where;
+  /** Only words. The keyboard gets to no link in there. */
+  inMenu?: boolean;
+}) {
   const files = useNewReader(who, where);
   const { provider } = who;
   const plan = provider !== undefined && isPlan(provider) ? provider : null;
+  // Whose settings hold. Where it is about files, OpenAI's are about training.
+  const isAboutTraining = plan === "chatgpt" && files !== undefined;
   return (
     <>
       {files && ` ${files}`}
       {plan && " "}
-      {plan && <TheirSettings plan={plan} files={files !== undefined} />}
+      {isAboutTraining ? (
+        <Training inMenu={inMenu} />
+      ) : (
+        plan && theirSettings(plan)
+      )}
     </>
   );
 }
 
-/** Whose settings hold. Where it is about files, OpenAI's are about training. */
-const TheirSettings = ({ plan, files }: { plan: PlanId; files: boolean }) =>
-  plan === "chatgpt" && files ? <Training /> : theirSettings(plan);
-
-function Training() {
+function Training({ inMenu }: { inMenu: boolean }) {
   const { answer } = useNotice();
-  return answer.state === "answered" ? (
-    <MayTrain text={answer.value.training} />
-  ) : (
-    theirSettings("chatgpt")
-  );
+  if (answer.state !== "answered") return theirSettings("chatgpt");
+  const { training } = answer.value;
+  return inMenu ? training : <MayTrain text={training} />;
 }

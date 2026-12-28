@@ -20,6 +20,7 @@ use crate::review::ReviewLimits;
 use crate::search::SearchLimits;
 use crate::terminal::TerminalLimits;
 use crate::threads::ThreadLimits;
+use crate::unsent::UnsentLimits;
 use crate::work_layout::LayoutLimits;
 use crate::workspace::{Color, Icon, Limits};
 
@@ -91,6 +92,7 @@ fn export_bindings_constants() {
         ("longLine", limits::LONG_LINE as u64),
         ("entries", limits::ENTRIES as u64),
         ("watches", FileLimits::WATCHES as u64),
+        ("found", FileLimits::FOUND as u64),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
@@ -138,6 +140,13 @@ fn export_bindings_constants() {
         ("tasks", InboxLimits::TASKS.into()),
         ("decision", InboxLimits::DECISION as u64),
         ("news", InboxLimits::NEWS.into()),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
+    let unsent = [
+        ("name", UnsentLimits::NAME),
+        ("text", UnsentLimits::TEXT),
+        ("all", UnsentLimits::ALL),
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
@@ -212,6 +221,8 @@ fn export_bindings_constants() {
          export const PLAN_DOCUMENT_LIMITS = {{ {documents} }} as const;\n\n\
          /** The same for the comments on a file. `lines` is how many one of them is about, `comments` how many of a folder are not done. */\n\
          export const REVIEW_LIMITS = {{ {review} }} as const;\n\n\
+         /** The most that is kept of what the user is still writing. `text` and `all` are bytes, as they stand in an answer. */\n\
+         export const UNSENT_LIMITS = {{ {unsent} }} as const;\n\n\
          /** From the first character to the second, with both, as code points. */\n\
          export type CharacterRange = readonly [first: number, last: number];\n\n\
          /**\n\

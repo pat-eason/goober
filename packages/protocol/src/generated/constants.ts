@@ -116,6 +116,7 @@ export const FILE_LIMITS = {
   longLine: 5000,
   entries: 5000,
   watches: 2,
+  found: 300,
 } as const;
 
 /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */
@@ -180,6 +181,13 @@ export const REVIEW_LIMITS = {
   body: 10000,
   lines: 200,
   comments: 500,
+} as const;
+
+/** The most that is kept of what the user is still writing. `text` and `all` are bytes, as they stand in an answer. */
+export const UNSENT_LIMITS = {
+  name: 200,
+  text: 1048576,
+  all: 3145728,
 } as const;
 
 /** From the first character to the second, with both, as code points. */

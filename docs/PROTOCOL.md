@@ -810,6 +810,7 @@ The rules are in [SECURITY.md](SECURITY.md#reading-files), the types in
 |---|---|---|
 | `files.list` | `ListFiles` | `FileList` |
 | `files.read` | `ReadFile` | `FileContent` |
+| `files.search` | `SearchFiles` | `FoundLines` |
 | `files.watch`, `files.unwatch` | `WatchFiles` | `Empty` |
 
 `workspace_id` is that of a workspace or of a worktree that a build has for
@@ -838,6 +839,12 @@ left out, and the list must not look as if nothing had changed.
 **A file** that cannot be shown as text is no error. `state` says why, and `text`
 is null. Lines end with `\n` and with nothing else, so their numbers are those of
 git. `lone_cr` has the lines in which other programs would see more than one.
+
+**A search** goes through all files of the workspace and gives the lines that have the
+text, each with its file and its number. It leaves out what git ignores, what is in other
+repositories, what usually holds secrets, and keys in the middle of a line. `left_out` counts
+those that are left out by their names. `end` says whether that was everything: there are at
+most `FILE_LIMITS.found` lines, and it looks for 5 seconds. Two can go on at a time.
 
 **Watching** is for the workspace that is on screen. While a connection watches
 one, it gets live messages of the kind `files.changed` with a `FilesChanged`:
@@ -894,6 +901,9 @@ editor isn't on this Mac, and `editor_did_not_open` when macOS refused or took l
 | `file_not_found`, `file_not_readable` | |
 | `file_not_downloaded` | A folder on the way is only online. A file that is, has the state `not_downloaded` |
 | `files_timeout` | The drive did not answer within 10 seconds |
+| `search_empty`, `search_too_long`, `search_several_lines` | The text to look for has nothing in it, more than 200 characters, or a line break |
+| `search_for_key` | It looks like a password or a key |
+| `ignored_unknown` | Git did not say what it ignores, so nothing is looked through |
 | `watch_limit` | Two other workspaces are watched |
 | `watch_failed` | macOS did not say what changes |
 | `not_subscribed` | Changes are told only to connections that follow the events |
@@ -1298,6 +1308,7 @@ about one setting, whose key is the `entity_id`.
 | `onboarding.done` | on or off | `false` | no | no | no |
 | `onboarding.tour_seen` | on or off | `false` | no | no | no |
 | `ui.last_place` | home, projects, agents, settings, or with an id channel, project, session, agent | none | no | no | no |
+| `ui.folded` | up to 2000 ids | `[]` | no | no | no |
 
 **Tools** says what the assistant may do with it: nothing, ask with a card, or
 change it at once. `settings.set` refuses what is `user_only`, because the service
@@ -1309,6 +1320,10 @@ it belongs to has a method of its own for it. So far those are `limits.set`,
 The app writes `ui.last_place` by itself, a moment after the user went somewhere,
 and opens there again: `session/` and the id of a session, for example. It has a
 screen and an id and never a name.
+
+`ui.folded` has the ids of the channels and projects that are folded in the sidebar.
+The app writes it when the user folds or unfolds one, and takes out those that are no
+longer there.
 
 `workspaces.last_choices` is how the user began the last project from each
 repository, by its id: what was to be open in it, what stood before the last slash
@@ -3652,6 +3667,32 @@ A folder that is not there now has the codes of
 `problem` can also have the codes of [changes](#errors-of-changes) that are about
 git and the repository.
 
+## What the user is still writing
+
+| Method | Parameters | Result |
+|---|---|---|
+| `unsent.list` | | `UnsentTexts` |
+| `unsent.keep` | `KeepUnsent` | `UnsentKept` |
+
+A message, a task, a plan or the text of a handoff that nobody has got yet. The app
+has all of it, and gives a copy to the engine a moment after each change, so that it is
+there again after Goober was quit or has crashed. `text` is null when it was sent or
+thrown away. Ask for the list once, when the app starts.
+
+A name is the app's own: a kind, and the ids of what the text is about, with
+slashes in between. It has letters, digits, dashes, dots and slashes, at most
+`UNSENT_LIMITS.name`. Anything else is refused with `bad_params`. The engine doesn't look
+into a text, with one exception: when something is deleted for good, everything goes
+that has its id in the name or in the text. So put the id of a message into the text
+that was begun with it.
+
+`kept` is false when the text is longer than `UNSENT_LIMITS.text`, or all of them
+together would be more than `UNSENT_LIMITS.all`. What was kept under that name is gone
+then too, because it is older than what the user sees.
+
+No event and no live message tells of any of this, and no other client than the app
+gets it. An older engine doesn't have these methods.
+
 ## The decision inbox
 
 One list of everything that waits for the user, in all projects that are open. The
@@ -3865,6 +3906,9 @@ its files come before the others in each of the three.
 string. They go around whole characters, with the accents that belong to them.
 Text in a result is what somebody wrote. It can hold markup and characters that
 hide or reorder text, so show it as text and mark those.
+
+`author` and `agent_id` say who wrote a message, or the newest version of a plan
+document. For everything else they are null.
 
 What is archived or closed is found like everything else, and `state` says so.
 What is purged is not found. If a project has lost its name and not its purpose,

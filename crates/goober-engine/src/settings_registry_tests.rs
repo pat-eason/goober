@@ -21,7 +21,9 @@ fn typescript(kind: &SettingType) -> String {
             None => "string | null".to_owned(),
         },
         SettingType::Model | SettingType::Place { .. } => "string | null".to_owned(),
-        SettingType::Hosts { .. } | SettingType::Models { .. } => "string[]".to_owned(),
+        SettingType::Hosts { .. } | SettingType::Models { .. } | SettingType::Ids { .. } => {
+            "string[]".to_owned()
+        }
         SettingType::LastChoices { opens, .. } => {
             let opens: Vec<_> = opens.iter().map(|it| format!("{it:?}")).collect();
             let opens = opens.join(" | ");
@@ -74,6 +76,7 @@ fn row(spec: &Spec) -> String {
         SettingType::Model => "`provider/model`".to_owned(),
         SettingType::Hosts { most } => format!("up to {most} host names"),
         SettingType::Models { most } => format!("up to {most} ids of models"),
+        SettingType::Ids { most } => format!("up to {most} ids"),
         SettingType::LastChoices { opens, most } => format!(
             "for up to {most} repositories: `opens`, which is {}, `prefix` and `base`",
             opens.join(", ")

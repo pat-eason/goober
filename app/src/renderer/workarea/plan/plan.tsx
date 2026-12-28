@@ -13,6 +13,8 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { filesIn } from "../../chat/files.ts";
+import { Files } from "../../chat/text/text.tsx";
 import { setSessionState } from "../../nav/data/workspace.ts";
 import { placeOf } from "../../nav/places.ts";
 import {
@@ -29,7 +31,7 @@ import {
   useRegistered,
 } from "./parts.ts";
 import { together } from "./together.ts";
-import { scrolled, showView, usePlanView } from "./view.ts";
+import { documentIn, scrolled, showView, usePlanView } from "./view.ts";
 import { type Counted, coversElsewhere, coversHere } from "./words.ts";
 import "./plan.css";
 
@@ -46,7 +48,18 @@ export function PlanTab({ session, project }: PlanProps) {
   const isOpen = session.state === "open" && project.state === "open";
   const back = () => showView(id, "page");
   const covers = useCovers(parts, project.id, id);
-  return (
+  const files = useMemo(
+    () => filesIn({ session: id }, project.id, { kind: "plan", ref: id }),
+    [id, project.id],
+  );
+  // Until that is known no button is the main one, or it would change its color.
+  const isKnown = covers.length > 0;
+  const isBare = !parts.some(
+    ({ canBuild }, at) => canBuild && (covers[at]?.covers.here ?? 0) > 0,
+  );
+  const opened = documentIn(view);
+  const Opened = parts.find((part) => part.Opened)?.Opened;
+  const page = (
     <Sheet session={id} view={view}>
       {view === "everything" && (
         <Everything
@@ -59,6 +72,15 @@ export function PlanTab({ session, project }: PlanProps) {
       {view === "handoff" && step && (
         <step.Panel session={session} project={project} back={back} />
       )}
+      {opened !== undefined && Opened && (
+        <Opened
+          key={opened}
+          id={opened}
+          session={session}
+          project={project}
+          back={back}
+        />
+      )}
       {view === "page" && (
         <>
           <header className="plan-header">
@@ -70,6 +92,7 @@ export function PlanTab({ session, project }: PlanProps) {
               <step.Action
                 session={session}
                 project={project}
+                isMain={isKnown && !isBare}
                 go={() => showView(id, "handoff")}
               />
             )}
@@ -82,12 +105,14 @@ export function PlanTab({ session, project }: PlanProps) {
               session={session}
               project={project}
               isOpen={isOpen}
+              isBare={isKnown && isBare}
             />
           ))}
         </>
       )}
     </Sheet>
   );
+  return <Files value={files}>{page}</Files>;
 }
 
 /**
@@ -131,11 +156,12 @@ function Sheet({
 }
 
 function Part({
-  part: { label, Head, Panel },
+  part: { label, hasHeadings, Head, Panel },
   count,
   ...props
 }: PlanPartProps & { part: PlanPart; count: number | undefined }) {
   const heading = useId();
+  if (hasHeadings) return <Panel {...props} />;
   return (
     <section className="plan-part" aria-labelledby={heading}>
       <header className="plan-part-head">

@@ -37,6 +37,12 @@ struct Time {
     wall: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fresh {
+    seconds: u64,
+}
+
 pub fn add_methods(context: &Context, registry: &mut Registry) {
     let clock = Clock::told(Now { ran: 0, wall: 0 });
     let service = context.pr_statuses.clone();
@@ -75,10 +81,10 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
         let service = service.clone();
         async move { service.status_in_words(it).await.map_err(ErrorBody::from) }
     });
-    // From now on every question looks at the folders again.
+    // From now on a look at a folder counts for this long.
     let service = context.work_overviews.clone();
-    registry.method("test.work_again", move |_: AppOrigin, _: Empty| {
-        service.set_fresh(Duration::ZERO);
+    registry.method("test.work_fresh", move |_: AppOrigin, it: Fresh| {
+        service.set_fresh(Duration::from_secs(it.seconds));
         async { Ok::<_, ErrorBody>(Empty {}) }
     });
 }

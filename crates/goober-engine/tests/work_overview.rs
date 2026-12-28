@@ -1,6 +1,7 @@
 //! The list of all work says what the folders, the pull requests and the projects
 //! say, and asks nobody else for it.
 
+mod agents;
 mod common;
 mod delivery;
 mod pr;
@@ -9,6 +10,7 @@ mod workspace;
 
 use std::fs;
 
+use agents::Yard;
 use delivery::Follower;
 use pr::{Stand, mixed};
 use projws::{Scene, commit, git, write};
@@ -30,8 +32,13 @@ fn of(app: &mut Follower, project: &str) -> Value {
 
 /// The same after somebody has looked at the folder once more.
 fn looked_at(app: &mut Follower, project: &str) -> Value {
-    app.call("test.work_again", json!({}));
+    app.call("test.work_fresh", json!({"seconds": 0}));
     app.call("work.overview", json!({"look_at": [project]}));
+    seen_again(app, project)
+}
+
+/// The same once the look that somebody has asked for is over.
+fn seen_again(app: &mut Follower, project: &str) -> Value {
     let changed = loop {
         let message = app.next();
         if message["kind"] == json!("work.changed") {
@@ -97,6 +104,47 @@ fn facts_equal_their_sources() {
     git(&tree.path, &["checkout", "-q", "--detach"]);
     let item = looked_at(&mut scene.app, &tree.project);
     assert_eq!(item["changes"]["branch"], Value::Null);
+}
+
+/// A look counts for a while, but not for what a tool has done until it stopped.
+/// Its user comes for just that.
+#[test]
+fn seen_again_when_a_tool_has_stopped() {
+    let mut yard = Yard::new();
+    let tree = yard.scene.tree("shop", |_| {});
+    yard.scene.app.subscribe(0);
+    yard.scene
+        .app
+        .call("test.work_fresh", json!({"seconds": 3_600}));
+    let files = |it: &Value| it["changes"]["files"].as_u64().expect("a number");
+    let ask = json!({"look_at": [tree.project]});
+
+    yard.scene.app.call("work.overview", ask.clone());
+    let first = seen_again(&mut yard.scene.app, &tree.project);
+    assert_eq!(files(&first), 0);
+
+    let (run, mut tool) = yard.start(json!({"project_id": tree.project}));
+    tool.prompted();
+    yard.until(&run, "working");
+    write(&tree.path.join("tea"), "green\n");
+    // While it is at work nothing is looked at more often than for anything else.
+    yard.scene.app.call("work.overview", ask.clone());
+    assert_eq!(
+        of(&mut yard.scene.app, &tree.project)["changes"],
+        first["changes"]
+    );
+
+    tool.done();
+    yard.until(&run, "done");
+    yard.scene.app.call("work.overview", ask.clone());
+    let then = seen_again(&mut yard.scene.app, &tree.project);
+    assert_eq!(files(&then), 1);
+    // Once is enough.
+    yard.scene.app.call("work.overview", ask);
+    assert_eq!(
+        of(&mut yard.scene.app, &tree.project)["changes"],
+        then["changes"]
+    );
 }
 
 /// What cannot be looked at says so, and nobody asks git about it. What is put

@@ -369,6 +369,14 @@ test("tasks_draft_kept: what is being written outlives other tabs and other sess
   await expect(fresh).toHaveCount(0);
   await button(page.locator(".toast"), "Undo").click();
   await expect(fresh).toHaveValue("Half a tho");
+
+  // The app is quit.
+  await ws.restart();
+  await ws.open("projects", "session", desk.session, "plan");
+  const box = (name: string) =>
+    ws.page.locator(".plan").getByRole("textbox", { name });
+  await expect(box("Details")).toHaveValue("Not yet saved.");
+  await expect(box("New task")).toHaveValue("Half a tho");
 });
 
 test("tasks_changed_elsewhere: a change by somebody else never overwrites what is being written", async ({
@@ -489,6 +497,8 @@ test("tasks_keys: all of it without a mouse", async ({ ws }) => {
   await page.getByRole("tabpanel", { name: "Plan" }).focus();
   await keys("Tab");
   await expect(button(plan.at, /^Hand off to /)).toBeFocused();
+  await keys("Tab");
+  await expect(button(plan.at, "Write it yourself")).toBeFocused();
   await keys("Tab");
   await expect(button(plan.at, "Write a decision")).toBeFocused();
   await keys("Tab");

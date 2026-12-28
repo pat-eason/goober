@@ -142,6 +142,7 @@ fn another(key: &str) -> Value {
         | "onboarding.done"
         | "onboarding.tour_seen" => json!(true),
         "ui.last_place" => json!("settings"),
+        "ui.folded" => json!([REPOSITORY]),
         _ => panic!("{key} is new: say here what else it can be"),
     }
 }
@@ -207,6 +208,14 @@ fn registry_validation() {
             json!("session/payment-step"),
             "setting_out_of_range",
         ),
+        ("ui.folded", json!(REPOSITORY), "setting_wrong_type"),
+        ("ui.folded", json!([1]), "setting_wrong_type"),
+        ("ui.folded", json!(["Checkout"]), "setting_out_of_range"),
+        (
+            "ui.folded",
+            json!([REPOSITORY, REPOSITORY]),
+            "setting_out_of_range",
+        ),
     ] {
         assert_eq!(refused(&mut app, key, bad.clone()), code, "{key} {bad}");
     }
@@ -239,6 +248,7 @@ fn registry_validation() {
     let written = [
         ["assistant.manner", "1", "Long.\n\nAnd winding."],
         ["assistant.name", "1", "Engine 9"],
+        ["ui.folded", "1", r#"["01J0000000000000000000000A"]"#],
         [
             "workspaces.last_choices",
             "1",

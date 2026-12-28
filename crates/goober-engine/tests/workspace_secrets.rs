@@ -410,6 +410,7 @@ fn workspace_nothing_logged() {
         json!({"key": "look.size", "value": word}),
         json!({"key": "ui.last_place", "value": word}),
         json!({"key": "ui.last_place", "value": format!("session/{word}")}),
+        json!({"key": "ui.folded", "value": [word]}),
         json!({"key": "workspaces_root", "value": word}),
         json!({"key": word, "value": word}),
     ] {
@@ -434,6 +435,18 @@ fn workspace_nothing_logged() {
 
     ask("work.overview", json!({"look_at": [word]}));
     ask("work.overview", json!({"look_at": word}));
+
+    for text in [json!(word), json!(null)] {
+        ask(
+            "unsent.keep",
+            json!({"name": "goober.draft/A", "text": text}),
+        );
+        ask("unsent.list", json!({}));
+    }
+    ask(
+        "unsent.keep",
+        json!({"name": word, "text": word, word: word}),
+    );
 
     ask("models.list", json!({"provider": word}));
     ask("models.list", json!({"provider": "openai", word: word}));

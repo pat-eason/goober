@@ -59,6 +59,7 @@ export const WITHOUT_CONTROL: Readonly<Record<string, string>> = {
   "mcp.enabled": "connecting other tools",
   "onboarding.": "the first run",
   "ui.last_place": "nothing: the app writes it when the user goes somewhere",
+  "ui.folded": "nothing: the sidebar has a button for each",
   "workspaces.last_choices":
     "nothing: the app writes it when the user makes a project",
 };

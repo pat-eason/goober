@@ -5,6 +5,7 @@
 import type { Decision, InboxItem, Method } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { Desk } from "./desk.ts";
+import { changeOf, onBranch, partOf, put } from "./drawer.ts";
 import { quietShell } from "./terminals.ts";
 import { installTool, startRun } from "./tools.ts";
 import {
@@ -28,6 +29,7 @@ import {
 import {
   expect,
   expectReachable,
+  git,
   test,
   toSize,
   violations,
@@ -568,6 +570,44 @@ test("inbox_finished: a build that is over is not amber, and gone once it is see
   await expect(countOn(page)).toHaveCount(0);
 });
 
+test("inbox_finished_changes: from what is finished straight to what it has changed", async ({
+  ws,
+}) => {
+  const { desk, made } = await onBranch(ws);
+  const { page } = desk;
+  await installTool(ws);
+  await ws.open("agents");
+  const run = await startRun(ws, desk.project);
+  await run.works();
+  // It has committed that itself, so nothing is different from the last commit.
+  await put(
+    made,
+    "src/pay.ts",
+    "export const pay = 1;\nexport const due = 2;\n",
+  );
+  await git(made, "add", "src/pay.ts");
+  await git(made, "commit", "-q", "-m", "Pay with a card");
+  await run.answered();
+  await run.fire("Stop");
+  await waitsFor(ws, "run_finished");
+  await come(page);
+  await expect(itemOn(page)).toContainText(
+    /Changed since the work began:\s*1 file\s*\+2/,
+  );
+  const buttons = itemOn(page).locator(".buttons").getByRole("button");
+  await expect(buttons).toHaveText(["See changes", "Open terminal", /^Later/]);
+
+  await buttons.first().click();
+  // What it said last is beside what it has changed, and the keyboard is in that.
+  const isInFront = (tab: Locator) =>
+    expect(tab).toHaveAttribute("aria-selected", "true");
+  await isInFront(desk.tab("Claude Code"));
+  await isInFront(partOf(page, "Changes"));
+  await expect(partOf(page, "Changes")).toBeFocused();
+  await expect(changeOf(page, "pay.ts")).toBeVisible();
+  await expect.poll(async () => (await inboxOf(ws)).count.open).toBe(0);
+});
+
 test("inbox_still: nothing that comes in moves anything or takes the keyboard", async ({
   ws,
 }) => {
@@ -594,7 +634,10 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   await expect(box(page)).toBeFocused();
   await expect(linesOn(page)).toHaveCount(0);
 
-  await listOn(page).getByRole("button", { name: "Show 1 new" }).click();
+  // The list has nothing else that says how urgent the new one is.
+  const more = listOn(page).getByRole("button", { name: "Show 1 new" });
+  await expect(more.locator("[data-waiting]")).toBeVisible();
+  await more.click();
   await expect(heading(page)).toHaveText("Claude Code waits for your answer");
   await expect(itemOn(page)).toBeFocused();
   await expect(linesOn(page)).toContainText(["Which color?"]);

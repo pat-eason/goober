@@ -67,6 +67,57 @@ const stateIn = (page: Page, name: string) =>
 const stateOnHome = (page: Page, name: string) =>
   stateOf(onHome(page, name), ".work-words");
 
+test("a session where a message was left says so on its row, until it is sent", async ({
+  ws,
+}) => {
+  const { session, project } = await ws.talk();
+  const { id: other } = await ws.call("session.create", {
+    project_id: project,
+    title: "Receipts",
+  });
+  await ws.open("projects", "session", session);
+  const { page } = ws;
+  const row = page.locator(`.tree-session[href$="${session}"]`);
+  const mark = row.locator(".tree-written");
+  const field = page.locator(".composer textarea");
+  await field.fill("Half a sentence");
+  // It is in front of the user, so there is nothing to say.
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await expect(mark).toHaveCount(0);
+  const { x, width } = (await row.boundingBox()) as {
+    x: number;
+    width: number;
+  };
+
+  await ws.open("projects", "session", other);
+  await expect(mark).toBeVisible();
+  await expect(row).toHaveAccessibleName(
+    /, with a message that is not sent yet$/,
+  );
+  expect(await row.boundingBox()).toMatchObject({ x, width });
+  expect(await violations(page)).toEqual([]);
+  // It is still there after the app was quit.
+  await ws.restart();
+  await ws.open("projects", "session", other);
+  const again = ws.page.locator(`.tree-session[href$="${session}"]`);
+  await expect(again.locator(".tree-written")).toBeVisible();
+
+  // What goes on there comes first, and there is one mark at most.
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
+  await ws.script([{ text: ["Well"], open: true }]);
+  await ws.call("session.send_message", { session_id: session, text: "Go on" });
+  await expect(again.locator(".tab-mark")).toBeVisible();
+  await expect(again.locator(".tree-written")).toHaveCount(0);
+  await ws.more({ text: ["."] });
+  await expect(again.locator(".tree-written")).toBeVisible();
+  await again.click();
+  await ws.script([{ text: ["Yes."] }]);
+  await ws.page.locator(".composer textarea").press("Enter");
+  await ws.open("projects", "session", other);
+  await ws.quiet(session);
+  await expect(again.locator(".tree-written")).toHaveCount(0);
+});
+
 test("sidebar_marks: what runs in a session and what waits there is on its row, unopened", async ({
   ws,
 }) => {
@@ -136,7 +187,7 @@ test("sidebar_marks_in_one_column: what works, what waits, and with the pointer 
   await bring(desk, "coding_run", seen.id);
   await seen.works();
   await waits.works();
-  const line = page.locator(".tree-line");
+  const line = page.locator(".tree-line:not(.tree-head)");
   /** How far the middle of each mark is from the right side of its row. */
   const places = () =>
     page.locator(".tree").evaluate((tree) =>

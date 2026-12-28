@@ -465,6 +465,13 @@
   gap: var(--space-2);
 }
 
+.files-below {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* Deep down the names keep their room, and only the first steps are seen. */
 .file {
   display: flex;
@@ -573,6 +580,129 @@
 .cut-end {
   position: relative;
   flex: none;
+}
+
+/* Finding a text in all of them. */
+.find-field {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.find-sign,
+.find-clear {
+  --size-icon: var(--size-icon-small);
+}
+
+.find-sign {
+  position: absolute;
+  inset-inline-start: calc(var(--space-3) + var(--space-2));
+  display: flex;
+  color: var(--color-ink-soft);
+  pointer-events: none;
+}
+
+.find-field > input {
+  flex: 1;
+  min-width: 0;
+  height: var(--size-control);
+  padding-inline: calc(2 * var(--space-2) + var(--size-icon-small));
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.find-field > input::placeholder {
+  color: var(--color-ink-soft);
+}
+
+.find-clear {
+  position: absolute;
+  inset-inline-end: calc(var(--space-3) + 3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--size-control) - 6px);
+  height: calc(var(--size-control) - 6px);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.find-clear:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.found-top {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.found-top:not(:has(p:not(:empty))) {
+  padding-block: 0;
+}
+
+.found-old .button {
+  min-height: 0;
+  padding: 0 var(--space-1);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.found-file,
+.found-line {
+  --depth: 0;
+}
+
+.found-folder {
+  flex: 0 1000 auto;
+  min-width: 0;
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+}
+
+.found-file > .for-eyes > .drawer-count {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.found-number {
+  flex: none;
+  min-width: calc(2 * var(--size-icon-small) + var(--space-2));
+  color: var(--color-ink-soft);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.found-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.found-text mark {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-focus);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 /* There is no room for the parts as they are, so they come closer to each other. */

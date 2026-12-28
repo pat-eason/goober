@@ -9,11 +9,18 @@ let wanted: { session: string; part: DrawerPart } | undefined;
 /** The session that is about to open with the keyboard in its drawer. */
 let keysFor: string | undefined;
 
-/** Go to this session, with this part of its drawer open. */
-export function showInDrawer(session: string, part: DrawerPart): void {
+/**
+ * Go to this session, with this part of its drawer open. `go` is for who wants to
+ * see a certain tab of it beside that.
+ */
+export function showInDrawer(
+  session: string,
+  part: DrawerPart,
+  go = () => goTo(placeOf.session(session)),
+): void {
   wanted = { session, part };
   keysFor = session;
-  goTo(placeOf.session(session));
+  go();
 }
 
 /** What somebody wants to see there. It is said once. */

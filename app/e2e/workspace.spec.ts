@@ -1229,13 +1229,17 @@ test("sidebar: it scrolls only when there is more than fits, and the search stay
   }
   await ws.open("home");
   await expect(page.locator(".tree .tree-session")).toHaveCount(19);
-  expect(await hidden()).toBeGreaterThan(0);
-  const last = sidebar.getByRole("link", { name: "New channel" });
+  // The list moves, and what is above and below it doesn't.
+  expect(await hidden()).toBe(0);
+  const last = page.locator(".tree .tree-session").last();
   await expect(last).not.toBeInViewport();
-  await sidebar.hover();
+  await page.locator(".tree-list").hover();
   await page.mouse.wheel(0, 5_000);
   await expect(last).toBeInViewport({ ratio: 1 });
   await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(
+    sidebar.getByRole("link", { name: "New channel" }),
+  ).toBeInViewport({ ratio: 1 });
 });
 
 test("new_project: each thing that is refused is said at its own field", async ({

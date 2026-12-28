@@ -13,8 +13,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use goober_chat::rounds::Answer;
 use goober_chat::speaker::escape;
@@ -29,6 +28,7 @@ use super::look::{
     on_drive, plain,
 };
 use crate::database::Database;
+use crate::services::files::Waits;
 
 /// How many searches there are at the same time.
 pub(super) const AT_ONCE: usize = 2;
@@ -73,26 +73,6 @@ fn of_a_place(why: Refused) -> &'static str {
         Refused::Kept | Refused::Git => "Goober does not search this for agents.",
         Refused::NotFound => "There is no such folder or file.",
         why => of_either(why),
-    }
-}
-
-/// Somebody waits for a search. It ends when nobody does.
-struct Waits(Arc<AtomicBool>);
-
-impl Waits {
-    /// With what the search asks before each file: whether to go on.
-    fn start(longest: Duration) -> (Self, impl Fn() -> bool + Send + 'static) {
-        let is_over = Arc::new(AtomicBool::new(false));
-        let waits = Self(is_over.clone());
-        let until = Instant::now() + longest;
-        let goes_on = move || !is_over.load(Ordering::Relaxed) && Instant::now() < until;
-        (waits, goes_on)
-    }
-}
-
-impl Drop for Waits {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
     }
 }
 

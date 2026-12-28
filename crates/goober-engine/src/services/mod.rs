@@ -63,6 +63,7 @@ pub mod terminal;
 pub mod thread_merge;
 mod thread_restore;
 pub mod threads;
+mod unsent;
 mod waiting;
 pub mod work_layout;
 pub mod work_overview;
@@ -255,5 +256,6 @@ pub(crate) fn all(context: &Context) -> Registry {
     inbox::register(&mut registry, context);
     pr_status::register(&mut registry, &context.pr_statuses);
     work_overview::register(&mut registry, &context.work_overviews);
+    unsent::register(&mut registry, &context.database);
     registry
 }

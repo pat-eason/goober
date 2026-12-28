@@ -83,3 +83,24 @@ export function sumWords(states: readonly CodingRunState[]): string {
     ? "No coding tool is at work."
     : `${said.map(([number, what]) => together(`${number} ${what}`)).join(", ")}.`;
 }
+
+// Where the terminals of the home folder are, and there is none -----------------------
+
+/** A tool has stopped for an answer. That is what somebody comes for. */
+export const TOOL_ASKS = {
+  title: (tool: string) => `${tool} waits for your answer`,
+  works: "It works",
+  on: "on",
+  in: "in",
+  stopped: "It has stopped until you answer.",
+  go: "Go to its terminal",
+  other: "New terminal in your home folder",
+} as const;
+
+export const TOOLS_RUN = {
+  title: (count: number) =>
+    count === 1
+      ? "A coding tool is running in a project"
+      : "Coding tools are running in your projects",
+  text: "Choose one on the left to see it. You can also have a terminal in your home folder. It keeps running when you go somewhere else or close this window.",
+} as const;

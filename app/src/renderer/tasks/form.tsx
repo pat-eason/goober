@@ -146,7 +146,7 @@ function WordsForm({
         <Trouble of={failed} project={project} session={session} />
       )}
       <div className="buttons">
-        <Button type="submit" weight="main" busy={busy} disabled={isOff}>
+        <Button type="submit" busy={busy} disabled={isOff}>
           {action}
         </Button>
         {more}
