@@ -64,6 +64,32 @@ export async function holdBack(
   };
 }
 
+/** How often the app asks the engine for any of these from now on. */
+export async function countCalls(
+  { app }: Goober,
+  ...methods: KnownMethod[]
+): Promise<() => Promise<number>> {
+  await app.evaluate(
+    ({ ipcMain }, [channel, methods]) => {
+      const { _invokeHandlers: all } = ipcMain as unknown as {
+        _invokeHandlers: Map<string, Handler>;
+      };
+      const real = all.get(channel);
+      if (real === undefined) throw new Error("nobody answers the page");
+      const counted = { calls: 0 };
+      all.set(channel, (event, method, params) => {
+        if (methods.includes(method)) counted.calls += 1;
+        return real(event, method, params);
+      });
+      Object.assign(globalThis, { counted });
+    },
+    [CHANNEL.invoke, methods as string[]] as const,
+  );
+  type Counted = { counted: { calls: number } };
+  return () =>
+    app.evaluate(() => (globalThis as unknown as Counted).counted.calls);
+}
+
 /**
  * Click on `where` when somebody else was faster: the engine has done it, and
  * this page still shows what was before.

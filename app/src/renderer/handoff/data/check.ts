@@ -26,6 +26,19 @@ export interface CheckState {
   busy: boolean;
   /** Why there is no review, or why nothing was confirmed. */
   code: string | undefined;
+  /** What came while the user was at it. Their own next step ends it. */
+  news: CheckNews | undefined;
+}
+
+export interface CheckNews {
+  /**
+   * - `meanwhile`: something has changed while the user was reading.
+   * - `too_late`: they have pressed Confirm, and that did nothing.
+   * - `over`: what they had confirmed doesn't count any more.
+   */
+  is: "meanwhile" | "too_late" | "over";
+  /** What the user was shown before. It can say the same as the one now. */
+  before: TaskReview;
 }
 
 /** What this needs of the rest of the app. */
@@ -40,6 +53,7 @@ const NOTHING: CheckState = {
   seen: new Set(),
   busy: false,
   code: undefined,
+  news: undefined,
 };
 
 const codeOf = (error: unknown): string =>
@@ -71,6 +85,13 @@ export const hasEarlier = ({ tasks, left_out }: TaskReview): boolean =>
 export const isAllSeen = ({ review, seen }: CheckState): boolean =>
   review?.tasks.every((each) => seen.has(keyOf(each))) ?? false;
 
+/** All that a review says of the tasks. */
+const contentOf = ({ tasks, left_out }: TaskReview): string =>
+  JSON.stringify([
+    tasks.map((each) => [keyOf(each), each.after_not_in_build]),
+    left_out.map(({ id, revision }) => [id, revision]),
+  ]);
+
 export class Check {
   readonly #place: Pick<ReviewTasks, "project_id" | "session_id">;
   readonly #engine: CheckEngine;
@@ -79,6 +100,10 @@ export class Check {
   #tool: string | undefined;
   #round = 0;
   #end: ReturnType<typeof setTimeout> | undefined;
+  /** What the user has said yes to. It can be another one than what came since. */
+  #confirmed: TaskReview | undefined;
+  /** The same, once it counts for nothing any more. */
+  #over: TaskReview | undefined;
 
   constructor(
     place: Pick<ReviewTasks, "project_id" | "session_id">,
@@ -96,9 +121,29 @@ export class Check {
 
   /** Show them as they are for this tool. */
   async look(tool: string): Promise<void> {
-    if (tool !== this.#tool) this.#set({ review: undefined, code: undefined });
+    if (tool !== this.#tool) {
+      this.#set({ review: undefined, code: undefined });
+      this.#over = undefined;
+    }
     this.#tool = tool;
-    await this.#ask(() =>
+    const before = this.#over;
+    this.#over = undefined;
+    this.#confirmed = undefined;
+    this.#set({ news: before && { is: "over", before } });
+    await this.#look(tool);
+  }
+
+  /**
+   * What was confirmed doesn't count any more. The next look says what is different
+   * since, or that nothing is.
+   */
+  isOver(): void {
+    this.#over = this.#confirmed;
+    this.#confirmed = undefined;
+  }
+
+  #look(tool: string): Promise<boolean> {
+    return this.#ask(() =>
       this.#engine.review({ ...this.#place, tool }).then(({ value }) => value),
     );
   }
@@ -110,8 +155,17 @@ export class Check {
 
   /** Something may be different from what is shown. */
   changed(): void {
-    if (this.#tool !== undefined && this.#state.review !== undefined)
-      void this.look(this.#tool);
+    const { review: before } = this.#state;
+    if (this.#tool === undefined || before === undefined) return;
+    const wasRead = isAllSeen(this.#state);
+    void this.#look(this.#tool).then((isNew) => {
+      const { review: now, news } = this.#state;
+      if (!isNew || !now || contentOf(now) === contentOf(before)) return;
+      // As long as it was not read, what is different counts from where it began.
+      // That nothing came of a click stays until the next one.
+      if (!news || (wasRead && news.is === "meanwhile"))
+        this.#set({ news: { is: "meanwhile", before } });
+    });
   }
 
   /** All of it was on the screen, to its last line. */
@@ -129,6 +183,7 @@ export class Check {
       task_id: task,
       leave_out: isOut,
     };
+    this.#set({ news: undefined });
     await this.#ask(() =>
       this.#engine.leaveOut(params).then(({ value }) => value),
     );
@@ -140,35 +195,56 @@ export class Check {
     if (review === undefined || busy || !isAllSeen(this.#state))
       return undefined;
     let id: string | undefined;
+    const isOver = () =>
+      this.#set({
+        news: { is: "too_late", before: this.#state.news?.before ?? review },
+      });
     await this.#ask(async () => {
       const { value } = await this.#engine.confirm({
         review_id: review.review_id,
         items_seen: review.tasks.map(({ task }) => task.id),
       });
-      if (value.outcome === "tasks_changed") return value;
+      if (value.outcome === "tasks_changed") {
+        isOver();
+        return value;
+      }
       id = value.confirmation_id;
+      this.#confirmed = review;
+      this.#set({ news: undefined });
       return undefined;
-    });
+    }, isOver);
     return id;
   }
 
-  /** Undefined from `job` is for when there is nothing else to show. */
-  async #ask(job: () => Promise<TaskReview | undefined>): Promise<void> {
+  /**
+   * Undefined from `job` is for when there is nothing else to show. Resolves to
+   * whether it brought a review, and nobody has asked for another one since.
+   */
+  async #ask(
+    job: () => Promise<TaskReview | undefined>,
+    /** The review was good for nothing any more, and there will be another. */
+    isOver?: () => void,
+  ): Promise<boolean> {
     const round = ++this.#round;
     clearTimeout(this.#end);
     this.#set({ busy: true });
     try {
       const review = await job();
-      if (round !== this.#round) return;
+      if (round !== this.#round) return false;
       this.#set({ busy: false, code: undefined, ...(review && { review }) });
-      if (review === undefined) return;
+      if (review === undefined) return false;
       const left = Math.max(0, review.expires_in_ms - BEFORE_END);
       this.#end = setTimeout(() => this.changed(), left);
+      return true;
     } catch (error) {
-      if (round !== this.#round) return;
+      if (round !== this.#round) return false;
       const code = codeOf(error);
       this.#set({ busy: false, code });
-      if (OVER.has(code)) this.changed();
+      if (OVER.has(code)) {
+        isOver?.();
+        this.changed();
+      }
+      return false;
     }
   }
 

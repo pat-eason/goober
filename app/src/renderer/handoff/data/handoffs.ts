@@ -35,6 +35,10 @@ export function handoffOf(session: string): Handoff {
     runs: runsOf,
   });
   made.isSeen = () => isSeen(session);
+  made.tasksOver = () => {
+    checks.get(session)?.isOver();
+    briefs.change(session, { tasks: undefined });
+  };
   all.set(session, made);
   return made;
 }

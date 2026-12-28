@@ -24,9 +24,9 @@ import { announce } from "../settings/parts/messages.ts";
 import { Button, ButtonLink, useAction } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
 import { goesOn as isAtWork, useRuns } from "../workarea/data/runs.ts";
-import { changesBetween } from "./changes.ts";
+import { changesBetween, tasksBetween } from "./changes.ts";
 import { type CheckState, isAllSeen } from "./data/check.ts";
-import { contentOf, type HandoffState } from "./data/handoff.ts";
+import { contentOf, type HandoffState, isAboutTasks } from "./data/handoff.ts";
 import { NO_TOOL, refusalOf, type Way } from "./refusals.ts";
 import { readOn, readOnWithSpace } from "./seen.ts";
 import { showRun, startShown } from "./start.ts";
@@ -320,10 +320,19 @@ function Confirming({
   // The page was about the text a moment ago.
   const added =
     news?.is === "added" && news.tasks > 0 && NEWS.added(news.tasks);
-  const tried = news?.tried === true && NEWS.nothing;
-  const { review, busy, code } = check;
+  const { review, busy, code, news: later } = check;
+  const tried =
+    (later?.is === "too_late" && TASKS.notConfirmed) ||
+    (news?.tried === true && NEWS.nothing);
   const count = review?.tasks.length ?? 0;
   const isSeen = isAllSeen(check);
+  const different = later && review ? tasksBetween(later.before, review) : [];
+  const isOther = different.length > 0;
+  /** A start failed for a reason of its own, and the yes to the tasks went with it. */
+  const reason =
+    news?.is === "failed" && isAboutTasks(news.code)
+      ? undefined
+      : newsOf(state, choice)?.words;
   const canConfirm = count > 0 && review?.problem === null && isSeen && !busy;
   const why = count > 0 ? review?.problem : undefined;
   const words = () => {
@@ -331,6 +340,8 @@ function Confirming({
     if (review !== undefined && count === 0) return TASKS.allOut;
     if (why === "handoff_too_large") return TASKS.tooLarge;
     if (why) return refusalOf(why, choice).words;
+    if (isOther) return isSeen ? TASKS.words(open) : TASKS.readNew;
+    if (later && later.is !== "meanwhile") return TASKS.sameAgain(count);
     if (before !== undefined && before !== choice.tool)
       return confirmedBefore(before, choice.tool, open);
     return TASKS.words(open);
@@ -340,11 +351,16 @@ function Confirming({
     <>
       <Says
         id={id}
-        title={tried || added || TASKS.title(open)}
-        isNews={code !== undefined || Boolean(why || tried || added)}
+        title={
+          tried || (isOther && NEWS.different) || added || TASKS.title(open)
+        }
+        isNews={code !== undefined || Boolean(why || tried || isOther || added)}
       >
+        {[...(reason ?? []), ...different].map((each) => (
+          <p key={each}>{each}</p>
+        ))}
         <p>
-          {tried && added} {words()}
+          {tried && !isOther && added} {words()}
         </p>
       </Says>
       <Does>

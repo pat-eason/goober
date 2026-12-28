@@ -209,6 +209,12 @@ export const TASKS = {
   tooLarge:
     "These are more words than a coding tool can be started with. Leave some of the tasks out.",
   again: "See them",
+  /** After a click on Confirm that came too late. What is different follows. */
+  notConfirmed: "Nothing was confirmed.",
+  readNew: "Read what is new before you confirm.",
+  /** Nothing is different. The check was over, or the engine has started anew. */
+  sameAgain: (of: number) =>
+    `Goober had to look at ${it(of)} once more, and ${of === 1 ? "it is" : "they are"} the same. Confirm ${it(of)} again.`,
 
   // Each of them.
   heading: (of: number) => (of === 1 ? "This task" : `These ${of} tasks`),

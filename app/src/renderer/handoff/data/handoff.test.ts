@@ -310,6 +310,42 @@ test("a task that comes right before the click starts nothing and says so", asyn
   });
 });
 
+test("when what was said of the tasks is over, they come first again", async () => {
+  const over = vi.fn();
+  handoff.tasksOver = over;
+  const tasks = { kind: "confirmed", confirmation_id: "c" } as const;
+  handoff.want({ ...WISH, tasks });
+  await show({ tasks: [task(1, "A task")] });
+  handoff.changed();
+  expect(over).not.toHaveBeenCalled();
+  await last(previews).refuse("tasks_changed");
+  expect(over).toHaveBeenCalledOnce();
+  expect(last(previews).params.tasks).toEqual({ kind: "none" });
+  await openTasks(1, 2);
+  expect(handoff.state()).toMatchObject({
+    stage: { is: "open_tasks" },
+    news: { is: "added", tried: false, tasks: 1 },
+  });
+  // The page asks for the same by then, so there is nothing to look for again.
+  const asked = previews.length;
+  handoff.want({ ...WISH, tasks: { kind: "none" } });
+  expect(previews).toHaveLength(asked);
+});
+
+test("a start that fails can take the yes to the tasks with it, and still says why", async () => {
+  const tasks = { kind: "confirmed", confirmation_id: "c" } as const;
+  handoff.want({ ...WISH, tasks });
+  await show({ tasks: [task(1, "A task")] });
+  void handoff.start(SIZE, []);
+  await last(starts).refuse("terminal_failed");
+  await last(previews).refuse("preview_over");
+  await openTasks(1);
+  expect(handoff.state()).toMatchObject({
+    stage: { is: "open_tasks" },
+    news: { is: "failed", tried: true, code: "terminal_failed" },
+  });
+});
+
 // The start -------------------------------------------------------------------------
 
 test("exactly what was shown is started, once", async () => {
