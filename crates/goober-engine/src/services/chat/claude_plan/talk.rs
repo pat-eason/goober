@@ -27,6 +27,7 @@ use nix::sys::signal::Signal;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe::Sender;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::start::{NotStarted, Started};
@@ -61,17 +62,7 @@ impl Launcher for Launch {
                 return fault(PlanFault::NotStarted);
             };
             let inner = &self.program.inner;
-            // Right before each start: another reply can have shown since this one was
-            // let in that credits pay.
-            let begin = || {
-                let (mut usage, now) = (lock(&inner.usage), now_ms());
-                let Some(ask) = usage.asks(now, self.session.as_ref()) else {
-                    return Ok(usage.began(now));
-                };
-                let after = |at: i64| Duration::from_millis(at.unsigned_abs());
-                let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
-                Err(ProviderError::PlanUsedUp { resets_at })
-            };
+            let begin = || begin(&self.program, self.session.as_ref());
             let mut began = begin()?;
             let mut started = inner.starter.reply(&self.tool.program, &order).await;
             if let Err(NotStarted::Changed) = started {
@@ -101,14 +92,30 @@ impl Launcher for Launch {
     }
 }
 
+/// Right before each request: another reply can have shown since this one was let in
+/// that credits pay.
+fn begin(program: &PlanProgram, session: Option<&Id>) -> Result<Began, ProviderError> {
+    let (mut usage, now) = (lock(&program.inner.usage), now_ms());
+    let Some(ask) = usage.asks(now, session) else {
+        return Ok(usage.began(now));
+    };
+    let after = |at: i64| Duration::from_millis(at.unsigned_abs());
+    let resets_at = ask.resets_at.map(|at| std::time::UNIX_EPOCH + after(at));
+    Err(ProviderError::PlanUsedUp { resets_at })
+}
+
 /// The side of whoever waits for the reply.
 struct Conversation {
     heard: UnboundedReceiver<Heard>,
     /// None once the program gets no more.
     say: Option<UnboundedSender<String>>,
+    /// Whether the program waits for somebody, and not somebody for it.
+    waits: watch::Sender<bool>,
     /// How long it is worth waiting for something that it says by itself.
     head_start: Instant,
     program: PlanProgram,
+    session: Option<Id>,
+    /// When it was given what it answers now.
     began: Began,
 }
 
@@ -116,18 +123,25 @@ impl Conversation {
     fn begin(launch: &Launch, started: Started, seat: Seat, began: Began) -> Self {
         let (tell, heard) = unbounded_channel();
         let (say, told) = unbounded_channel();
+        let (waits, its_turn) = watch::channel(false);
         let limits = launch.setup.limits;
         let organization = launch.setup.organization.clone();
+        let turns = Turns {
+            waits: its_turn,
+            turned_off: launch.program.inner.turned_off.subscribe(),
+        };
         tokio::spawn(async move {
-            attend(started, told, tell, limits, &organization).await;
+            attend(started, told, turns, tell, limits, &organization).await;
             // The program and everything that it has started is gone.
             drop(seat);
         });
         Self {
             heard,
             say: Some(say),
+            waits,
             head_start: Instant::now() + limits.head_start,
             program: launch.program.clone(),
+            session: launch.session.clone(),
             began,
         }
     }
@@ -158,6 +172,16 @@ impl Talk for Conversation {
         }
     }
 
+    fn waits(&mut self) {
+        self.waits.send_replace(true);
+    }
+
+    fn goes_on(&mut self) -> Result<(), ProviderError> {
+        self.began = begin(&self.program, self.session.as_ref())?;
+        self.waits.send_replace(false);
+        Ok(())
+    }
+
     fn close(&mut self) {
         self.say = None;
     }
@@ -183,14 +207,27 @@ impl Talk for Conversation {
     }
 }
 
+/// Whose turn it is, and whether there can be another one.
+struct Turns {
+    /// The program waits for somebody, and not somebody for it.
+    waits: watch::Receiver<bool>,
+    /// The user has turned the plan off since the program began.
+    turned_off: watch::Receiver<()>,
+}
+
 /// Stay with the program until it is gone.
 async fn attend(
     started: Started,
     told: UnboundedReceiver<String>,
+    turns: Turns,
     tell: UnboundedSender<Heard>,
     limits: Limits,
     organization: &Path,
 ) {
+    let Turns {
+        mut waits,
+        mut turned_off,
+    } = turns;
     let Started {
         mut running,
         text,
@@ -207,7 +244,15 @@ async fn attend(
         let mut is_told = false;
         let mut status = None;
         let end = Instant::now() + limits.whole;
-        let mut deadline = end.min(Instant::now() + limits.silence);
+        // It has nothing to say while somebody else has to, and that can take longer.
+        let silence = |it_waits: bool| {
+            let most = match it_waits {
+                true => limits.waits,
+                false => limits.silence,
+            };
+            end.min(Instant::now() + most)
+        };
+        let mut deadline = silence(false);
         let mut output = output;
         let mut piece = vec![0; 64 * 1024];
         loop {
@@ -215,6 +260,9 @@ async fn attend(
             if output.is_none() && status.is_some() {
                 break Last::Ended(status.flatten());
             }
+            // Close to its end other limits count.
+            let goes_on = !is_told && status.is_none() && output.is_some();
+            let it_waits = goes_on && *waits.borrow();
             let reading = async {
                 match &mut output {
                     Some(output) => output.read(&mut piece).await,
@@ -224,6 +272,10 @@ async fn attend(
             tokio::select! {
                 biased;
                 () = tell.closed() => break Last::Left,
+                Ok(()) = waits.changed(), if goes_on => {
+                    deadline = silence(*waits.borrow_and_update());
+                }
+                Ok(()) = turned_off.changed(), if it_waits => break Last::Waited,
                 () = &mut writing, if !is_told => {
                     is_told = true;
                     // It has all that there is, so it can end now.
@@ -242,8 +294,10 @@ async fn attend(
                         if !is_fine {
                             break Last::Cut(Heard::TooMuch);
                         }
-                        if !is_told {
-                            deadline = end.min(Instant::now() + limits.silence);
+                        // One that waits says so again and again, and that takes it no
+                        // longer.
+                        if !is_told && !*waits.borrow() {
+                            deadline = silence(false);
                         }
                     }
                 },
@@ -253,6 +307,7 @@ async fn attend(
                     deadline = Instant::now() + limits.linger;
                 }
                 () = sleep_until(deadline) => match status {
+                    None if it_waits => break Last::Waited,
                     None => break Last::Cut(Heard::TooSlow),
                     Some(status) => break Last::Ended(status),
                 },
@@ -280,6 +335,10 @@ async fn attend(
             let _ = tell.send(Heard::Ended(ending));
         }
         Last::Left => tracing::debug!("nobody waits for the program of a plan any more"),
+        Last::Waited => {
+            tracing::debug!("the program of a plan does not wait any longer");
+            let _ = tell.send(Heard::TooSlow);
+        }
         Last::Cut(why) => {
             tracing::warn!(?why, "the program of a plan is ended");
             let _ = tell.send(why);
@@ -297,6 +356,9 @@ enum Last {
     Ended(Option<std::process::ExitStatus>),
     /// Nobody listens.
     Left,
+    /// For too long, or for something that does not come any more. That is no fault of
+    /// its own.
+    Waited,
     Cut(Heard),
 }
 

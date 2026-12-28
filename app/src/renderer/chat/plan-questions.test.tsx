@@ -54,6 +54,8 @@ const WAYS: Readonly<Record<PlanTrouble, RegExp | undefined>> = {
   plan_tool_not_clean: /update/,
   plan_tool_not_allowed: /Choose another model/,
   plan_tool_unfit: /update/,
+  // No other version helps with that.
+  plan_call_unreadable: undefined,
 };
 const CODES = Object.keys(WAYS) as PlanTrouble[];
 

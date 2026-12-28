@@ -12,10 +12,11 @@ use std::collections::BTreeSet;
 
 use chat::Talk;
 use chatgpt::{
-    CHATGPT, OpenAi, Reply, Room, Stand, TOKEN, USED_UP, created, delta, failed, refuses, says,
+    CHATGPT, OpenAi, Reply, Room, Stand, THOUGHT, TOKEN, USED_UP, asks, created, delta, failed,
+    refuses, says,
 };
 use common::wait_for;
-use goober_chat::abilities::{WITH_DOCUMENTS, WITHOUT_FILES};
+use goober_chat::abilities::WITHOUT_FILES;
 use goober_chat::provider::{ChatGptFault, ProviderError};
 use serde_json::{Value, json};
 use workspace::{App, Canary, files_with};
@@ -78,46 +79,113 @@ fn chatgpt_answers_with_the_sign_in() {
     stand.nobody_else_was_asked(&room);
 }
 
-/// The user has said yes to everything that agents can do in this project. An agent on
-/// this plan is told that it can't look at files, and hears nothing of documents. The
-/// app is told the same.
+/// The user has said yes to everything that agents can do in this project. Nobody knows
+/// yet whether OpenAI takes tools for this model on a plan, so it is tried: the agent has
+/// them until a request is refused for them, and is told what holds. After a refusal
+/// it answers without, and stays so until the user has it tried again.
 #[test]
-fn chatgpt_agents_get_no_tools() {
+fn chatgpt_agents_get_tools_until_they_are_refused() {
     let mut stand = Stand::with_keys();
     let room = stand.room(&["ana"]);
-    let (ana, app) = (json!({"id": room.agents[0]}), &mut stand.app);
-    app.run("fake.reading", json!({"live": true, "call_ms": 120_000}));
-    let project = json!({"id": room.project, "on": true});
-    app.value("project.set_agent_reading", project);
-    let on = json!({"id": room.agents[0], "on": true});
-    app.value("agent.set_plan_documents", on);
+    let session = &room.session;
+    stand.allow_all(&room);
     let title = Canary::new();
-    let new = json!({"session_id": room.session, "title": title.0, "text": "One."});
-    app.value("docs.create", new);
+    let new = json!({"session_id": session, "title": title.0, "text": "One."});
+    stand.app.value("docs.create", new);
 
-    stand.openai.reply(says("I can't."));
-    stand.talk(&room.session, "Can you look?");
-    assert_eq!(stand.last_line(&room.session), "agent: I can't.");
+    let refusal = || refuses(400, "subscription_sharing_unsupported_capability");
+    let looks = || asks(&[("list_files", json!({}))]);
+    let (nothing, refused) = (Value::Null, json!("refused"));
+    for (replies, had, can_read, why_not) in [
+        (vec![says("Hi.")], vec![true], "unknown", &nothing),
+        (vec![looks(), says("Hi.")], vec![true; 2], "yes", &nothing),
+        (
+            vec![refusal(), says("Hi.")],
+            vec![true, false],
+            "no",
+            &refused,
+        ),
+        (vec![says("Hi.")], vec![false], "no", &refused),
+    ] {
+        let before = stand.openai.seen().len();
+        for reply in replies {
+            stand.openai.reply(reply);
+        }
+        stand.talk(session, "Can you look?");
+        assert_eq!(stand.last_line(session), "agent: Hi.");
+        let seen = stand.openai.seen().split_off(before);
+        let has: Vec<_> = seen.iter().map(|it| it.tools().len() == 7).collect();
+        assert_eq!(has, had);
+        for seen in &seen {
+            let has = !seen.tools().is_empty();
+            let told = seen.body["instructions"].as_str().expect("a text");
+            assert_eq!(told.contains(WITHOUT_FILES), !has, "{told}");
+            assert_eq!(title.is_in(seen.body.to_string().as_bytes()), has);
+        }
+        let ana = json!({"id": room.agents[0]});
+        let access = stand.app.value("agent.file_access", ana);
+        assert_eq!(access["can_read"], can_read);
+        assert_eq!(access["why_not"], *why_not);
+    }
+    let ana = json!({"id": room.agents[0]});
+    let access = stand.app.value("agent.try_files_again", ana);
+    assert_eq!(access["can_read"], "unknown");
+    // The one that was refused is not in the books, because OpenAI did nothing for it.
+    assert_eq!(stand.books(), ["unknown"; 5]);
+    stand.nobody_else_was_asked(&room);
+}
+
+/// What a file says goes to OpenAI with the next request and is written down nowhere.
+/// Nor is what the model has thought, which goes back to OpenAI and to nobody else. The
+/// limit of the plan counts each request, and asks in the middle of a reply.
+#[test]
+fn chatgpt_reads_a_file() {
+    let mut stand = Stand::with_keys();
+    let room = stand.room(&["ana"]);
+    let session = &room.session;
+    stand.allow_all(&room);
+    let (inside, after) = (Canary::new(), Canary::new());
+    std::fs::write(room.top.join("beans.md"), &inside.0).expect("writes");
+    stand.app.plan_limits(json!(2), json!("off"));
+    let look = || asks(&[("read_file", json!({"path": "beans.md"}))]);
+    stand.openai.reply(look());
+    stand.openai.reply(look());
+    stand.openai.reply(says(&after.0));
+    let asked = stand.held(session, "When do I sow them?");
+    assert_eq!(asked["code"], "plan_ask_to_continue");
+    assert_eq!(stand.openai.seen().len(), 2);
+    stand.go_on(session);
+    stand.app.until("burst.finished");
+    assert_eq!(stand.last_line(session), format!("agent: {}", after.0));
+
     let seen = stand.openai.seen();
-    assert_eq!(seen.len(), 1);
-    let body = seen[0].body.as_object().expect("an object");
-    let fields: Vec<_> = body.keys().map(String::as_str).collect();
-    assert_eq!(
-        fields,
-        ["input", "instructions", "model", "store", "stream"]
-    );
-    let told = body["instructions"].as_str().expect("a text");
-    assert!(told.contains(WITHOUT_FILES), "{told}");
-    let all = seen[0].body.to_string();
-    assert!(!title.is_in(all.as_bytes()));
-    for word in ["read_file", "list_files", "list_documents", WITH_DOCUMENTS] {
-        assert!(!all.contains(word), "{word} in {all}");
+    assert_eq!(seen.len(), 3);
+    for (seen, rounds) in seen.iter().zip(0..) {
+        let brought = seen.brought();
+        assert_eq!(brought.len(), rounds);
+        assert!(brought.iter().all(|it| inside.is_in(it.as_bytes())));
+        let thought = seen.body.to_string().matches(THOUGHT).count();
+        assert_eq!(thought, rounds, "it goes back once with each round");
     }
-    for method in ["agent.file_access", "agent.try_files_again"] {
-        let access = stand.app.value(method, ana.clone());
-        let access = (&access["can_read"], &access["why_not"]);
-        assert_eq!(access, (&json!("no"), &json!("route")), "{method}");
-    }
+    assert_eq!(stand.counted(), (3, 0));
+    let messages = stand.app.page(session)["messages"].clone();
+    let reading = json!({"rounds": 2, "files": 1, "folders": 0});
+    assert_eq!(messages[1]["reading"], reading);
+
+    // The next message begins with what was said, and with nothing of what was read.
+    stand.app.plan_limits(json!("off"), json!("off"));
+    stand.openai.reply(says("You are welcome."));
+    stand.talk(session, "Thanks.");
+    let next = stand.openai.seen().pop().expect("a request").body;
+    let next = next.to_string();
+    assert!(after.is_in(next.as_bytes()));
+    assert!(!inside.is_in(next.as_bytes()) && !next.contains(THOUGHT));
+    let data = stand.engine.data_dir();
+    let nowhere = [&inside, &Canary(THOUGHT.to_owned())];
+    assert_eq!(files_with(&data, &nowhere), Vec::<String>::new());
+    let log = stand.engine.log();
+    assert!(nowhere.iter().all(|it| !it.is_in(log.as_bytes())));
+    stand.nobody_else_was_asked(&room);
 }
 
 /// AC5. One request, whatever else there would be to try.

@@ -63,6 +63,26 @@ export const Plain = ({ children }: { children: string }): ReactNode => {
   );
 };
 
+const BETWEEN_BACKTICKS = /`([^`\n]+)`/;
+
+/**
+ * The same with what is between backticks as the code that it is, and nothing else:
+ * agents write like that in tasks and questions too. Never for what a coding tool
+ * would run, where a backtick means something.
+ */
+export const Coded = ({ children }: { children: string }): ReactNode =>
+  children.split(BETWEEN_BACKTICKS).map((piece, at) =>
+    at % 2 === 0 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+      <Plain key={at}>{piece}</Plain>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a place in the text.
+      <code key={at} className="code coded">
+        <Plain>{piece}</Plain>
+      </code>
+    ),
+  );
+
 const HiddenCharacter = ({ name }: { name: string }) => (
   <span
     className="hidden-character"

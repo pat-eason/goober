@@ -1,14 +1,16 @@
-// What somebody has to know before an agent on a plan gets to read what was said
-// without it: whose settings hold for that from then on, and on a ChatGPT plan who
-// may learn from it. It stands beside the button that lets the agent join, and asks
-// nothing. Agents with a key bring none of this.
+// What somebody has to know before an agent gets to read what was there without it.
+// On a plan that is whose settings hold for it from then on, and on a ChatGPT plan who
+// may learn from it. With any provider it is also that the agent can read a project's
+// files, where the user said yes to that before this provider was there. It stands
+// beside the button that lets the agent join, and asks nothing.
 
 import type { Session } from "@goober/protocol";
 import { type ReactNode, useEffect } from "react";
+import { MayTrain } from "../chatgpt/notice.tsx";
 import { useNotice } from "../chatgpt/sign-in.tsx";
-import { DATA_CONTROLS } from "../chatgpt/words.ts";
+import { type Comers, useNewReader, type Where } from "../reading/newcomers.ts";
 import { announce } from "../settings/parts/messages.ts";
-import { isPlan } from "../settings/providers.ts";
+import { isPlan, type PlanId } from "../settings/providers.ts";
 import { theirSettings } from "./place-words.ts";
 import "./places.css";
 
@@ -20,54 +22,89 @@ export const hasBegun = (session: Session | undefined): boolean =>
   session !== undefined &&
   (session.title !== null || session.first_words !== null);
 
-/** `before` says what goes there, where nothing around it does. */
 export function GoesToPlan({
-  provider,
+  who,
+  where,
+  wasSaid,
   before,
 }: {
-  provider: string | undefined;
-  before?: string;
+  who: Comers;
+  where: Where;
+  /** Something was said that they get to read. */
+  wasSaid: boolean;
+  /** What goes there of that, where nothing around it says so. */
+  before?: string | undefined;
 }) {
-  if (provider === undefined || !isPlan(provider)) return null;
+  const files = useNewReader(who, where);
+  const { provider } = who;
+  if (provider === undefined || !(wasSaid || files)) return null;
+  const first = [wasSaid && before, files].filter(Boolean).join(" ");
+  // With a key nothing else is different from the agents that are there.
+  if (!isPlan(provider))
+    return files ? <Line provider={provider} said={first} /> : null;
   return provider === "chatgpt" ? (
-    <GoesToChatGpt before={before} />
+    <GoesToChatGpt first={first} />
   ) : (
-    <Line plan={provider} before={before} text={theirSettings(provider)} />
+    <Line
+      provider={provider}
+      said={`${first} ${theirSettings(provider)}`.trim()}
+    />
   );
 }
 
 /** In the engine's own words, as before the sign-in. */
-function GoesToChatGpt({ before }: { before: string | undefined }) {
+function GoesToChatGpt({ first }: { first: string }) {
   const { answer } = useNotice();
   // Without the engine nobody can join either.
   if (answer.state !== "answered") return null;
+  const { training } = answer.value;
   return (
-    <Line plan="chatgpt" before={before} text={answer.value.training}>
-      {" "}
-      <a href={DATA_CONTROLS} title={DATA_CONTROLS}>
-        How to opt out
-      </a>
+    <Line provider="chatgpt" said={`${first} ${training}`.trim()}>
+      {first} <MayTrain text={training} />
     </Line>
   );
 }
 
 function Line({
-  plan,
-  before,
-  text,
-  children,
+  provider,
+  said,
+  children = said,
 }: {
-  plan: string;
-  before: string | undefined;
-  text: string;
+  provider: string;
+  said: string;
   children?: ReactNode;
 }) {
-  const said = before === undefined ? text : `${before} ${text}`;
   useEffect(() => announce(said), [said]);
   return (
-    <p className="goes-to-plan" data-plan={plan}>
-      {said}
+    <p className="goes-to-plan" data-provider={provider}>
       {children}
     </p>
+  );
+}
+
+/** The same at the end of a sentence about somebody who is there by now. */
+export function AlsoReads({ who, where }: { who: Comers; where: Where }) {
+  const files = useNewReader(who, where);
+  const { provider } = who;
+  const plan = provider !== undefined && isPlan(provider) ? provider : null;
+  return (
+    <>
+      {files && ` ${files}`}
+      {plan && " "}
+      {plan && <TheirSettings plan={plan} files={files !== undefined} />}
+    </>
+  );
+}
+
+/** Whose settings hold. Where it is about files, OpenAI's are about training. */
+const TheirSettings = ({ plan, files }: { plan: PlanId; files: boolean }) =>
+  plan === "chatgpt" && files ? <Training /> : theirSettings(plan);
+
+function Training() {
+  const { answer } = useNotice();
+  return answer.state === "answered" ? (
+    <MayTrain text={answer.value.training} />
+  ) : (
+    theirSettings("chatgpt")
   );
 }

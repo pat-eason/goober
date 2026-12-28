@@ -13,6 +13,7 @@ import {
   useOne,
 } from "../nav/data/workspace.ts";
 import { PROJECTS, placeOf } from "../nav/places.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
 import { type KnownModels, modelName } from "../providers/model-names.ts";
 import { useKnownModels } from "../providers/offer.ts";
 import { toast } from "./parts/messages.ts";
@@ -270,6 +271,16 @@ function AddAgent({
         ])}
         onChoose={setChosen}
         problem={problem}
+      />
+      <GoesToPlan
+        who={{
+          names: [plainName(agent.name)],
+          ids: [agent.id],
+          provider: agent.provider,
+        }}
+        where={{ project }}
+        // It takes part in new sessions, where nothing was said yet.
+        wasSaid={false}
       />
       <div className="buttons">
         <Button type="submit" weight="main" busy={busy}>

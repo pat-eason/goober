@@ -506,8 +506,9 @@ export type ReplyEnd = {
   /**
    * `max_tokens`, `context_window`, `refusal` or `other` for a complete one.
    * `stopped`, `engine_stopped`, `too_long`, `context_full`, `reading_off`,
-   * `documents_off`, `agent_changed` or the code of a provider's error for an
-   * interrupted one, such as a [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
+   * `documents_off`, `agent_changed`, `sign_in_changed` or the code of a provider's
+   * error for an interrupted one, such as a
+   * [`PlanTrouble`](crate::claude_plan::PlanTrouble) or a
    * [`ChatGptTrouble`](crate::chatgpt_tokens::ChatGptTrouble).
    */
   code: string;

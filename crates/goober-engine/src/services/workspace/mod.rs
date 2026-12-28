@@ -63,7 +63,7 @@ pub use rows::Rows;
 pub(super) use rows::{Window, same, some_text, text, versioned};
 pub(super) use sessions::{FirstWords, said};
 pub(super) use sessions::{create as create_session, find as find_session};
-pub(super) use words::{first_in_thread, short};
+pub(super) use words::{first_words, short};
 
 pub(super) use purge::outcome as purge_outcome;
 

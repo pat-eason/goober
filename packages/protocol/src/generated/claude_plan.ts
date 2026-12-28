@@ -103,7 +103,8 @@ export type PlanTrouble =
   | "plan_paid_by_key"
   | "plan_tool_not_clean"
   | "plan_tool_not_allowed"
-  | "plan_tool_unfit";
+  | "plan_tool_unfit"
+  | "plan_call_unreadable";
 
 /**
  * The plan has nothing left.

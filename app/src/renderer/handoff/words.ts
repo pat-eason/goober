@@ -228,7 +228,8 @@ export const TASKS = {
 
   // The text beside them.
   background: "Background",
-  noBackground: "None. The tasks are all that it gets, unless you add some.",
+  noBackground:
+    "None. It gets only the tasks and what is decided in the plan, unless you add some.",
   addBackground: "Add background",
 } as const;
 

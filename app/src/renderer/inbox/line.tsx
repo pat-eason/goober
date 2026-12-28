@@ -5,18 +5,21 @@ import { ProjectMark } from "../identifiers/marks.tsx";
 import { Name, written } from "../identifiers/names.tsx";
 import { useOne } from "../nav/data/workspace.ts";
 import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
-import { Words } from "./quote.tsx";
+import { Said, Words } from "./quote.tsx";
 
 /** `title` is Goober's, and `about` can be from anybody. */
 export const What = ({
   title,
   about,
   isQuestion = false,
+  isSaid = isQuestion,
 }: {
   title: string;
   about: string;
   /** Then `about` says all of it, and the title is only for a screen reader. */
   isQuestion?: boolean;
+  /** An agent wrote `about`, and it is no name and nothing that would run. */
+  isSaid?: boolean;
 }) => (
   <span className="waiting-what">
     <span className={isQuestion ? "unseen" : "waiting-title"}>
@@ -25,11 +28,15 @@ export const What = ({
     {about !== "" && (
       <span className="soft">
         {" "}
-        <Words of={about} />
+        {isSaid ? <Said of={about} /> : <Words of={about} />}
       </span>
     )}
   </span>
 );
+
+/** Whether what `gistOf` says is from an agent, and nothing that a tool would run. */
+export const isSaid = ({ detail }: InboxItem): boolean =>
+  "decision" in detail || "tasks" in detail;
 
 /**
  * What tells an item from others of its kind. `work` is what a coding tool says

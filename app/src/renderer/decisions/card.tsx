@@ -21,7 +21,7 @@ import { AnswerButton, type Answering } from "../inbox/answers.tsx";
 import { putOff, takeBack, useInbox } from "../inbox/data/inbox.ts";
 import { backAt, untilAt } from "../inbox/later.ts";
 import { LATER_KEY, LaterButton } from "../inbox/later-button.tsx";
-import { Words } from "../inbox/quote.tsx";
+import { Said } from "../inbox/quote.tsx";
 import { CHANGED, TOO_EARLY, UNDER_LATER } from "../inbox/words.ts";
 import { type AgentEntry, useAll, useOne } from "../nav/data/workspace.ts";
 import { AfterReading } from "../reading/ask.tsx";
@@ -187,16 +187,16 @@ function Line({
         <div className="decision-what">
           {place === "plan" ? (
             <p className={state === "open" ? undefined : "soft"}>
-              <Words of={written(question)} />
+              <Said of={written(question)} />
             </p>
           ) : (
             <p className="note">
-              {wordOf(decision)}: <Words of={written(question)} />
+              {wordOf(decision)}: <Said of={written(question)} />
             </p>
           )}
           {state === "decided" && counts && (
             <p className="decision-answer">
-              <Words of={written(counts.text)} />
+              <Said of={written(counts.text)} />
             </p>
           )}
           {place === "plan" && <About of={decision} />}
@@ -375,7 +375,7 @@ function Opened({
             </span>
           </p>
           <h3 id={heading}>
-            <Words of={written(question)} />
+            <Said of={written(question)} />
           </h3>
         </header>
         <AnswerList

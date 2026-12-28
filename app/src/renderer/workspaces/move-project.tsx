@@ -1,8 +1,9 @@
 import type { Project } from "@goober/protocol";
 import { useState } from "react";
 import { plainName } from "../identifiers/names.tsx";
-import { moveProject, useAll } from "../nav/data/workspace.ts";
+import { useAll } from "../nav/data/workspace.ts";
 import { placeOf } from "../nav/places.ts";
+import { moveToChannel } from "../reading/newcomers.ts";
 import {
   Button,
   ButtonLink,
@@ -42,7 +43,7 @@ export function MoveProject({ project }: { project: Project }) {
           />
           <Button
             busy={busy}
-            onClick={() => void run(() => moveProject(project.id, to.id))}
+            onClick={() => void run(() => moveToChannel(project, to.id))}
           >
             Move this project
           </Button>

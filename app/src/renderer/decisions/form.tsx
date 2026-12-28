@@ -3,7 +3,7 @@
 
 import { DECISION_LIMITS, type Decision, type Project } from "@goober/protocol";
 import { useEffect, useRef, useState } from "react";
-import { Plain } from "../chat/text/text.tsx";
+import { Coded } from "../chat/text/text.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
   Button,
@@ -261,13 +261,13 @@ export function Stray({ id, draft }: { id: string; draft: Draft }) {
 const AsWritten = ({ words: { question, answers } }: { words: Words }) => (
   <div>
     <p>
-      <Plain>{question}</Plain>
+      <Coded>{question}</Coded>
     </p>
     <ol>
       {answers.map((answer, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: they never change.
         <li key={at}>
-          <Plain>{answer}</Plain>
+          <Coded>{answer}</Coded>
         </li>
       ))}
     </ol>

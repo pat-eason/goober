@@ -3,6 +3,7 @@
 // and what can't be seen is written out. A frame keeps it apart from what Goober
 // says, so that nobody takes one for the other.
 
+import { Coded } from "../chat/text/text.tsx";
 import { unhidden } from "../shell/hidden.ts";
 
 export function Quote({
@@ -23,4 +24,11 @@ export function Quote({
 /** The same within something that says already whose it is. */
 export const Words = ({ of }: { of: string }) => (
   <bdi className="waiting-words">{unhidden(of)}</bdi>
+);
+
+/** What an agent asks or suggests, where only code looks different. */
+export const Said = ({ of }: { of: string }) => (
+  <bdi className="waiting-words">
+    <Coded>{of}</Coded>
+  </bdi>
 );

@@ -4,7 +4,19 @@
 
 import type { SignInNotice } from "@goober/protocol";
 import { USAGE_PAGES } from "../providers/place-words.ts";
-import { DATA_CONTROLS } from "./words.ts";
+import { DATA_CONTROLS, OPT_OUT } from "./words.ts";
+
+/** Also by itself, where the user decides what such an agent gets to read. */
+export function MayTrain({ text }: { text: string }) {
+  return (
+    <>
+      {text}{" "}
+      <a href={DATA_CONTROLS} title={DATA_CONTROLS}>
+        {OPT_OUT}
+      </a>
+    </>
+  );
+}
 
 export function Notice({
   notice: { training, credits },
@@ -14,10 +26,7 @@ export function Notice({
   return (
     <div className="chatgpt-notice">
       <p>
-        {training}{" "}
-        <a href={DATA_CONTROLS} title={DATA_CONTROLS}>
-          How to opt out
-        </a>
+        <MayTrain text={training} />
       </p>
       <p>
         {credits}{" "}

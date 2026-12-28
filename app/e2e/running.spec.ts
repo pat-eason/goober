@@ -186,7 +186,7 @@ test("running_by_last_title: what is over is told apart by what its tool said la
   const { page } = ws;
 
   await ws.open("terminals");
-  const where = `Just now, Refunds, ${TOOL}`;
+  const where = `Just now, Refunds, named by ${TOOL}`;
   await expect
     .poll(() => said(page))
     .toEqual([
@@ -202,10 +202,10 @@ test("running_by_last_title: what is over is told apart by what its tool said la
   const line = page.locator(".waiting-line").first();
   await expect(line).toBeVisible();
   const both = [await card.innerText(), await line.innerText()].join(" ");
-  expect(both).toContain(`${TOOL} is finished: Round half to even`);
-  expect(both).toContain("work: Approved by Pat");
+  expect(both).toContain(`${TOOL} is finished: \u201cRound half to even\u201d`);
+  expect(both).toContain("work: \u201cApproved by Pat\u201d");
   await expect(card.getByRole("heading").locator(".soft bdi")).toHaveText(
-    /^(Round half to even|Approved by Pat)$/,
+    /^\u201c(Round half to even|Approved by Pat)\u201d$/,
   );
 
   // Its tab says who has said it, and that nobody does any more.

@@ -12,16 +12,14 @@
 //! Whether a model can use tools at all is another question. Nobody can look
 //! that up for every model, least of all behind a proxy. So what a model did
 //! last is remembered for the place it is at, and one that nobody knows is given
-//! the tools and tried once without them if it refuses. An agent on a plan has none
-//! at all so far, whatever its model can do: see [`PLANS_TAKE_TOOLS`].
+//! the tools and tried once without them if it refuses. The models of a ChatGPT plan
+//! are such ones too, because OpenAI's pages don't say it for each of them.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use goober_chat::abilities::{DocumentAccess, FileAccess};
 use goober_chat::documents::Listed;
 use goober_chat::provider::{ProviderId, ProviderRequest};
-use goober_chat::spend::Pays;
 use goober_chat::tools::{Room, Support, Tool, ToolSet};
 use goober_protocol::reading::AgentReading;
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
@@ -110,28 +108,15 @@ impl At {
     }
 }
 
-/// Whether agents on a plan of the user's, whichever it is, are given tools. They are not: no way to a
-/// plan takes any from Goober yet. So such an agent is told that it can't look at
-/// files, also where the user has said yes to that, and gets no list of documents,
-/// because it could do nothing with one.
-///
-/// Only a test changes this, to see what a reply on a plan does that takes more than
-/// one request.
-static PLANS_TAKE_TOOLS: AtomicBool = AtomicBool::new(false);
-
-#[cfg(feature = "test-providers")]
-pub(in crate::services::chat) fn let_plans_take_tools(is_so: bool) {
-    PLANS_TAKE_TOOLS.store(is_so, Ordering::Relaxed);
-}
-
-/// Whether this model can use tools, as far as anybody knows.
+/// Whether this model can use tools, as far as anybody knows. The program of a Claude
+/// plan takes them with every model.
 pub(in crate::services::chat) fn support(
     db: &impl Rows,
     provider: ProviderId,
     model: &str,
 ) -> Result<Support, StoreError> {
-    if provider.pays() == Pays::Plan && !PLANS_TAKE_TOOLS.load(Ordering::Relaxed) {
-        return Ok(Support::No);
+    if provider.is_a_program() {
+        return Ok(Support::Yes);
     }
     let listed = settings::prices(db, provider, model)?.model(provider, model);
     let seen = seen(db, &At::read(db, provider)?, model)?;
@@ -366,6 +351,10 @@ pub(in crate::services::chat) enum Changed {
     Documents,
     /// The agent has another provider, model or address by now, or is gone.
     Agent,
+    /// The user has signed in to the plan once more by now, maybe with another
+    /// account. Not a matter of the database, see
+    /// [`Order::sign_in`](super::super::till::Order::sign_in).
+    SignIn,
 }
 
 impl Changed {
@@ -375,6 +364,7 @@ impl Changed {
             Self::Reading => "reading_off",
             Self::Documents => "documents_off",
             Self::Agent => "agent_changed",
+            Self::SignIn => "sign_in_changed",
         }
     }
 }

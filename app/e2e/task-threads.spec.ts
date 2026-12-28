@@ -309,4 +309,9 @@ test("suggestions_beside_question: neither is taken, and the message says why", 
     "1 question that is open again or dropped",
     "1 message that told agents of a decision",
   ]);
+  // The message has nothing to say any more by now, and this is still to be read.
+  await expect(page.locator(".log .message").last()).toContainText(
+    "What was said here was deleted for good",
+  );
+  await expect(dialog.locator(".kept li")).toHaveCount(2);
 });
