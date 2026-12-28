@@ -9,6 +9,7 @@ import type {
   InboxAnswer,
   InboxItem,
   SuggestionKind,
+  Workspace,
 } from "@goober/protocol";
 import { ago } from "../home/when.ts";
 import { roundDollars } from "../settings/money.ts";
@@ -40,6 +41,18 @@ export const titleOf = ({
   title,
   about,
 }: Pick<InboxItem, "title" | "about">): string => withName(title, about.tool);
+
+/** Before the numbers, or instead of them. */
+export function changedSince(
+  kind: Workspace["kind"],
+  isAnything: boolean,
+): string {
+  const since =
+    kind === "worktree" ? "since the work began" : "since the last commit";
+  return isAnything ? `Changed ${since}:` : `Nothing has changed ${since}.`;
+}
+
+export const SEE_CHANGES = "See changes";
 
 /** Several of these at once are what is left of a restart. */
 export const cutOffTogether = (count: number, isMore: boolean): string =>

@@ -171,17 +171,27 @@ export function WithDrawer({
     setGuess(undefined);
     tell(area.changeDrawer({ ...guess?.view, ...change }));
   };
-  /** The user wants to see this part, whatever was there before. */
-  const showPart = (part: PartId) => {
+  /**
+   * The user wants to see this part, whatever was there before. `fromOutside` they
+   * have read what has changed since the start, and all of that can be committed.
+   */
+  const showPart = (part: PartId, fromOutside = false) => {
     const liesOver = isNarrow(row.current);
+    const isFirst = stored ? isUnused(stored) : false;
     takesKeys.current = !isOpen;
     if (liesOver) setOpenOver(true);
-    choose(liesOver ? { part } : { part, open: true });
+    choose({
+      part,
+      ...(!liesOver && { open: true }),
+      ...((isFirst || (fromOutside && part === "changes")) && {
+        compare: FIRST_VIEW.compare,
+      }),
+    });
   };
   const showWanted = useEffectEvent(() => {
     const part = takeWanted(id);
     if (part === undefined) return;
-    showPart(part);
+    showPart(part, true);
     // It was open here already, and the user has just come to it.
     if (isOpen) document.getElementById(`${uid}${part}`)?.focus();
   });

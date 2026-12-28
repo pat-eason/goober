@@ -9,9 +9,9 @@
 // - An address that comes from somewhere else has nothing to remember. It leads
 //   to the tab that it names, and without one to the session as it was left.
 
-import type { TabKind } from "@goober/protocol";
+import type { DrawerPart, TabKind } from "@goober/protocol";
 import { useEffect } from "react";
-import { takeKeys } from "../drawer/wanted.ts";
+import { showInDrawer, takeKeys } from "../drawer/wanted.ts";
 import { explain, explainCode, hasCode } from "../nav/data/problems.ts";
 import {
   goTo,
@@ -396,24 +396,29 @@ export function goToTab(
 /**
  * The same for a terminal or a coding run, wherever its tab is. Finding that out
  * takes a moment, and the user can go on meanwhile. So this resolves to what
- * takes them there. `project` is null for one in the home folder.
+ * takes them there. `project` is null for one in the home folder. `beside` is what
+ * the drawer shows then, where there is one.
  */
 export async function wayToProgram(
   kind: "terminal" | "coding_run",
   ref: string,
   project: string | null,
+  beside?: DrawerPart,
 ): Promise<() => void> {
   const tab = { kind, ref };
+  const wayIn = (session: string) => () => {
+    const go = () => goToTab(session, tab);
+    if (beside === undefined) go();
+    else showInDrawer(session, beside, go);
+  };
   const { place: found } = await call("work_layout.find", tab);
-  if (typeof found === "object" && found !== null && "session" in found) {
-    const { session } = found;
-    return () => goToTab(session, tab);
-  }
+  if (typeof found === "object" && found !== null && "session" in found)
+    return wayIn(found.session);
   const last =
     found === null && project !== null
       ? await lastSessionOf(project)
       : undefined;
-  if (last !== undefined) return () => goToTab(last, tab);
+  if (last !== undefined) return wayIn(last);
   // The address of a session that is still to begin says nothing of tabs, and
   // that of the home folder neither. So this one comes to the front before it is
   // shown. One without a tab gets it there: nothing else could show it.

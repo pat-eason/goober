@@ -91,6 +91,16 @@ export function wayTo(item: InboxItem): WayThere | undefined {
   }
 }
 
+/** To the coding tool that an item is about, with what has changed beside it. */
+export function wayToChanges({
+  about: { run_id: run },
+  project_id: project,
+}: InboxItem): WayThere["go"] | undefined {
+  if (run === null || project === null) return undefined;
+  return async () =>
+    (await wayToProgram("coding_run", run, project, "changes"))();
+}
+
 /** To what a piece of news is about. Undefined when that is nowhere. */
 export function wayToNews({
   about,
