@@ -353,12 +353,15 @@ export function Text({
     announce(wordsOfRow(rows[at]));
   };
 
+  /** What a field was opened for that doesn't have the keyboard yet. */
+  const written = useRef<Picked>(undefined);
   const write = (text?: string) => {
     const at = cursorAt();
     const other = at === undefined ? onScreen() : undefined;
     const lines = other === undefined ? picked : pick(rows, other);
     if (lines === undefined) return;
     if (other !== undefined) setLine(rows[other]);
+    written.current = lines;
     comments?.write(lines, text);
   };
 
@@ -384,36 +387,46 @@ export function Text({
   // Whoever goes from file to file is faster than the next one is read. So what they
   // press before it is there counts then, one after the other. After a C it is what
   // they write.
-  const [early, setEarly] = useState<
-    readonly { key: string; isMore: boolean }[]
-  >([]);
+  const early = useRef<{ key: string; isMore: boolean }[]>([]);
+  const [turn, setTurn] = useState(0);
   const isSoon = !isThere && (isComing || rows.length > 0);
   // Nor is it before it has gone to the line that they want to see.
   const isEarly = isSoon || (isThere && wanted !== undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each key is for what the one before it has led to.
   useEffect(() => {
-    const [first, ...rest] = early;
-    if (first === undefined || isEarly) return;
-    const isWritten = first.key === "c";
-    setEarly(isThere && !isWritten ? rest : []);
-    if (!isThere) return;
-    const does = keys[first.key];
-    if (isWritten) write(rest.map(({ key }) => key).join(""));
-    else if (does) does(first.isMore);
-  }, [early, isThere, isEarly]);
+    if (isEarly) return;
+    const first = early.current.shift();
+    if (first === undefined) return;
+    const does = isThere && keys[first.key];
+    if (!isThere || first.key === "c") {
+      const rest = early.current.splice(0);
+      if (isThere) write(rest.map(({ key }) => key).join(""));
+    } else if (does) does(first.isMore);
+    if (early.current.length > 0) setTurn((turn) => turn + 1);
+  }, [turn, isThere, isEarly]);
+  // Between a C and the field that then has the keys, there can be time for a letter.
+  useEffect(() => {
+    if (open === undefined) written.current = undefined;
+  }, [open]);
   const press = (event: ReactKeyboardEvent) => {
     // What is typed into a comment is no key for the text.
     if (event.target !== event.currentTarget || !isPlain(event)) return;
     const { key, shiftKey: isMore } = event;
-    const isWritten = key.length === 1 && early.some(({ key }) => key === "c");
-    const does = (isThere || isSoon) && keys[key];
-    if (!isWritten && !does) return;
+    const isLetter = key.length === 1;
+    const isWritten = isLetter && early.current.some(({ key }) => key === "c");
+    if (isLetter && written.current) {
+      comments?.write(written.current, key);
+    } else {
+      const does = (isThere || isSoon) && keys[key];
+      if (!isWritten && !does) return;
+      if (isWritten || isEarly || early.current.length > 0) {
+        early.current.push({ key, isMore });
+        setTurn((turn) => turn + 1);
+      } else if (does) does(isMore);
+    }
     event.preventDefault();
-    // Nor is it one for anything else.
-    if (isWritten) event.stopPropagation();
-    if (isWritten || isEarly || early.length > 0)
-      setEarly((before) => [...before, { key, isMore }]);
-    else if (does) does(isMore);
+    // What is written is no key for anything else either.
+    if (isWritten || written.current) event.stopPropagation();
   };
 
   // The mouse, on the numbers of the lines ----------------------------------------
@@ -510,6 +523,9 @@ export function Text({
         if (spot) read.set(place, spot);
       }}
       onKeyDown={press}
+      onBlur={({ target, currentTarget }) => {
+        if (target === currentTarget) written.current = undefined;
+      }}
     >
       <div className="rows-probe" />
       {children}
