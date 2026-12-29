@@ -22,7 +22,11 @@ inside and needs nothing else from the repository.
 
 ## The first start
 
-Open Goober with a double click.
+Open Goober with a double click. It asks what you are working on. Before an agent
+can answer, it asks for three things, one after the other: your code, where your
+agents get their models, and the limits for what they may cost. What you wrote
+stays until you start, and no model gets a word of it before you have chosen the
+limits. To run a coding tool in a project you need none of the last two.
 
 The app is signed, as macOS asks of every program, but not with a certificate
 from Apple: it says that nothing was changed since you built it, and not who you
