@@ -376,6 +376,8 @@ mod tests {
             .collect();
         // Each of them has begun once no place is left.
         while reading.places.available_permits() > 0 {
+            let ended = waiting.iter().any(|it| it.is_finished());
+            assert!(!ended, "one ended before the drive answered");
             tokio::task::yield_now().await;
         }
         let other = tokio::spawn(async { "went on" });
