@@ -272,6 +272,14 @@ fn only_the_user_chooses_a_skill() {
     for request in desk.app.requests("openai") {
         assert!(!request.to_string().contains(CHOSEN), "{request}");
     }
+    // Nobody else can choose it either, and then nothing is stored.
+    for who in ["assistant", "mcp", "system"] {
+        let message = desk.message("/water", &water);
+        let sent = json!({"who": who, "message": message});
+        let refused = desk.app.code("test.send_as", sent);
+        assert_eq!(refused, "skill_only_by_user", "{who}");
+    }
+    assert_eq!(desk.app.page(&session)["messages"], page["messages"]);
     // The same words with it.
     desk.send("/water", &water);
     let (last, _) = desk.asked();
