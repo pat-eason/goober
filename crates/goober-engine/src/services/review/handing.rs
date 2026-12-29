@@ -227,13 +227,7 @@ impl Reviews {
         } = it;
         let to = run.clone();
         let added = self.write(move |tx| {
-            if is_waiting(tx, &session)? {
-                return Err(refused(
-                    "handoff_waits",
-                    "a text from this plan waits for a coding tool already; take that one back \
-                     first",
-                ));
-            }
+            none_waits(tx, &session)?;
             let Letter { raw, text } = plan.check(tx)?;
             let text = tx.text(ContentKind::RENDERED_SEND, text);
             let new = NewSend {
@@ -283,15 +277,22 @@ pub(in crate::services) fn of_plan(
     sends.collect()
 }
 
-/// Whether one from the plan of this session waits. One at a time, so that the page of
-/// the plan can say what becomes of it.
-fn is_waiting(db: &impl Rows, session: &Id) -> Result<bool, StoreError> {
+/// That no text from the plan of this session waits. One at a time, so that the page of
+/// the plan can say what becomes of it. Nothing is started with that plan meanwhile
+/// either: it would be built twice.
+pub(in crate::services) fn none_waits(db: &impl Rows, session: &Id) -> Result<(), WorkspaceError> {
     let waits = db.one(
         "SELECT 1 FROM review_send WHERE plan_session_id = ?1 AND state = 'queued'",
         [session.as_str()],
         |_| Ok(()),
     )?;
-    Ok(waits.is_some())
+    match waits {
+        None => Ok(()),
+        Some(()) => Err(refused(
+            "handoff_waits",
+            "a text from this plan waits for a coding tool already; take that one back first",
+        )),
+    }
 }
 
 /// What is to be deleted with a session, or with something else that was said: the text of

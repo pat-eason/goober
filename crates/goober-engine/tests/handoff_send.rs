@@ -279,6 +279,30 @@ fn it_waits_for_one_that_is_at_work() {
     is_whole(&mut bench);
 }
 
+/// Nor is a new build started with it, also when there is nothing in it that could be used
+/// up: it would be built twice.
+#[test]
+fn what_waits_is_not_started_as_well() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.at_work();
+    let shown = bench.desk.preview(BRIEF);
+    let send = waits(&mut bench, &shown, &one);
+    // It is not at work any more, so that is not what is in the way.
+    tool.fire("Interrupt", json!({}));
+    bench.until_reason(&send, "interrupted");
+    let again = bench.desk.preview(BRIEF);
+    assert_eq!(bench.desk.confirm_refused(&again), "handoff_waits");
+    assert_eq!(bench.desk.count("coding_run"), 1);
+    assert_eq!(bench.started(), 1);
+    bench.until_reason(&send, "interrupted");
+
+    bench.cancel(&send);
+    let again = bench.desk.preview(BRIEF);
+    let (_, next) = bench.desk.begin(&again);
+    assert_eq!(got(&next), text(&shown["text"]));
+    is_whole(&mut bench);
+}
+
 #[test]
 fn what_was_taken_back_does_not_go() {
     let mut bench = Bench::new("claude");

@@ -3561,7 +3561,8 @@ the text waits, and everything that is said there of a send that waits holds for
 
 While it waits, no task counts as asked for and no decision as given. The confirmation of
 the tasks is used, so the user has to confirm them again if they take the send back. One
-text of a plan waits at a time. Another one is refused with `handoff_waits`.
+text of a plan waits at a time. Another one is refused with `handoff_waits`, and so is a
+new build, whether or not there are tasks in it.
 
 `handoff.sends` has the sends from the plan of a session, the last one first, without
 those that were taken back. One that waits has its `text`, to the letter. What the user
@@ -3599,7 +3600,7 @@ wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 | `workspace_not_ready`, `folder_…` | The folder cannot be used now |
 | `workspace_git_changed`, `workspace_git_unknown` | Git's own files of this folder are not as they were, so git is not asked for the branch |
 | `coding_tool_…`, `codex_version_unsupported` | As for [coding runs](#coding-runs) |
-| `handoff_waits` | With `send_to`: a text from this plan waits for a run already. Take that one back first |
+| `handoff_waits` | From `handoff.confirm`: a text from this plan waits for a run already. Take that one back first |
 | `preview_stale` | From `handoff.preview`: something was changed while the coding tool was looked for. Ask again |
 | `preview_over` | The preview or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `size_out_of_range` | The preview was not used and is still good |
