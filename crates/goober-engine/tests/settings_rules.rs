@@ -276,6 +276,7 @@ fn registry_validation() {
     let written = [
         ["assistant.manner", "1", "Long.\n\nAnd winding."],
         ["assistant.name", "1", "Engine 9"],
+        ["look.reading_font", "1", "mac:Charter"],
         ["ui.folded", "1", r#"["01J0000000000000000000000A"]"#],
         [
             "workspaces.last_choices",
@@ -565,7 +566,12 @@ fn assistant_settable_exact() {
         let key = spec.key;
         let said = json!({"author": "user", "to": "assistant"});
         let message = app.call("test.said", said);
-        let set = [json!({"key": key, "value": another(key)})];
+        // One of the Mac's needs a card: see settings_font_of_mac.
+        let value = match key {
+            "look.reading_font" => json!("system"),
+            _ => another(key),
+        };
+        let set = [json!({"key": key, "value": value})];
         let mut ask = |actor: &str, message: Option<&Value>| {
             let tool = json!({"actor": actor, "message": message, "set": set});
             let answer = app.ask("test.tool", tool);
@@ -574,7 +580,7 @@ fn assistant_settable_exact() {
                 None => answer["result"]["values"][key].to_string(),
             }
         };
-        let done = another(key).to_string();
+        let done = value.to_string();
         let (at_once, by_card, outside) = if RIGHT_AWAY.contains(&key) {
             (done.as_str(), done.as_str(), done.as_str())
         } else if CARD.contains(&key) {
