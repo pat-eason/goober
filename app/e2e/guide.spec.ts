@@ -78,8 +78,13 @@ async function open(ws: Workspace, ...idea: string[]): Promise<Page> {
   return ws.page;
 }
 
-const motion = (page: Page, reducedMotion: "reduce" | "no-preference") =>
-  page.emulateMedia({ reducedMotion });
+/** The page hears of it a little later, and its buttons say that it has. */
+async function motion(page: Page, reducedMotion: "reduce" | "no-preference") {
+  await page.emulateMedia({ reducedMotion });
+  const heard = reducedMotion === "reduce" ? /^(Show|Next) / : /^(Play|Stop)\b/;
+  for (const picture of await pictures(page).all())
+    await expect(button(picture)).toHaveAccessibleName(heard);
+}
 
 /** Everything that the user has, as the engine tells it. */
 const everything = async (ws: Workspace): Promise<string> =>
