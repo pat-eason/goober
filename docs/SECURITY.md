@@ -460,7 +460,8 @@ above holds for that too, and this:
   there yet. Nothing is typed into a terminal. What you had typed there and not sent is
   lost with it, and the page says so. The rest is in
   [Comments, and sending them to a coding tool](#comments-and-sending-them-to-a-coding-tool):
-  once, one click for one send, never to another conversation, and in no other folder.
+  once, one click for one send, never to another conversation, and with a look at the
+  folder first.
 - **While it is at work the text waits,** and you can take it back. No task counts as asked
   for and no decision as given before the program runs with it. It waits in memory, as the
   text that you saw, and is compared once more with what is stored when it goes. One text
@@ -474,7 +475,8 @@ above holds for that too, and this:
   decision or the document in it, when it is the session whose plan it is, and when it is
   something that was said before and that your own words in it can repeat. In the last two
   cases those words are deleted with it. Goober looks for this again in the transaction
-  that writes down that the text goes.
+  that writes down that the text goes. A preview with your own words ends as well when
+  something of its conversation is deleted, so you see them once more before they go.
 - **What was sent is not kept twice.** Once the program runs, the copy that waited is
   written over. If the engine ends before it could do that, the next one does it when it
   starts. What the run got is put together again from the tasks, the decisions and the
@@ -605,7 +607,8 @@ How it gets to the tool:
   after a while: somebody has moved it and left a link, or made a new one in its place.
   Before the program is ended for a text, Goober opens the folder and compares its real
   path with the stored one, and the folder itself with the one that the program was started
-  in. If that program has ended already, there is only the path to compare. When it is
+  in. If that program has ended already, there is only the path to compare, so a folder
+  that somebody has put in the place of the other one is taken for it then. When it is
   another folder, nothing is ended or started, the text stays, and Goober says why. The
   start compares once more, with the folder that it has opened and starts in. If it was
   replaced in that moment, the program has ended, and the text still goes nowhere. What is

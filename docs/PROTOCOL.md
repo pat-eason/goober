@@ -3513,7 +3513,7 @@ and with the engine. `expires_in_ms` says when. The answer has an `outcome`:
 |---|---|
 | `sent` | The run in `send_to` has it, or it waits for that one: see [To a run that is open](#to-a-run-that-is-open) |
 | `started` | The program runs, with exactly the `text` of the preview. `decisions_since` are decisions that came into the plan after the preview. The build was not told of them, so name them |
-| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `thread`, `tool`, `folder`, `branch` or, with `send_to`, `open`. It can be empty when nobody can say. Show another preview |
+| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `deleted`, `thread`, `tool`, `folder`, `branch` or, with `send_to`, `open`. It can be empty when nobody can say. Show another preview |
 | `build_in_progress` | Nothing was started, because `run` works in this folder |
 
 The `code` of `changed` is `tasks_changed` when it is the tasks and nothing else, and they

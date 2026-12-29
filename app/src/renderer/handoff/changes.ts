@@ -197,6 +197,10 @@ export function changesBetween(
     tasksIn(now.tasks_left_out),
   );
   words.push(...documentBetween(before, now), ...decisions, ...tasks, ...left);
+  if (parts.includes("deleted"))
+    words.push(
+      "Something in this conversation was deleted. Check that your text doesn't repeat it.",
+    );
   if (parts.includes("open")) words.push(openBetween(before, now));
   if (words.length > 0) return words;
   const kinds = parts.flatMap((part) => NAMES[part] ?? []);

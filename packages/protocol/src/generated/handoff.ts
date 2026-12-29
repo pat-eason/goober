@@ -274,6 +274,7 @@ export type HandoffPart =
   | "document"
   | "tasks"
   | "decisions"
+  | "deleted"
   | "thread"
   | "tool"
   | "folder"

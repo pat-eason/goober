@@ -427,6 +427,9 @@ pub enum HandoffPart {
     /// A decision that was shown was answered, changed, opened again, moved,
     /// dropped or deleted.
     Decisions,
+    /// Something of the conversation was deleted for good, and the brief is the user's own
+    /// text, which can repeat it.
+    Deleted,
     /// The thread was parked, merged or let go.
     Thread,
     /// It is another coding tool, another version, or another program.

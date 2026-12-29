@@ -92,7 +92,7 @@ pub(super) use clock::now_ms;
 pub use drafts::{Draft, DraftCosts, DraftPurpose, Drafted, Shown, Why};
 pub(super) use drafts::{credits_pay, writer};
 pub use history::{Counts, Place};
-pub(super) use history::{can_reply, changed_since};
+pub(super) use history::{can_reply, changed_since, last_deletion};
 pub(super) use messages::{one_burst as stored_burst, stored as stored_message};
 pub(super) use purge::purge_told;
 pub(super) use send::can_go_on;

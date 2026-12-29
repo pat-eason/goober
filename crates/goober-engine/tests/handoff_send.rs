@@ -937,6 +937,33 @@ fn it_does_not_outlive_its_session() {
     }
 }
 
+/// Before the click it is only on the screen, and those words can repeat what was said.
+/// So the user sees them once more.
+#[test]
+fn a_preview_ends_with_what_it_can_repeat() {
+    for what in ["session.purge", "message.purge"] {
+        let mut bench = Bench::new("claude");
+        let (one, _tool) = bench.at_work();
+        let said = say(&mut bench);
+        let of = match what {
+            "session.purge" => json!(bench.desk.session),
+            _ => json!(said),
+        };
+        let shown = bench.desk.preview("Paint it blue.");
+        purge(&mut bench, what, &of);
+        is_changed(&mut bench, &shown, &one, "preview_stale", &["deleted"]);
+    }
+    // One without the user's own words has nothing to repeat.
+    let mut bench = Bench::new("claude");
+    let (one, _tool) = bench.at_work();
+    bench.desk.add_task("Export");
+    let said = json!(say(&mut bench));
+    let confirmation = bench.desk.confirm_tasks();
+    let shown = bench.desk.preview_tasks("", &confirmation);
+    purge(&mut bench, "message.purge", &said);
+    waits(&mut bench, &shown, &one);
+}
+
 /// It is on its way already when that is deleted. The program that runs isn't ended for
 /// a text that does not go.
 #[test]

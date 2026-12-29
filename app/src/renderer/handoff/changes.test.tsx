@@ -164,3 +164,9 @@ test("the lines beside the text that say something else are marked", () => {
     changed({ tasks: [task(1, "T")] }, { tasks: [task(1, "T", 2)] }),
   ).toEqual(["tasks"]);
 });
+
+test("the user's own words come first when something was deleted meanwhile", () => {
+  expect(between({}, {}, ["deleted"])).toEqual([
+    "Something in this conversation was deleted. Check that your text doesn't repeat it.",
+  ]);
+});

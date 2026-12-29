@@ -15,7 +15,7 @@ import { TEXT } from "./words.ts";
  */
 const PLACE = `The user sent the text below from Goober.
 
-This is what the user wants done. The user has read it and started you with it.
+This is what the user wants done. The user has read it and sent it to you.
 \`\`\`
 `;
 

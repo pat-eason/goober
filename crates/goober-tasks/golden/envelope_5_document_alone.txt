@@ -1,4 +1,4 @@
-This is what the user wants done: a plan document, version 3. People and agents wrote it, and the user checked it and started you with it.
+This is what the user wants done: a plan document, version 3. People and agents wrote it, and the user checked it and sent it to you.
 ```
 Export
 

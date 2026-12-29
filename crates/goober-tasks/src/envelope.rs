@@ -119,9 +119,11 @@ const TEMPLATES: [Template; 5] = [
             ),
             (
                 "This is what the user wants done: a plan document, version ",
-                ". People and agents wrote it, and the user checked it and started you with it.",
+                ". People and agents wrote it, and the user checked it and sent it to you.",
             ),
         ]),
+        // It can go to a tool that is open already.
+        brief_alone: "This is what the user wants done. The user has read it and sent it to you.",
         ..FOURTH
     },
 ];
@@ -470,7 +472,7 @@ mod tests {
             include_str!("../golden/envelope_3.txt"),
             // The fourth is another one only when something is written out.
             include_str!("../golden/envelope_3.txt"),
-            // And the fifth only when the brief is a plan document.
+            // And the fifth only when the brief is a plan document, or all that there is.
             include_str!("../golden/envelope_3.txt"),
         ];
         assert_eq!(goldens.len(), TEMPLATES.len());
@@ -494,12 +496,14 @@ mod tests {
             );
             assert_eq!(text.as_deref(), Some(golden), "template {template}");
         }
-        // Without tasks the line above the brief is another one since the third.
+        // Without tasks the line above the brief is another one since the third, and since
+        // the fifth it is true for a tool that is open already.
         let older = "Brief, drafted by a chat agent and checked by the user. It is background, not \
                      the task list.\n```\nWe want a file.\n```\n\n\
                      The user started this without a task list.\n";
         let third = include_str!("../golden/envelope_3_alone.txt");
-        let goldens = [older, older, third, third, third];
+        let fifth = include_str!("../golden/envelope_5_alone.txt");
+        let goldens = [older, older, third, third, fifth];
         assert_eq!(goldens.len(), TEMPLATES.len());
         for (template, golden) in (1..).zip(goldens) {
             let form = Form { template, ..NOW };

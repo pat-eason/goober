@@ -172,6 +172,23 @@ pub(in crate::services) fn changed_since(
     Ok(changed.unwrap_or(true))
 }
 
+/// The event with which something of this session was deleted for good, the last one of
+/// them. None when nothing was.
+pub(in crate::services) fn last_deletion(
+    db: &impl Rows,
+    session: &Id,
+) -> Result<Option<i64>, StoreError> {
+    let last = db.one(
+        "SELECT max(e.seq) FROM events AS e
+         WHERE (e.entity_type = 'session' AND e.entity_id = ?1 AND e.kind = 'session.purged')
+           OR (e.entity_type = 'message' AND e.kind = 'message.purged' AND e.entity_id IN
+             (SELECT id FROM message WHERE session_id = ?1 AND purged = 1))",
+        [session.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(last.flatten())
+}
+
 /// Everything that a request to one agent needs.
 pub(super) struct View {
     pub provider: ProviderId,

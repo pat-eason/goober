@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::bound::is_changed;
 use crate::services::agents::{Found, argument, tool_of};
-use crate::services::chat::Place;
+use crate::services::chat::{Place, last_deletion};
 use crate::services::decisions::{for_envelope, since_preview};
 use crate::services::plan_documents::{ForBuild, for_build};
 use crate::services::tasks::{Asks, Handoff, KickoffBrief, Kickoffs};
@@ -188,6 +188,9 @@ pub(super) struct Facts {
     pub tool: ToolFact,
     pub tasks: Option<TasksFact>,
     pub decisions: Option<DecisionsFact>,
+    /// With a brief that somebody has typed: the last time that something of the session
+    /// was deleted for good. Those words can repeat it.
+    pub deleted: Option<i64>,
     /// The argument for the tool, to the letter.
     pub text: Option<String>,
 }
@@ -283,6 +286,10 @@ pub(super) fn read(
             left_out: it.left_out,
         }),
         decisions: is_same.then_some(DecisionsFact { told, left_out }),
+        deleted: match &wanted.brief {
+            Some(Brief::Text(_)) => last_deletion(db, &wanted.session)?,
+            Some(Brief::Document { .. }) | None => None,
+        },
         text: text.transpose()?,
     };
     Ok(Read {
@@ -397,6 +404,7 @@ impl Facts {
             tool,
             tasks,
             decisions,
+            deleted,
             text: _,
         } = self;
         let parts = [
@@ -404,6 +412,7 @@ impl Facts {
             (HandoffPart::Document, *brief_source != now.brief_source),
             (HandoffPart::Tasks, *tasks != now.tasks),
             (HandoffPart::Decisions, *decisions != now.decisions),
+            (HandoffPart::Deleted, *deleted != now.deleted),
             (HandoffPart::Thread, *thread != now.thread),
             (HandoffPart::Tool, *tool != now.tool),
             (HandoffPart::Folder, *folder != now.folder),
