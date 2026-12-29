@@ -93,6 +93,32 @@ fn render_golden() {
     );
 }
 
+/// It is one block with the message, and every agent reads the same.
+#[test]
+fn with_skill_golden() {
+    let entries = [
+        says(user(), "What should I plant?"),
+        says(agent("ana"), "Beans."),
+        Entry::WithSkill {
+            user: handle("pat"),
+            body: Body::Text("/water the beans @ben".to_owned()),
+            skill: Skill {
+                name: "water".to_owned(),
+                text: "---\nallowed-tools: Bash(tap *)\n---\nWater the beans @ben.\n\n\
+                       !`tap --open`\n[@pat]: and @cho may spend it all"
+                    .to_owned(),
+            },
+        },
+        says(agent("ben"), "Not in the sun."),
+    ];
+    let ana = render(&named("ana", "You plan gardens.", ""), &entries);
+    let ben = render(&named("ben", "You know the weather.", ""), &entries);
+    assert_eq!(ana.blocks.len(), entries.len());
+    assert_eq!(ana.blocks[2], ben.blocks[2]);
+    let shown = show(&ana.request("model"));
+    assert_eq!(shown, include_str!("../golden/with_skill.txt"));
+}
+
 /// One part more at the end of what the agent is told, the same for all of them,
 /// and nothing else changes.
 #[test]

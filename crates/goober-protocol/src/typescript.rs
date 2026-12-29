@@ -96,6 +96,12 @@ fn export_bindings_constants() {
     ]
     .map(|(name, value)| format!("{name}: {value}"))
     .join(", ");
+    let skills = [
+        ("bytes", limits::SKILL_BYTES),
+        ("listed", limits::SKILLS as u64),
+    ]
+    .map(|(name, value)| format!("{name}: {value}"))
+    .join(", ");
     let changes = [
         ("files", changes::FILES as u64),
         ("lines", diff::LINES as u64),
@@ -207,6 +213,8 @@ fn export_bindings_constants() {
          export const SEARCH_LIMITS = {{ {search} }} as const;\n\n\
          /** The most that is shown of a file or a folder, and the workspaces that can be watched at once. */\n\
          export const FILE_LIMITS = {{ {files} }} as const;\n\n\
+         /** The longest skill that goes with a message, and how many files one list looks into. */\n\
+         export const SKILL_LIMITS = {{ {skills} }} as const;\n\n\
          /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */\n\
          export const CHANGE_LIMITS = {{ {changes} }} as const;\n\n\
          /** The same for tasks. `live` is how many there can be to do, `waiting` how many suggestions. */\n\

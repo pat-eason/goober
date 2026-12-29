@@ -18,6 +18,7 @@ use crate::abilities::{DocumentAccess, FileAccess};
 use crate::decision::Decision;
 use crate::names::{APP, AgentId, Handle};
 use crate::provider::ProviderRequest;
+use crate::skills::Skill;
 use crate::speaker::{app_tag, end_line, escape, tag, tagged};
 use crate::tasks_prompt::{DECISIONS_LINE, NOT_BOTH_LINE, TASKS_LINE};
 use crate::thread_merge::Merge;
@@ -67,6 +68,13 @@ pub enum Entry {
     Message {
         speaker: Speaker,
         body: Body,
+    },
+    /// The same with the instructions of a skill. Only the user chooses one, so there
+    /// is nobody else here who could have written it.
+    WithSkill {
+        user: Handle,
+        body: Body,
+        skill: Skill,
     },
     /// The user changed the text about themselves. The system prompt keeps the
     /// text the session started with, and the new one takes its place here.
@@ -211,6 +219,12 @@ fn block(viewer: &Viewer, entry: &Entry) -> (Part, Block) {
                 }
                 Speaker::App => from_others(&app_tag(), body.text()),
             };
+            (Part::Conversation, block)
+        }
+        // The skill is escaped already, and what is around it is Goober's own.
+        Entry::WithSkill { user, body, skill } => {
+            let mut block = from_others(&tag(user), body.text());
+            block.text.push_str(&skill.told());
             (Part::Conversation, block)
         }
         Entry::ProfileEdit { user, about } => {

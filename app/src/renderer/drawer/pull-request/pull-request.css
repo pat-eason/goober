@@ -223,10 +223,15 @@ a.pr-title:is(:hover, :focus-visible) bdi {
   grid-column: 2 / -1;
   min-width: 0;
   font-size: var(--text-small);
+  /* A dot stands before each of them. The one that a line begins with is cut off. */
+  margin-inline-start: -1.25em;
+  clip-path: inset(0 0 0 1.25em);
 }
 
-.pr-about > :not(:last-child)::after {
-  padding-inline: var(--space-2);
+.pr-about > ::before {
+  display: inline-block;
+  inline-size: 1.25em;
+  text-align: center;
   content: "·";
 }
 

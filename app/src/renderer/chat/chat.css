@@ -698,6 +698,12 @@
   max-height: 72%;
 }
 
+/* A notice above the field leaves room for a list, or for the line that says what goes
+   along. What is typed and the button that sends it stay in view below them. */
+.talk-end:where(:has(> .bar):has(:is(.mentions, .going))) {
+  max-height: calc(100% - var(--text-reading) * 3);
+}
+
 .talk-end:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
@@ -822,6 +828,15 @@
   display: contents;
 }
 
+/* The way to stop whoever writes. Who that is stands in the conversation. */
+.bar-in-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
 .composer-note {
   flex: 1 1 100px;
   min-width: 0;
@@ -862,6 +877,11 @@
   background: var(--color-well);
   border: var(--edge) solid var(--color-well-edge);
   border-radius: var(--radius-card);
+}
+
+/* Below a notice there is less room for it. */
+.talk-end:where(:has(> .bar)) .mentions {
+  max-height: 24vh;
 }
 
 .mentions :is([role="listbox"], [role="group"]) {

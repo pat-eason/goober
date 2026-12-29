@@ -13,7 +13,7 @@ use goober_store::{ContentId, Id, StoreError};
 use super::merges::{self, Kinds};
 use super::names::Names;
 use super::reading::access::{Access, Given};
-use super::told;
+use super::{skills, told};
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 use crate::services::{decisions, tasks};
 
@@ -491,10 +491,11 @@ fn said(
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
-           m.kind, m.placed_seq
+           m.kind, m.placed_seq, {skill}
          FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
-         ORDER BY m.placed_seq, m.created_seq"
+         ORDER BY m.placed_seq, m.created_seq",
+        skill = skills::TEXT
     );
     let mut rows = db.rows(&sql, of(place), |row| {
         Ok((
@@ -507,6 +508,7 @@ fn said(
             row.get::<_, String>(6)?,
             row.get::<_, String>(7)?,
             row.get::<_, i64>(8)?,
+            row.get::<_, Option<String>>(9)?,
         ))
     })?;
     let mut said = Said::default();
@@ -524,7 +526,7 @@ fn said(
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;
-    for (author, agent, note, body, seq, own, id, kind, placed) in rows {
+    for (author, agent, note, body, seq, own, id, kind, placed, skill) in rows {
         said.placed.push(placed);
         let is_said = author != "system" || merges::may_be_merge(&kind);
         said.counts.messages += usize::from(is_said && body.is_some());
@@ -541,10 +543,13 @@ fn said(
                     body => body,
                 },
             },
-            (None, _) => Entry::Message {
-                speaker: speaker(names, &author, agent.as_deref(), seq)?,
-                body,
-            },
+            (None, _) => {
+                let speaker = speaker(names, &author, agent.as_deref(), seq)?;
+                match (speaker, skill.and_then(|it| skills::kept(&it))) {
+                    (Speaker::User(user), Some(skill)) => Entry::WithSkill { user, body, skill },
+                    (speaker, _) => Entry::Message { speaker, body },
+                }
+            }
         };
         match own {
             true => said.own.push(entry),

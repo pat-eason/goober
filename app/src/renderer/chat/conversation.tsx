@@ -10,6 +10,7 @@ import {
   type Message,
   type Project,
   type Session,
+  type SkillRef,
 } from "@goober/protocol";
 import {
   type KeyboardEvent,
@@ -218,6 +219,7 @@ function Open({
     () => ({ session: session.id, thread }),
     [session.id, thread],
   );
+  const tabs = useMemo(() => ({ session: session.id }), [session.id]);
   const files = useMemo(() => filesIn(line, project.id), [line, project.id]);
   const conversation = useConversation(line);
   const shown = useShown(conversation);
@@ -277,17 +279,21 @@ function Open({
   });
 
   const send = useCallback(
-    (text: string): boolean => {
+    (text: string, skill?: SkillRef): boolean => {
       // The text stays in the field and is there again on the way back.
       if (!limitsChosen(limits, units)) return false;
-      void outbox.send(line, text, conversation.messages());
+      void outbox.send(line, text, conversation.messages(), skill);
       log.current?.toEnd();
       announce("Sent.");
       return true;
     },
     [limits, units, line, conversation],
   );
-  const say = isOpen ? send : undefined;
+  // What a button says for the user is only text, however it begins.
+  const say = useMemo(
+    () => (isOpen ? (text: string) => send(text) : undefined),
+    [isOpen, send],
+  );
   const item = useCallback(
     (id: string) => (
       <MessageItem
@@ -393,6 +399,7 @@ function Open({
                   conversation={conversation}
                   participants={all}
                   lead={lead}
+                  isOpen={isOpen}
                 />
                 {bar}
                 {places && !burst?.question && (
@@ -426,10 +433,24 @@ function Open({
                   participants={all}
                   others={others}
                   project={project}
+                  place={tabs}
                   lead={lead}
                   send={send}
                   busy={burst !== undefined || waiting.length > 0}
                   buttons={buttons}
+                  stop={
+                    burst?.state === "running" &&
+                    burst.waits_for_place === null && (
+                      <ToField value={toField}>
+                        <Answering
+                          key={burst.id}
+                          line={{ conversation, participants: all, lead }}
+                          burst={burst}
+                          isInRow
+                        />
+                      </ToField>
+                    )
+                  }
                   after={
                     <UsingPlans
                       participants={all}
@@ -492,7 +513,7 @@ function Next(line: Talkers) {
 }
 
 /** What is going on in this line, or what the engine wants to know. */
-function Going(line: Talkers) {
+function Going({ isOpen, ...line }: Talkers & { isOpen: boolean }) {
   const { conversation, participants } = line;
   const { burst } = useShown(conversation);
   if (!burst) return null;
@@ -510,11 +531,22 @@ function Going(line: Talkers) {
       />
     );
   }
+  // Beside the button of the field, if there is one.
+  if (isOpen && burst.waits_for_place === null) return null;
   return <Answering key={burst.id} line={line} burst={burst} />;
 }
 
 /** Who writes now and who comes next, with the way to stop them. */
-export function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
+export function Answering({
+  line,
+  burst,
+  isInRow = false,
+}: {
+  line: Talkers;
+  burst: Burst;
+  /** Beside the button of the field. */
+  isInRow?: boolean;
+}) {
   const { conversation, participants } = line;
   const { last, next } = answering(line, burst);
   const hasBegun = useHasWords(conversation, last?.id ?? "");
@@ -529,6 +561,7 @@ export function Answering({ line, burst }: { line: Talkers; burst: Burst }) {
       isReading={(last?.reading?.rounds ?? 0) > 0}
       next={next}
       waits={find(burst.waits_for_place)}
+      isInRow={isInRow}
     />
   );
 }

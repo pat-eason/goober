@@ -195,6 +195,7 @@ function ToThreads({
     <span className="to-threads">
       <ButtonLink
         weight="quiet"
+        data-slash="threads"
         title={all === 1 ? "1 thread" : `${all} threads`}
         href={placeOf.threads(session)}
         onClick={(event) => {

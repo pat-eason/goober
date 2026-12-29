@@ -27,6 +27,7 @@ export * from "./registry.js";
 export * from "./review.js";
 export * from "./search.js";
 export * from "./settings.js";
+export * from "./skills.js";
 export * from "./tasks.js";
 export * from "./tasks_confirm.js";
 export * from "./terminal.js";

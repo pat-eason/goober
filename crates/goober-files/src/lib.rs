@@ -19,6 +19,9 @@
 //! An agent gets less than the owner of the files: see [`Root::open_for_agents`]
 //! and [`Root::search_for_agents`].
 //!
+//! The one thing outside of such a folder that is read is a skill of the user's
+//! own, in the few places of the home folder that [`skills`] names.
+//!
 //! A hard link looks like any other file. Whoever can make one to a file outside
 //! of the folder could read that file before.
 
@@ -31,6 +34,7 @@ pub mod open;
 mod read;
 mod search;
 mod secrets;
+pub mod skills;
 mod stream;
 #[cfg(test)]
 mod testing;

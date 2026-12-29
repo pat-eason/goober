@@ -41,7 +41,7 @@ export function whoGetsIt(places: readonly ReadingPlace[]): string {
 
 /** What a yes means. */
 export const whatItMeans = (places: readonly ReadingPlace[]): string =>
-  `Agents in this project can read its files, but not change them. What they read is sent to ${whoGetsIt(places)}. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.`;
+  `They can't change anything. What they read is sent to ${whoGetsIt(places)}. Goober leaves out files that git ignores and hides most secrets, but it can't find every one.`;
 
 /** Who is there just now, each with who gets it. Also true while nobody may read. */
 export const whoReads = (

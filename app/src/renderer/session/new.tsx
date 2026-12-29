@@ -20,6 +20,7 @@ export function NewSession({
 }) {
   const { id } = project;
   const line = useMemo(() => draftOfNew(id), [id]);
+  const place = useMemo(() => ({ new: id }), [id]);
   const who = useWho(project);
   const { all, lead } = who;
   return (
@@ -27,13 +28,14 @@ export function NewSession({
       project={project}
       who={who}
       line={line}
+      place={place}
       label="Message for a new session"
       hint="Write what this session is about"
       turned={turned}
       action="Start"
       failed="Not started."
-      begin={async (text) => {
-        const session = await beginIn(id, who, text);
+      begin={async (text, skill) => {
+        const session = await beginIn(id, who, text, skill);
         // Going back leads to what was before, and not to another new session.
         if (location.hash === placeOf.newIn(id))
           location.replace(placeOf.session(session));

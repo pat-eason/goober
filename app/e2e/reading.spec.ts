@@ -29,7 +29,7 @@ const NEEDS = { input: 1500, output: 60 };
 const LINK = "https://docs.example.com/retries?x=1";
 
 const WHAT_A_YES_MEANS =
-  "Agents in this project can read its files, but not change them. What they read is sent to Anthropic and Fireworks. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.";
+  "They can't change anything. What they read is sent to Anthropic and Fireworks. Goober leaves out files that git ignores and hides most secrets, but it can't find every one.";
 
 /** Margo and Finch in a project that has a few files, and its session is open. */
 async function shop(

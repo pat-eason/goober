@@ -58,6 +58,34 @@ async function addAgent(page: Page, name: string): Promise<void> {
 
 // The model of an agent ------------------------------------------------------------
 
+test("new_agent_button: it is in view, however many models there are", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  for (const provider of ["anthropic", "openai", "fireworks"] as const)
+    await addKey(ws, provider);
+  await ws.open("agents", "new");
+  const add = button(page, /^Add (?!a )/);
+  for (const [width, height] of [
+    [1440, 900],
+    [1024, 700],
+  ] as const) {
+    await toSize(ws, width, height);
+    await expect(add).toBeInViewport({ ratio: 1 });
+    // Whatever has the keyboard isn't behind it.
+    const last = page.getByRole("textbox", { name: /^Personality/ });
+    await model(page, "Another model").focus();
+    await last.focus();
+    const [field, foot] = await Promise.all([
+      last.boundingBox(),
+      add.boundingBox(),
+    ]);
+    expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThanOrEqual(
+      foot?.y ?? 0,
+    );
+  }
+});
+
 test("model_list: each company's models by name, and any other one by its id", async ({
   ws,
 }) => {
