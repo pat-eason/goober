@@ -18,6 +18,7 @@ import { placeOf } from "../nav/places.ts";
 import { AskAgents } from "../session/ask.tsx";
 import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
+import { AfterFirst } from "../setup/after-first.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { ToPlan } from "../tasks/to-plan.tsx";
 import { MessageWithTasks } from "../tasks/under.tsx";
@@ -54,7 +55,12 @@ const says = (
   </MessageWithDecision>
 );
 const made = (message: Message) => <WroteLine message={message} />;
-const below = (message: Message) => <Branches message={message} />;
+const below = (message: Message) => (
+  <>
+    <Branches message={message} />
+    <AfterFirst message={message} />
+  </>
+);
 
 const NONE: Threads = new Map();
 const NOBODY: readonly string[] = [];

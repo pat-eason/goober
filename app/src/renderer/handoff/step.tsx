@@ -13,6 +13,7 @@ import {
   FromMessage,
   FromPlan,
   FromThread,
+  InWords,
   OfDocument,
 } from "./ways.tsx";
 
@@ -26,4 +27,9 @@ registerHandoffStep({
   OfTask,
   askedIn,
 });
-registerLeadsTo({ FromTop: FromConversation, FromThread, FromMessage });
+registerLeadsTo({
+  FromTop: FromConversation,
+  FromThread,
+  FromMessage,
+  InWords,
+});

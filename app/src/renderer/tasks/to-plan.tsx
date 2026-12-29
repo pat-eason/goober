@@ -2,6 +2,7 @@
 // agent suggests adds to a number here and to nothing else.
 
 import type { Session } from "@goober/protocol";
+import type { MouseEvent } from "react";
 import { placeOf } from "../nav/places.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
 import { KindIcon } from "../workarea/kinds/icon.tsx";
@@ -9,6 +10,21 @@ import { openPlan } from "../workarea/plan/open.ts";
 import { planIn, useTasks } from "./data/lists.ts";
 import { NOUNS, PLAN, planTip } from "./words.ts";
 import "./tasks.css";
+
+/** Another window is what the keys are for, and the browser does that. */
+const toPlan = (session: string) => (event: MouseEvent) => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  openPlan(session);
+};
+
+/** In a sentence: the same way, by the name and the mark that it has at the top. */
+export const PlanInWords = ({ session }: { session: string }) => (
+  <a href={placeOf.plan(session)} onClick={toPlan(session)}>
+    <KindIcon kind="plan" />
+    {PLAN}
+  </a>
+);
 
 export function ToPlan({ session }: { session: Session }) {
   const list = useTasks(session.project_id);
@@ -24,11 +40,7 @@ export function ToPlan({ session }: { session: Session }) {
         title={tip}
         aria-label={`${PLAN}: ${tip}`}
         href={placeOf.plan(session.id)}
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-          event.preventDefault();
-          openPlan(session.id);
-        }}
+        onClick={toPlan(session.id)}
       >
         <KindIcon kind="plan" />
         {count === 0 ? (
