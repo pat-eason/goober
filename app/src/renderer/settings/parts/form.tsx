@@ -95,7 +95,7 @@ export function CreateForm({
   return (
     <form
       ref={form}
-      className="stack"
+      className="stack create-form"
       aria-label={title}
       onSubmit={async (event) => {
         event.preventDefault();
