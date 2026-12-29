@@ -74,8 +74,8 @@ async function shop(ws: Workspace): Promise<string> {
 }
 
 /**
- * From the limits to the first session. The question for its files is answered before
- * there is an agent, so where they go is said when the first one is made.
+ * From the models to the first session. The question for its files is answered before
+ * there is an agent, so where they go is said where the first one is offered.
  */
 async function setUp(
   ws: Workspace,
@@ -83,8 +83,6 @@ async function setUp(
   goesTo: string,
 ): Promise<string> {
   const { page } = ws;
-  await expect(heading(page)).toHaveText("Limits");
-  await button(page, "Use these limits").click();
   await expect(heading(page)).toHaveText("New project");
   await button(page, "Add a repository").click();
   // Nobody is there yet who would read, so no company is named.
@@ -92,12 +90,13 @@ async function setUp(
   await expect(main(page)).toContainText("is sent to each agent's provider.");
   await expect(training(page)).toHaveCount(0);
   await button(page, "Create project").click();
-  await expect(heading(page)).toHaveText("New agent");
+  await expect(heading(page)).toHaveText("Limits");
+  await button(page, "Use these limits").click();
+  await expect(page.locator(".home-card textarea")).toBeFocused();
   await expect(page.locator(".goes-to-plan")).toHaveText(
     `\u2068Planner\u2069 can also read the files of \u2068shop\u2069. What it reads goes to ${goesTo}`,
   );
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".home-card textarea")).toBeFocused();
+  expect((await ws.call("agent.list", {})).items).toEqual([]);
   await page.keyboard.type(ask);
   await page.keyboard.press("Enter");
   return ws.begun();

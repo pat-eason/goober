@@ -82,7 +82,7 @@ test("litellm_setup_left: a model from there counts as soon as it is chosen", as
   const { page } = ws;
   await ws.open("settings", "keys", "litellm", "home");
   const done = (steps: number) =>
-    page.getByRole("link", { name: `Back to Home, ${steps} of 4 done` });
+    page.getByRole("link", { name: `Back to Home, ${steps} of 3 done` });
   await expect(done(0)).toBeVisible();
   await address(page).fill(proxy.address);
   await keyField(page).fill(KEY);
