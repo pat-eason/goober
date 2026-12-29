@@ -220,13 +220,14 @@ export class Handoff {
     await expect(this.at.locator(".handoff-task")).not.toHaveCount(0);
     return this.toEnd();
   }
-  async toEnd(): Promise<number> {
-    let clicks = 0;
+  /** So often somebody has to go on who looks at the page each time. */
+  async toEnd(goOn = () => this.readOn.click()): Promise<number> {
+    let times = 0;
     while (await this.#goesOn()) {
-      await this.readOn.click();
-      clicks += 1;
+      await goOn();
+      times += 1;
     }
-    return clicks;
+    return times;
   }
   /** The button for so many of them. */
   confirm(tasks: number): Locator {

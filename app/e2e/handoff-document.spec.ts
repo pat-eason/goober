@@ -176,15 +176,11 @@ test("document_by_keys: the same without the mouse, in a small window with large
   await it.is("ready");
   expect(await violations(ws.page)).toEqual([]);
   await expectReachable(ws.page);
-  // Even here it is short.
-  let more = 0;
+  // Even here it is short. Pressed faster than the page is drawn, the key does nothing
+  // until the page knows what was on the screen, so those would not count.
   await expect(it.readOn).toBeVisible();
   await it.readOn.focus();
-  while (await it.readOn.isVisible()) {
-    await keyboard.press("Enter");
-    more += 1;
-  }
-  expect(more).toBeLessThan(4);
+  expect(await it.toEnd(() => keyboard.press("Enter"))).toBeLessThan(4);
   await it.isReady();
   expect(await it.runs()).toEqual([]);
   await it.start.focus();
