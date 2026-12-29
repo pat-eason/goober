@@ -29,7 +29,12 @@ import {
 } from "react";
 import { Button, Problem } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
-import type { Chunk, Conversation, Position } from "./data/conversation.ts";
+import {
+  type Chunk,
+  type Conversation,
+  newSince,
+  type Position,
+} from "./data/conversation.ts";
 import { useShown } from "./data/talk.ts";
 
 /** Nearer to the end than this is at the end, in pixels. */
@@ -107,13 +112,21 @@ export function Log({
   const [away, setAway] = useState(!follows.current);
   const down = useRef<HTMLButtonElement>(null);
   const [nearness, setNearness] = useState<Nearness>();
+  const fresh = away ? newSince(conversation.leftAt, chunks) : 0;
+  const toTheEnd = fresh > 0 ? `Go to the end, ${fresh} new` : "Go to the end";
 
   // The way down goes once nobody needs it, and the keyboard may be on it.
-  const tellAway = useCallback((away: boolean) => {
-    if (!away && down.current?.contains(document.activeElement))
-      scroller.current?.focus({ preventScroll: true });
-    setAway(away);
-  }, []);
+  const tellAway = useCallback(
+    (away: boolean) => {
+      if (!away && down.current?.contains(document.activeElement))
+        scroller.current?.focus({ preventScroll: true });
+      conversation.leftAt = away
+        ? (conversation.leftAt ?? lastOf(conversation))
+        : undefined;
+      setAway(away);
+    },
+    [conversation],
+  );
   const goDown = useCallback((box: HTMLElement) => {
     box.scrollTop = box.scrollHeight;
     last.current = box.scrollTop;
@@ -207,8 +220,10 @@ export function Log({
   useLayoutEffect(() => {
     const box = scroller.current as HTMLElement;
     const { position } = conversation;
-    if (position) restore(box, position);
-    else goDown(box);
+    if (position) {
+      restore(box, position);
+      conversation.leftAt ??= lastOf(conversation);
+    } else goDown(box);
     last.current = box.scrollTop;
     if (!isThere) return;
     return () => {
@@ -318,10 +333,14 @@ export function Log({
         <div className="to-end">
           <Button
             ref={down}
-            aria-label="Go to the end"
-            title="Go to the end"
+            aria-label={toTheEnd}
+            title={toTheEnd}
+            data-new={fresh > 0 || undefined}
             onClick={toEnd}
           >
+            {fresh > 0 && (
+              <span aria-hidden="true">{fresh.toLocaleString("en")} new</span>
+            )}
             <DownIcon />
           </Button>
         </div>
@@ -429,6 +448,9 @@ function point(message: HTMLElement): void {
     once: true,
   });
 }
+
+const lastOf = (conversation: Conversation) =>
+  conversation.shown().chunks.at(-1)?.ids.at(-1);
 
 const messagesIn = (box: Element) =>
   box.querySelectorAll<HTMLElement>("[data-message]");

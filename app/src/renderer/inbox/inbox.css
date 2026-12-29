@@ -49,8 +49,9 @@
   align-self: start;
 }
 
-/* Where the user is has to be read as well, and there the room is short. */
-@media (width < 860px) {
+/* Where the user is has to be read as well, and there the room is short: in a window
+   below 860px with the usual text, and below 1020px with the largest. */
+@container top-bar (width < calc(20em + 480px)) {
   .top-bar .waiting-key {
     display: none;
   }
@@ -59,8 +60,9 @@
 /* The number and the plus say enough there, and both have their whole name for
    who listens. Of where the user is, the place itself stays and not what it is
    in. Without anything that waits there is room for all of it. */
-@media (width < 800px) {
+@container top-bar (width < calc(20em + 420px)) {
   .top-bar .waiting-word,
+  .top-bar .waiting-part + .waiting-part,
   .top-bar:has([data-waiting-count]) .new-session-word,
   .top-bar:has([data-waiting-count]) .trail > :not([aria-current]) {
     display: none;
@@ -78,6 +80,26 @@
   height: 8px;
   border: 1.5px solid var(--color-ink-soft);
   border-radius: 50%;
+}
+
+/* In the top bar, each with what it is. */
+.waiting-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.waiting-part:not([data-quiet]) {
+  color: var(--color-ink);
+}
+
+.waiting-part + .waiting-part {
+  margin-inline-start: var(--space-2);
+}
+
+/* It came while the user was here, and it is a new one each time. */
+.waiting-state[data-new] {
+  animation: comes var(--time-enter) var(--ease-arrive);
 }
 
 .waiting-state[data-waiting] {

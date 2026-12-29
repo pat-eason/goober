@@ -593,10 +593,10 @@ test("sizes_spacing: a terminal follows the font for code, its size and the pale
   await expect.poll(row).toBeLessThan(large);
   // The text around it has a size of its own.
   const menlo = await row();
-  await set("look.size", 18);
+  await set("look.size", 22);
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize))
-    .toBe("18px");
+    .toBe("22px");
   expect(await row()).toBe(menlo);
   await set("look.mono_lines", "loose");
   await expect.poll(row).toBeGreaterThan(1.1 * menlo);

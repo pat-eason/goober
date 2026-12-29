@@ -53,6 +53,7 @@ import { Said } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
 import {
+  asks,
   CHANGED,
   dismissed,
   done,
@@ -206,7 +207,7 @@ export function OpenItem({
             answering={answering}
           />
         ) : (
-          <Body item={item} />
+          <Body item={item} isTitled />
         )}
         {"run" in detail && !isOver && <Changed item={item} />}
       </div>
@@ -265,7 +266,10 @@ function Heading({
   time: number;
 }) {
   const { detail } = item;
-  const title = titleOf(item);
+  // What a coding tool asks says that it waits as well.
+  const asked = "question" in detail ? detail.question.question : undefined;
+  const isAsked = asked !== undefined && asked.text !== null;
+  const title = isAsked ? asks(item.about.tool, asked.about) : titleOf(item);
   const held = useHeld(item);
   // Which of several it is, of one tool in one project.
   const work = useTitleOfRun(item.about.run_id) ?? "";
@@ -292,7 +296,7 @@ function Heading({
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
       {/* Nothing waits for a tool that is over, and the heading of its group says so. */}
-      {!isOver && !("run" in detail) && (
+      {!isOver && !("run" in detail) && !isAsked && (
         <p className="soft">{held?.waits ?? item.waits}</p>
       )}
     </header>

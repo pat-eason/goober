@@ -2,7 +2,7 @@
 // each one does is read from where its tab and "Your work" have it, so the three never
 // say different things.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNow } from "../drawer/pull-request/glance.ts";
 import { useChanged } from "../inbox/after-run.tsx";
 import { doing } from "../running/words.ts";
@@ -26,9 +26,13 @@ export const AtWork: NonNullable<HandoffStep["AtWork"]> = ({ session }) => {
   );
 };
 
+/** Whoever comes back to the plan later has seen it before. */
+const NEW_MS = 5_000;
+
 function One({ run, text, at }: Build) {
   const { id, tool, state, project_id, session_id } = run;
   const now = useNow();
+  const [isNew] = useState(() => Date.now() - at < NEW_MS);
   const project = project_id ?? undefined;
   const thing = thingOf({ kind: "coding_run", ref: id });
   const place = useMemo(
@@ -46,7 +50,7 @@ function One({ run, text, at }: Build) {
   });
   const { tasks, document } = text.kickoff;
   return (
-    <li data-does={does}>
+    <li data-does={does} data-new={isNew || undefined}>
       {atWork({
         tool,
         does,

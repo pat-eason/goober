@@ -4,8 +4,18 @@
 
 import { type RefObject, useLayoutEffect } from "react";
 
-/** The first one that has room for all of it. The last one always does. */
-const WAYS = ["wide", "close", "names"] as const;
+/**
+ * The first one that has room for all of it. The last one always does: only the part
+ * that is open has its name there, and the others say theirs when they are pointed at.
+ */
+const WAYS = ["wide", "close", "names", "icons"] as const;
+
+/** A name can give way instead of the row, and then it is cut. */
+const isCut = (row: HTMLElement): boolean =>
+  row.scrollWidth > row.clientWidth ||
+  [...row.querySelectorAll(".drawer-tab-name")].some(
+    (name) => name.scrollWidth > name.clientWidth,
+  );
 
 /** Says on the row which one that is. The row can come later. */
 export function useFit(
@@ -19,7 +29,7 @@ export function useFit(
       // Nothing is drawn in between.
       for (const way of WAYS) {
         it.dataset.fit = way;
-        if (it.scrollWidth <= it.clientWidth) return;
+        if (!isCut(it)) return;
       }
     };
     read();

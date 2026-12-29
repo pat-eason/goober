@@ -338,7 +338,7 @@ test("meter_a11y_tokens: by keyboard, for a screen reader, and in every look", a
     await toSize(ws, width, height);
     for (const look of [
       { "look.size": 14, "look.space": "compact", "look.palette": "charcoal" },
-      { "look.size": 18, "look.space": "roomy", "look.palette": "paper" },
+      { "look.size": 22, "look.space": "roomy", "look.palette": "paper" },
       { "look.palette": "high_contrast" },
     ]) {
       await put(ws, look);
@@ -373,7 +373,7 @@ async function expectInPlace(
 ): Promise<void> {
   const list = who.locator(".session-who");
   const box = await list.boundingBox();
-  expect(box?.height).toBeLessThan(height / 5);
+  expect(box?.height).toBeLessThan(height / 4);
   expect(
     await list.evaluate((list) => list.scrollWidth - list.clientWidth),
   ).toBeLessThanOrEqual(0);

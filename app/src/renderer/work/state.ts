@@ -2,8 +2,7 @@
 // what waits for the user first, then what is at work, and then what is only open.
 
 import type { CodingRun, InboxItem } from "@goober/protocol";
-import { isQuiet } from "../inbox/state.tsx";
-import { inProject } from "../inbox/words.ts";
+import { inProject, isQuiet } from "../inbox/words.ts";
 import { runWords, sumWords, WORKS } from "../running/words.ts";
 import { nameOf } from "../tools/names.ts";
 

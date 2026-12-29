@@ -1,20 +1,10 @@
 // What a closed and an open item both begin with: whether it waits, and since
 // when.
 
-import type { InboxItem, InboxKind } from "@goober/protocol";
+import type { InboxItem } from "@goober/protocol";
 import { useEffect, useState } from "react";
 import { ago } from "../home/when.ts";
-import { waiting } from "./words.ts";
-
-/** Nobody waits for these. They are good to know, so they are not amber. */
-const QUIET: ReadonlySet<InboxKind> = new Set([
-  "tasks_suggested",
-  "run_failed",
-  "run_cut_off",
-  "run_finished",
-]);
-
-export const isQuiet = ({ kind }: InboxItem): boolean => QUIET.has(kind);
+import { isQuiet, waiting } from "./words.ts";
 
 /** Beside the words that say the same. */
 export const State = ({
@@ -32,13 +22,26 @@ export const State = ({
   />
 );
 
-/** Beside the number of them. Amber as soon as somebody waits for one of them. */
-export const StateOfAll = ({ of }: { of: readonly InboxItem[] }) => (
+/** Amber when somebody waits, and an empty ring when nobody does. */
+export const Dot = ({
+  isWaiting,
+  isNew = false,
+}: {
+  isWaiting: boolean;
+  /** It came while the user was here. */
+  isNew?: boolean;
+}) => (
   <span
     className="waiting-state"
-    data-waiting={of.every(isQuiet) ? undefined : ""}
+    data-new={isNew || undefined}
+    data-waiting={isWaiting ? "" : undefined}
     aria-hidden="true"
   />
+);
+
+/** Beside the number of them. Amber as soon as somebody waits for one of them. */
+export const StateOfAll = ({ of }: { of: readonly InboxItem[] }) => (
+  <Dot isWaiting={!of.every(isQuiet)} />
 );
 
 /** How often "6 min" is looked at again. */

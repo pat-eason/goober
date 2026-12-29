@@ -120,7 +120,7 @@
 
 /* With this button and what waits there is little room in a narrow top bar, and
    where the user is has to be read. So what is around that goes first. */
-@media (width < 860px) {
+@container top-bar (width < calc(20em + 480px)) {
   .top-bar:has(.drawer-button):has([data-waiting-count])
     .trail
     > :not([aria-current]) {
@@ -148,11 +148,14 @@
   color: var(--color-ink);
 }
 
+/* The name of the branch comes first. What else there is goes below it when there
+   isn't room for both. */
 .drawer-about {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-width: 0;
   min-height: calc(var(--size-control) + 4px);
   padding: 2px var(--space-3);
@@ -174,6 +177,15 @@
 .drawer-main {
   flex: 0 1 auto;
   min-width: 0;
+  /* The icon and the button that copies it stay on its line. */
+  max-width: calc(
+    100% -
+    2 *
+    var(--size-icon-small) -
+    18px -
+    2 *
+    var(--space-2)
+  );
 }
 
 .drawer-shared {
@@ -706,7 +718,7 @@
 }
 
 /* There is no room for the parts as they are, so they come closer to each other. */
-.drawer-tabs:is([data-fit="close"], [data-fit="names"]) .drawer-tab {
+.drawer-tabs:not([data-fit="wide"]) .drawer-tab {
   padding-inline: var(--space-2);
 }
 
@@ -718,4 +730,19 @@
 
 .drawer-tabs[data-fit="names"] .drawer-tab .icon {
   display: none;
+}
+
+/* Text can be larger than three names have room for. */
+.drawer-tabs[data-fit="icons"] .drawer-tab[aria-selected="true"] {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.drawer-tabs[data-fit="icons"]
+  .drawer-tab[aria-selected="false"]
+  .drawer-tab-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }

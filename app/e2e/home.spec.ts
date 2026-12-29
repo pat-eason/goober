@@ -705,7 +705,7 @@ test("banner_stops: when the Mac asks for less motion, and when it is out of vie
       workspace: { kind: "folder", path: await ws.folder(`folder-${made}`) },
     });
   await toSize(ws, 860, 600);
-  await put(ws, { "look.size": 18, "look.space": "roomy" });
+  await put(ws, { "look.size": 22, "look.space": "roomy" });
   await counted(ws);
   await expectMoving(page);
 

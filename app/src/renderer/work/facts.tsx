@@ -14,8 +14,18 @@ import type { WorkState } from "./state.ts";
 import { agedWords, changeWords, files, NONE } from "./words.ts";
 
 /** Beside its words. News has the ring of the list on Home. */
-export function GoesOnMark({ mark }: { mark: WorkState["mark"] }) {
-  if (mark === undefined) return null;
+export function GoesOnMark({
+  mark,
+  isInRow = false,
+}: {
+  mark: WorkState["mark"];
+  /** Without one its place is empty, so that the words of all rows are in line. */
+  isInRow?: boolean;
+}) {
+  if (mark === undefined)
+    return isInRow ? (
+      <span className="goes-on-mark" aria-hidden="true" />
+    ) : null;
   return (
     <span className="goes-on-mark">
       {mark === "news" ? (

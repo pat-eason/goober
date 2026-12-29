@@ -35,10 +35,19 @@ export function useWho(id: string | null): Participant | undefined {
   return { id, handle: written(agent.handle), agent, place };
 }
 
-export function Body({ item }: { item: InboxItem }) {
+export function Body({
+  item,
+  isTitled = false,
+}: {
+  item: InboxItem;
+  /** What a coding tool asks is said by the heading above it. */
+  isTitled?: boolean;
+}) {
   const { detail, about } = item;
   if ("question" in detail)
-    return <Question asked={detail.question} tool={about.tool} />;
+    return (
+      <Question asked={detail.question} tool={about.tool} isTitled={isTitled} />
+    );
   if ("spending" in detail)
     return <Spending spending={detail.spending} context={item.context} />;
   if ("setup" in detail) return <Setup setup={detail.setup} />;
@@ -57,9 +66,11 @@ export function Body({ item }: { item: InboxItem }) {
 function Question({
   asked: { question },
   tool,
+  isTitled,
 }: {
   asked: InboxQuestion;
   tool: string | null;
+  isTitled: boolean;
 }) {
   const { text, about } = question;
   return (
@@ -68,7 +79,7 @@ function Question({
         <p>{NOT_SAID}</p>
       ) : (
         <>
-          <p>{asks(tool, about)}</p>
+          {!isTitled && <p>{asks(tool, about)}:</p>}
           <Quote text={text} isCode={about !== null && about !== "question"} />
         </>
       )}

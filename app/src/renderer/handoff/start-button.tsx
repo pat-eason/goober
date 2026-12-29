@@ -47,6 +47,7 @@ export function StartButton({
       weight={weight}
       busy={off}
       aria-describedby={describedBy}
+      data-start=""
       data-ready={(isReady && !off) || undefined}
       onKeyDown={(event) => {
         // Return clicks for as long as it is held.

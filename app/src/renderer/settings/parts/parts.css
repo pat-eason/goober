@@ -184,10 +184,31 @@
 
 /* Fields. */
 .field {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+
+/* At the end of the line of the label, and no part of that: it is what the field is
+   called. Nothing moves to make room for it. */
+.field-saved {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-ink);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-normal);
+  animation: comes var(--time-hover) var(--ease-respond);
+}
+
+.field-saved > .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
 }
 
 .label,
@@ -476,6 +497,13 @@ a.row > .icon {
 .dialog::backdrop {
   background: var(--color-ground);
   opacity: 0.72;
+  transition: opacity var(--time-hover) var(--ease-respond);
+}
+
+@starting-style {
+  .dialog::backdrop {
+    opacity: 0;
+  }
 }
 
 .dialog h2 {

@@ -42,6 +42,8 @@ export function SavedText({
 }) {
   /** Undefined while it is what is stored. */
   const [typed, setTyped] = useState<string>();
+  /** For as long as nobody types here again. */
+  const [isSaved, setSaved] = useState(false);
   const { problem, run, forget } = useSaving("Not saved.");
   const latest = useRef<string>(undefined);
   const saving = useRef<string>(undefined);
@@ -49,6 +51,7 @@ export function SavedText({
   const type = (text: string | undefined) => {
     latest.current = text;
     setTyped(text);
+    setSaved(false);
     forget();
   };
   const commit = async () => {
@@ -62,7 +65,9 @@ export function SavedText({
     if (!done) return;
     announce(`${label}: saved.`);
     // Unless the user has gone on typing.
-    if (latest.current === text) type(undefined);
+    if (latest.current !== text) return;
+    type(undefined);
+    setSaved(true);
   };
   const leave = useEffectEvent(() => void commit());
   useEffect(() => {
@@ -81,6 +86,7 @@ export function SavedText({
       lines={lines}
       value={typed ?? stored}
       problem={problem}
+      isSaved={isSaved}
       onText={type}
       onBlur={() => void commit()}
       onKeyDown={(event) => {

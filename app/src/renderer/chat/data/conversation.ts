@@ -79,6 +79,16 @@ export interface Chunk {
   readonly ids: readonly string[];
 }
 
+/** How many messages come after it. A reply counts once, when it begins. */
+export function newSince(
+  id: string | undefined,
+  chunks: readonly Pick<Chunk, "ids">[],
+): number {
+  const ids = chunks.flatMap(({ ids }) => ids);
+  const at = id === undefined ? -1 : ids.indexOf(id);
+  return at < 0 ? 0 : ids.length - 1 - at;
+}
+
 export interface Shown {
   /**
    * - `loading`: nothing to show yet.
@@ -134,6 +144,8 @@ export class Conversation {
   readonly line: Line;
   /** Kept for the screen while it is away. */
   position: Position | undefined;
+  /** The last message that was there when the user went up from the end. */
+  leftAt: string | undefined;
   /** How high each chunk was when it was last drawn. */
   readonly heights = new Map<number, number>();
   readonly #source: Source;

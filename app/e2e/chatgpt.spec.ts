@@ -299,7 +299,7 @@ test("chatgpt_looks: small, light and with large text", async ({ ws }) => {
   for (const look of [
     { "look.palette": "paper" },
     { "look.palette": "high_contrast" },
-    { "look.palette": "charcoal", "look.size": 18, "look.space": "roomy" },
+    { "look.palette": "charcoal", "look.size": 22, "look.space": "roomy" },
   ] as const) {
     for (const [key, value] of Object.entries(look))
       await ws.call("settings.set", { key, value } as never);

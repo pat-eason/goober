@@ -426,6 +426,7 @@ function Inside({
                   role="tab"
                   id={tabOf(id)}
                   className="drawer-tab"
+                  title={label}
                   aria-selected={id === part.id}
                   aria-controls={id === part.id ? `${uid}part` : undefined}
                   tabIndex={id === part.id ? 0 : -1}

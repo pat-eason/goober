@@ -359,6 +359,24 @@
   list-style: none;
 }
 
+/* The user has just started it, and it is at work now. */
+.handoff-at-work > [data-new] {
+  animation: comes var(--time-enter) var(--ease-arrive);
+}
+
+/* Until a press on it counts it doesn't look like the one to press. */
+.button[data-start] {
+  transition-duration: var(--time-hover);
+  transition-property: background-color, border-color, color;
+  transition-timing-function: var(--ease-respond);
+}
+
+.button[data-start]:not([data-ready]) {
+  background: var(--color-control);
+  border-color: var(--color-card-edge-strong);
+  color: var(--color-ink-soft);
+}
+
 .handoff-at-work:empty {
   display: none;
 }

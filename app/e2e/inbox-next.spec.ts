@@ -29,7 +29,7 @@ const backOn = (page: Page) =>
 
 /** The window knows of as many as the engine has, before a key asks for one. */
 const knows = (ws: Workspace, count: number) =>
-  expect(countOn(ws.page)).toHaveText(`${count} waiting`);
+  expect(countOn(ws.page)).toHaveAttribute("data-waiting-count", `${count}`);
 
 test("inbox_next: from every screen, in the engine's order, around the end", async ({
   ws,
@@ -169,7 +169,9 @@ test("inbox_next_home: back on Home the same one is open", async ({ ws }) => {
   await waitsFor(ws, "run_asks");
   await knows(ws, 2);
   await come(page);
-  await expect(heading(page)).toHaveText("Claude Code waits for your answer");
+  await expect(heading(page)).toHaveText(
+    "Claude Code wants to run this command",
+  );
   // They have this one in front of them, and the next one is another one.
   await desk.press(NEXT);
   await expect(heading(page)).toHaveText("Which color?");
@@ -444,14 +446,14 @@ test("inbox_next_narrow: all of the top bar fits into the smallest window, with 
   await desk.press(NEXT);
   await expect(backOn(page)).toBeVisible();
   const bar = page.locator(".top-bar");
-  const count = bar.getByRole("link", { name: "2 waiting for you" });
+  const count = bar.getByRole("link", { name: "2 waiting" });
   const newSession = bar.getByRole("link", { name: "New session" });
   const textSize = () =>
     count.evaluate((it) => Number.parseFloat(getComputedStyle(it).fontSize));
   const small = await textSize();
   for (const text of ["usual", "largest"]) {
     if (text === "largest") {
-      await ws.call("settings.set", { key: "look.size", value: 18 });
+      await ws.call("settings.set", { key: "look.size", value: 22 });
       await expect.poll(textSize).toBeGreaterThan(1.2 * small);
     }
     for (const width of [860, 800, 799, 480]) {

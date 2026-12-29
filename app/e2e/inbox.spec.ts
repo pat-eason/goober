@@ -560,7 +560,7 @@ test("inbox_finished: a build that is over is not amber, and gone once it is see
   await expect(heading(page)).toHaveText("Claude Code is finished");
   await expect(listOn(page).locator("[data-waiting]")).toHaveCount(0);
   // It counts, and nobody waits for an answer.
-  await expect(countOn(page)).toHaveText("1 waiting");
+  await expect(countOn(page)).toHaveText("1 to look at");
   await expect(countOn(page).locator("[data-waiting]")).toHaveCount(0);
   // To read about it here is not to have seen it.
   expect((await inboxOf(ws)).count.open).toBe(1);
@@ -643,7 +643,9 @@ test("inbox_still: nothing that comes in moves anything or takes the keyboard", 
   const more = listOn(page).getByRole("button", { name: "Show 1 new" });
   await expect(more.locator("[data-waiting]")).toBeVisible();
   await more.click();
-  await expect(heading(page)).toHaveText("Claude Code waits for your answer");
+  await expect(heading(page)).toHaveText(
+    "Claude Code wants to run this command",
+  );
   await expect(itemOn(page)).toBeFocused();
   await expect(linesOn(page)).toContainText(["Which color?"]);
   await expect(box(page)).toHaveValue("A text that I have begun");

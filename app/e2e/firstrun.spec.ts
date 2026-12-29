@@ -1164,7 +1164,7 @@ test("first_screens: small windows, large text and other looks", async ({
   for (const look of [
     { "look.palette": "paper" },
     { "look.palette": "high_contrast" },
-    { "look.palette": "charcoal", "look.size": 18, "look.space": "roomy" },
+    { "look.palette": "charcoal", "look.size": 22, "look.space": "roomy" },
   ] as const) {
     for (const [key, value] of Object.entries(look))
       await ws.call("settings.set", { key, value } as never);
@@ -1173,7 +1173,7 @@ test("first_screens: small windows, large text and other looks", async ({
     if ("look.size" in look)
       await expect
         .poll(() => root.evaluate((it) => it.style.cssText))
-        .toContain(`--text-scale: ${18 / 14}`);
+        .toContain(`--text-scale: ${22 / 14}`);
     for (const [width, height] of [
       [1024, 700],
       [860, 600],

@@ -3,20 +3,41 @@ import { expect, test } from "vitest";
 import {
   done,
   headline,
+  inShort,
   isByOne,
   KEYS,
   spends,
+  tallyOf,
   waiting,
   wroteAll,
 } from "./words.ts";
 
 test("how many wait is a sentence", () => {
-  expect(headline(0)).toBe("Nothing is waiting for you");
-  expect(headline(1)).toBe("One thing is waiting for you");
-  expect(headline(7)).toBe("Seven things are waiting for you");
-  expect(headline(10)).toBe("Ten things are waiting for you");
-  expect(headline(11)).toBe("11 things are waiting for you");
-  expect(headline(1_200)).toBe("1,200 things are waiting for you");
+  const says = (waiting: number, toSee = 0) => headline({ waiting, toSee });
+  expect(says(0)).toBe("Nothing is waiting for you");
+  expect(says(1)).toBe("One thing is waiting for you");
+  expect(says(7)).toBe("Seven things are waiting for you");
+  expect(says(10)).toBe("Ten things are waiting for you");
+  expect(says(11)).toBe("11 things are waiting for you");
+  expect(says(1_200)).toBe("1,200 things are waiting for you");
+  // What nobody waits for is never counted as if somebody did.
+  expect(says(0, 1)).toBe("One thing to look at");
+  expect(says(0, 3)).toBe("Three things to look at");
+  expect(says(1, 1)).toBe("One thing is waiting for you, and one to look at");
+  expect(says(2, 12)).toBe("Two things are waiting for you, and 12 to look at");
+});
+
+test("the top bar has both numbers apart, and none that is zero", () => {
+  const of = (kinds: InboxItem["kind"][], open?: number) =>
+    inShort(tallyOf(kinds.map((kind) => ({ kind })) as InboxItem[], open));
+  expect(of(["run_asks", "run_finished"])).toEqual({
+    waiting: "1 waiting",
+    toSee: "1 to look at",
+  });
+  expect(of(["run_finished"])).toEqual({ toSee: "1 to look at" });
+  expect(of(["run_asks"])).toEqual({ waiting: "1 waiting" });
+  // Those that aren't here come last, where nobody waits for them.
+  expect(of(["run_asks"], 1_201).toSee).toBe("1,200 to look at");
 });
 
 test("since when it waits can be read out", () => {

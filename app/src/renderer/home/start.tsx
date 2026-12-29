@@ -32,7 +32,7 @@ import {
   useAction,
 } from "../settings/parts/parts.tsx";
 import { useEngineStatus } from "../shell/engine.ts";
-import { Icon } from "../shell/icons.tsx";
+import { CheckIcon, Icon } from "../shell/icons.tsx";
 import { useFolder } from "../workspaces/folder-line.tsx";
 import { giveKeys, keepPlace } from "./edge.ts";
 import { type Need, needOf } from "./needs.ts";
@@ -49,13 +49,24 @@ const NOT_CONNECTED = explainCode("not_connected");
 
 /** Puts the keyboard into the box, where there is one already. */
 export function toMessageBox(): boolean {
-  const box = document.querySelector<HTMLElement>(
+  const box = document.querySelector<HTMLTextAreaElement>(
     ":is(.home-card, .new-session) textarea",
   );
   // Another tab can be in front of it.
   if (!box?.checkVisibility()) return false;
+  // Whoever writes in it knows where it is.
+  if (box.value === "") light(box.closest<HTMLElement>(".home-card"));
   giveKeys(box);
   return true;
+}
+
+/** Once for each time that the user asks for it. */
+function light(card: HTMLElement | null): void {
+  if (card === null) return;
+  delete card.dataset["asked"];
+  // The browser would take both for no change at all.
+  void card.offsetWidth;
+  card.dataset["asked"] = "";
 }
 
 /** Puts words into the box, after what is there. The user sends them. */
@@ -319,6 +330,8 @@ function AgentChoices({
   const short = () => [...usual, ...chosen];
   const [few, setFew] = useState<readonly string[] | undefined>(short);
   const isOpen = few === undefined;
+  /** The one that was pressed last. The others were chosen before. */
+  const [last, setLast] = useState<string>();
   const some = all.filter(
     ({ id }) => (few ?? usual).includes(id) || chosen.includes(id),
   );
@@ -335,14 +348,19 @@ function AgentChoices({
             type="button"
             className="agent-choice"
             aria-pressed={on}
-            onClick={() =>
+            data-new={(on && id === last) || undefined}
+            onClick={() => {
+              setLast(id);
               choose(
                 on ? chosen.filter((each) => each !== id) : [...chosen, id],
-              )
-            }
+              );
+            }}
           >
             {on ? (
-              <Avatar name={written(name)} place={places.indexOf(id)} />
+              <span className="agent-on">
+                <Avatar name={written(name)} place={places.indexOf(id)} />
+                <CheckIcon />
+              </span>
             ) : (
               <span className="agent-off" aria-hidden="true">
                 <PlusIcon />

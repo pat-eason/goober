@@ -505,7 +505,7 @@ test("type_of_chats: what is read has a font, a size and lines of its own", asyn
   expect((await look(".message .text code")).size).toBeCloseTo(20 / 1.2, 1);
   // Everything around it stays, and the other way round.
   expect(await look(title)).toEqual(around);
-  await put(ws, { "look.size": 18, "look.font": "ibm_plex_sans" });
+  await put(ws, { "look.size": 22, "look.font": "ibm_plex_sans" });
   await expect.poll(async () => (await look(title)).font).toBe("IBM Plex Sans");
   expect(await look(said)).toMatchObject({ font: "Inter", size: 20 });
   // Unless it is to be the same.

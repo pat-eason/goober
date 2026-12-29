@@ -846,7 +846,7 @@ test("a small window with large text: all of it fits, and nothing is cut without
   const it = await pulls();
   const { page, desk, between } = it;
   it.status = failedOnes;
-  await between.ws.call("settings.set", { key: "look.size", value: 18 });
+  await between.ws.call("settings.set", { key: "look.size", value: 22 });
   await toSize(between.ws, 860, 600);
   await desk.show();
   await prButton(page).click();
@@ -869,7 +869,8 @@ test("a small window with large text: all of it fits, and nothing is cut without
     ];
   });
   expect(outside).toEqual([]);
-  // The names of the parts are on one line each, also where the drawer is narrowest.
+  // Where the drawer is narrowest, the part that is open has its name on one line,
+  // and the others have their name or their sign.
   await edgeOf(page).focus();
   await desk.press("Shift+ArrowRight");
   await expect(edgeOf(page)).toHaveAttribute("aria-valuenow", "280");
@@ -887,12 +888,16 @@ test("a small window with large text: all of it fits, and nothing is cut without
         const isInside = lines.every(
           (it) => it.left >= left && it.right <= Math.min(right, end),
         );
-        return `${tab.textContent}: ${lines.length} ${isInside}`;
+        const isSign =
+          tab.ariaSelected === "false" &&
+          name.clientWidth === 1 &&
+          tab.querySelector(".icon")?.checkVisibility() === true;
+        return `${tab.textContent}: ${isSign || (lines.length === 1 && isInside)}`;
       });
     });
   await expect
     .poll(names)
-    .toEqual(["Files: 1 true", "Changes: 1 true", "Pull request: 1 true"]);
+    .toEqual(["Files: true", "Changes: true", "Pull request: true"]);
   await expect(
     page.getByRole("button", { name: "Look again" }),
   ).toBeInViewport();

@@ -43,6 +43,7 @@ export function StartScreen({
   const { "look.home_scene": scene, "look.home_animate": animate } = useLook();
   const picture = pictureFor(opened, scene);
   const isQuiet = useIsQuiet();
+  const isWriting = useDraft(NEW) !== "";
   const { call_me, name: full } = useProfile();
   const who = written(call_me) || written(full);
   const [before, after] = greetingFor(opened);
@@ -63,7 +64,11 @@ export function StartScreen({
       <div className="home">
         {/* Not to be seen beside a list of what waits, or of what runs. */}
         {isQuiet && picture && (
-          <HomePicture picture={picture} animate={animate} />
+          <HomePicture
+            picture={picture}
+            animate={animate}
+            isStill={isWriting}
+          />
         )}
         {usePhase() !== "ready" ? (
           // The app opens here, also when its engine doesn't.

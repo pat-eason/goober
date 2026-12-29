@@ -792,7 +792,7 @@ test("chat_polish: one amount is said once, in one way", async ({ ws }) => {
       );
   await expect.poll(async () => (await sizes()).length).toBe(2);
   const before = await sizes();
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   const scale = () =>
     page.evaluate(() =>
       document.documentElement.style.getPropertyValue("--text-scale"),
@@ -878,7 +878,7 @@ const sideways = (page: Page) =>
 
 async function largeTextInASmallWindow(ws: Workspace): Promise<void> {
   await toSize(ws, 860, 600);
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   await ws.call("settings.set", { key: "look.space", value: "roomy" });
   await expect(ws.page.locator("html")).toHaveAttribute("data-space", "roomy");
 }

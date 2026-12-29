@@ -164,7 +164,8 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   // Each kind says how it can wait, and the menu offers no more than that.
   const last = /When it changes/;
   for (const [title, count] of [
-    ["Claude Code waits for your answer", 4],
+    // The one that is open says what it wants.
+    [/Claude Code (waits for your answer|wants to run)/, 4],
     ["Agents wait for your yes to go on", 3],
     ["The setup of a workspace failed", 3],
   ] as const) {

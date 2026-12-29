@@ -669,7 +669,7 @@ test("draft_small: large text in a small window, on Paper, with nothing cut off"
   ws,
 }) => {
   await toSize(ws, 860, 600);
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   await ws.call("settings.set", { key: "look.palette", value: "paper" });
   const it = await onThePage(ws);
   const isFine = async () => {

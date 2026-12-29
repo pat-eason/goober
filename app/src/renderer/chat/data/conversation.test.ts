@@ -6,7 +6,13 @@ import type {
   Versioned,
 } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CHUNK, Conversation, lineOf, type Source } from "./conversation.ts";
+import {
+  CHUNK,
+  Conversation,
+  lineOf,
+  newSince,
+  type Source,
+} from "./conversation.ts";
 
 /** An engine with one line of talk. Its answers come when they are let go. */
 class FakeEngine implements Source {
@@ -594,4 +600,16 @@ test("it tries again until it has something, and says when there is no such line
   );
   await other.load();
   expect(other.shown().phase).toBe("gone");
+});
+
+test("what came after the last one that was read is counted once, however it is drawn", () => {
+  const chunks = [{ ids: ["a", "b"] }, { ids: ["c"] }, { ids: ["d", "e"] }];
+  expect(newSince("e", chunks)).toBe(0);
+  expect(newSince("c", chunks)).toBe(2);
+  expect(newSince("a", chunks)).toBe(4);
+  // The same messages in one piece.
+  expect(newSince("c", [{ ids: ["a", "b", "c", "d", "e"] }])).toBe(2);
+  // Nobody has gone up, or that message was deleted since.
+  expect(newSince(undefined, chunks)).toBe(0);
+  expect(newSince("gone", chunks)).toBe(0);
 });

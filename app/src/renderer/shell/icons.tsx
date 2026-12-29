@@ -52,6 +52,12 @@ export const PencilIcon = () => (
   </Icon>
 );
 
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M3.500 8.500 6.750 11.750 12.500 4.750" />
+  </Icon>
+);
+
 export const DownIcon = () => (
   <Icon>
     <path d="M4.500 6.500 8 10l3.500-3.500" />

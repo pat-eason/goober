@@ -200,10 +200,22 @@
 }
 
 .to-end .button {
-  width: var(--size-to-end);
+  min-width: var(--size-to-end);
   height: var(--size-to-end);
   padding: 0;
-  border-radius: 50%;
+  border-radius: calc(var(--size-to-end) / 2);
+}
+
+/* It grows towards the middle, because its end stays where it is. */
+.to-end .button[data-new] {
+  padding-inline: var(--space-3) 10px;
+  background: var(--color-raised);
+}
+
+.log-content:not(:has(> .chunk)) {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
 }
 
 .message {
@@ -270,6 +282,22 @@
 
 .message:is(:focus-visible, [data-pointed])::before {
   outline: var(--edge-focus) solid var(--color-focus);
+}
+
+/* The user has come here from somewhere else, and looks for it. */
+.message[data-pointed]::after {
+  position: absolute;
+  z-index: -1;
+  inset-block: -8px calc(var(--log-gap) - 8px);
+  inset-inline: calc(-1 * var(--log-reach) - var(--log-mark) / 2 - 8px) -10px;
+  background: var(--color-activity-2);
+  border-radius: var(--radius-card);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  /* It is there before it goes, for eyes that come from the middle of the window. */
+  animation: settles var(--time-arrive) var(--ease-arrive) var(--time-hover)
+    backwards;
 }
 
 .message > header {

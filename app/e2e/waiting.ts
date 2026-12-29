@@ -166,7 +166,10 @@ export function chooseInMenu(ws: Workspace, id: string): Promise<void> {
  */
 export async function goHome(ws: Workspace): Promise<void> {
   const { open } = (await inboxOf(ws)).count;
-  await expect(countOn(ws.page)).toHaveText(`${open} waiting`);
+  await expect(countOn(ws.page)).toHaveAttribute(
+    "data-waiting-count",
+    `${open}`,
+  );
   await ws.open("home");
 }
 

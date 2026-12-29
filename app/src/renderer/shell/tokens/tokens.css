@@ -75,11 +75,29 @@
   --edge: 1px;
   --edge-focus: 2px;
 
+  /* Four moves, and no other. What the user does is answered in `hover`. What is new
+     comes in `enter`, what was pointed out settles in `arrive`, and what nobody needs
+     any more goes in `leave`. Each is there once and never again by itself. */
   --time-hover: 120ms;
+  --time-enter: 180ms;
   --time-leave: 220ms;
   --time-arrive: 280ms;
   --time-draw: 900ms;
+  --ease-respond: ease-out;
   --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes comes {
+  from {
+    opacity: 0;
+  }
+}
+
+/* What has this is not to be seen before and after. */
+@keyframes settles {
+  from {
+    opacity: 1;
+  }
 }
 
 :root[data-space="roomy"] {
@@ -105,6 +123,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --time-hover: 0ms;
+    --time-enter: 0ms;
     --time-leave: 0ms;
     --time-arrive: 0ms;
     --time-draw: 0ms;

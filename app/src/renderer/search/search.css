@@ -23,6 +23,13 @@
 .search::backdrop {
   background: var(--color-ground);
   opacity: 0.72;
+  transition: opacity var(--time-hover) var(--ease-respond);
+}
+
+@starting-style {
+  .search::backdrop {
+    opacity: 0;
+  }
 }
 
 /* In a low window it has all of the height, and not what is left below. */

@@ -787,6 +787,6 @@ test("documents_never_amber: a plan is nothing that waits for the user", async (
     expect(await violations(page)).toEqual([]);
   }
   await toSize(ws, 860, 600);
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   expect(await violations(page)).toEqual([]);
 });
