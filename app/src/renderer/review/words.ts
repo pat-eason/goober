@@ -76,12 +76,14 @@ const WAITS: Readonly<Record<ReviewReason | "turn", (who: string) => string>> =
     engine_restarted: () => "Not sent, because Goober was restarted",
     conversation_changed: (who) =>
       `Not sent, because ${who} is in another conversation now`,
+    content_purged: () => "Not sent, because something in it was deleted",
   };
 
 /** Those of what came back to the user. */
 const CAME_BACK: readonly unknown[] = [
   "engine_restarted",
   "conversation_changed",
+  "content_purged",
 ];
 
 export const waitsFor = (reason: ReviewReason | null, who: string): string =>

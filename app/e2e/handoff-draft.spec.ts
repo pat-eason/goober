@@ -1,6 +1,7 @@
-// "Write it from the whole conversation": an agent writes the text that a coding tool
-// gets. Nothing is sent before the user has seen who writes it and who pays, nothing
-// that they have typed is lost, and what comes back is on the screen before it counts.
+// "Ask Margo to write this": an agent writes the text that a coding tool gets, from the
+// whole conversation. Nothing is sent before the user has seen who writes it and who
+// pays, nothing that they have typed is lost, and what comes back is on the screen
+// before it counts.
 
 import type { HandoffDraftOffer } from "@goober/protocol";
 import type { Locator } from "@playwright/test";
@@ -20,7 +21,6 @@ import {
   type Workspace,
 } from "./workspace.ts";
 
-const WRITE = "Write it from the whole conversation";
 const MESSAGE = "Then partial refunds stay out of it.";
 const DRAFT = `Add a refund button to the order page, below the total.
 
@@ -31,6 +31,11 @@ Partial refunds are not part of this.`;
 /** As a name is in a sentence, so what it holds can't turn the rest around. */
 const named = (name: string) => `\u2068${name}\u2069`;
 const MARGO = named("Margo");
+const WRITE = `Ask ${MARGO} to write this`;
+/** Where tasks go along, and the text is beside them. */
+const WRITE_BACKGROUND = `Ask ${MARGO} to write the background`;
+const ONCE_MORE = `Ask ${MARGO} once more`;
+const AGAIN = `Ask ${MARGO} to write it again`;
 const FIREWORKS = "accounts/fireworks/models/any";
 
 /** Ten minutes of talk, and the page with what was said last. */
@@ -99,9 +104,9 @@ test("draft_whole: one click, the text of the page, and all of it is what the to
   ws,
 }) => {
   const it = await onThePage(ws);
-  // Who writes it and for how much is beside the button, and nobody was asked.
+  // From what and for how much is beside the button, and nobody was asked.
   await expect(it.button(WRITE)).toHaveAccessibleDescription(
-    /^\u2068Margo\u2069, up to \$0\.\d\d\b/,
+    /^From the whole conversation, up to \$0\.\d\d\b/,
   );
   const before = (await ws.requests()).length;
   await inAFrame(ws);
@@ -183,32 +188,29 @@ test("draft_three_agents: who can't write is named with the reason, all with the
   await it.isReady();
   await expect(it.button(WRITE)).toBeVisible();
 
-  const who = it.at.getByRole("button", { name: /writes it\. Choose/ });
+  await ws.script([{ text: [DRAFT] }], "fireworks");
   await it.button(WRITE).focus();
   await page.keyboard.press("Tab");
-  await expect(who).toBeFocused();
+  await expect(it.button("Ask another agent")).toBeFocused();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem")).toHaveText([
-    /Margo.*up to \$/,
-    /Finch.*up to \$/,
+    /^.*Ask .Finch. to write this up to \$/,
   ]);
   await expect(menu).toContainText(
     `${named("Ines")} can't write it, because there is no way to its model yet.`,
   );
-  await page.keyboard.press("ArrowDown");
+  // What was said goes to a company that has read nothing of it so far.
+  await expect(menu).toContainText(
+    /Finch. answers through Fireworks.*Everything said here so far goes there too/,
+  );
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
-  await expect(who).toBeFocused();
-  await expect(who).toContainText("Finch");
-  // What was said goes to a company that has read nothing of it so far.
-  await expect(row(it)).toContainText("Fireworks");
-
-  await ws.script([{ text: [DRAFT] }], "fireworks");
-  await page.keyboard.press("Shift+Tab");
-  await expect(it.button(WRITE)).toBeFocused();
-  await page.keyboard.press("Enter");
   await expect(source(it)).toContainText(`${named("Finch")} wrote this from`);
+  // Whoever wrote it is the one who is asked from then on.
+  await expect(
+    it.button(`Ask ${named("Finch")} to write it again`),
+  ).toBeVisible();
   // Whoever goes on with Return pays for nothing.
   const sent = (await ws.requests()).length;
   await page.keyboard.press("Enter");
@@ -242,7 +244,7 @@ test("draft_nobody: without a way to a model, or without a word, there is no but
     await price.letThrough();
     await price.isOver();
     await expect(it.news).toBeVisible();
-    await expect(row(it)).toHaveCount(0);
+    await expect(it.button(/^Ask /)).toHaveCount(0);
   };
   await saysNothing(async () => {
     await other.show();
@@ -280,7 +282,7 @@ test("draft_daily_stop: at the day's limit nothing is sent, and the way on is th
   await ws.call("limits.set", { daily_stop: { micro_usd: 10_000_000 } });
   await it.show("plan");
   await ws.script([{ text: [DRAFT] }]);
-  await it.button("Try again").click();
+  await it.button(ONCE_MORE).click();
   await expect(source(it)).toContainText("wrote this from");
   await expect(ended(it)).toHaveCount(0);
 });
@@ -349,7 +351,7 @@ test("draft_typed_since: what the user has typed stays, and the other one waits 
 
   // Written again, their own is still two clicks away.
   await ws.script([{ text: ["Another one."] }]);
-  await it.button("Write it again").click();
+  await it.button(AGAIN).click();
   await expect(it.at.locator(".handoff-text")).toContainText("Another one.");
   await it.button("Use my text again").click();
   await it.isReady();
@@ -407,7 +409,7 @@ test("draft_tasks: first the tasks, and the text as their background", async ({
   });
   await it.fromTop.click();
   await it.is("open_tasks");
-  await begins(ws, it);
+  await begins(ws, it, WRITE_BACKGROUND);
   // The tasks don't wait for it.
   const confirm = it.bar.getByRole("button", { name: "Confirm 1 task" });
   await expect(confirm).toHaveAttribute("data-ready");
@@ -453,7 +455,10 @@ test("draft_thread: from a message in a thread it is that thread, and it says so
     .getByRole("button", { name: "Hand off from this message" })
     .click();
   await ws.script([{ text: [DRAFT] }]);
-  await it.button("Write it from the whole thread").click();
+  await expect(it.button(WRITE)).toHaveAccessibleDescription(
+    /^From the whole thread, /,
+  );
+  await it.button(WRITE).click();
   await expect(source(it)).toContainText(
     /wrote this from \d+ messages in .*Only cards/,
   );
@@ -476,7 +481,7 @@ test("draft_price_changed: with another model nothing is sent before a second cl
   expect((await ws.requests()).length).toBe(sent);
   await news.letThrough();
   await ws.script([{ text: [DRAFT] }]);
-  await it.button("Try again").click();
+  await it.button(ONCE_MORE).click();
   await expect(source(it)).toContainText("wrote this from");
   expect((await ws.requests()).length).toBe(sent + 1);
 });
@@ -485,10 +490,10 @@ test("draft_ends: every end says why, what it cost and one way on", async ({
   ws,
 }) => {
   const it = await onThePage(ws);
-  const tries = async (reply: object, words = "Try again") => {
+  const tries = async (reply: object, words = ONCE_MORE) => {
     await ws.script([reply]);
     await it.button(words).click();
-    await expect(it.button("Try again")).toBeVisible();
+    await expect(it.button(ONCE_MORE)).toBeVisible();
     // Nothing is lost by it.
     expect(await it.text()).toContain(MESSAGE);
   };
@@ -510,7 +515,7 @@ test("draft_ends: every end says why, what it cost and one way on", async ({
   );
   await expect(way("Models and keys")).toBeVisible();
 
-  await begins(ws, it, "Try again");
+  await begins(ws, it, ONCE_MORE);
   await it.button("Stop").click();
   await expect(ended(it)).toContainText(
     /was stopped, so there is no text\. It cost \$0\.\d+ at most\./,
@@ -531,11 +536,11 @@ test("draft_window_gone: nobody pays for what nobody would get", async ({
   await expect(ended(it)).toContainText(
     `The window was closed while ${MARGO} was writing, so there is no text. What it cost counts toward today.`,
   );
-  await expect(it.button("Try again")).toBeVisible();
+  await expect(it.button(ONCE_MORE)).toBeVisible();
   expect(await it.text()).toContain(MESSAGE);
 
   // The engine goes on when the app is closed, but not with this.
-  await begins(ws, it, "Try again");
+  await begins(ws, it, ONCE_MORE);
   await ws.goober.close();
   await expect.poll(() => running(ws, it)).toBeNull();
   await ws.goober.stopEngine();
@@ -643,7 +648,7 @@ test("draft_on_a_plan: a plan pays in words, and usage credits only after a yes"
   await expect(it.at).toContainText(
     `${MARGO} can write this from the whole conversation, but your plan is used up. Send ${MARGO} a message there to use your usage credits, which cost money.`,
   );
-  await expect(it.button(/^Write it/)).toHaveCount(0);
+  await expect(it.button(/^Ask /)).toHaveCount(0);
   await expect(it.at).not.toContainText("on your Claude plan");
   await it.at.getByRole("link", { name: "Open the conversation" }).click();
   await ws.page.getByRole("textbox", { name: /^Message/ }).fill("Go on.");
@@ -656,7 +661,7 @@ test("draft_on_a_plan: a plan pays in words, and usage credits only after a yes"
   await expect(row(it)).toContainText("on usage credits. Cost unknown");
   await expect(row(it)).toContainText("More was said since.");
   await plans.tool.reply(answers(DRAFT, withCredits(later)));
-  await it.button("Write it again").click();
+  await it.button(AGAIN).click();
   await expect(source(it)).toContainText("Goober can't see what it cost.");
 });
 
@@ -688,7 +693,7 @@ test("draft_small: large text in a small window, on Paper, with nothing cut off"
   await expect(ended(it)).toBeVisible();
   await isFine();
   await ws.script([{ text: [`${DRAFT}\n\nTASKS:\n- One`] }]);
-  await it.button("Try again").click();
+  await it.button(ONCE_MORE).click();
   await expect(source(it)).toContainText("wrote this from");
   await isFine();
   await expectReachable(ws.page);

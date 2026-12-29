@@ -157,6 +157,27 @@ export type RunTasks = {
    * Null for a run that was not started by a handoff.
    */
   kickoff: RunKickoff | null;
+  /**
+   * The plans that it got after its start, the last one first. Not those that wait,
+   * which are in `handoff.sends`.
+   */
+  sent: Array<SentKickoff>;
+};
+
+/**
+ * A plan that a run got when it was open already.
+ */
+export type SentKickoff = {
+  send_id: string;
+  /**
+   * The session whose plan it was. The run can be of another one.
+   */
+  session_id: string;
+  /**
+   * Milliseconds since 1970, UTC.
+   */
+  sent_at: number;
+  kickoff: RunKickoff;
 };
 
 export type SinceLast = "new" | "changed" | "same";

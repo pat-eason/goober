@@ -9,7 +9,7 @@ import { lineOf, type Row } from "../../../files/data/lines.ts";
 import { compared, type Part } from "./data/compared.ts";
 import { CONFLICT, WHOSE } from "./words.ts";
 
-const SIGNS = { line: "", added: "+", removed: "\u2212" } as const;
+export const SIGNS = { line: "", added: "+", removed: "\u2212" } as const;
 
 interface Said {
   added: string;

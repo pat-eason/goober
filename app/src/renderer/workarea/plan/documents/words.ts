@@ -20,12 +20,12 @@ export const DOCUMENTS = {
       ? "What was written down is in the archive, below."
       : "Nothing is written down yet.",
   empty: (name: string, hasArchive: boolean) =>
-    `${name} can turn this conversation into a ${hasArchive ? "new plan" : "plan"}. You read it here and change what you want.`,
+    `${name} can turn this conversation into a ${hasArchive ? "new plan" : "plan"}. You read it here, change what you want and hand it off.`,
   /** Nobody has said a word yet, or nobody can write one. */
   untouched:
     "Talk about what you want to build first. Then an agent can turn that into a plan here.",
   byHand: (hasArchive: boolean) =>
-    `You can write ${hasArchive ? "a new plan" : "the plan"} here.`,
+    `You can write ${hasArchive ? "a new plan" : "the plan"} here and hand it off.`,
   emptyClosed: "Nothing was written down in this plan.",
   nothing: "There is nothing in it yet.",
   wentOn: "More was said or decided since this was written.",

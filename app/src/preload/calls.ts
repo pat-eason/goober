@@ -77,6 +77,7 @@ import type {
   HandoffDrafted,
   HandoffDraftPrice,
   HandoffPreviewed,
+  HandoffSends,
   Inbox,
   InboxNewsList,
   InPlace,
@@ -413,6 +414,7 @@ export interface Calls {
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
+  "handoff.sends": Call<ById, Versioned<HandoffSends>>;
   "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.get": Call<ById, Versioned<Decision>>;

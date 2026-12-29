@@ -75,7 +75,7 @@ test("handoff_from_thread: it begins with what was said there, and the plan of t
   await it.isReady();
   expect(await it.text()).toContain("Round half a cent to even.");
   await it.start.click();
-  await it.is("started");
+  await it.hasStarted();
   expect((await it.run()).session_id).toBe(it.session);
 });
 
@@ -110,7 +110,7 @@ test("handoff_closed: closing the tab asks nothing and loses nothing", async ({
   await expect(new Plan(it.page).tasks).toHaveCount(1);
   await it.fromPlan.click();
   await it.is("open_tasks");
-  await it.button("Add background").click();
+  await it.button("Write it yourself").click();
   const field = it.at.getByRole("textbox", { name: "Background" });
   await field.fill("Half a sent");
   const list = () =>

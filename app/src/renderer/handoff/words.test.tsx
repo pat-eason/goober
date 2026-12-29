@@ -1,19 +1,24 @@
 // One word for one thing, in everything that the screens of a handoff say. That
 // they say nothing else is in sources.test.ts.
 
+import type { CodingRunState } from "@goober/protocol";
 import { expect, test } from "vitest";
+import { doing } from "../running/words.ts";
 import * as words from "./words.ts";
 
 // Those that take more than a number or a name.
 const {
   afterReading,
+  atWork,
   comesAfter,
   costOf,
+  notIn,
   notTold,
   ofTask,
   onBranch,
   nameOfFolder,
   outside,
+  sentAt,
   sizeOf,
   startedAt,
   startedWithout,
@@ -50,7 +55,10 @@ test("handoff_copy: it is handed off, and nobody says that it was done", () => {
   expect(words.handOffTo(undefined)).toBe("Hand off to a coding tool");
   expect(words.handedOff("codex")).toBe("Handed off to Codex");
   expect(words.instead("codex")).toBe("Codex instead");
-  expect(having(/hand(s|ed)?-off|hand it|send to|dispatch/i)).toEqual([]);
+  expect(having(/hand(s|ed)?-off|hand it|send to|dispatch/i)).toEqual([
+    // Beside "Start another one", for one that is open already.
+    "OPEN.send",
+  ]);
   // Goober knows what it gave to a tool, and not what came of it.
   expect(
     having(/\b(finished|fixed|complete[ds]?|safe|verified|understood)\b/i),
@@ -63,14 +71,18 @@ test("handoff_copy: it is handed off, and nobody says that it was done", () => {
     "BAR.done",
     // The user has said it of a task.
     "ASKED.isDone",
+    // When its turn is over, which it says itself.
+    "OPEN.sendLater",
+    "OPEN.whenDone",
   ]);
 });
 
 test("handoff_copy: a build is told by its tool, its time and what was in it", () => {
   const now = new Date(2030, 0, 1, 12).getTime();
   const run = { tool: "codex", created_at: now - 60_000 } as never;
-  expect(toolAt(run, now)).toMatch(/^Codex, today at .*\d [AP]M$/);
-  expect(ofTask(run, now)).toMatch(
+  const at = now - 60_000;
+  expect(toolAt(run, at, now)).toMatch(/^Codex, today at .*\d [AP]M$/);
+  expect(ofTask(run, at, now)).toMatch(
     /^Codex was asked for this today at .*\d [AP]M\.$/,
   );
   expect(words.askedFor(3, 1)).toBe("3 tasks and 1 decision.");
@@ -79,6 +91,9 @@ test("handoff_copy: a build is told by its tool, its time and what was in it", (
   const without = (skipped: boolean, left_out: number) =>
     startedWithout({ skipped, left_out });
   expect(without(true, 0)).toBe("It was started without a task list.");
+  expect(startedWithout({ skipped: true, left_out: 0 }, true)).toBe(
+    "It got this without a task list.",
+  );
   expect(without(false, 0)).toBeUndefined();
   expect(without(false, 1)).toBe(
     "It was started without one open task of the plan. It stayed on the list.",
@@ -96,6 +111,10 @@ test("handoff_copy: nothing is called what it isn't", () => {
     "NEWS.lost",
     "AFTER.works",
     "AFTER.noTab",
+    // One of the project's own, which is what they are called everywhere.
+    "DRAFT.others",
+    // What a program does, once more.
+    "OPEN.whenAllDone",
   ]);
   expect(having(/grey|colour|cancelled|\bwhilst\b/i)).toEqual([]);
   // No tool is named, except by its table.
@@ -128,8 +147,82 @@ test("tasks are confirmed for one tool, and the other one is named", () => {
   expect(words.confirmedBefore("claude", "codex", 3)).toBe(
     "You confirmed them for Claude Code. Confirm them once more for Codex.",
   );
-  expect(words.TASKS.noBackground(true)).toContain("The document in the plan");
-  expect(words.TASKS.noBackground(false)).not.toContain("document");
+  expect(words.TASKS.noBackground(0)).not.toContain("document");
+  expect(words.TASKS.noBackground(1)).toMatch(/, and not the plan document\.$/);
+  expect(words.TASKS.noBackground(2)).toMatch(
+    /, and none of the plan documents\.$/,
+  );
+});
+
+test("the top of the plan says what a tool does, and only what is known of it", () => {
+  const now = new Date(2030, 0, 2, 12).getTime();
+  const say = (
+    state: string,
+    more: Partial<Parameters<typeof atWork>[0]> = {},
+    mark?: Parameters<typeof doing>[1],
+  ) =>
+    atWork({
+      tool: "claude",
+      does: doing(state as CodingRunState, mark),
+      tasks: 3,
+      hasDocument: true,
+      since: now - 3_600_000,
+      now,
+      changed: undefined,
+      ...more,
+    }).replaceAll("\u202f", " ");
+  expect(say("starting")).toBe("Claude Code is starting with 3 tasks.");
+  const works = "Claude Code is working on 3 tasks, since 11:00 AM.";
+  expect(say("working")).toBe(works);
+  expect(say("working_background")).toBe(works);
+  expect(say("working", { tasks: 0 })).toBe(
+    "Claude Code is working on this plan, since 11:00 AM.",
+  );
+  expect(say("working", { tasks: 0, hasDocument: false })).toBe(
+    "Claude Code is at work, since 11:00 AM.",
+  );
+  expect(say("working", { since: now - 86_400_000 })).toBe(
+    "Claude Code is working on 3 tasks, since yesterday at 12:00 PM.",
+  );
+  // The mark of its tab goes before what the tool has said last.
+  const asks = "Claude Code is asking you something.";
+  expect(say("needs_you")).toBe(asks);
+  expect(say("working", {}, { waiting: {} } as never)).toBe(asks);
+  expect(say("working", {}, { unsure: {} } as never)).toBe(
+    "Claude Code may be waiting for you.",
+  );
+  // It says so itself. Nobody here knows whether that is true.
+  expect(say("done")).toBe("Claude Code says that it is done.");
+  expect(say("done", { changed: { files: 2, is_all: true } })).toBe(
+    "Claude Code says that it is done: 2 files changed.",
+  );
+  expect(say("done", { changed: { files: 0, is_all: true } })).toBe(
+    "Claude Code says that it is done. No file has changed.",
+  );
+  expect(say("errored")).toBe("Claude Code was stopped by an error.");
+  expect(say("idle")).toBe("Claude Code is ready for you.");
+  // One that reports nothing, and what only a newer engine knows.
+  const silent = "Claude Code was started with 3 tasks at 11:00 AM.";
+  expect(say("unknown")).toBe(silent);
+  expect(say("something_new")).toBe(silent);
+});
+
+test("a plan document is told by what the user knows of it", () => {
+  const { isNew, since, waiting } = words.DOCUMENT;
+  expect(isNew(1, 0, since(2, true))).toBe(
+    "1 line is new since version 2, which you have read.",
+  );
+  expect(isNew(3, 1, since(2, false))).toBe(
+    "3 lines are new and 1 is gone since version 2, which you handed off.",
+  );
+  expect(isNew(0, 2, since(1, true))).toBe(
+    "2 lines are gone since version 1, which you have read.",
+  );
+  expect(waiting(1)).toMatch(/^A suggested change waits .* It isn't part/);
+  expect(waiting(2)).toMatch(/^2 suggested changes wait .* They aren't part/);
+  expect(words.askedFor(2, 1, true)).toBe(
+    "The plan document, 2 tasks, and 1 decision.",
+  );
 });
 
 test("what an agent wrote after reading files is named, each of them", () => {

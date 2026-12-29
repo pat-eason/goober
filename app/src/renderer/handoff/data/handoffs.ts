@@ -10,6 +10,7 @@ import { type Brief, Briefs, isWritten, type Kept } from "./briefs.ts";
 import { Check, type CheckState } from "./check.ts";
 import { Handoff, type HandoffState } from "./handoff.ts";
 import { Reads } from "./reads.ts";
+import { putSend, readSends } from "./sends.ts";
 
 export const briefs = new Briefs(unsent);
 window.addEventListener("storage", ({ key }) => briefs.changed(key));
@@ -34,8 +35,14 @@ export function handoffOf(session: string): Handoff {
     preview: (wish) => call("handoff.preview", wish),
     confirm: (start) => call("handoff.confirm", start),
     runs: runsOf,
+    sends: readSends,
   });
   made.isSeen = () => isSeen(session);
+  made.wasSent = (sent, text) => {
+    const waits = sent.send.state === "queued";
+    putSend(session, { ...sent, text: waits ? text : null });
+    if (waits) briefs.change(session, { waits: sent.send.id });
+  };
   made.tasksOver = () => {
     checks.get(session)?.isOver();
     briefs.change(session, { tasks: undefined });
@@ -105,10 +112,11 @@ function lookSoon(): void {
   }, TOGETHER);
 }
 
-const COUNTS = /^(task|decision|thread|coding_run|project|workspace|session)\./;
+const COUNTS =
+  /^(task|decision|document|thread|coding_run|project|workspace|session)\./;
 
 /** Deleted for good, and it can be in any of the texts that are here. */
-const GONE = /^(message|task|decision|session|project)\.purged$/;
+const GONE = /^(message|task|decision|document|session|project)\.purged$/;
 
 /** The checks that somebody looks at. The others begin with a look. */
 function checkAgain(): void {
@@ -128,6 +136,7 @@ listen((message) => {
     for (const handoff of all.values()) handoff.forget(id);
   }
   if (kind === "message.purged") briefs.forgetMessage(id);
+  if (kind === "document.purged") briefs.forgetDocument(id);
   if (kind === "session.purged") {
     briefs.forget(id);
     all.delete(id);
@@ -224,8 +233,28 @@ export async function beginWithThread(
   if (brief !== undefined) take(session, brief);
 }
 
-/** This is the text now, or it is offered when the user has one of their own. */
+/**
+ * This is the text now, or it is offered when there is one that has to stay. They
+ * have asked for it, so a document that they chose before doesn't go along.
+ */
 export function take(session: string, brief: Brief): void {
-  if (isWritten(briefs.of(session))) briefs.change(session, { offered: brief });
-  else briefs.change(session, { brief, writing: undefined });
+  const document = undefined;
+  const kept = briefs.of(session);
+  // What waits for a tool can come back, and all of it has to be here then.
+  if (kept.waits !== undefined) briefs.change(session, { offered: brief });
+  else if (isWritten(kept))
+    briefs.change(session, { document, offered: brief });
+  else briefs.change(session, { document, brief, writing: undefined });
 }
+
+/**
+ * This plan document goes along in the version that the page shows then. Only a click
+ * on that very document leads here: nothing chooses one by itself, not even when
+ * there is only one.
+ */
+export const takeDocument = (session: string, document: string): void =>
+  briefs.change(session, { document });
+
+/** What the user had there before is there again, or nothing. */
+export const leaveDocument = (session: string): void =>
+  briefs.change(session, { document: undefined });

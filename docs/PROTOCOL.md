@@ -1258,12 +1258,18 @@ answer `send_on_its_way`.
 send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
 conversation while a send waits, that is `returned_to_draft` with `conversation_changed`.
 Its comments are drafts. A note has no other place, so its text stays in `note` until
-`review.cancel` says that it is not needed.
+`review.cancel` says that it is not needed. A plan can also come back with
+`content_purged`.
 
 **Whether it was read.** A comment is `sent` when its run was started with it, and
 `answered` when that run has begun and ended a turn since then. When the program ended and
 never said that it had begun, the send has the reason `run_ended`: nobody knows. The
 user can take it back with `review.cancel` then, and send it again.
+
+**A plan can wait here too.** When it was handed off to a run that is open, the send has the
+`source` `handoff`, no comments, and in `plan_session_id` the session whose plan it is.
+Everything here holds for it, and the user takes it back or sends it with the same two
+methods. See [To a run that is open](#to-a-run-that-is-open).
 
 `review.list` has the sends of the folder in `sends`, without those that were taken back.
 Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.returned` and
@@ -2495,12 +2501,15 @@ as they were then. What was deleted since is a placeholder in it, and `purged` s
 is null when nobody can say how it was, for example for a run of an earlier Goober with
 several decisions. Say that then, and don't show what is left. `document` is the plan
 document that was the brief, with its version. The run has no copy of what it said.
+`sent` has the plans that the run got when it was open already, the last one first, each
+with the send, the session that it is from and a `kickoff` like the other one. One that
+still waits is not in it.
 
 | Event | About | When |
 |---|---|---|
-| `task.asked` | task | A coding tool was started with it, `data.coding_run_id` |
+| `task.asked` | task | A coding tool was started with it or got it later, `data.coding_run_id` |
 | `tasks.confirmed`, `tasks.confirmation_void` | confirmation | The second one has `data.code`: `not_started`, `start_unknown`, `replaced`, `over` or `engine_restarted` |
-| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start |
+| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start. With `data.send_id` in the first one, a plan was sent to it: that was stored, it has it, it does not get it |
 | `task.added`, `task.suggested` | task | There is a new one |
 | `task.edited`, `task.replaced` | task | It has another text, or is open again |
 | `task.accepted` | task | The user accepted the suggestion. `data.target_id` is the task that it is for, if there is one |
@@ -2662,7 +2671,8 @@ of a decision, is `unknown` when the engine ended at the moment of the start: sa
 have been given". `says` is what has changed since: "It was open then and is decided now" or "It has changed since". It compares the
 words of the question and of the answer. An edit that leaves the question as it was is
 no change for a run that got it as open, and an answer that the user came back to is
-none either.
+none either. `sent` has the same for each plan that the run got when it was open already,
+by the `send_id`, the last one first. One without decisions is not in it.
 
 **The setting.** Show the amount of `project.decisions_suggest_price` before you change
 it, whether it is turned on or off.
@@ -2683,7 +2693,8 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
 | `decision.purged` | decision | Its text was deleted |
 | `decisions.collected` | message | It asked something. Read `decisions.blocks` again |
-| `decisions.not_given` | coding_run | Its program never started, so it was told nothing |
+| `decisions.given` | coding_run | It is told of them, at its start or with a plan that is sent to it, `data.send_id` |
+| `decisions.not_given` | coding_run | Its program never started, or the plan did not go, so it was told nothing |
 | `message.queued`, with `data.decision_id` | message | It tells the agents of a decision |
 | `message.placed` | message | It has its place now, without a burst |
 | `message.purged` | message | Also when a message about a decision was taken back before it had its place |
@@ -3344,6 +3355,7 @@ a build starts with, and then starts exactly that. The types are in `handoff.ts`
 | `handoff.draft_stop` | `StopHandoffDraft` | `Empty` |
 | `handoff.preview` | `PreviewHandoff` | `Versioned<HandoffPreviewed>`. Changes nothing |
 | `handoff.confirm` | `StartHandoff` | `Versioned<HandoffConfirmed>`, once the program was started |
+| `handoff.sends` | `ById`, the session | `Versioned<HandoffSends>` |
 
 Some types there are for what this engine does not do yet: giving a second build a folder
 of its own.
@@ -3472,7 +3484,8 @@ the `marks` that the document still has, before the user can start. A change tha
 
 `running` is the build that works in this folder now. While it does, `handoff.confirm`
 starts none. `placements` says where another one can work meanwhile, and is empty when it
-has to wait.
+has to wait. `open` is a run that the text can go to instead: see
+[To a run that is open](#to-a-run-that-is-open).
 
 `leave_out_decisions` keeps decisions from this build. They are in
 `decisions_left_out`, and stay as they are in the plan. `notes` say what the user should
@@ -3490,8 +3503,9 @@ and with the engine. `expires_in_ms` says when. The answer has an `outcome`:
 
 | `outcome` | What it means |
 |---|---|
+| `sent` | The run in `send_to` has it, or it waits for that one: see [To a run that is open](#to-a-run-that-is-open) |
 | `started` | The program runs, with exactly the `text` of the preview. `decisions_since` are decisions that came into the plan after the preview. The build was not told of them, so name them |
-| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `thread`, `tool`, `folder` or `branch`. It can be empty when nobody can say. Show another preview |
+| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `thread`, `tool`, `folder`, `branch` or, with `send_to`, `open`. It can be empty when nobody can say. Show another preview |
 | `build_in_progress` | Nothing was started, because `run` works in this folder |
 
 The `code` of `changed` is `tasks_changed` when it is the tasks and nothing else, and they
@@ -3511,6 +3525,47 @@ once the program runs. If the program did not start, there is no run, the tasks 
 open, and no decision counts as given. A program that ends at once did start.
 
 Nothing is done to the folder or to the repository: no commit, no push, no other branch.
+
+### To a run that is open
+
+When a run of the chosen tool is open in exactly this folder, a second one beside it is
+seldom what the user wants. `open` in the preview is that run. Of several it is one that
+can take the text now, and of those the one that was used last. That the user has seen what
+it did counts as well. `is_one_of_several` says that it needs a name. While something is at
+work in the folder it is that run or null.
+
+| `how`, `can_send` | What to offer |
+|---|---|
+| `now`, true | "Send to it", and beside it to start another one. With the `reason` `interrupted` its last turn was broken off |
+| `waits`, true | "Send when it's done", and to show it. `reason` says why that can take longer |
+| `waits`, false | Only to show it. It asks the user something, `needs_you`, or has stopped with an error, `errored` |
+| `by_hand`, false | Goober can't give it anything. `by_hand` says why |
+
+`begins` is true when nothing was said in it yet. Then it begins with the text.
+
+`handoff.confirm` with the id of that run as `send_to` sends it exactly the `text` and
+starts no other. Everything is compared as for a start. Any other id, and a run that has
+ended since, asks something or is in another conversation, is `changed` with `open` in
+`what`. That it has begun something or finished it since then only says when the text goes.
+When another run is at work in the folder, the answer is `build_in_progress` with that one.
+
+The answer has the `outcome` `sent`, with the `run` and the `send`. The way is that of
+[comments](#sending-comments): the program of the run is ended, and its conversation goes
+on with the text. When the `state` of the send is `sent` it has it. When that is `queued`
+the text waits, and everything that is said there of a send that waits holds for this one.
+`review.cancel` takes it back, and `review.send_now` sends it after all.
+
+While it waits, no task counts as asked for and no decision as given. The confirmation of
+the tasks is used, so the user has to confirm them again if they take the send back. One
+text of a plan waits at a time. Another one is refused with `handoff_waits`.
+
+`handoff.sends` has the sends from the plan of a session, the last one first, without
+those that were taken back. One that waits has its `text`, to the letter. What the user
+saw is what goes, also when the plan is another one by then. `plan_changed` says so while
+it waits: a task or a decision was changed or is new, or the document has a newer version.
+When something in the text was deleted for good it does not go, and is
+`returned_to_draft` with `content_purged`. When a send comes back, the text that the user
+wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff
 
@@ -3539,12 +3594,14 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `workspace_not_ready`, `folder_…` | The folder cannot be used now |
 | `workspace_git_changed`, `workspace_git_unknown` | Git's own files of this folder are not as they were, so git is not asked for the branch |
 | `coding_tool_…`, `codex_version_unsupported` | As for [coding runs](#coding-runs) |
+| `handoff_waits` | With `send_to`: a text from this plan waits for a run already. Take that one back first |
 | `preview_stale` | From `handoff.preview`: something was changed while the coding tool was looked for. Ask again |
 | `preview_over` | The preview or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `size_out_of_range` | The preview was not used and is still good |
 
-`handoff.confirm` can also fail in the ways that `coding_run.start` can. The preview is
-used then. `handoff.draft` can fail like every other draft, see
+`handoff.confirm` can also fail in the ways that `coding_run.start` can, and with `send_to`
+in those of `coding_run.resume`. The preview is used then. `handoff.draft` can
+fail like every other draft, see
 [Errors of the chat](#errors-of-the-chat).
 
 ## The work area

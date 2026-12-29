@@ -533,11 +533,13 @@ test("empty_plan_page_asks: one click, and the plan stands on the page", async (
   await expect(askMargo(page)).toHaveText(
     `Ask ${MARGO} to bring it up to date`,
   );
-  // With tasks in the plan there is something to hand off, and that comes first.
-  await expect(askMargo(page)).toHaveClass(MAIN);
-  await addTask(ws, project, session, "Tell support");
+  // There is a plan to hand off, and that comes first, with tasks and without any.
+  const main = plan.locator(".button-main");
+  await expect(main).toHaveText(/^Hand off this plan to /);
   await expect(askMargo(page)).not.toHaveClass(MAIN);
-  await expect(plan.locator(".button-main")).toHaveCount(1);
+  await addTask(ws, project, session, "Tell support");
+  await expect(plan).toContainText("1 document and 1 task");
+  await expect(main).toHaveText(/^Hand off this plan to /);
 });
 
 test("empty_plan_page_asks: nothing is sent or turned on before the limits are chosen", async ({
@@ -744,6 +746,10 @@ test("documents_keyboard: asked for, changed and left again without the mouse", 
   await ws.quiet(session);
   // The button is gone, and the keyboard is still at the plan.
   await expect(docsOn(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: /^Hand off this plan to / }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: EDIT })).toBeFocused();
   await page.keyboard.press("Enter");

@@ -17,6 +17,7 @@ use serde_json::json;
 use super::DecisionError;
 use super::answer::{change, event, moved};
 use crate::services::chat::purge_told;
+use crate::services::review::briefs;
 use crate::services::workspace::Rows;
 
 /// Where decisions came from.
@@ -226,10 +227,14 @@ pub(in crate::services) fn copies(
         copy,
     )?);
     copies.extend(db.rows(
-        "SELECT DISTINCT 'brief', r.id, r.session_id FROM decision_asked AS g
-           JOIN coding_run AS r ON r.id = g.coding_run_id
-           JOIN content AS c ON c.id = r.brief_content_id
-         WHERE g.decision_id IN (SELECT value FROM json_each(?1)) ORDER BY r.created_seq",
+        concat!(
+            "SELECT DISTINCT 'brief', b.run_id, b.session_id FROM decision_asked AS g
+               JOIN ",
+            briefs!(),
+            " AS b ON b.run_id = g.coding_run_id AND b.send_id IS g.send_id
+               JOIN content AS c ON c.id = b.brief_content_id
+             WHERE g.decision_id IN (SELECT value FROM json_each(?1)) ORDER BY b.created_seq"
+        ),
         [list(&of.all())],
         copy,
     )?);

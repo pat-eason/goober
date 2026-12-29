@@ -3,11 +3,12 @@ import type {
   HandoffConfirmed,
   HandoffPreview,
   HandoffPreviewed,
+  HandoffSend,
   PreviewHandoff,
   StartHandoff,
 } from "@goober/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { build, preview, refused, task } from "./for-tests.ts";
+import { build, openTool, preview, refused, sent, task } from "./for-tests.ts";
 import { Handoff, type Wish } from "./handoff.ts";
 
 const SIZE = { cols: 80, rows: 24 };
@@ -28,6 +29,7 @@ interface Asked<T> {
 let previews: Asked<PreviewHandoff>[];
 let starts: Asked<StartHandoff>[];
 let runs: CodingRun[];
+let sends: HandoffSend[];
 let handoff: Handoff;
 
 const settle = () => vi.advanceTimersByTimeAsync(0).then(() => {});
@@ -70,10 +72,12 @@ beforeEach(() => {
   previews = [];
   starts = [];
   runs = [];
+  sends = [];
   handoff = new Handoff("s", {
     preview: waiting<PreviewHandoff, HandoffPreviewed>(previews),
     confirm: waiting<StartHandoff, HandoffConfirmed>(starts),
     runs: () => Promise.resolve(runs),
+    sends: () => Promise.resolve(sends),
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -115,6 +119,40 @@ test("nothing but spaces is no text, and the engine says what that means", async
   expect(last(previews).params).not.toHaveProperty("brief_source");
   await last(previews).refuse("handoff_empty");
   expect(stage()).toEqual({ is: "refused", code: "handoff_empty" });
+});
+
+test("a plan document goes by its id, and a new version of it is told before a start", async () => {
+  const inVersion = (version: number, waiting = 0) => ({
+    document: { document: { id: "d", version, waiting } },
+    text: `Version ${version}`,
+  });
+  handoff.want({ ...WISH, document: "d" });
+  // What the user had there before is not sent, and the engine isn't told of it.
+  expect(last(previews).params).toEqual({
+    session_id: "s",
+    tool: "claude",
+    brief_source: { kind: "document", id: "d" },
+    tasks: { kind: "none" },
+  });
+  await show(inVersion(3) as never);
+  // Something waits in it since. That is on the page, and no other text.
+  handoff.look();
+  await show({ ...inVersion(3, 1), preview_id: "p2" } as never);
+  expect(handoff.state()).toMatchObject({
+    shown: { preview_id: "p2", document: { document: { waiting: 1 } } },
+    news: undefined,
+  });
+  handoff.look();
+  await show(inVersion(4) as never);
+  expect(handoff.state()).toMatchObject({
+    shown: { text: "Version 4" },
+    news: { is: "changed", tried: false, before: { text: "Version 3" } },
+  });
+  // Without it, what was there before is asked for.
+  handoff.want(WISH);
+  expect(last(previews).params).toMatchObject({
+    brief_source: { kind: "text", text: "Build it." },
+  });
 });
 
 test("the same wish is not asked for twice, unless there was a refusal", async () => {
@@ -366,7 +404,7 @@ test("a start that fails can take the yes to the tasks with it, and still says w
 
 test("exactly what was shown is started, once", async () => {
   const { started, start } = await press();
-  expect(stage()).toEqual({ is: "starting" });
+  expect(stage()).toEqual({ is: "starting", isSend: false });
   expect(start.params).toEqual({ preview_id: "p1", ...SIZE });
   // A second click, in the moment before the page is drawn again.
   expect(await handoff.start(SIZE, [])).toBeUndefined();
@@ -445,8 +483,142 @@ test("with a build at work there it leads to that one, until it ends", async () 
   await show();
   expect(handoff.state()).toMatchObject({
     shown: { running: null },
-    news: { is: "changed", before: { running } },
+    // The text is the one that they have read, and nothing is in the way now.
+    news: undefined,
   });
+});
+
+// A tool that is open ------------------------------------------------------------------
+
+/** One is open there, and somebody has pressed Send. */
+async function pressSend(how = openTool("r")) {
+  handoff.want(WISH);
+  await show({ open: how });
+  const went = handoff.send(SIZE, ["old"]);
+  return { went, start: last(starts) };
+}
+
+test("send_to_the_tool_that_runs: it goes to the one that is shown, and that starts none", async () => {
+  const told = vi.fn();
+  handoff.wasSent = told;
+  const { went, start } = await pressSend();
+  expect(start.params).toEqual({ preview_id: "p1", send_to: "r", ...SIZE });
+  expect(stage()).toEqual({ is: "starting", isSend: true });
+  const { send, run } = sent("new");
+  const decisions_since = preview().decisions;
+  await start.answer({ outcome: "sent", send, run, decisions_since });
+  expect(await went).toMatchObject({ send: { id: "new" } });
+  expect(stage()).toEqual({
+    is: "started",
+    run,
+    since: decisions_since,
+    sentAt: 7,
+  });
+  expect(told).toHaveBeenCalledWith(
+    { send, run, plan_changed: false },
+    "Build it.",
+  );
+});
+
+test("a start names no tool that is open, also when one is", async () => {
+  handoff.want(WISH);
+  await show({ open: openTool("r") });
+  void handoff.start(SIZE, []);
+  expect(last(starts).params).toEqual({ preview_id: "p1", ...SIZE });
+  expect(stage()).toEqual({ is: "starting", isSend: false });
+});
+
+test("nothing is sent to one that asks something, and to none when none is open", async () => {
+  for (const open of [
+    null,
+    openTool("r", { can_send: false, how: "waits", reason: "needs_you" }),
+  ]) {
+    handoff.rest();
+    handoff.want(WISH);
+    await show({ open });
+    expect(await handoff.send(SIZE, [])).toBeUndefined();
+  }
+  // Nor before there is anything to see.
+  handoff.look();
+  handoff.rest();
+  expect(await handoff.send(SIZE, [])).toBeUndefined();
+  expect(starts).toHaveLength(0);
+});
+
+test("what waits is not on this page any more, and who takes it back begins again", async () => {
+  const told = vi.fn();
+  handoff.wasSent = told;
+  const { start } = await pressSend(openTool("r", { how: "waits" }));
+  const { send, run } = sent("new", "queued");
+  const decisions_since = preview().decisions;
+  await start.answer({ outcome: "sent", send, run, decisions_since });
+  expect(handoff.state()).toEqual({
+    stage: { is: "idle" },
+    shown: undefined,
+    news: undefined,
+  });
+  expect(told).toHaveBeenCalledTimes(1);
+  // Nothing is looked at meanwhile, whatever happens in the folder.
+  handoff.changed();
+  handoff.connected();
+  expect(previews).toHaveLength(1);
+  handoff.want(WISH);
+  expect(previews).toHaveLength(2);
+});
+
+test("what the tools do is no news, and the page has it at once", async () => {
+  handoff.want(WISH);
+  await show();
+  const next = [
+    { open: openTool("r"), running: null },
+    { open: openTool("other", { how: "waits" }), running: null },
+    { open: null, running: { run: build("r"), placements: [] } },
+    { open: null, running: null },
+  ];
+  for (const [at, now] of next.entries()) {
+    handoff.changed();
+    await show({ ...now, preview_id: `next${at}` } as never);
+    expect(handoff.state()).toMatchObject({
+      shown: { ...now, preview_id: `next${at}` },
+      news: undefined,
+    });
+  }
+});
+
+test("when it isn't there any more nothing was sent, and that is said", async () => {
+  const { went, start } = await pressSend();
+  await start.answer({ outcome: "changed", code: "x", what: ["open"] });
+  expect(await went).toBeUndefined();
+  await show({ preview_id: "p2" });
+  expect(handoff.state()).toMatchObject({
+    stage: { is: "ready" },
+    shown: { preview_id: "p2", open: null },
+    news: { is: "changed", tried: true, isSend: true, parts: ["open"] },
+  });
+});
+
+test("a lost answer to a send is looked up among what was sent", async () => {
+  const cases: [HandoffSend[], object][] = [
+    [[sent("new"), sent("old")], { is: "started", sentAt: 7 }],
+    [[sent("new", "queued")], { is: "idle" }],
+    // It is back already, and what is known of it says why.
+    [[sent("new", "returned_to_draft"), sent("old")], { is: "asking" }],
+    [[sent("old")], { is: "asking" }],
+  ];
+  for (const [found, then] of cases) {
+    handoff.leave();
+    handoff.rest();
+    const { start } = await pressSend();
+    await start.refuse("connection_lost");
+    expect(stage()).toEqual({ is: "lost", isSend: true });
+    // A build that has begun meanwhile is another matter.
+    runs = [build("another")];
+    sends = found;
+    handoff.connected();
+    await settle();
+    expect(stage()).toMatchObject(then);
+  }
+  expect(handoff.state().news).toMatchObject({ is: "lost", isSend: true });
 });
 
 test("a click that didn't count leaves everything as it was", async () => {
@@ -484,10 +656,11 @@ test("a lost answer is looked up, and there was a build", async () => {
   const { started, start } = await press();
   await start.refuse("connection_lost");
   expect(await started).toBeUndefined();
-  expect(stage()).toEqual({ is: "lost" });
+  expect(stage()).toEqual({ is: "lost", isSend: false });
   // Until that is known nobody can press Start once more.
   expect(await handoff.start(SIZE, [])).toBeUndefined();
   runs = [build("old"), build("new")];
+  sends = [sent("new")];
   handoff.connected();
   await settle();
   expect(stage()).toEqual({

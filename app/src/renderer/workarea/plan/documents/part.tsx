@@ -2,7 +2,7 @@
 // from them. This is all that the page of a plan knows of them.
 
 import { NO_SESSION, registerPlanPart, type Watched } from "../parts.ts";
-import { type Shelf, shelfOf } from "./data/documents.ts";
+import { planIn, type Shelf, shelfOf } from "./data/documents.ts";
 import { OpenedDocument } from "./reader.tsx";
 import { Archived, DocumentsGroup, DocumentsPanel } from "./section.tsx";
 import { DOCUMENTS, NOUNS } from "./words.ts";
@@ -28,6 +28,13 @@ registerPlanPart({
   order: 10,
   nouns: NOUNS,
   hasHeadings: true,
+  canBuild: (project, session) =>
+    readFrom(project, (shelf) => {
+      const here = planIn(shelf, session);
+      if (!here.some(({ bytes }) => bytes > 0)) return "no";
+      // The text of the only one is on the page, with its buttons.
+      return here.length === 1 ? "there" : "yes";
+    }),
   covers: (project, session) =>
     readFrom(project, (shelf) => {
       const count = (is: (plan: string | null) => boolean) =>

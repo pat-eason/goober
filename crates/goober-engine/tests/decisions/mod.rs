@@ -146,7 +146,7 @@ impl Errand for TakesBack {
     }
 
     fn not_started(&self, tx: &mut WriteTx<'_>, run: &Id) -> Result<(), WorkspaceError> {
-        Ok(not_started(tx, run)?)
+        Ok(not_started(tx, run, None)?)
     }
 }
 
@@ -198,7 +198,7 @@ fn add_methods(context: &Context, registry: &mut Registry) {
                     );
                     let mut event = NewEvent::new(Actor::User, "test.built", "coding_run", &run);
                     event = event.row(row);
-                    for row in record(&run, &given)? {
+                    for row in record(&run, None, &given)? {
                         event = event.row(row);
                     }
                     tx.append(event)?;

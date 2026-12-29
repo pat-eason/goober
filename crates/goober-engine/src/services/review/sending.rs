@@ -12,7 +12,7 @@ use goober_protocol::agents::CodingRun;
 use goober_protocol::chat::ChatLimits;
 use goober_protocol::review::{
     PreviewReview, ReviewCopied, ReviewHow, ReviewPreview, ReviewReason, ReviewSend,
-    ReviewSendState, ReviewSent, ReviewTarget, ReviewVia, SendReview, SendReviewNow,
+    ReviewSendState, ReviewSent, ReviewSource, ReviewTarget, ReviewVia, SendReview, SendReviewNow,
 };
 use goober_protocol::workspace::{ById, StoredText, Versioned};
 use goober_store::{ContentKind, Id, Store, WriteTx};
@@ -240,6 +240,7 @@ impl Reviews {
                 run: Some(&to),
                 session: None,
                 thread: None,
+                plan: None,
                 comments: &now.comment_ids(),
                 source: shown.from.what.source(),
                 note,
@@ -259,7 +260,7 @@ impl Reviews {
     }
 
     /// The user learns at once that it did not go, and what they have is as it was.
-    async fn not_sent(&self, send: Id) {
+    pub(super) async fn not_sent(&self, send: Id) {
         self.inner.waiting.forget(&send);
         let id = send.clone();
         let back = self.write(move |tx| match sends::waits(tx, &id)? {
@@ -333,6 +334,7 @@ impl Reviews {
                 run: run.as_ref(),
                 session: None,
                 thread: None,
+                plan: None,
                 comments: &now.comment_ids(),
                 source: shown.from.what.source(),
                 note: None,
@@ -385,7 +387,8 @@ impl Reviews {
             let is_unheard = now.reason.as_deref() == Some(sends::word(ReviewReason::RunEnded));
             match now.state {
                 ReviewSendState::Queued | ReviewSendState::ReturnedToDraft => {}
-                ReviewSendState::Sent if is_unheard => {}
+                // Its tasks were asked for, and only the user can say otherwise.
+                ReviewSendState::Sent if is_unheard && now.source != ReviewSource::Handoff => {}
                 ReviewSendState::Sent | ReviewSendState::Cancelled => return Err(sends::over()),
             }
             sends::cancel(tx, &Id::parse(&now.id)?)?;
@@ -462,6 +465,7 @@ impl Errand for First {
             run: Some(run.run),
             session: session.as_ref(),
             thread: None,
+            plan: None,
             comments: &now.comment_ids(),
             source: held.what.source(),
             // The run has it.

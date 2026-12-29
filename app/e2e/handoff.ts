@@ -133,11 +133,21 @@ export class Handoff {
   get fromTop(): Locator {
     return this.page.getByRole("link", { name: /^Hand off to / });
   }
-  /** At the plan. */
+  /** At the plan. It has another name while a tool is at work on it. */
   get fromPlan(): Locator {
     return this.page
       .locator(".plan")
-      .getByRole("button", { name: /^Hand off to / });
+      .getByRole("button", { name: /^Hand off (to |again$)/ });
+  }
+  /** At a document of the plan, for exactly that one. */
+  get fromDocument(): Locator {
+    return this.page
+      .locator(".plan")
+      .getByRole("button", { name: /^Hand off this plan to / });
+  }
+  /** At the top of the plan: what is at work on it. */
+  get atWork(): Locator {
+    return this.page.locator(".plan-header .handoff-at-work > li");
   }
   message(text: string): Locator {
     return this.page.locator("[data-message]").filter({ hasText: text });
@@ -163,8 +173,16 @@ export class Handoff {
   get start(): Locator {
     return this.bar.getByRole("button", { name: /^Start / });
   }
+  /** To one that is open: now, when it's done, or now after all. */
+  get send(): Locator {
+    return this.bar.getByRole("button", { name: /^Send / });
+  }
   get readOn(): Locator {
     return this.bar.getByRole("button", { name: "Read on" });
+  }
+  /** Where another one is chosen, when there are several. */
+  get tools(): Locator {
+    return this.at.getByRole("group", { name: "Coding tool" });
   }
   button(name: string | RegExp): Locator {
     return this.at.getByRole("button", {
@@ -184,10 +202,10 @@ export class Handoff {
   async is(stage: string): Promise<void> {
     await expect(this.at).toHaveAttribute("data-stage", stage);
   }
-  /** The engine has answered, and Start counts if there is one. */
+  /** The engine has answered, and Start counts if there is one, and Send. */
   async isReady(): Promise<void> {
     await this.is("ready");
-    await expect(this.bar.locator("[data-ready]")).toHaveCount(1);
+    await expect(this.bar.locator("[data-ready]")).not.toHaveCount(0);
   }
   /** To the end of what is there. How often it took a click. */
   async readAll(): Promise<number> {
@@ -215,15 +233,25 @@ export class Handoff {
     const name = tasks === 1 ? "Confirm 1 task" : `Confirm ${tasks} tasks`;
     return this.bar.getByRole("button", { name, exact: true });
   }
-  /** From the open tasks to the text, and to the tool at work. */
-  async confirmAndStart(tasks: number): Promise<CodingRun> {
+  /** From the open tasks to the text. */
+  async confirms(tasks: number): Promise<void> {
     await this.readTasks();
     await expect(this.confirm(tasks)).toHaveAttribute("data-ready");
     await this.confirm(tasks).click();
+    await this.is("ready");
+  }
+  /** The same, and to the tool at work. */
+  async confirmAndStart(tasks: number): Promise<CodingRun> {
+    await this.confirms(tasks);
     await this.readAll();
     await this.start.click();
-    await this.is("started");
+    await this.hasStarted();
     return this.run();
+  }
+  /** The tool has the text, and the user is at the plan again. */
+  async hasStarted(): Promise<void> {
+    await expect(this.at).toHaveCount(0);
+    await expect(this.page.locator(".plan-header h2")).toHaveText("Plan");
   }
   /** Whether there is more, once the page has noticed what is in view now. */
   async #goesOn(): Promise<boolean> {

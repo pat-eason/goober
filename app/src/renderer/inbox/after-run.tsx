@@ -17,11 +17,13 @@ import { changedSince, SEE_CHANGES } from "./words.ts";
  * What has changed. Undefined while nobody knows, and when it worked somewhere else
  * than in the project's own folder.
  */
-function useChanged({
+export function useChanged({
   about,
   project_id,
   since,
-}: InboxItem): WorkNumbers | undefined {
+}: Pick<InboxItem, "project_id" | "since"> & {
+  about: Pick<InboxItem["about"], "run_id">;
+}): WorkNumbers | undefined {
   const run = useRuns().get(about.run_id ?? "");
   const path = written(useOne("projects", project_id ?? "")?.workspace.path);
   const known = useOverview()?.items;

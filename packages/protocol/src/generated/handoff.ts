@@ -8,6 +8,12 @@ import type {
   PlanDocumentMarks,
 } from "./plan_documents.js";
 import type { SetupFailure } from "./project_workspace.js";
+import type {
+  ReviewByHand,
+  ReviewHow,
+  ReviewReason,
+  ReviewSend,
+} from "./review.js";
 import type { OutsideScope } from "./tasks.js";
 import type { StoredText } from "./workspace.js";
 
@@ -92,7 +98,8 @@ export type HandoffConfirmed =
   | ({ outcome: "started" } & StartedBuild)
   | ({ outcome: "changed" } & ChangedHandoff)
   | ({ outcome: "build_in_progress" } & RunningBuild)
-  | ({ outcome: "preparing" } & SeparateBuild);
+  | ({ outcome: "preparing" } & SeparateBuild)
+  | ({ outcome: "sent" } & SentHandoff);
 
 /**
  * A brief that an agent proposes. It is stored nowhere and starts nothing. The user
@@ -272,7 +279,8 @@ export type HandoffPart =
   | "folder"
   | "branch"
   | "base"
-  | "setup";
+  | "setup"
+  | "open";
 
 /**
  * Where a build works.
@@ -337,6 +345,13 @@ export type HandoffPreview = {
    */
   running: RunningBuild | null;
   /**
+   * A run of this tool that is open in this folder already, and that the text can go
+   * to instead of starting another one. Of several it is one that can take it now, and
+   * of those the one that was used last. Null when none is open, and while something
+   * else is at work in the folder.
+   */
+  open: OpenTool | null;
+  /**
    * The tasks in this build, in their order.
    */
   tasks: Array<HandoffTask>;
@@ -369,6 +384,31 @@ export type HandoffPreview = {
 export type HandoffPreviewed =
   | ({ outcome: "preview" } & HandoffPreview)
   | ({ outcome: "tasks_open" } & OpenTasks);
+
+export type HandoffSend = {
+  send: ReviewSend;
+  /**
+   * It can be one of another session.
+   */
+  run: CodingRun;
+  /**
+   * What waits, to the letter. Null once it has gone, when `tasks.of_run` has it, and
+   * when it came back.
+   */
+  text: string | null;
+  /**
+   * It waits, and the plan is not what it was when the user sent it. What they saw
+   * goes all the same, so say so.
+   */
+  plan_changed: boolean;
+};
+
+/**
+ * The answer of `handoff.sends`, which takes the id of a session: the plans of it that
+ * went to a run that was open already, wait for one or came back, the last one first.
+ * Not those that the user took back.
+ */
+export type HandoffSends = { items: Array<HandoffSend> };
 
 /**
  * A task by its name.
@@ -404,6 +444,39 @@ export type HandoffTool = {
 };
 
 export type OpenTasks = { open: Array<HandoffTask> };
+
+/**
+ * A coding tool that is open in the folder.
+ */
+export type OpenTool = {
+  run: CodingRun;
+  /**
+   * Whether `handoff.confirm` takes it as `send_to`. It does not while the tool asks
+   * the user something or has stopped with an error, which they have to see first, and
+   * when `how` is `by_hand`.
+   */
+  can_send: boolean;
+  /**
+   * `now`, `waits` or `by_hand`, as for comments.
+   */
+  how: ReviewHow;
+  /**
+   * Why it would wait longer than until the end of a turn.
+   */
+  reason: ReviewReason | null;
+  /**
+   * Why `how` is `by_hand`. Null when it is something else.
+   */
+  by_hand: ReviewByHand | null;
+  /**
+   * Nothing was said in it yet, so it begins with the text.
+   */
+  begins: boolean;
+  /**
+   * More of them are open here, so say which one this is.
+   */
+  is_one_of_several: boolean;
+};
 
 /**
  * Parameters of `handoff.preview`.
@@ -473,6 +546,19 @@ export type RunningBuild = {
    * Where another build can work meanwhile. Empty when it has to wait.
    */
   placements: Array<HandoffPlacement>;
+};
+
+export type SentHandoff = {
+  /**
+   * Take one that waits back with `review.cancel`, and send it all the same with
+   * `review.send_now`, like comments that wait.
+   */
+  send: ReviewSend;
+  run: CodingRun;
+  /**
+   * As for a build that was started.
+   */
+  decisions_since: HandoffDecisions;
 };
 
 /**
@@ -554,6 +640,11 @@ export type SeparateNotStarted = {
  */
 export type StartHandoff = {
   preview_id: string;
+  /**
+   * The id of the run in `open`, to send the text to that one and start none. With any
+   * other, nothing is sent. Left out, another run is started.
+   */
+  send_to?: string;
   /**
    * The size of the terminal.
    */

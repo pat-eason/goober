@@ -70,6 +70,42 @@ test("a message that was deleted for good takes its copies along", () => {
   expect([...shelf.all.values()].join()).not.toContain("secret");
 });
 
+test("a plan document is kept by its id, and what was there before comes back", () => {
+  const shelf = new Shelves();
+  const briefs = new Briefs(shelf);
+  const brief = { text: "My own", isChanged: true };
+  briefs.change("one", { brief });
+  briefs.change("one", { document: "d1" });
+  briefs.change("two", { document: "d2" });
+  // After the page was loaded again as well.
+  expect(new Briefs(shelf).of("one")).toEqual({ brief, document: "d1" });
+  // It is no text of theirs, and they would lose nothing with it.
+  expect(isWritten(briefs.of("two"))).toBe(false);
+  briefs.forgetDocument("d1");
+  expect(briefs.of("one")).toEqual({ brief });
+  expect(briefs.of("two")).toEqual({ document: "d2" });
+});
+
+test("what was sent and waits is here until the tool has it", () => {
+  const shelf = new Shelves();
+  const briefs = new Briefs(shelf);
+  briefs.change("one", { brief: said("Build it."), waits: "s1" });
+  briefs.change("two", { brief: said("Build it."), waits: "s2" });
+  briefs.change("three", { brief: said("Not sent.") });
+  // After a restart it can have come back.
+  expect(new Briefs(shelf).waiting()).toEqual([
+    ["one", "s1"],
+    ["two", "s2"],
+  ]);
+  briefs.hasGone("one");
+  expect(briefs.of("one")).toEqual({});
+  // The user came with another message meanwhile. That one is for the next tool.
+  briefs.change("two", { offered: said("And this.") });
+  briefs.hasGone("two");
+  expect(briefs.of("two")).toEqual({ brief: said("And this.") });
+  expect(briefs.waiting()).toEqual([]);
+});
+
 test("only what the user has typed is something to lose", () => {
   expect(isWritten({})).toBe(false);
   expect(isWritten({ brief: said("Build it.") })).toBe(false);

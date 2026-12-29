@@ -193,6 +193,21 @@ pub struct RunTasks {
     pub run_id: String,
     /// Null for a run that was not started by a handoff.
     pub kickoff: Option<RunKickoff>,
+    /// The plans that it got after its start, the last one first. Not those that wait,
+    /// which are in `handoff.sends`.
+    pub sent: Vec<SentKickoff>,
+}
+
+/// A plan that a run got when it was open already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
+pub struct SentKickoff {
+    pub send_id: String,
+    /// The session whose plan it was. The run can be of another one.
+    pub session_id: String,
+    /// Milliseconds since 1970, UTC.
+    pub sent_at: i64,
+    pub kickoff: RunKickoff,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

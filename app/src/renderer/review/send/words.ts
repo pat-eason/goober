@@ -195,9 +195,10 @@ export const waitingWords = (
   count: number,
   reason: ReviewReason | null,
   who: string,
+  text = "Your text",
 ): string => {
   const words = lower(waitsFor(reason, who));
-  if (count === 0) return `Your text ${words}.`;
+  if (count === 0) return `${text} ${words}.`;
   return `${comments(count)} ${count === 1 ? words : ofSeveral(words)}.`;
 };
 

@@ -250,6 +250,23 @@ pub(super) fn at_work(
     db.one(&sql, (root, itself, project), |row| row.get(0))
 }
 
+/// The runs of this tool whose programs run in exactly this folder, the one that was
+/// used last first.
+pub(super) fn open_in(
+    db: &impl Rows,
+    project: &str,
+    folder: &str,
+    tool: &str,
+) -> Result<Vec<String>, StoreError> {
+    let over = OVER.map(|state| format!("'{state}'")).join(", ");
+    let sql = format!(
+        "SELECT id FROM coding_run
+         WHERE project_id = ?1 AND cwd = ?2 AND tool = ?3 AND state NOT IN ({over})
+         ORDER BY updated_seq DESC"
+    );
+    db.rows(&sql, [project, folder, tool], |row| row.get(0))
+}
+
 /// Why nothing can start in a folder that is in this state. The same code as for
 /// a terminal.
 pub(in crate::services) fn not_ready(state: &str) -> WorkspaceError {
