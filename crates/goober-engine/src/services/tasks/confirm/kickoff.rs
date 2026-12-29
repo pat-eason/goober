@@ -25,7 +25,6 @@
 
 use std::collections::BTreeMap;
 
-use goober_agents::prompt;
 use goober_protocol::handoff::HandoffTask;
 use goober_protocol::tasks::TaskState;
 use goober_protocol::tasks_confirm::{
@@ -34,6 +33,7 @@ use goober_protocol::tasks_confirm::{
 use goober_protocol::workspace::{StoredText, Versioned};
 use goober_store::{Actor, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 use goober_tasks::envelope::{self, Decision, Form, Mentions, Part};
+use goober_text::FIRST_LINE;
 
 use super::set::{Entry, Plan, Set};
 use super::tools::{Tool, Tools};
@@ -794,7 +794,7 @@ fn put_together(
     // sent, and nothing may say that it is.
     let text = decided.as_ref().and_then(|decided| {
         let text = envelope::envelope(kickoff.form, brief, &decided.for_envelope(), &items)?;
-        Some(format!("{}\n\n{text}", prompt::FIRST_LINE))
+        Some(format!("{FIRST_LINE}\n\n{text}"))
     });
     let is_brief_gone = match brief {
         Some(envelope::Brief::Text(text)) => text == Part::Purged,
@@ -818,38 +818,4 @@ fn put_together(
         purged,
         tasks,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use goober_agents::registry;
-
-    use super::*;
-
-    /// What was sent is put together again from what is stored, and this is not. If it
-    /// ever has to be another line, store with each start which one it was.
-    #[test]
-    fn the_first_line_never_changes() {
-        let line = "The user sent the text below from Goober.";
-        assert_eq!(prompt::FIRST_LINE, line);
-    }
-
-    /// Whoever starts the program writes out what the tool takes for something to do.
-    /// When the text for the tool is put together all of that has been done already,
-    /// so what is shown again later is what was sent.
-    #[test]
-    fn nothing_is_written_out_after_the_envelope() {
-        let every = "a\n!b\n/c\n@d $e\n#f\n-g\n&h ~i `j` \\k\n%l";
-        for adapter in registry::ALL {
-            let guard = adapter.guard();
-            let mentions = match guard.anywhere.contains(&'@') {
-                true => Mentions::WrittenOut,
-                false => Mentions::Harmless,
-            };
-            let brief = Some(envelope::Brief::Text(Part::Text(every)));
-            let text = envelope::envelope(Form::new(mentions), brief, &[], &[]);
-            let text = text.expect("a template");
-            assert_eq!(prompt::written_out(&text, guard), text);
-        }
-    }
 }

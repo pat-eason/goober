@@ -5,8 +5,7 @@
 import type { HandoffSend, Session } from "@goober/protocol";
 import { type ComponentProps, useEffect, useMemo, useRef } from "react";
 import { cancelSend, sendNow } from "../review/send/send.ts";
-import { NEEDS_A_WORD } from "../review/send/waits.tsx";
-import { waitsFor } from "../review/words.ts";
+import { NEEDS_A_WORD, waitsFor } from "../review/words.ts";
 import { Button, useAction } from "../settings/parts/parts.tsx";
 import { nameOf } from "../tools/names.ts";
 import { useRuns } from "../workarea/data/runs.ts";

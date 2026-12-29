@@ -61,7 +61,9 @@ mod text;
 mod waiting;
 
 pub(super) use asking::messages_of;
-pub(super) use handing::{HandOver, Letter, Open, Plan, briefs, of_plan};
+pub(super) use handing::{
+    HandOver, Letter, Open, Plan, briefs, none_waits, of_plan, plans_that_wait,
+};
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]

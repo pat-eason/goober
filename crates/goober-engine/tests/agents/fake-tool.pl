@@ -171,6 +171,12 @@ sub calm {
     return $made;
 }
 
+# Moves these when its terminal is closed, and ends then.
+sub move_at_end {
+    my @moves = @_;
+    $SIG{HUP} = sub { rename($_->[0], $_->[1]) or die for @moves; exit 0 };
+}
+
 POSIX::mkfifo("$dir/orders", 0600) or die;
 open(my $orders, '+<', "$dir/orders") or die;
 
@@ -203,6 +209,7 @@ while (defined(my $line = <$orders>)) {
     flood($order->{flood}) if defined $order->{flood};
     $result = [calm()] if $order->{calm};
     if (defined $order->{session}) { $session = $order->{session} }
+    move_at_end(@{ $order->{moves_at_end} }) if defined $order->{moves_at_end};
     if (defined $order->{print}) { print $order->{print} }
     append("$dir/done", $json->encode({ result => $result }) . "\n");
     kill STOP => $$ if $order->{stop};

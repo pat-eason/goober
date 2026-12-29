@@ -188,6 +188,15 @@ fn update(
     Ok(())
 }
 
+/// That it waits, and that nothing in it was deleted: whoever looks for that among all
+/// that wait does so a moment after the deletion.
+pub(super) fn check(db: &impl Rows, id: &Id) -> Result<(), WorkspaceError> {
+    match waits(db, id)? && !is_deleted(db, id)? {
+        true => Ok(()),
+        false => Err(over()),
+    }
+}
+
 /// This run gets it, in the transaction in which the run begins with it. `argument`
 /// is what its program is started with. None that has gone, or that was taken back,
 /// goes, and none that says something else than what is stored.
@@ -200,16 +209,10 @@ pub(super) fn sent(
     argument: &str,
     brief: Option<&ContentId>,
 ) -> Result<(), WorkspaceError> {
-    if !waits(tx, id)? {
-        return Err(over());
-    }
+    check(tx, id)?;
     if text(tx, id)?.as_deref() != Some(argument) {
         let differs = "a send has another text than the one that was shown";
         return Err(StoreError::Invalid(differs.to_owned()).into());
-    }
-    // Whoever looks at what waits does that a moment after the deletion.
-    if run_of_plan(tx, id)?.is_some() && Kickoffs::is_purged(tx, id)? {
-        return Err(over());
     }
     let mut set = vec![
         ("state", "sent".into()),
@@ -232,7 +235,7 @@ pub(super) fn started(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceErro
         return Ok(());
     };
     Kickoffs::begun(tx, &run, Some(id))?;
-    purge(tx, Actor::System, id, &["rendered_content_id"])
+    delete_copy(tx, id)
 }
 
 pub(super) fn over() -> WorkspaceError {
@@ -416,6 +419,23 @@ pub(super) fn never_got(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
     )
 }
 
+/// The plans that the last engine has started a program with, and could not say so any
+/// more. What [`started`] deletes is still there then. What was sent of comments is no
+/// second copy: it stays until they are deleted.
+pub(super) fn copies_left(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
+    ids(
+        db,
+        "SELECT s.id FROM review_send AS s JOIN content AS t ON t.id = s.rendered_content_id
+         WHERE s.source = 'handoff' AND s.state = 'sent' ORDER BY s.created_seq",
+    )
+}
+
+/// Delete the copy. That a program has begun with it stays unsaid, because nobody is
+/// certain of that.
+pub(super) fn delete_copy(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    purge(tx, Actor::System, id, &["rendered_content_id"])
+}
+
 /// What has stopped this run after this event, if anything has: its turn was broken
 /// off, or its program has ended. The last of it counts. That Goober itself has ended
 /// it, to give it the text before this one, does not.
@@ -449,6 +469,15 @@ pub(super) fn stopped(
         "coding_run.idle" => ReviewReason::Interrupted,
         _ => ReviewReason::RunEnded,
     }))
+}
+
+/// Whether a purge has deleted the text of this one, or something that the text of a plan
+/// is a copy of. Then it does not go, whoever asks for that.
+pub(super) fn is_deleted(db: &impl Rows, id: &Id) -> Result<bool, WorkspaceError> {
+    if text(db, id)?.is_none() {
+        return Ok(true);
+    }
+    Ok(run_of_plan(db, id)?.is_some() && Kickoffs::is_purged(db, id)?)
 }
 
 /// Those that wait and whose text a purge has deleted.
@@ -534,6 +563,7 @@ pub(super) fn word(reason: ReviewReason) -> &'static str {
         ReviewReason::RunEnded => "run_ended",
         ReviewReason::Reopened => "reopened",
         ReviewReason::NotTaken => "not_taken",
+        ReviewReason::FolderChanged => "folder_changed",
         ReviewReason::EngineRestarted => "engine_restarted",
         ReviewReason::ConversationChanged => "conversation_changed",
         ReviewReason::ContentPurged => "content_purged",
@@ -552,6 +582,7 @@ mod tests {
     use crate::database::Database;
     use crate::services::Context;
 
+    use super::super::handing::plans_that_wait;
     use super::super::rows::folder;
     use super::*;
 
@@ -747,13 +778,33 @@ mod tests {
         let send = ground.plan_waiting().await;
         assert_eq!(ground.goes(&send, SHOWN).await, Ok(()));
 
+        for text in ["brief_content_id", "rendered_content_id"] {
+            let send = ground.plan_waiting().await;
+            let id = send.clone();
+            let gone = ground.write(move |tx| purge(tx, Actor::User, &id, &[text]));
+            gone.await.expect("deletes");
+            let over = Err("send_is_over".to_owned());
+            assert_eq!(ground.goes(&send, SHOWN).await, over, "{text}");
+        }
+    }
+
+    /// While its program is being started, the text can still come back.
+    #[tokio::test]
+    async fn a_plan_is_deleted_until_a_tool_has_it() {
+        let ground = Ground::new().await;
         let send = ground.plan_waiting().await;
+        let texts = async || {
+            let of = [send.to_string()];
+            let found = ground.write(move |tx| Ok(plans_that_wait(tx, None, &of)?));
+            found.await.expect("reads").len()
+        };
+        assert_eq!(texts().await, 2, "the whole, and the user's own words");
+        assert_eq!(ground.goes(&send, SHOWN).await, Ok(()));
+        assert_eq!(texts().await, 2);
         let id = send.clone();
-        let gone = ["brief_content_id"];
-        let gone = ground.write(move |tx| purge(tx, Actor::User, &id, &gone));
-        gone.await.expect("deletes");
-        let over = Err("send_is_over".to_owned());
-        assert_eq!(ground.goes(&send, SHOWN).await, over);
+        let begun = ground.write(move |tx| started(tx, &id));
+        begun.await.expect("begins");
+        assert_eq!(texts().await, 0);
     }
 
     #[test]
@@ -767,6 +818,7 @@ mod tests {
             ReviewReason::RunEnded,
             ReviewReason::Reopened,
             ReviewReason::NotTaken,
+            ReviewReason::FolderChanged,
             ReviewReason::EngineRestarted,
             ReviewReason::ConversationChanged,
             ReviewReason::ContentPurged,

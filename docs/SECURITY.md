@@ -452,23 +452,33 @@ above holds for that too, and this:
   kind that you chose, in this project, and in exactly this folder. The start takes the
   number of that run and refuses every other. If it has ended by then, asks you something,
   has stopped with an error or is in another conversation, nothing is sent and Goober says
-  so. If another one is at work in the folder, nothing is sent either.
+  so. If another one is at work in the folder, nothing is sent either. A tool that has only
+  just started has not said yet in which conversation it is. The first one that it names
+  counts then.
 - **It gets there like a comment.** Its program is ended and started again with the text as
-  an argument, in the conversation that there was. Nothing is typed into a terminal. What
-  you had typed there and not sent is lost with it, and the page says so. The rest is in
+  an argument, in the conversation that there was, or in a new one if nothing was said
+  there yet. Nothing is typed into a terminal. What you had typed there and not sent is
+  lost with it, and the page says so. The rest is in
   [Comments, and sending them to a coding tool](#comments-and-sending-them-to-a-coding-tool):
-  once, one click for one send, and never to another conversation.
+  once, one click for one send, never to another conversation, and in no other folder.
 - **While it is at work the text waits,** and you can take it back. No task counts as asked
   for and no decision as given before the program runs with it. It waits in memory, as the
-  text that you saw, and is compared once more with what is stored when it goes. Your yes
-  to the tasks was used for it, so nothing else can be started with that meanwhile. No text
-  goes after the engine was started again.
+  text that you saw, and is compared once more with what is stored when it goes. One text
+  of a plan waits at a time, and no new build starts with that plan meanwhile. No text goes
+  after the engine was started again. The branch is compared when you click and not once
+  more when the text goes: the tool that is at work there can have changed it itself.
 - **What you saw goes, also when the plan is another one by then.** You have agreed to that
   text, and any newer one nobody has read. The page says that the plan has changed since,
-  so you can take it back. What was deleted for good does not go: the text comes back.
+  so you can take it back.
+- **What was deleted for good does not go.** The text comes back when that is a task, a
+  decision or the document in it, when it is the session whose plan it is, and when it is
+  something that was said before and that your own words in it can repeat. In the last two
+  cases those words are deleted with it. Goober looks for this again in the transaction
+  that writes down that the text goes.
 - **What was sent is not kept twice.** Once the program runs, the copy that waited is
-  written over. What the run got is put together again from the tasks, the decisions and
-  the document when you want to read it, so what you delete from those is gone there too.
+  written over. If the engine ends before it could do that, the next one does it when it
+  starts. What the run got is put together again from the tasks, the decisions and the
+  document when you want to read it, so what you delete from those is gone there too.
 
 And this for the tasks in it:
 
@@ -591,6 +601,15 @@ How it gets to the tool:
   stays the one who gets it: only you choose somebody else. When a tool has begun its work
   and Goober isn't certain which conversation it is in, nothing can be sent to it, and
   nothing waits for it: you can only copy the text.
+- **In the folder that it works in.** The path of a project can lead to another folder
+  after a while: somebody has moved it and left a link, or made a new one in its place.
+  Before the program is ended for a text, Goober opens the folder and compares its real
+  path with the stored one, and the folder itself with the one that the program was started
+  in. If that program has ended already, there is only the path to compare. When it is
+  another folder, nothing is ended or started, the text stays, and Goober says why. The
+  start compares once more, with the folder that it has opened and starts in. If it was
+  replaced in that moment, the program has ended, and the text still goes nowhere. What is
+  in the folder is not compared.
 - **When nothing was said there yet.** Claude Code finds no conversation without a
   message again, and would end without reading the text. So when the tool was opened and
   never asked anything, a new conversation begins with it, in the same tab. That it finds

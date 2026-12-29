@@ -320,6 +320,7 @@ export type ReviewReason =
   | "run_ended"
   | "reopened"
   | "not_taken"
+  | "folder_changed"
   | "engine_restarted"
   | "conversation_changed"
   | "content_purged";

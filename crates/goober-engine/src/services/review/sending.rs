@@ -422,6 +422,14 @@ impl Reviews {
                 tracing::error!(%send, code = err.code(), "could not give a send back");
             }
         }
+        // Those that are left have a program that was started with them.
+        let copies = self.write(|tx| {
+            let left = sends::copies_left(tx)?;
+            left.iter().try_for_each(|it| sends::delete_copy(tx, it))
+        });
+        if let Err(err) = copies.await {
+            tracing::error!(code = err.code(), "could not delete what was sent");
+        }
         if let Err(err) = self.write(sends::set_news).await {
             tracing::error!(code = err.code(), "could not say what was answered");
         }

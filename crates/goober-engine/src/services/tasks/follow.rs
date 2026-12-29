@@ -269,7 +269,8 @@ pub(in crate::services) const TASK_COPIES: &str = concat!(
 );
 
 /// The instructions of the coding runs that were asked for one of those, or may
-/// have been, in whatever session they began. Also what waits for a run.
+/// have been, in whatever session they began. Also what waits for a run: the last column
+/// is the send that a run gets it with, and null for what it was started with.
 pub(in crate::services) const TASK_BRIEFS: &str = concat!(
     repeats!(),
     "
@@ -279,7 +280,7 @@ pub(in crate::services) const TASK_BRIEFS: &str = concat!(
       SELECT i.task_id, k.coding_run_id, k.send_id FROM task_kickoff AS k
         JOIN task_confirmation_item AS i ON i.confirmation_id = k.confirmation_id
     )
-    SELECT DISTINCT 'brief', b.run_id, b.session_id FROM repeats
+    SELECT DISTINCT 'brief', b.run_id, b.session_id, b.send_id FROM repeats
       JOIN given AS a ON a.task_id = repeats.id
       JOIN ",
     briefs!(),

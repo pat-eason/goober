@@ -22,6 +22,11 @@ pub mod fence;
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
+/// What every text for a coding tool begins with. Whoever starts the tool puts it
+/// there, and whoever puts together again what a run was given does too, and only
+/// the first of them knows about coding tools.
+pub const FIRST_LINE: &str = "The user sent the text below from Goober.";
+
 /// The characters from the first to the second, with both.
 pub type Range = (char, char);
 

@@ -295,6 +295,8 @@ pub enum ReviewReason {
     Reopened,
     /// It could not be parked or could not go on. Nobody knows more.
     NotTaken,
+    /// The folder that it works in was moved or replaced, so nothing was started there.
+    FolderChanged,
     /// The engine was started again, and that ends every yes.
     EngineRestarted,
     /// The run is in another conversation than the one that it was sent to.

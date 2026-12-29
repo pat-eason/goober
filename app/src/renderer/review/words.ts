@@ -73,11 +73,22 @@ const WAITS: Readonly<Record<ReviewReason | "turn", (who: string) => string>> =
     run_ended: (who) => `Waits, because ${who} has ended`,
     reopened: (who) => `Waits, because ${who} was closed and opened again`,
     not_taken: (who) => `Waits, because ${who} didn't take it`,
+    folder_changed: (who) =>
+      `Waits, because the folder that ${who} works in was moved or replaced`,
     engine_restarted: () => "Not sent, because Goober was restarted",
     conversation_changed: (who) =>
       `Not sent, because ${who} is in another conversation now`,
     content_purged: () => "Not sent, because something in it was deleted",
   };
+
+/** After these it goes only when the user says so again. */
+export const NEEDS_A_WORD: readonly unknown[] = [
+  "interrupted",
+  "run_ended",
+  "reopened",
+  "not_taken",
+  "folder_changed",
+];
 
 /** Those of what came back to the user. */
 const CAME_BACK: readonly unknown[] = [

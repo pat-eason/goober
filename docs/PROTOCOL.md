@@ -1244,15 +1244,16 @@ the order in which the user has sent them. `reason` says what keeps it from that
 | `run_ended` | Its program has ended |
 | `reopened` | Its program has ended, and somebody has opened it again |
 | `not_taken` | It should have gone, and that failed |
+| `folder_changed` | It should have gone, and the folder of the run was moved or replaced |
 
-After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
-so again, with `review.send_now`. That stays so whatever the run does by then. The end of
-the program counts more than what was before it, so after `interrupted` the reason can
-still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
-the user has read. When the run is there again and that was not `reopened`, the answer is
-`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
-send back until it goes, and its comments are drafts again. While it is going, both
-answer `send_on_its_way`.
+After `interrupted`, `run_ended`, `reopened`, `not_taken` and `folder_changed` it goes
+only when the user says so again, with `review.send_now`. That stays so whatever the run
+does by then. The end of the program counts more than what was before it, so after
+`interrupted` the reason can still become `run_ended`, and then `reopened`.
+`review.send_now` takes the `reason` that the user has read. When the run is there again
+and that was not `reopened`, the answer is `reopened`, and nothing was sent: they have not
+agreed to end it. `review.cancel` takes a send back until it goes, and its comments are
+drafts again. While it is going, both answer `send_on_its_way`.
 
 **What comes back.** When the engine ends, nothing waits any more. The next one has such a
 send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
@@ -2278,7 +2279,9 @@ sessions too, and instructions of coding runs. They are still there. Say so to t
 user, and offer to delete them as well: with `copies` set to true in the request
 all the messages among them go at the same time, or nothing does. That waits until
 nobody is writing who is shown one of them. Instructions of coding runs stay, and
-are listed.
+are listed. A [plan that waits](#handoff) for a run is no such record, because nobody
+has got it. When it would be listed it goes, and so does each one from the plan of a
+session that is deleted: those sends come back with `content_purged`.
 
 Suggestions of [tasks](#tasks) go with the message that they were made from. A
 task that the user accepted stays and is listed with the kind `task`. With
@@ -3337,6 +3340,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
+| `folder_not_found`, `folder_changed` | The folder of the run is gone, or a link or another folder is in its place. This is looked at before a program that runs is ended, and once more by the start |
 | `workspace_has_run` | There is a `brief` or a `prompt`, and another run is at work in the workspace |
 | `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
 | `run_busy` | It is at work, or something is being done with it |
@@ -3561,15 +3565,17 @@ the text waits, and everything that is said there of a send that waits holds for
 
 While it waits, no task counts as asked for and no decision as given. The confirmation of
 the tasks is used, so the user has to confirm them again if they take the send back. One
-text of a plan waits at a time. Another one is refused with `handoff_waits`.
+text of a plan waits at a time. Another one is refused with `handoff_waits`, and so is a
+new build, whether or not there are tasks in it.
 
 `handoff.sends` has the sends from the plan of a session, the last one first, without
 those that were taken back. One that waits has its `text`, to the letter. What the user
 saw is what goes, also when the plan is another one by then. `plan_changed` says so while
 it waits: a task or a decision was changed or is new, or the document has a newer version.
 When something in the text was deleted for good it does not go, and is
-`returned_to_draft` with `content_purged`. When a send comes back, the text that the user
-wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
+`returned_to_draft` with `content_purged`. The same when its session was, or something
+that was said there before and that the brief can repeat. When a send comes back, the text
+that the user wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff
 
@@ -3598,7 +3604,7 @@ wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 | `workspace_not_ready`, `folder_…` | The folder cannot be used now |
 | `workspace_git_changed`, `workspace_git_unknown` | Git's own files of this folder are not as they were, so git is not asked for the branch |
 | `coding_tool_…`, `codex_version_unsupported` | As for [coding runs](#coding-runs) |
-| `handoff_waits` | With `send_to`: a text from this plan waits for a run already. Take that one back first |
+| `handoff_waits` | From `handoff.confirm`: a text from this plan waits for a run already. Take that one back first |
 | `preview_stale` | From `handoff.preview`: something was changed while the coding tool was looked for. Ask again |
 | `preview_over` | The preview or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `size_out_of_range` | The preview was not used and is still good |

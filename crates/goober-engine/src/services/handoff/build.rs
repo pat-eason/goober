@@ -150,6 +150,7 @@ impl Errand for Build {
     ) -> Result<Option<String>, WorkspaceError> {
         let branch = lock(&self.branch).clone();
         let (shown, guard) = (&self.shown, run.tool.guard());
+        review::none_waits(tx, &shown.from.wanted.session)?;
         let outside = Outside {
             tool: ToolFact::of(run.tool),
             guard,
