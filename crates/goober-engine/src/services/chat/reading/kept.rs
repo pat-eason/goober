@@ -187,9 +187,14 @@ pub(in crate::services::chat) fn reading(found: &str) -> Option<ReplyReading> {
 /// its agent or by one before it. What was read later changes nothing about it.
 /// A document of somebody who had read files counts like the files. So does a
 /// review: its thread begins with lines of files, which everybody has read who
-/// writes there or in a thread that came out of it.
+/// writes there or in a thread that came out of it. And so does a skill that the
+/// user sent with the message that began the burst: it is a file too, and somebody
+/// else can have written it.
 pub(in crate::services::chat) const AFTER_READING: &str = "
-    (m.author = 'agent' AND (EXISTS (
+    (m.author = 'agent' AND (EXISTS (SELECT 1 FROM burst AS b JOIN message AS u ON u.id = b.message_id
+       JOIN events AS k ON k.seq = u.created_seq
+       WHERE b.id = m.burst_id AND json_extract(k.payload, '$.data.skill_content_id') IS NOT NULL)
+     OR EXISTS (
        WITH RECURSIVE line (id) AS (
          SELECT m.thread_id
          UNION
@@ -271,6 +276,10 @@ const IN_A_CONVERSATION: &str = "
             AND m.placed_seq <= line.up_to
     )
     SELECT max(EXISTS (SELECT 1 FROM said CROSS JOIN message_read AS r ON r.message_id = said.id),
+        EXISTS (SELECT 1 FROM said CROSS JOIN message AS u ON u.id = said.id
+          CROSS JOIN events AS k ON k.seq = u.created_seq
+          WHERE u.author = 'user'
+            AND json_extract(k.payload, '$.data.skill_content_id') IS NOT NULL),
         EXISTS (SELECT 1 FROM line CROSS JOIN thread AS t ON t.id = line.thread_id
           WHERE t.origin = 'review'),
         coalesce(max(d.mark_read_files), 0)),

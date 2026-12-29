@@ -33,6 +33,7 @@ pub mod reading;
 pub mod review;
 pub mod search;
 pub mod settings;
+pub mod skills;
 pub mod tasks;
 pub mod tasks_confirm;
 pub mod terminal;

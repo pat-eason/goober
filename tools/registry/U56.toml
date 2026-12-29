@@ -712,7 +712,7 @@ group = "chat"
 exposure = { assistant = true, mcp_look = false, mcp_change = true }
 does = "Sends this text in your name. Agents answer it, which costs money."
 does_not = "Sends nothing but the text you see, and nothing to another session."
-note = "Agents read it as the user's own words. The security review confirms this for outside tools or takes it back before anything is callable."
+note = "Agents read it as the user's own words. The security review confirms this for outside tools or takes it back before anything is callable. No tool has the field `skill`: only the user chooses one."
 
 [[entry]]
 method = "session.send_waiting"

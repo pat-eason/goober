@@ -12,6 +12,7 @@
 //! - `turn` is the message that it writes, from the first request to the stored
 //!   text.
 //! - `reading` lets agents look at the files of their project.
+//! - `skills` reads the skill that the user sends with a message.
 //! - `till` is the only way to a provider, and keeps the books.
 //! - `drafts` asks an agent for a text that is not part of the conversation.
 //! - `documents` is what an agent can do with plan documents while it replies.
@@ -49,6 +50,7 @@ use goober_protocol::chat::{
 use goober_protocol::claude_plan::{AskUsedUp, SetClaudePlan};
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
+use goober_protocol::skills::ListSkills;
 use goober_protocol::workspace::ById;
 use goober_store::{Actor, Committed, Id, Reader, StoreError, WriteTx};
 
@@ -82,6 +84,7 @@ mod reply_price;
 mod runner;
 mod send;
 mod settings;
+mod skills;
 #[cfg(test)]
 mod threads_tests;
 mod till;
@@ -133,6 +136,7 @@ struct Inner {
     /// is set aside for it goes by an estimate of all of it.
     known: Mutex<HashMap<(Id, Id), KnownPrefixes>>,
     reading: Reading,
+    skills: skills::Reading,
     /// For agents that write in them while they reply.
     documents: PlanDocuments,
     claude_plan: PlanProgram,
@@ -164,6 +168,7 @@ impl Chat {
                 open: Mutex::default(),
                 known: Mutex::default(),
                 reading: Reading::default(),
+                skills: skills::Reading::default(),
             }),
         }
     }
@@ -248,6 +253,8 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("message.list", |it, p: ListMessages| async move { it.messages(p).await });
     on.add("message.get", |it, p: ById| async move { it.message(p.id).await });
     on.add("message.purge", |it, p: PurgeText| async move { it.purge_message(USER, p.id, p.copies).await });
+    on.add("message.skill", |it, p: ById| async move { it.message_skill(p.id).await });
+    on.add("skill.list", |it, p: ListSkills| async move { it.skills(p).await });
 
     on.add("context.meter", |it, p: ReadContext| async move { it.context_meter(p).await });
 

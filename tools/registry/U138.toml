@@ -1,0 +1,19 @@
+# Skills that go with a message. See schema.md.
+
+[[entry]]
+method = "skill.list"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Lists the skills of a project and your own, with a line about each."
+withheld = "Only the user chooses a skill, so nobody else has a use for the list. It also says what is in a few folders of the user's home folder."
+
+[[entry]]
+method = "message.skill"
+class = 1
+group = "find"
+exposure = { assistant = false, mcp_look = false, mcp_change = false }
+reads = true
+does = "Shows the skill that went with a message, as the agents got it."
+withheld = "It is a file of the user's with instructions in it. That a message had one, and which, is in the message itself."

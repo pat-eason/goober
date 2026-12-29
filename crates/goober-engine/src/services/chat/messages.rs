@@ -16,7 +16,7 @@ use goober_store::{Id, Row, StoreError};
 use super::reading::kept::{AFTER_READING, READING, reading};
 use super::reading::{Written, was_read};
 use super::till::{Counted, PLAN_OR_CREDITS, Today, paid_by};
-use super::{Chat, ChatError, Place, history, lock, merges, send, told};
+use super::{Chat, ChatError, Place, history, lock, merges, send, skills, told};
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants};
 
@@ -35,11 +35,12 @@ fn message_sql(rest: &str) -> String {
            m.context_tokens, m.context_window,
            (SELECT json_group_array(json_array(u.cost_micro_usd, u.cost_basis, u.provider))
             FROM usage_event AS u WHERE u.message_id = m.id),
-           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}, {WRITTEN}
+           m.via, e.ts, m.placed_seq, {READING}, {AFTER_READING}, {WRITTEN}, {skill}
          FROM message AS m
            JOIN events AS e ON e.seq = m.created_seq
            LEFT JOIN content AS c ON c.id = m.body_content_id
-         {rest}"
+         {rest}",
+        skill = skills::ABOUT
     )
 }
 
@@ -69,6 +70,7 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
     });
     let costs: String = row.get(16)?;
     let read: String = row.get(20)?;
+    let skill: Option<String> = row.get(23)?;
     Ok(Message {
         id: row.get(0)?,
         session_id: row.get(1)?,
@@ -100,6 +102,7 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         reading: reading(&read),
         after_reading: row.get(21)?,
         documents: documents(&row.get::<_, String>(22)?),
+        skill: skill.and_then(|it| skills::shown(&it)),
         // See `so_far`.
         round: None,
         // See `with_notices`.

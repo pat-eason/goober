@@ -119,6 +119,9 @@ export const FILE_LIMITS = {
   found: 300,
 } as const;
 
+/** The longest skill that goes with a message, and how many files one list looks into. */
+export const SKILL_LIMITS = { bytes: 65536, listed: 300 } as const;
+
 /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */
 export const CHANGE_LIMITS = {
   files: 5000,

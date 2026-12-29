@@ -36,7 +36,7 @@ use crate::secrets::kept_from_agents;
 
 mod about;
 
-pub use about::About;
+pub use about::{About, apart};
 
 /// The file that a folder with a skill has.
 const FILE: &str = "SKILL.md";

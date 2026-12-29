@@ -10,6 +10,7 @@ use goober_protocol::workspace::{SessionState, Versioned};
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
 use super::history::{Place, can_reply, lead, members};
+use super::skills::Chosen;
 use super::{Chat, ChatError, messages, settings};
 use crate::services::threads;
 use crate::services::workspace::{Participant, Participants, Rows, participants};
@@ -143,24 +144,39 @@ impl Chat {
     pub async fn send_from_user(
         &self,
         actor: Actor,
-        params: SendMessage,
+        mut params: SendMessage,
     ) -> Result<Versioned<Message>, ChatError> {
         let client = params.client_id.as_deref().map(ClientId::parse);
-        let Some(client) = client.transpose()? else {
-            return self
-                .send_message(actor, NewMessage::from_user(params)?)
-                .await;
-        };
+        let client = client.transpose()?;
+        let chosen = params.skill.take();
         let message = NewMessage::from_user(params)?;
         let place = message.place.clone();
+        let skill = match chosen {
+            Some(chosen) => {
+                // Stored before, it has the skill as it was then. The file can be
+                // gone by now.
+                if let Some(client) = client.clone() {
+                    let (place, text) = (place.clone(), message.text.clone());
+                    let found = self.read(move |r| sent_before(r, &place, &client, &text));
+                    if let Some(found) = found.await? {
+                        return Ok(found);
+                    }
+                }
+                Some(self.skill_for(&place, &message.text, chosen).await?)
+            }
+            None => None,
+        };
         // Transactions run one at a time, so of two that send the same id at
         // the same moment the second one finds the first one's message.
         let sent = self
             .write(move |tx| {
-                if let Some(found) = sent_before(tx, &message.place, &client, &message.text)? {
-                    return Ok(Sent::Again(found));
+                if let Some(client) = &client {
+                    let found = sent_before(tx, &message.place, client, &message.text)?;
+                    if let Some(found) = found {
+                        return Ok(Sent::Again(found));
+                    }
                 }
-                store(tx, actor, message, Some(&client)).map(Sent::New)
+                store(tx, actor, message, client.as_ref(), skill).map(Sent::New)
             })
             .await?;
         match sent.value {
@@ -284,7 +300,7 @@ pub fn store_message(
     actor: Actor,
     message: NewMessage,
 ) -> Result<Versioned<Message>, ChatError> {
-    store(tx, actor, message, None)
+    store(tx, actor, message, None, None)
 }
 
 fn store(
@@ -292,7 +308,15 @@ fn store(
     actor: Actor,
     message: NewMessage,
     client: Option<&ClientId>,
+    skill: Option<Chosen>,
 ) -> Result<Versioned<Message>, ChatError> {
+    // Whatever writes in the name of the user, it is not the user who chose this.
+    if skill.is_some() && actor != Actor::User {
+        return Err(ChatError::refused(
+            "skill_only_by_user",
+            "skill: only the user can choose one",
+        ));
+    }
     let NewMessage {
         place,
         kind,
@@ -348,6 +372,9 @@ fn store(
                 ("created_seq", Value::SEQ),
             ],
         ));
+    if let Some(skill) = skill {
+        event = event.data("skill_content_id", &skill.store(tx));
+    }
     for (agent, position) in to.iter().flatten().zip(0i64..) {
         event = event.row(RowChange::insert(
             "message_recipient",
