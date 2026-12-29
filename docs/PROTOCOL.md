@@ -2175,9 +2175,8 @@ read, and send the user's yes or no with `project.set_agent_reading`. Only the a
 connection can call that. `project.create` takes the answer as `agent_reading`, if the
 user has seen this before the project is made.
 
-> Agents in this project can read its files, but not change them. What they read is sent
-> to Anthropic. Goober leaves out files that git ignores and files that usually hold
-> secrets, and hides what looks like a key. It can't find every secret.
+> They can't change anything. What they read is sent to Anthropic. Goober leaves out
+> files that git ignores and hides most secrets, but it can't find every one.
 
 For a proxy name its address, "which passes it on". When one of the places is `chatgpt`,
 show `training` of `chatgpt.sign_in_notice` with it, and the link to OpenAI's page about
