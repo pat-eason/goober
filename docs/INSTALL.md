@@ -36,8 +36,9 @@ are. What follows from that:
 - **Keychain.** Your API keys are in your login keychain, and macOS lets only the
   program in that wrote them. After an update that changes the engine it is
   another program, so macOS asks whether `goober-engine` may use "app.goober.secrets".
-  Type the password of your Mac and choose Always Allow. It asks once for each
-  key. The question is from macOS. Goober itself never asks for this password.
+  Type the password of your Mac and choose **Always Allow**, once for each key.
+  "Allow", which is chosen at first, holds only until the engine starts again. The
+  question is from macOS. Goober itself never asks for this password.
 - **Folders and notifications.** macOS can ask again after an update whether
   Goober may look into Documents or Desktop, or show notifications.
 
