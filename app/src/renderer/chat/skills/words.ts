@@ -30,7 +30,7 @@ const WHOSE = {
   sentence: { project: "this project", user: "your Mac" },
 } as const;
 
-const FOLDERS: Readonly<Record<SkillRef["place"], string>> = {
+export const FOLDERS: Readonly<Record<SkillRef["place"], string>> = {
   claude_skills: ".claude/skills",
   claude_commands: ".claude/commands",
   agents_skills: ".agents/skills",

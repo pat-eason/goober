@@ -5,7 +5,9 @@ import type { Measured } from "./data.ts";
 vi.stubGlobal("window", { goober: { onStatus() {} } });
 const { fateOf, namedBy } = await import("./going.tsx");
 const { fitOf, fitting } = await import("./list.tsx");
-const { goesAlong, whatIsMissing, whereFrom } = await import("./words.ts");
+const { FOLDERS, goesAlong, whatIsMissing, whereFrom } = await import(
+  "./words.ts"
+);
 
 type Meant = Parameters<typeof fateOf>[2];
 
@@ -56,8 +58,11 @@ test("two with one name say what sets them apart", () => {
     whereFrom(one, all, "list");
   expect(from(ours, [ours, mine])).toBe("This project");
   expect(from(mine, [ours, mine])).toBe("Your Mac");
-  expect(from(mine, [ours, mine, other])).toBe("Your Mac, .claude/skills");
-  expect(from(other, [ours, mine, other])).toBe("Your Mac, .codex/skills");
+  const { claude_skills, codex_skills } = FOLDERS;
+  expect(claude_skills).not.toBe(codex_skills);
+  const all = [ours, mine, other];
+  expect(from(mine, all)).toBe(`Your Mac, ${claude_skills}`);
+  expect(from(other, all)).toBe(`Your Mac, ${codex_skills}`);
   // With several folders each has its name.
   const web = entry("plan", "claude_skills", "ws_2", { text: "web" });
   expect(from(web, [ours, web])).toContain("web");

@@ -1,10 +1,17 @@
-//! In a file of its own, because it names a few of the places. Only `goober-files`
-//! may do that otherwise, see `scripts/check-forbidden-strings.sh`.
+//! Where skills are is said by `goober-files` and nowhere here, see
+//! `scripts/check-forbidden-strings.sh`.
 
 use std::sync::mpsc;
 use std::{fs, thread};
 
 use super::*;
+
+/// One in a place that has a folder for each.
+fn write_skill(top: &Path, place: Shelf, name: &str) {
+    let folder = top.join(place.folder()).join(name);
+    fs::create_dir_all(&folder).expect("creates");
+    fs::write(folder.join("SKILL.md"), "Look at the soil.").expect("writes");
+}
 
 /// SL-7. As many lists as can wait for the drive get no answer from it, and the
 /// engine goes on: with one thread for everything, that is only so if none of
@@ -72,9 +79,8 @@ fn a_list_has_those_of_every_folder_and_the_users_own() {
     let dir = tempfile::tempdir().expect("a folder");
     let real = dir.path().canonicalize().expect("exists");
     let write = |folder: &str, name: &str| {
-        let place = real.join(folder).join(".agents/skills").join(name);
-        fs::create_dir_all(&place).expect("creates");
-        fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
+        let top = real.join(folder);
+        write_skill(&top, Shelf::AgentsSkills, name);
     };
     for number in 0..limits::SKILLS {
         write("many", &format!("m{number:03}"));
@@ -120,9 +126,7 @@ fn a_name_shows_all_of_its_characters() {
         .collect();
     assert_eq!(unseen.len(), 4, "{unseen:x?}");
     let read_it = |name: String| {
-        let place = real.join(".claude/skills").join(&name);
-        fs::create_dir_all(&place).expect("creates");
-        fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
+        write_skill(&real, Shelf::ClaudeSkills, &name);
         let text = format!("/{name}");
         let chosen = SkillRef {
             name,

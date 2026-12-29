@@ -109,6 +109,15 @@ const PLACES: [Shelf; 5] = [
     },
 ];
 
+impl Place {
+    /// Its folder, below that of a project or the home folder. This is for tests that
+    /// write skills. What is there is opened and listed through [`Shelves`] only.
+    pub fn folder(self) -> &'static str {
+        let shelf = PLACES.iter().find(|it| it.place == self);
+        shelf.expect("every place is in the list").folder
+    }
+}
+
 /// What the tools keep for themselves, but for the places in it. No link of a
 /// skill or of a place may lead there.
 const THEIRS: [&str; 3] = [".claude", ".codex", ".agents"];
