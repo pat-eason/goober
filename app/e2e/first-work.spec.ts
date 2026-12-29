@@ -761,6 +761,16 @@ test("first_answer_next: one line below it, and it goes with the second message"
   const { page } = ws;
   await expect(next(page)).toHaveCount(1);
   await expect(next(page)).toContainText(NEXT);
+  // Goober says it. So it is after what the agent has said, and no part of that.
+  const said = page.locator("[data-message]");
+  await expect(said.last()).toContainText("Is it every cart?");
+  await expect(said.locator(".after-first")).toHaveCount(0);
+  const [answer, line] = await Promise.all(
+    [said.last(), next(page)].map((it) => it.boundingBox()),
+  );
+  expect(line?.y).toBeGreaterThanOrEqual(
+    (answer?.y ?? 0) + (answer?.height ?? 0),
+  );
   // They are called like the two buttons at the top, and do the same.
   const [plan, off] = [
     next(page).getByRole("link", { name: "Plan" }),

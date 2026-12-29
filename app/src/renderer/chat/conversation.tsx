@@ -91,6 +91,11 @@ export interface TalkProps extends Extras {
   closed?: ReactNode;
   /** Before the first message, such as where a thread branched off. */
   begins?: ReactNode;
+  /**
+   * After the last message. What stands here is said by Goober and by nobody who talks,
+   * so it is in no message.
+   */
+  ends?: ReactNode;
   /** The first of the lines above the field. */
   bar?: ReactNode;
   /** Beside the button that mentions somebody. */
@@ -205,6 +210,7 @@ function Open({
   name,
   closed,
   begins,
+  ends,
   bar,
   buttons,
   foot,
@@ -376,6 +382,7 @@ function Open({
                   trying.
                 </p>
               )}
+              {ends}
               <Next
                 conversation={conversation}
                 participants={all}

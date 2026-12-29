@@ -55,12 +55,7 @@ const says = (
   </MessageWithDecision>
 );
 const made = (message: Message) => <WroteLine message={message} />;
-const below = (message: Message) => (
-  <>
-    <Branches message={message} />
-    <AfterFirst message={message} />
-  </>
-);
+const below = (message: Message) => <Branches message={message} />;
 
 const NONE: Threads = new Map();
 const NOBODY: readonly string[] = [];
@@ -87,6 +82,7 @@ export function MainLine(props: TabProps) {
       says={says}
       made={made}
       below={below}
+      ends={<AfterFirst session={id} />}
       alone={<AskAgents {...props} />}
       buttons={<StartThread line={line} />}
       tools={

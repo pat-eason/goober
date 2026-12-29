@@ -1,5 +1,6 @@
-// What comes after talking, said once: below the first answer that somebody gets. It
-// goes when they write again or have read it, and with it the first run is over. From
+// What comes after talking, said once: after the first answer that somebody gets, and
+// outside of it, because no agent has said this. It goes when they write again or have
+// read it, and with it the first run is over. From
 // then on Goober says nothing to them that it doesn't say to everybody.
 
 import type { Message } from "@goober/protocol";
@@ -22,38 +23,36 @@ export const AFTER_FIRST = {
 
 const isOver = () => setSetting(FIRST_RUN, true);
 
-export function AfterFirst({ message }: { message: Message }) {
+const isAnswer = ({ author, state, body, note }: Message): boolean =>
+  author === "agent" &&
+  state === "complete" &&
+  note === null &&
+  body !== null &&
+  body !== "purged";
+
+/** At the end of the main conversation of a session. */
+export function AfterFirst({ session }: { session: string }) {
   const isFirstRun = useSetting(FIRST_RUN) === false;
-  const { author, thread_id, state, body, note } = message;
-  const isAnswer =
-    author === "agent" &&
-    thread_id === null &&
-    state === "complete" &&
-    note === null &&
-    body !== null &&
-    body !== "purged";
-  return isFirstRun && isAnswer ? <Line message={message} /> : null;
+  return isFirstRun ? <Line session={session} /> : null;
 }
 
-function Line({ message: { id, session_id } }: { message: Message }) {
+function Line({ session: session_id }: { session: string }) {
   const way = useLeadsTo();
   // One that was begun with a coding tool alone has nobody in it to answer.
   const isOnly = [...useAll("sessions").values()].every(
     (session) => session.id === session_id || session.agents.length === 0,
   );
   const conversation = useConversation({ session: session_id });
-  const { waiting } = useShown(conversation);
+  const { burst, waiting } = useShown(conversation);
   const said = [...conversation.messages()];
   const [first] = said;
-  const answer = said.findIndex(
-    ({ author, state }) => author === "agent" && state === "complete",
-  );
+  const answer = said.findIndex(isAnswer);
   const isFirst =
     isOnly &&
     first !== undefined &&
     // Null while there is one above it that isn't here yet.
     conversation.before(first.id) === undefined &&
-    said[answer]?.id === id;
+    answer >= 0;
   // Whoever had to ask twice for it has not gone on by that.
   const after = [...said.slice(answer + 1), ...waiting];
   const goesOn = isFirst && after.some(({ author }) => author === "user");
@@ -61,7 +60,8 @@ function Line({ message: { id, session_id } }: { message: Message }) {
     // It is asked for again with the next message, should this not work.
     if (goesOn) isOver().catch(() => {});
   }, [goesOn]);
-  if (!isFirst || goesOn) return null;
+  // Not while a second agent still writes: it would go down with each line of that.
+  if (!isFirst || goesOn || burst !== undefined) return null;
   return (
     <div className="after-first">
       <p>{AFTER_FIRST.says}</p>
