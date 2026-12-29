@@ -11,6 +11,7 @@ import {
   useRef,
 } from "react";
 import { useDraft } from "../chat/data/talk.ts";
+import { WhatIs } from "../guide/link.tsx";
 import { NEW } from "../home/new-session.ts";
 import { isWanted } from "../inbox/view.ts";
 import { announce, focusAfterOpening } from "../settings/parts/messages.ts";
@@ -127,7 +128,7 @@ export function SetupNote({ setup: { steps } }: { setup: Open }) {
   if (countDone(steps) < steps.length)
     return (
       <p className="note setup-note">
-        You can change all of this later in Settings.
+        You can change all of this later in Settings. <WhatIs />
       </p>
     );
   return (

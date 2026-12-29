@@ -4,6 +4,7 @@
 
 import type { ChatChannel, Project } from "@goober/protocol";
 import type { ReactNode } from "react";
+import { WhatIs } from "../guide/link.tsx";
 import { ChannelMark, ProjectMark } from "../identifiers/marks.tsx";
 import { Name } from "../identifiers/names.tsx";
 import {
@@ -68,6 +69,7 @@ export function Everything() {
               There is nothing here yet. Start with a project. It makes the
               first channel too.
             </p>
+            <WhatIs idea="channel" />
           </Empty>
         )}
         {groups.length > 0 && (

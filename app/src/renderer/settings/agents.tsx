@@ -2,6 +2,7 @@
 
 import type { ChatChannel } from "@goober/protocol";
 import { useEffect, useState } from "react";
+import { WhatIs } from "../guide/link.tsx";
 import { Avatar, ChannelMark } from "../identifiers/marks.tsx";
 import { Name, plainName, written } from "../identifiers/names.tsx";
 import {
@@ -81,6 +82,7 @@ function Agents({ rest }: { rest: readonly string[] }) {
           <ButtonLink weight="main" href={placeOf.newAgent}>
             New agent
           </ButtonLink>
+          <WhatIs idea="agents" />
         </Empty>
       </Page>
     );

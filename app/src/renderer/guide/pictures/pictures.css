@@ -1,0 +1,817 @@
+/* The pictures of the guide. Everything in one has its room from the beginning, so a
+   step only lights something up or lets it step back, and nothing is pushed around.
+   With less motion on the Mac all of it is there at once: see tokens.css. */
+
+.picture {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A little darker than the page, as the window is around its panels. */
+.picture-stage {
+  container: stage / inline-size;
+  min-width: 0;
+  padding: var(--space-5);
+  overflow: hidden;
+  background: var(--color-ground);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-panel);
+  font-size: var(--text-small);
+  line-height: var(--line-body);
+  cursor: default;
+  user-select: none;
+}
+
+.picture-stage .code {
+  font-size: calc(var(--text-small) * 0.96);
+}
+
+/* The button, what happens, and how far it is. */
+.picture-caption {
+  container: caption / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.picture-line {
+  display: grid;
+  order: 1;
+  align-items: center;
+}
+
+.picture-stops {
+  order: 2;
+}
+
+.picture-line > *,
+.picture-labels > * {
+  grid-area: 1 / 1;
+}
+
+.picture-line > [aria-hidden],
+.picture-labels > :not([data-is]) {
+  visibility: hidden;
+}
+
+.picture-labels {
+  display: grid;
+}
+
+.picture-labels > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+/* A track with a stop for each step. */
+.picture-stops {
+  display: flex;
+  align-items: center;
+}
+
+.picture-stops > * {
+  display: flex;
+  align-items: center;
+  color: var(--color-branch);
+}
+
+.picture-stops > * + *::before {
+  width: 10px;
+  height: 2px;
+  background: currentcolor;
+  content: "";
+}
+
+.picture-stops > *::after {
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  content: "";
+}
+
+.picture-stops > [data-is] {
+  color: var(--color-track);
+}
+
+.picture-stops > [data-is]::after {
+  background: currentcolor;
+}
+
+/* How a part is at a step. What is new comes in, what mattered before steps back. */
+.part {
+  min-width: 0;
+  transition:
+    opacity var(--time-arrive) var(--ease-arrive),
+    translate var(--time-arrive) var(--ease-arrive);
+}
+
+.part[data-is="before"] {
+  opacity: 0;
+  translate: 0 4px;
+  transition-duration: var(--time-leave);
+}
+
+.part[data-is="past"] {
+  opacity: 0.5;
+}
+
+.then {
+  display: inline-grid;
+}
+
+.then > * {
+  grid-area: 1 / 1;
+  transition: opacity var(--time-enter) var(--ease-arrive);
+}
+
+.then > [data-is="gone"] {
+  opacity: 0;
+}
+
+/* Things of the app, drawn. ------------------------------------------------------ */
+
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-card);
+}
+
+/* Where it goes on. */
+.pane:has(> .pane-tab[data-is="now"]) {
+  border-color: var(--color-card-edge-strong);
+}
+
+.pane-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: var(--edge) solid var(--color-panel-edge);
+  font-weight: var(--weight-medium);
+}
+
+.pane-tab > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picture-stage .icon {
+  width: var(--size-icon-small);
+  height: var(--size-icon-small);
+}
+
+.picture-stage .kind-icon {
+  display: flex;
+}
+
+.pane-inside {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.said {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+}
+
+.said > .avatar {
+  width: calc(var(--text-small) * 1.75);
+  height: calc(var(--text-small) * 1.75);
+  font-size: calc(var(--text-small) * 0.85);
+}
+
+.said > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.said-by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+}
+
+.said-kind {
+  padding-inline: 5px;
+  background: var(--color-raised);
+  border-radius: 4px;
+  color: var(--color-ink-soft);
+  font-weight: var(--weight-normal);
+}
+
+.marked-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.marked-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marked-name[data-as="channel"] {
+  font-weight: var(--weight-strong);
+}
+
+.print {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+  color: var(--color-code-plain);
+}
+
+.drawn {
+  display: inline-block;
+  justify-self: start;
+  padding: 2px var(--space-3);
+  background: var(--color-control);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font-family: var(--font-interface);
+  font-weight: var(--weight-medium);
+}
+
+.drawn[data-weight="main"] {
+  background: var(--color-action);
+  border-color: transparent;
+  color: var(--color-action-ink);
+  font-weight: var(--weight-strong);
+}
+
+.entry,
+.sheet,
+.changed,
+.folder {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+
+.sheet,
+.changed,
+.folder {
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-inner);
+}
+
+.entry-name {
+  font-weight: var(--weight-strong);
+}
+
+.entry + .entry {
+  padding-block-start: var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+/* From question to change. ------------------------------------------------------- */
+
+.way {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.way-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A stop with its name. The track goes on to the next one. */
+.way-stop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-branch);
+  font-size: var(--text-interface);
+  font-weight: var(--weight-strong);
+}
+
+.way-stop > .part {
+  color: var(--color-ink);
+  opacity: 1;
+  translate: none;
+}
+
+.way-stop > .part:is([data-is="before"], [data-is="past"]) {
+  color: var(--color-ink-soft);
+}
+
+.way-stop::before {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+  content: "";
+  transition: background-color var(--time-arrive) var(--ease-arrive);
+}
+
+.way-stop:not([data-is="before"]) {
+  color: var(--color-track);
+}
+
+.way-stop:not([data-is="before"])::before {
+  background: currentcolor;
+}
+
+.way-stop::after {
+  flex: 1;
+  height: 2px;
+  margin-inline-end: calc(-1 * var(--space-4) - var(--space-1));
+  background: var(--color-branch);
+  content: "";
+  transition: background-color var(--time-arrive) var(--ease-arrive);
+}
+
+/* The way to the next one is behind somebody once they are there. */
+.way-stop:is([data-is="lit"], [data-is="past"])::after {
+  background: var(--color-track);
+}
+
+/* The last one is where it ends. */
+.way-stage:last-child > .way-stop::after {
+  display: none;
+}
+
+.passes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-ink);
+}
+
+.changed-file {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+
+.line {
+  margin-inline: calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.line::before {
+  color: var(--color-ink-soft);
+}
+
+.line[data-line="removed"] {
+  background: var(--color-removed-line);
+}
+
+.line[data-line="removed"]::before {
+  content: "− ";
+}
+
+.line[data-line="added"] {
+  background: var(--color-added-line);
+}
+
+.line[data-line="added"]::before {
+  content: "+ ";
+}
+
+/* One below the other, with only what each is about. */
+@container stage (width < 46em) {
+  .way {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .way .more,
+  .way .print:has(> .more:first-child:last-child) {
+    display: none;
+  }
+
+  .way-stop::after {
+    margin-inline-end: 0;
+  }
+}
+
+/* One project, two conversations. ------------------------------------------------ */
+
+.shared {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.shared-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: calc(var(--text-small) * 2);
+}
+
+.shared-row > .soft {
+  flex: none;
+}
+
+.shared > .part:nth-child(2) {
+  padding-inline-start: var(--space-4);
+}
+
+/* The branch, with a stop for each of the two. It leads to its name and folder. */
+.shared-track {
+  --stop: 10px;
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  margin-inline-start: calc(var(--space-4) + 3px);
+  padding-inline-start: calc(var(--space-5) + 1px);
+}
+
+.shared-stop {
+  position: relative;
+}
+
+.shared-stop::before {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--space-5) - 1px);
+  width: var(--stop);
+  height: var(--stop);
+  background: var(--color-ground);
+  border: 2px solid var(--color-branch);
+  border-radius: 50%;
+  content: "";
+  transition:
+    background-color var(--time-arrive) var(--ease-arrive),
+    border-color var(--time-arrive) var(--ease-arrive);
+}
+
+.shared-track::before {
+  position: absolute;
+  inset-block: calc(var(--text-small)) calc(var(--space-3) + 1.9em);
+  inset-inline-start: 4px;
+  width: calc(var(--space-5) - 4px);
+  border: solid var(--color-track);
+  border-width: 0 0 2px 2px;
+  border-end-start-radius: 10px;
+  content: "";
+  clip-path: inset(0);
+  transition: clip-path var(--time-arrive) var(--ease-arrive);
+}
+
+.shared-track:not([data-is="lit"], [data-is="now"])::before {
+  clip-path: inset(0 0 100% 0);
+}
+
+.shared-track:is([data-is="lit"], [data-is="now"]) > .shared-stop::before {
+  background: var(--color-track);
+  border-color: var(--color-track);
+}
+
+.shared-end {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-inner);
+}
+
+.shared-end > p {
+  display: flex;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.shared-end .icon {
+  height: calc(1em * var(--line-body));
+}
+
+/* Your checkout stays put. ------------------------------------------------------- */
+
+.checkout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.checkout-track {
+  grid-column: 1 / -1;
+}
+
+.checkout-track :is(.track-branch, .track-branch-name) {
+  clip-path: inset(-4px);
+  transition: clip-path var(--time-arrive) var(--ease-arrive);
+}
+
+.checkout-track[data-is="before"] :is(.track-branch, .track-branch-name) {
+  clip-path: inset(-4px 100% -4px -4px);
+}
+
+.folder-path {
+  overflow-wrap: anywhere;
+}
+
+.folder-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.folder-end {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+@container stage (width < 32em) {
+  .checkout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Something needs you. ----------------------------------------------------------- */
+
+.needs {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-2);
+}
+
+.needs-top {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--text-small) * 2.2);
+}
+
+.needs-crumb {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.needs-next {
+  flex: none;
+}
+
+.needs-count {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  font-weight: var(--weight-medium);
+}
+
+.needs-key {
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  transition: background-color var(--time-hover) var(--ease-respond);
+}
+
+.needs-key[data-is="now"] {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+.needs-list {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--color-panel);
+  border: var(--edge) solid var(--color-panel-edge);
+  border-radius: var(--radius-card);
+}
+
+.needs-run {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.needs-run > p {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding-inline-start: var(--space-3);
+}
+
+.needs-dot {
+  display: flex;
+}
+
+.needs-state {
+  display: block;
+}
+
+.needs-screens {
+  display: grid;
+  min-width: 0;
+}
+
+.needs-screen {
+  display: flex;
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition: opacity var(--time-enter) var(--ease-arrive);
+}
+
+/* The conversation is still there while something else asks. */
+.needs-screen[data-is="past"] {
+  opacity: 0.5;
+}
+
+.needs-screen[data-is="gone"] {
+  opacity: 0;
+}
+
+@container stage (width < 32em) {
+  .needs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Side questions. ---------------------------------------------------------------- */
+
+.aside-talk {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  padding-inline-start: var(--space-5);
+}
+
+/* The conversation, which goes on. */
+.aside-talk::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 4px;
+  width: 2px;
+  background: var(--color-branch);
+  content: "";
+}
+
+.aside-thread {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-5);
+  padding-inline-start: var(--space-5);
+}
+
+/* The thread: it leaves the conversation, and it comes back to it. */
+.aside-thread::before {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-2));
+  inset-inline: calc(-2 * var(--space-5) + 5px) auto;
+  width: calc(2 * var(--space-5));
+  border: 2px solid var(--color-track);
+  border-inline-start-width: 0;
+  border-start-end-radius: 14px;
+  border-end-end-radius: 14px;
+  content: "";
+  clip-path: inset(0);
+  transition: clip-path var(--time-arrive) var(--ease-arrive);
+}
+
+.aside-thread[data-is="before"]::before {
+  clip-path: inset(0 0 100% 0);
+}
+
+/* It goes as far as what was said, and is not back before the recap is. */
+.aside-thread[data-is="now"]::before {
+  clip-path: inset(0 0 calc(100% - var(--said) * 100% + 14px) 0);
+}
+
+.aside-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-strong);
+}
+
+.aside-name > .soft {
+  font-weight: var(--weight-normal);
+}
+
+.aside-recap {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-inner);
+}
+
+.aside-recap .entry-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Without motion. ---------------------------------------------------------------- */
+
+.still-talk {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.signs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.signs-offer,
+.signs-message {
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.signs-offer {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+
+.signs-key {
+  width: calc(var(--text-small) * 1.75);
+  font-size: var(--text-lead);
+  text-align: center;
+}
+
+.signs-one {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* All names begin at one place. */
+.signs-icon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: calc(var(--text-small) * 1.75);
+  color: var(--color-ink-soft);
+}
+
+.signs-icon > .avatar {
+  width: 100%;
+  height: calc(var(--text-small) * 1.75);
+  font-size: calc(var(--text-small) * 0.85);
+}
+
+.signs-message {
+  grid-column: 1 / -1;
+  line-height: 1.9;
+}
+
+.signs-skill {
+  padding: 1px 6px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+  font-weight: var(--weight-medium);
+}
+
+@container caption (width < 34em) {
+  .picture-line {
+    grid-column: 1 / -1;
+  }
+
+  .picture-stops {
+    order: 0;
+    justify-self: end;
+  }
+}

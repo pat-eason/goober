@@ -46,6 +46,8 @@ const OF_ROLES: Readonly<Record<string, readonly string[]>> = {
   delete: [],
   selectAll: ["Meta+A"],
   windowMenu: ["Meta+M"],
+  // Its field that looks for entries of the menus.
+  help: ["Shift+Meta+/"],
 };
 
 const ORDER = ["Control", "Alt", "Shift", "Meta"];

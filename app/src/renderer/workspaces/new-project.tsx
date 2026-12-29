@@ -11,6 +11,7 @@ import type {
 } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { outbox } from "../chat/data/talk.ts";
+import { WhatIs } from "../guide/link.tsx";
 import {
   FolderPath,
   marked,
@@ -281,6 +282,13 @@ export function ProjectForm({
         agents: everybody.map(({ id }) => id),
       });
     },
+    keep() {
+      if (name === undefined) return;
+      const rest = { base: undefined, branch: undefined, opens: undefined };
+      const kept = { ...rest, name, reads, existing: undefined, message: "" };
+      const at = { channel: channel?.id, repository: repository?.id ?? "" };
+      keepUnmade({ ...kept, ...at }, undefined);
+    },
     withTool,
     cancel,
     isSent,
@@ -315,6 +323,7 @@ export function ProjectForm({
             repository. If yours isn't in git, choose "A folder" above.
           </p>
           <AddRepository weight="main" done={setRepository} />
+          <WhatIs idea="project" />
         </First>
       ) : (
         // Another repository has other branches and another setup.
@@ -375,6 +384,8 @@ interface Common {
   setReads: (on: boolean) => void;
   /** The one that is chosen, or a new one. */
   channelId: () => Promise<string>;
+  /** Whoever looks something up and comes back finds the name still there. */
+  keep: () => void;
   withTool: boolean;
   cancel: string;
   isSent: boolean;
@@ -431,6 +442,7 @@ function nameAndChannel(
           problem={wrong ?? tooLong(name) ?? refused}
         />
         {taken && <GoToProject project={taken} />}
+        <WhatIs idea="project" leave={common.keep} />
       </div>
       {common.channel === undefined ? (
         <TextField

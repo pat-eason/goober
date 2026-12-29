@@ -148,6 +148,9 @@ export function setMenu(
       { role: "reload" },
       { role: "toggleDevTools" },
     );
+  const help: MenuItemConstructorOptions[] = [
+    { id: "guide", label: "How Goober works", click: () => choose("guide") },
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: "appMenu", submenu: own },
@@ -155,6 +158,7 @@ export function setMenu(
       { role: "editMenu", submenu: edit },
       { label: "View", submenu: view },
       { role: "windowMenu" },
+      { role: "help", submenu: help },
     ]),
   );
 }

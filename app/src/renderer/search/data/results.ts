@@ -63,6 +63,8 @@ export interface Entry {
   synonyms: readonly Searchable[];
   /** Where it is or what it does. */
   about: Searchable;
+  /** `about` is an explanation. It has words of much else, and isn't looked through. */
+  explains?: boolean;
   /** A page of settings, and not one of them. */
   isPage?: boolean;
   /**
@@ -206,11 +208,11 @@ function rankEntries(
 }
 
 function rankEntry(
-  { id, kind, label, synonyms, about, of }: Entry,
+  { id, kind, label, synonyms, about, explains, of }: Entry,
   words: readonly string[],
   isInName: boolean,
 ): Ranked | undefined {
-  const all = [label, ...synonyms, about];
+  const all = [label, ...synonyms, ...(explains ? [] : [about])];
   if (!words.every((word) => all.some((text) => text.has(word))))
     return undefined;
   // Its other names count as names once they are complete. Until then somebody

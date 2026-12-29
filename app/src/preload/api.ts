@@ -227,6 +227,7 @@ export type MenuChoice =
   | "find"
   | "find_next"
   | "find_before"
+  | "guide"
   | "standard_look";
 
 /** The channels between preload and main. */
