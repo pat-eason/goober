@@ -443,6 +443,8 @@ test("key_pasted: all of a key is saved at once, and nothing else is", async ({
   await expect(main(page)).toContainText(
     "A key that you paste is saved at once.",
   );
+  // Only the button of what is open stands out.
+  await expect(main(page).locator(".button-main")).toHaveText(["Save key"]);
   const has = async () =>
     (await ws.call("secrets.exists", { provider: "anthropic" })).exists;
   // A password, a key of somebody else, and one with something around it.
@@ -793,6 +795,29 @@ test("first_answer_next: one line below it, and it goes with the second message"
   await expect(main(ws.page)).toContainText("Then it is the rounding.");
   await expect.poll(() => isOver(ws)).toBe(true);
   await expect(next(ws.page)).toHaveCount(0);
+});
+
+test("first_answer_next: whoever has to ask twice for an answer sees it too", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await new Installed(ws).install("claude");
+  await readyToStart(ws);
+  await box(page).fill(WORK);
+  await expect(offered(page)).toBeVisible();
+  await ws.script([
+    { error: { code: "provider_failed", status: 503 } },
+    { text: ["Is it every cart?"] },
+  ]);
+  await button(page, "Start").click();
+  const session = await ws.begun();
+  await main(page)
+    .getByRole("button", { name: /^Ask .* again$/ })
+    .click();
+  await expect(main(page)).toContainText("Is it every cart?");
+  await ws.quiet(session);
+  await expect(next(page)).toContainText(NEXT);
+  expect(await isOver(ws)).toBe(false);
 });
 
 test("first_answer_next: whoever has read it never sees it again", async ({

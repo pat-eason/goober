@@ -12,6 +12,12 @@
   font-size: var(--text-interface);
 }
 
+/* It is read before Start is pressed, and isn't part of what the user has written. */
+.home-card > .goes-to-plan {
+  padding-block-start: var(--space-2);
+  color: var(--color-ink-soft);
+}
+
 /* Below the box, and quiet: the box is what this screen is about. */
 .first-below {
   display: flex;

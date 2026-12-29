@@ -68,7 +68,9 @@ export function PlaceRows({
   hasMain?: boolean;
 }) {
   const choices = choicesOf(facts);
-  const main = hasMain ? mainOf(choices) : undefined;
+  // What is open below a row has a button of its own, and that is the one to press.
+  const isOpen = Object.values(rows).some((row) => row?.panel);
+  const main = hasMain && !isOpen ? mainOf(choices) : undefined;
   const [pays, found] = [paysWords(facts), foundWords(facts)];
   // Only a program takes a moment to answer. The rest is there at once, and the
   // rows are drawn when it is.

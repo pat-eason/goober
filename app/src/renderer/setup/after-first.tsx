@@ -45,15 +45,18 @@ function Line({ message: { id, session_id } }: { message: Message }) {
   const { waiting } = useShown(conversation);
   const said = [...conversation.messages()];
   const [first] = said;
+  const answer = said.findIndex(
+    ({ author, state }) => author === "agent" && state === "complete",
+  );
   const isFirst =
     isOnly &&
     first !== undefined &&
     // Null while there is one above it that isn't here yet.
     conversation.before(first.id) === undefined &&
-    said.find(({ author, state }) => author === "agent" && state === "complete")
-      ?.id === id;
-  const wrote = [...said, ...waiting].filter(({ author }) => author === "user");
-  const goesOn = isFirst && wrote.length > 1;
+    said[answer]?.id === id;
+  // Whoever had to ask twice for it has not gone on by that.
+  const after = [...said.slice(answer + 1), ...waiting];
+  const goesOn = isFirst && after.some(({ author }) => author === "user");
   useEffect(() => {
     // It is asked for again with the next message, should this not work.
     if (goesOn) isOver().catch(() => {});
