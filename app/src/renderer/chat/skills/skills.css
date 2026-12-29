@@ -29,6 +29,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The user has sent it, and has to see why it is still there. */
+.going strong {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
 /* It has more to say than a list of names. */
 .home-card .mentions:has(.slash-name) {
   width: min(600px, anchor-size(inline));

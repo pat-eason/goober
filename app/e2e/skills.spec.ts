@@ -342,18 +342,18 @@ test("skills: nothing goes out that the box has not named", async ({ ws }) => {
     const prompts = join(ws.goober.dir, "home", ".codex/prompts");
     await rename(prompts, `${prompts}-away`);
     await field(page).pressSequentially(" too");
-    await expect(line).toContainText("This skill isn't where it was any more.");
-    await page.keyboard.press("Enter");
     const gone =
-      "The standup that you chose isn't there any more. Type / to choose again.";
+      "The skill you chose isn't there any more. Click its name to choose again.";
+    await expect(line).toHaveText(gone);
+    await page.keyboard.press("Enter");
     const problem = page.locator(".composer .problem");
     await expect(problem).toHaveText(gone);
     await page.keyboard.press("Enter");
     await expect(problem).toHaveText(gone);
-    await page
-      .getByRole("button", { name: "Use a skill or a command" })
-      .click();
-    await expect(options(page)).toHaveText([/^standup Tell .* This project$/]);
+    const onName = { position: { x: 24, y: 12 } };
+    await field(page).click(onName);
+    const others = group(page, "Skills");
+    await expect(others).toHaveText([/^standup Tell .* This project$/]);
     expect(sends()).toHaveLength(2);
     await page.keyboard.press("Enter");
     await expect(line).toContainText("standup from this project: under 1 KB");
@@ -362,6 +362,21 @@ test("skills: nothing goes out that the box has not named", async ({ ws }) => {
     await expect(field(page)).toHaveValue("");
     await expect.poll(() => sent(ws)).toContain("Tell everybody: fees too");
     expect(await sent(ws)).not.toContain("What I did");
+
+    // And when nothing is called like that, everything else is there to choose.
+    await field(page).pressSequentially("/crea");
+    await page.keyboard.press("Enter");
+    await field(page).pressSequentially("the");
+    await expect(line).toContainText("create-plan from this project");
+    const plan = join(folder, ".claude/skills/create-plan");
+    await rename(plan, join(folder, ".claude/away"));
+    await field(page).pressSequentially(" bed");
+    await page.keyboard.press("Enter");
+    await expect(problem).toHaveText(gone);
+    await expect(options(page)).toHaveCount(0);
+    await field(page).click(onName);
+    await expect(others).toHaveText([/^explain .* This/, /^stand/, /^expl/]);
+    expect(sends()).toHaveLength(3);
   } finally {
     await between.end();
   }

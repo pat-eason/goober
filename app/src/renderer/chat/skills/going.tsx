@@ -32,7 +32,6 @@ import { useIsLate } from "./list.tsx";
 import {
   goesAlong,
   goesWithout,
-  isGone,
   isTooLong,
   SKILLS,
   wants,
@@ -97,6 +96,9 @@ export interface Going {
 /** While somebody writes, the engine is asked when they pause. */
 const PAUSE_MS = 200;
 
+/** What the engine says of a skill that isn't there any more. */
+const MISSING = "skill_not_found";
+
 /**
  * The engine is asked once the user is in the field and what they have written begins
  * with a slash, and not for a draft that nobody has gone back to. `isAsked` is while
@@ -140,19 +142,22 @@ export function useGoing(
   const toMeasure =
     isWanted && isShort && !isMeasured ? entry.skill : undefined;
   const pause = isOfThis && !isAsked ? PAUSE_MS : 0;
+  const wasMissing = isOfThis && measured.problem === MISSING;
   useEffect(() => {
     if (!toMeasure) return;
     const timer = setTimeout(() => {
       const number = ++asks.current;
-      void measure(project, sent, toMeasure).then((measured) =>
+      void measure(project, sent, toMeasure).then((measured) => {
+        // So the list is out of date. Asked once, or it could go on forever.
+        if (measured.problem === MISSING && !wasMissing) void look(project);
         // One that took longer than the next has nothing new to say.
         setAnswer((now) =>
           now && now.number > number ? now : { number, of: skills, measured },
-        ),
-      );
+        );
+      });
     }, pause);
     return () => clearTimeout(timer);
-  }, [toMeasure, project, sent, skills, pause]);
+  }, [toMeasure, project, sent, skills, pause, wasMissing]);
 
   const name = nameIn(own);
   const fate = fateOf(name, known, meant, measured);
@@ -174,7 +179,7 @@ export function useGoing(
 
 /** Why it can't be sent like this, or undefined if it can. */
 export function whatStopsIt(name: string, fate: Fate): string | undefined {
-  if (fate.is === "gone") return isGone(name);
+  if (fate.is === "gone") return SKILLS.gone;
   if (fate.is === "long") return isTooLong(name);
   return fate.is === "refused" ? explainCode(fate.code) : undefined;
 }

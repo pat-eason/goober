@@ -80,13 +80,16 @@ export function useSlash(
     slash !== undefined && skills === undefined && problem === undefined;
   const isLate = useIsLate(isWaiting);
   if (slash === undefined || (isWaiting && !isLate)) return undefined;
-  const { part } = slash;
   const known = skills ?? [];
   // Behind the name of a skill the user has begun to write what it is about.
-  const [word = "", ...more] = part.split(" ");
-  const isBegun = known.some(({ skill }) => skill.name === word);
+  const [word = "", ...more] = slash.part.split(" ");
+  const isBegun = isGone || known.some(({ skill }) => skill.name === word);
   if (more.length > 0 && (isBegun || isWaiting)) return undefined;
-  const some = fitting(known, part, ({ skill }) => skill.name);
+  const fits = (part: string) =>
+    fitting(known, part, ({ skill }) => skill.name);
+  // When nothing is like the one that is gone, there is all the rest.
+  const part = isGone && fits(word).length === 0 ? "" : slash.part;
+  const some = fits(part);
   const others = fitting(commands(), part, ({ name }) => name);
   const [skill] = some;
   const [command] = others;
@@ -106,7 +109,7 @@ export function useSlash(
     isBare && whatIsMissing(leftOut, isMore),
   ].filter((each) => typeof each === "string");
   return {
-    written: `/${part}`,
+    written: `/${slash.part}`,
     label: SKILLS.list,
     groups: [
       {

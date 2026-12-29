@@ -20,6 +20,8 @@ export const SKILLS = {
     "Goober is still looking for this skill. Nothing is sent until you can see here what goes along.",
   /** After what goes along, when it wasn't there yet as the user sent it. */
   again: "Press Return again to send it.",
+  /** Another one with its name may be there. The list opens at the name. */
+  gone: "The skill you chose isn't there any more. Click its name to choose again.",
   copy: "Copy these instructions",
 } as const;
 
@@ -100,10 +102,6 @@ export const goesAlong = (
 
 export const isTooLong = (name: string): string =>
   `${name} is too long to send. A skill can have ${MOST_KB} KB at most.`;
-
-/** The user chose it from the list. Another one with this name may be there. */
-export const isGone = (name: string): string =>
-  `The ${name} that you chose isn't there any more. Type / to choose again.`;
 
 /** Nobody could look, so nobody knows whether there is a skill with this name. */
 export const goesWithout = (name: string): string =>

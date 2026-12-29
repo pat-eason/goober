@@ -74,8 +74,8 @@ counts the skill from the moment that it is sent.
 
 You can write the name yourself too. If two have it, the first in the list is taken, and
 the line says which one that is. One that you chose from the list is never replaced by
-another with the same name. If it isn't there any more, the line says so, and you choose
-again.
+another with the same name. If it isn't there any more, the box says so, and you click its
+name to choose again.
 
 A slash further on in a message is only a character, and so is one at the beginning when
 no skill has that name: `/usr/local is full` goes out as you wrote it. To write *about* a
