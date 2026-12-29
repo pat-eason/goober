@@ -1250,10 +1250,10 @@ After `interrupted`, `run_ended`, `reopened`, `not_taken` and `folder_changed` i
 only when the user says so again, with `review.send_now`. That stays so whatever the run
 does by then. The end of the program counts more than what was before it, so after
 `interrupted` the reason can still become `run_ended`, and then `reopened`.
-`review.send_now` takes the `reason` that the user has read. When the run is there again and that was not `reopened`, the answer is
-`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
-send back until it goes, and its comments are drafts again. While it is going, both
-answer `send_on_its_way`.
+`review.send_now` takes the `reason` that the user has read. When the run is there again
+and that was not `reopened`, the answer is `reopened`, and nothing was sent: they have not
+agreed to end it. `review.cancel` takes a send back until it goes, and its comments are
+drafts again. While it is going, both answer `send_on_its_way`.
 
 **What comes back.** When the engine ends, nothing waits any more. The next one has such a
 send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
@@ -3336,7 +3336,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
-| `folder_not_found`, `folder_changed` | The folder of the run is gone, or a link or another folder is in its place. A program that runs is not ended for this |
+| `folder_not_found`, `folder_changed` | The folder of the run is gone, or a link or another folder is in its place. This is looked at before a program that runs is ended, and once more by the start |
 | `workspace_has_run` | There is a `brief` or a `prompt`, and another run is at work in the workspace |
 | `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
 | `run_busy` | It is at work, or something is being done with it |
@@ -3570,8 +3570,8 @@ saw is what goes, also when the plan is another one by then. `plan_changed` says
 it waits: a task or a decision was changed or is new, or the document has a newer version.
 When something in the text was deleted for good it does not go, and is
 `returned_to_draft` with `content_purged`. The same when its session was, or something
-that was said there before and that the brief can repeat. When a send comes back, the text that the user
-wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
+that was said there before and that the brief can repeat. When a send comes back, the text
+that the user wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff
 
