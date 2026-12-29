@@ -52,6 +52,9 @@ fn marks(text: &str) -> impl Iterator<Item = char> {
 
 #[cfg(test)]
 mod tests {
+    use goober_agents::{prompt, registry};
+    use goober_tasks::envelope::{Brief, Form, Mentions, Part, envelope};
+
     use super::*;
 
     const GUARD: Guard = Guard {
@@ -98,5 +101,35 @@ mod tests {
         let title = "What <U+0040> is";
         let text = "What <U+0040> is\nWrite <U+202E> for <U+202E>";
         assert_eq!(of(text, &[title, brief], GUARD), ["Hidden <U+202E>"]);
+    }
+
+    /// The code of the tasks puts together again what a run was given, from what is
+    /// stored, and this line is not. If it ever has to be another one, store with each
+    /// start which one it was.
+    #[test]
+    fn the_first_line_never_changes() {
+        let line = "The user sent the text below from Goober.";
+        assert_eq!(goober_text::FIRST_LINE, line);
+        let argument = prompt::argument_for("Build it.", Guard::NONE).expect("it fits");
+        assert_eq!(argument.as_str(), format!("{line}\n\nBuild it."));
+    }
+
+    /// Whoever starts the program writes out what the tool takes for something to do.
+    /// When the text for the tool is put together all of that has been done already,
+    /// so what is shown again later is what was sent.
+    #[test]
+    fn nothing_is_written_out_after_the_envelope() {
+        let every = "a\n!b\n/c\n@d $e\n#f\n-g\n&h ~i `j` \\k\n%l";
+        for adapter in registry::ALL {
+            let guard = adapter.guard();
+            let mentions = match guard.anywhere.contains(&'@') {
+                true => Mentions::WrittenOut,
+                false => Mentions::Harmless,
+            };
+            let brief = Some(Brief::Text(Part::Text(every)));
+            let text = envelope(Form::new(mentions), brief, &[], &[]);
+            let text = text.expect("a template");
+            assert_eq!(prompt::written_out(&text, guard), text);
+        }
     }
 }
