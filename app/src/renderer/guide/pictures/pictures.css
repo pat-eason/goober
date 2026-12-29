@@ -346,14 +346,14 @@
   flex: 1;
   height: 2px;
   margin-inline-end: calc(-1 * var(--space-4) - var(--space-1));
-  background: currentcolor;
+  background: var(--color-branch);
   content: "";
   transition: background-color var(--time-arrive) var(--ease-arrive);
 }
 
 /* The way to the next one is behind somebody once they are there. */
-.way-stop[data-is="now"]::after {
-  background: var(--color-branch);
+.way-stop:is([data-is="lit"], [data-is="past"])::after {
+  background: var(--color-track);
 }
 
 /* The last one is where it ends. */

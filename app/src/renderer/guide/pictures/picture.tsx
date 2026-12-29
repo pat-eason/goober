@@ -45,7 +45,7 @@ export function Picture({
   playsByItself = false,
 }: {
   of: Drawing;
-  /** Once, as soon as it is in view. */
+  /** Once, as soon as all of it is in view: its last step is at its end. */
   playsByItself?: boolean;
 }) {
   const [play] = useState(() => new Play(steps));
@@ -53,7 +53,7 @@ export function Picture({
   const isStill = useLessMotion();
   /** Nobody asked for it, so a screen reader goes on with what it was reading. */
   const [isUnasked, setIsUnasked] = useState(false);
-  const stage = useRef<HTMLDivElement>(null);
+  const whole = useRef<HTMLDivElement>(null);
   const { at, isMoving } = shown;
 
   // Whoever wants less motion wants it now.
@@ -73,7 +73,7 @@ export function Picture({
 
   const isDue = useRef(playsByItself);
   useEffect(() => {
-    if (!isDue.current || isStill || stage.current === null) return;
+    if (!isDue.current || isStill || whole.current === null) return;
     const observer = new IntersectionObserver(
       (entries) => {
         const isInView = entries.at(-1)?.isIntersecting ?? false;
@@ -83,9 +83,9 @@ export function Picture({
         setIsUnasked(true);
         play.start(true);
       },
-      { threshold: 0.5 },
+      { threshold: 0.99 },
     );
-    observer.observe(stage.current);
+    observer.observe(whole.current);
     return () => observer.disconnect();
   }, [play, isStill]);
 
@@ -99,8 +99,8 @@ export function Picture({
 
   return (
     // No figure: its name would be its caption, and all of that would be read twice.
-    <div className="picture" data-at={at ?? "still"}>
-      <div className="picture-stage" ref={stage} inert aria-hidden="true">
+    <div className="picture" data-at={at ?? "still"} ref={whole}>
+      <div className="picture-stage" inert aria-hidden="true">
         <Draw at={at} />
       </div>
       <div className="picture-caption">
