@@ -8,7 +8,11 @@ test("the first sentence is the name, as it was written", () => {
     "The refund rounds down. It should round up.": "The refund rounds down",
     "  the search   is slow!  ": "the search is slow",
     "Why does the total change? I saw it twice.": "Why does the total change",
-    "Hi! The refund rounds down. Can you look?": "Hi! The refund rounds down",
+    "Hi! The refund rounds down. Can you look?": "The refund rounds down",
+    "Hi there, the refund rounds down": "the refund rounds down",
+    "@margo hello! The refund rounds down": "The refund rounds down",
+    "Hey API keys are refused": "Hey API keys are refused",
+    "Hello world is printed twice": "Hello world is printed twice",
     "Move to v2.1 of the API, e.g. for refunds. Then test it.":
       "Move to v2.1 of the API, e.g. for refunds",
     "# Gift cards\n\nThey should work with a discount.": "Gift cards",

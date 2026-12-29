@@ -411,6 +411,28 @@ test("project_after_work: the form is named after it, and says where it happens"
   await expect(forWork(page)).toHaveCount(0);
 });
 
+test("long_work: a long sentence makes a project, and the next one has a number", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  // More than a folder can be called, with the number after it.
+  const name = "When a discount code is applied to a cart with three items";
+  await ws.folderDialog(await checkout(ws, "shop"));
+  await box(page).fill(`Hi! ${name}, the total is a cent off.\nEvery time.`);
+  await button(page, "Plan this").click();
+  await button(page, "Add a repository").click();
+  await expect(projectName(page)).toHaveValue(name);
+  await button(page, "Create project").click();
+  await expect(heading(page)).toHaveText(MODELS);
+
+  await ws.open("projects", "new-project", "any", "home");
+  await expect(projectName(page)).toHaveValue(/ 2$/);
+  await button(page, "Create project").click();
+  await expect
+    .poll(async () => (await ws.call("project.list", {})).items.length)
+    .toBe(2);
+});
+
 test("key_pasted: all of a key is saved at once, and nothing else is", async ({
   ws,
 }) => {

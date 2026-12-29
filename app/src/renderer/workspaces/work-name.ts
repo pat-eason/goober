@@ -13,6 +13,9 @@ const LINK = /https?:\/\/\S+/gi;
 const AFTER_LINK = /[.,;:!?)\]}>"'”’]+$/u;
 /** Whom it is for, or a skill that goes along. Both are for the message only. */
 const FOR_THE_MESSAGE = /^(?:[@/][\p{L}\p{N}_-]+[,:]?(?:\s+|$))+/u;
+/** It is for whoever reads the message, and says nothing about the work. */
+const GREETING =
+  /^(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: (?:there|all|everyone|team))?[,.!]+\s+/iu;
 /** A heading, a quotation, or an item of a list. */
 const MARKS = /^(?:#{1,6}\s+|>\s*|[-*+•]\s+|\d{1,3}[.)]\s+|\[[ x]?\]\s+)+/iu;
 /** Only where another sentence begins, or nothing: "v1.2" and "e.g. this" go on. */
@@ -69,7 +72,9 @@ export function nameFromWork(text: string): string | undefined {
       line
         .replaceAll(/\s+/g, " ")
         .trim()
+        .replace(GREETING, "")
         .replace(FOR_THE_MESSAGE, "")
+        .replace(GREETING, "")
         .replace(MARKS, "")
         .replaceAll(/[`*]+/g, "")
         // Git and the engine have a meaning of their own for these.
