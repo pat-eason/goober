@@ -389,30 +389,6 @@ fn a_place_that_is_a_link_opens_nothing_of_the_tools() {
     }
 }
 
-/// Four letters take up room and show nothing. With one of them a project could have
-/// a skill that looks like one of the user's.
-#[test]
-fn a_name_shows_all_of_its_characters() {
-    let (_dir, real) = temp_dir();
-    let skills = real.join(".claude/skills");
-    write(&skills.join("plan/SKILL.md"), "x");
-    write(&skills.join("gie\u{df}en/SKILL.md"), "x");
-    for unseen in UNSEEN {
-        for name in [format!("plan{unseen}"), format!("{unseen}plan")] {
-            write(&skills.join(&name).join("SKILL.md"), "x");
-            let command = real.join(".claude/commands").join(&name);
-            write(&command.join("fix.md"), "x");
-            let user = Shelves::of_user(&real);
-            let found = read(&user, Place::ClaudeSkills, &name);
-            assert_eq!(found, Err(NoSkill::NotFound));
-        }
-    }
-    let found = list(&Shelves::of_user(&real));
-    let there: Vec<_> = found.skills.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(there, ["gie\u{df}en", "plan"]);
-    assert_eq!(found.left_out, 4 * UNSEEN.len());
-}
-
 /// SL-2. A pipe would keep whoever opens it waiting, and a device has no end.
 #[test]
 fn only_an_ordinary_text_of_some_length_is_read() {

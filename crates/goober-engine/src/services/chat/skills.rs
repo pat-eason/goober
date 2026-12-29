@@ -32,7 +32,7 @@ use goober_protocol::skills::{
 use goober_protocol::work_layout::FolderKind;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentKind, Id, WriteTx};
-use goober_text::visible;
+use goober_text::{has_hidden, visible};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
@@ -212,20 +212,25 @@ fn add(
 ) {
     let found = shelves.list(most);
     let plain = |text: String| visible(&text, "").into_owned();
-    list.left_out += u32::try_from(found.left_out).unwrap_or(u32::MAX);
+    // Whoever reads a name has to see all of it, or two could look the same.
+    let (unseen, skills): (Vec<_>, Vec<_>) = found
+        .skills
+        .into_iter()
+        .partition(|it| has_hidden(&it.name));
+    let left_out = found.left_out + unseen.len();
+    list.left_out += u32::try_from(left_out).unwrap_or(u32::MAX);
     list.truncated |= found.truncated;
-    list.skills
-        .extend(found.skills.into_iter().map(|it| SkillEntry {
-            skill: SkillRef {
-                name: it.name,
-                place: place(it.place),
-                folder_id: folder_id.map(str::to_owned),
-            },
-            folder: folder.cloned(),
-            description: it.about.description.map(plain),
-            hint: it.about.hint.map(plain),
-            bytes: it.bytes,
-        }));
+    list.skills.extend(skills.into_iter().map(|it| SkillEntry {
+        skill: SkillRef {
+            name: it.name,
+            place: place(it.place),
+            folder_id: folder_id.map(str::to_owned),
+        },
+        folder: folder.cloned(),
+        description: it.about.description.map(plain),
+        hint: it.about.hint.map(plain),
+        bytes: it.bytes,
+    }));
 }
 
 fn place(shelf: Shelf) -> SkillPlace {
@@ -258,6 +263,10 @@ fn arguments<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// The text for the agents. `of` is a folder of the project, or None for the user's
 /// own.
 fn read(chosen: SkillRef, of: Option<&str>, text: &str) -> Result<Chosen, NoSkill> {
+    // In no list either.
+    if has_hidden(&chosen.name) {
+        return Err(NoSkill::NotFound);
+    }
     let shelf = shelf(chosen.place);
     let given = arguments(text, &chosen.name).unwrap_or_default();
     let found = match of {
@@ -383,148 +392,5 @@ impl Chat {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::mpsc;
-    use std::{fs, thread};
-
-    use super::*;
-
-    /// SL-7. As many lists as can wait for the drive get no answer from it, and the
-    /// engine goes on: with one thread for everything, that is only so if none of
-    /// them has it.
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_slow_drive_keeps_nothing_else_waiting() {
-        let reading = Arc::new(Reading {
-            longest: Duration::MAX,
-            ..Reading::default()
-        });
-        let (answers, drives): (Vec<_>, Vec<_>) =
-            (0..AT_ONCE).map(|_| mpsc::channel::<()>()).unzip();
-        let here = thread::current().id();
-        let waiting: Vec<_> = drives
-            .into_iter()
-            .map(|drive| {
-                let reading = Arc::clone(&reading);
-                let job = move || {
-                    assert_ne!(thread::current().id(), here, "it has the engine's thread");
-                    drive.recv()
-                };
-                tokio::spawn(async move { reading.on_drive(job).await })
-            })
-            .collect();
-        // Each of them has begun once no place is left.
-        while reading.places.available_permits() > 0 {
-            let ended = waiting.iter().any(|it| it.is_finished());
-            assert!(!ended, "one ended before the drive answered");
-            tokio::task::yield_now().await;
-        }
-        let other = tokio::spawn(async { "went on" });
-        assert_eq!(other.await.expect("it runs"), "went on");
-        assert!(waiting.iter().all(|it| !it.is_finished()));
-        for drive in answers {
-            drive.send(()).expect("somebody waits for it");
-        }
-        for list in waiting {
-            list.await
-                .expect("it runs")
-                .expect("it is done")
-                .expect("it was told");
-        }
-        assert_eq!(reading.places.available_permits(), AT_ONCE);
-    }
-
-    #[tokio::test]
-    async fn a_drive_that_says_nothing_is_given_up() {
-        let reading = Reading {
-            longest: Duration::ZERO,
-            ..Reading::default()
-        };
-        let places = Arc::clone(&reading.places);
-        let taken = places.acquire_many_owned(AT_ONCE as u32).await;
-        let done = reading.on_drive(|| ()).await;
-        assert_eq!(
-            done.expect_err("there is no place").code(),
-            "skills_timeout"
-        );
-        drop(taken);
-    }
-
-    /// SL-7. Those of the project come first, and a project with more of them than a
-    /// list has leaves room for the user's own.
-    #[test]
-    fn a_list_has_those_of_every_folder_and_the_users_own() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let real = dir.path().canonicalize().expect("exists");
-        let write = |folder: &str, name: &str| {
-            let place = real.join(folder).join(".agents/skills").join(name);
-            fs::create_dir_all(&place).expect("creates");
-            fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
-        };
-        for number in 0..limits::SKILLS {
-            write("many", &format!("m{number:03}"));
-        }
-        write("few", "water");
-        write("home", "plan");
-        let folder = |id: &str| Folder {
-            id: id.to_owned(),
-            name: StoredText::Text(format!("the {id}")),
-            path: real.join(id).display().to_string(),
-        };
-        let home = real.join("home");
-        let of = |it: &SkillEntry| (it.skill.folder_id.clone(), it.folder.clone());
-
-        // One that is gone has none, and says nothing.
-        let found = list(vec![folder("few"), folder("gone")], &home);
-        assert!(!found.truncated);
-        let few = StoredText::Text("the few".to_owned());
-        let whose: Vec<_> = found.skills.iter().map(of).collect();
-        assert_eq!(whose, [(Some("few".to_owned()), Some(few)), (None, None)]);
-
-        let found = list(vec![folder("many")], &home);
-        assert!(found.truncated);
-        assert_eq!(found.skills.len(), OF_PROJECT + 1);
-        assert_eq!(
-            of(&found.skills[0]),
-            (Some("many".to_owned()), None),
-            "one folder needs no name"
-        );
-        assert_eq!(found.skills[OF_PROJECT].skill.name, "plan");
-    }
-
-    /// `goober-files` depends on no other part of Goober, so it has a list of its own of
-    /// the letters that nobody sees. This is where the two are held together.
-    #[test]
-    fn a_name_shows_all_of_its_characters() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let home = dir.path().canonicalize().expect("exists");
-        let letters = ('\0'..=char::MAX).filter(|it| it.is_alphanumeric());
-        let unseen = letters.filter(|it| goober_text::has_hidden(&format!("a{it}b")));
-        let unseen: Vec<_> = unseen.collect();
-        assert_eq!(unseen.len(), 4, "{unseen:x?}");
-        for letter in &unseen {
-            let place = home.join(format!(".claude/skills/a{letter}b"));
-            fs::create_dir_all(&place).expect("creates");
-            fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
-        }
-        let found = list(Vec::new(), &home);
-        assert_eq!(found.skills, []);
-        assert_eq!(found.left_out as usize, unseen.len());
-    }
-
-    #[test]
-    fn a_skill_is_what_the_text_begins_with() {
-        let all = [
-            ("/plan", Some("")),
-            (" \n/plan the garden", Some(" the garden")),
-            ("/plan\nthe garden", Some("\nthe garden")),
-            ("/planning", None),
-            ("/plan:b", None),
-            ("plan", None),
-            ("do /plan", None),
-            ("//plan", None),
-        ];
-        for (text, expected) in all {
-            assert_eq!(arguments(text, "plan"), expected, "{text}");
-        }
-    }
-}
+#[path = "skills_tests.rs"]
+mod tests;

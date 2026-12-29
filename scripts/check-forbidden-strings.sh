@@ -21,11 +21,12 @@ gate_fail_if_output "forbidden string found" \
   "$(gate_grep -E "$patterns" . "$exempt" | gate_except "$exceptions")"
 
 # Skills are in a few named folders beside those files. One module opens them, and
-# nothing else may know where they are. The protocol and the app say it in words.
+# nothing else may know where they are. The protocol and the app say it in words, and
+# two files of tests write or name some of their own.
 places='\.(claude|codex|agents)/(skills|commands|prompts)'
 gate_fail_if_output "only goober-files knows where skills are" \
   "$(gate_grep -E "$places" '^(crates/[^/]+/src|app/src|packages|scripts)/' \
-    "${exempt%)}|^crates/goober-files/src/skills(_tests)?\.rs\$|^(crates/goober-protocol/src|packages/protocol/src/generated)/skills\.(rs|ts)\$|^app/src/renderer/chat/skills/words\.ts\$)")"
+    "${exempt%)}|^crates/goober-files/src/skills(_tests)?\.rs\$|^crates/goober-engine/src/services/chat/skills_tests\.rs\$|^(crates/goober-protocol/src|packages/protocol/src/generated)/skills\.(rs|ts)\$|^app/src/renderer/chat/skills/(words\.ts|list\.test\.tsx)\$)")"
 
 # Goober has no sign-in for Claude and takes no token of one: the user's own
 # program has it. Tests may set such a variable to see that it goes nowhere.

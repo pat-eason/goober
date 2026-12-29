@@ -310,16 +310,12 @@ fn path_of(shelf: &Shelf, name: &str) -> Option<String> {
     })
 }
 
-/// The only letters that nobody sees: they fill the place of one in Korean.
-const UNSEEN: [char; 4] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
-
 /// Whether this can be a part of a name. It is written in a message as one word, and
-/// becomes a part of a path: so no blank, no slash, and no dot in front. And whoever
-/// reads it has to see all of it, or two could look the same.
+/// becomes a part of a path: so no blank, no slash, and no dot in front. A few letters
+/// can't be seen, and whoever shows a name has to look for those.
 fn is_name(part: &str) -> bool {
-    let letter = |it: char| it.is_alphanumeric() && !UNSEEN.contains(&it);
-    let starts = part.starts_with(|it: char| letter(it) || it == '_');
-    let plain = |it: char| letter(it) || matches!(it, '-' | '_' | '.');
+    let starts = part.starts_with(|it: char| it.is_alphanumeric() || it == '_');
+    let plain = |it: char| it.is_alphanumeric() || matches!(it, '-' | '_' | '.');
     starts && part.chars().all(plain) && part.chars().nth(SKILL_NAME).is_none()
 }
 
