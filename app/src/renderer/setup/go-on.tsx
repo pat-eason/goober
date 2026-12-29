@@ -5,19 +5,33 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { usePhase } from "../nav/data/workspace.ts";
-import { here } from "../nav/places.ts";
+import { goTo, here } from "../nav/places.ts";
 import { parseRoute } from "../shell/routes.ts";
 import { useSetup } from "./data.ts";
 import { countDone, sayWhere, stepAt } from "./steps.ts";
-import { type Open, useWords } from "./words.ts";
+import { type Open, wayTo } from "./words.ts";
 
 /** How many were done when the user left for a step. Undefined: for none. */
 let before: number | undefined;
 
 /** The user goes to a step from here. */
-export const leaveFor = ({ steps }: Open): void => {
+const leaveFor = ({ steps }: Open): void => {
   before = countDone(steps);
 };
+
+/** Where the first thing is that is missing. Undefined when nothing is. */
+function nextOf({ steps }: Open): string | undefined {
+  const next = steps.find(({ state }) => state === "next");
+  return next && wayTo(next.id);
+}
+
+/** To the first thing that is missing, and from there on to the others. */
+export function goOn(setup: Open): void {
+  const href = nextOf(setup);
+  if (href === undefined) return;
+  leaveFor(setup);
+  goTo(href);
+}
 
 /** The user has made a choice there, maybe one that they had made before. */
 export const chosenThere = (): void => {
@@ -57,9 +71,7 @@ function Look({ before, stay }: { before: number; stay: () => void }) {
 }
 
 function Leave({ setup, stay }: { setup: Open; stay: () => void }) {
-  const words = useWords(setup);
-  const next = setup.steps.find(({ state }) => state === "next");
-  const href = next && words[next.id].href;
+  const href = nextOf(setup);
   // Everything is there, or something has to be brought back first.
   if (href === undefined || stepOf(href) === undefined)
     return <Now does={stay} />;
@@ -83,7 +95,7 @@ function Now({ does }: { does: () => void }) {
 }
 
 /**
- * "2 of 4", above the heading of a step. Nothing on other pages, and nothing once
+ * "2 of 3", above the heading of a step. Nothing on other pages, and nothing once
  * all of that is over.
  */
 export function WhereInSteps() {
@@ -93,7 +105,7 @@ export function WhereInSteps() {
   return <span className="step-where">{sayWhere(step)}</span>;
 }
 
-/** For the way back to Home from elsewhere: ", 3 of 4 done". */
+/** For the way back to Home from elsewhere: ", 2 of 3 done". */
 export function SetupCount() {
   const setup = useSetup();
   if (setup.state !== "open" || stepAt(here()) !== undefined) return null;

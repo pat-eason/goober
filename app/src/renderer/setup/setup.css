@@ -1,62 +1,82 @@
-/* What is left before the first answer. It stands where the message box will be. */
-.setup {
-  padding-block-end: var(--space-2);
+/* The first look at Home. What comes of it stands below the question. */
+.first-lead {
+  max-width: 62ch;
+  padding-block-start: var(--space-1);
+  color: var(--color-ink-soft);
+  text-wrap: pretty;
 }
 
-.setup-head-line {
+/* Said to whoever presses the button before there is anything to plan. */
+.first-ask {
+  padding-block-start: var(--space-2);
+  font-size: var(--text-interface);
+}
+
+/* Below the box, and quiet: the box is what this screen is about. */
+.first-below {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0 var(--space-4);
+  gap: var(--space-2) var(--space-4);
+  width: min(var(--home-width), 100% - 2 * var(--space-4));
+  margin-inline: auto;
+  padding: var(--space-4);
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
 }
 
-.setup-lead {
-  padding-block: var(--space-1) var(--space-3);
+:is(.first-needs, .first-steps, .first-ways) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
 }
 
-.setup-steps {
+.first-steps {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.setup-steps > li {
-  position: relative;
+.first-steps > li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding-block: var(--space-3);
+  gap: 7px;
 }
 
-.setup-steps > li + li {
-  border-block-start: var(--edge) solid var(--color-panel-edge);
-}
-
-.setup-about {
-  flex: 1 1 260px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* Below the words where there is no room beside them. */
-.setup-steps .button-main {
-  margin-inline-start: calc(18px * var(--text-scale) + var(--space-3));
-}
-
-.setup-name {
-  padding-inline-end: 6px;
-  font-size: var(--text-lead);
-  font-weight: var(--weight-strong);
-}
-
-.setup-steps > li[data-state="next"] .setup-about > .note {
+.first-steps > li[data-state="done"] {
   color: var(--color-ink);
 }
 
-.setup-steps > li[data-state="later"] .setup-name {
+/* Below the first answer. It belongs to nobody who talks here, so it is quieter. */
+.after-first,
+.after-first > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.after-first {
+  margin-block-start: var(--space-3);
   color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+}
+
+.after-first a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+:is(.first-below, .after-first) a {
+  color: var(--color-ink-soft);
+  text-underline-offset: 3px;
+}
+
+:is(.first-below, .after-first) a:hover {
+  color: var(--color-ink);
 }
 
 /* A stop on the track. A tick is in the ones that are behind the user. */
@@ -65,14 +85,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(18px * var(--text-scale));
-  height: calc(18px * var(--text-scale));
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
   border: var(--edge-focus) solid var(--color-branch);
   border-radius: 50%;
-}
-
-[data-state="next"] > .setup-mark {
-  border-color: var(--color-track);
 }
 
 [data-state="done"] > .setup-mark {
@@ -85,25 +101,59 @@
   height: 100%;
 }
 
-.setup-note {
-  width: min(720px, 100% - 2 * var(--space-4));
-  margin-inline: auto;
-  padding-block-start: var(--space-4);
+/* What was done since the user was here last gets its mark in front of them. */
+.first-steps > li[data-new] .icon {
+  animation: is-marked var(--time-arrive) var(--ease-arrive);
 }
 
-.setup-done {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  margin: 0;
-  padding: var(--space-3) 0 0;
-  list-style: none;
+@keyframes is-marked {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
 }
 
-.setup-done > * {
-  display: flex;
+/* What all of it is for, on one line at the top of each step. */
+.for-work {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-block: 2px var(--space-1);
+  overflow: hidden;
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The one that Goober offers to somebody who has no agent. */
+.offered-agent {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--size-control);
+  padding-inline: 2px;
+  font-size: var(--text-interface);
+}
+
+.offered-agent .avatar {
+  flex: none;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  font-size: var(--text-small);
+}
+
+.offered-agent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offered-agent-name > b {
+  font-weight: var(--weight-medium);
 }
 
 /* The way on is in sight in a low window too, over the end of what is above it. */

@@ -92,6 +92,35 @@ test("what comes first is said first, with the way to it and back", () => {
     expect(need(change)).toMatchObject({ code, href });
 });
 
+test("planner_made: whoever has no agent gets one offered, or hears what that needs", () => {
+  const nobody = { agents: none, asked: [], from: ["home"] };
+  const cases: [Known["offers"], string | undefined, string?][] = [
+    // Nobody offers one where a session has begun without an agent.
+    [undefined, "no_agent", "#/agents/new/home"],
+    [false, "no_agent", "#/agents/new/home"],
+    [true, undefined],
+    ["no_models", "no_models", "#/home/models"],
+    ["no_model", "no_model", "#/agents/new/home"],
+  ];
+  for (const [offers, code, href] of cases) {
+    const said = need({ ...nobody, ...(offers !== undefined && { offers }) });
+    expect(said?.code, `${offers}`).toBe(code);
+    expect(said?.href, `${offers}`).toBe(href);
+  }
+  // A project comes before that, and an archive is no reason to make another one.
+  expect(need({ ...nobody, offers: true, projects: none })?.code).toBe(
+    "no_project",
+  );
+  expect(need({ agents: { all: 1, open: 0 }, offers: true })?.code).toBe(
+    "agents_archived",
+  );
+  // It is offered, and what it may cost is still asked for.
+  const unset = { ...limits, burst_ask: null, daily_stop: null };
+  expect(
+    need({ ...nobody, offers: true, asked: [margo], limits: unset })?.code,
+  ).toBe("limits_not_set");
+});
+
 test("only the limits that count for whoever is asked are missed", () => {
   const plan: Limits = { ...NOT_CHOSEN, plan: ON_PLAN };
   expect(need({ asked: [wren] })?.code).toBe("limits_not_set");

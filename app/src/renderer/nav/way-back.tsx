@@ -9,6 +9,7 @@ import { offeredProjects, usualProject } from "../home/choices.ts";
 import { NEW } from "../home/new-session.ts";
 import { plainName, plainSession } from "../identifiers/names.tsx";
 import { draftOfNew } from "../session/begin.ts";
+import { ForWork } from "../setup/for-work.tsx";
 import { SetupCount, WhereInSteps } from "../setup/go-on.tsx";
 import { addressOf } from "../shell/routes.ts";
 import { useAll } from "./data/workspace.ts";
@@ -115,6 +116,7 @@ export function BackLink({
         {way.name === "Home" && <SetupCount />}
       </a>
       {way.href === placeOf.home && <WhereInSteps />}
+      {way.href.startsWith(placeOf.home) && <ForWork />}
     </p>
   );
 }

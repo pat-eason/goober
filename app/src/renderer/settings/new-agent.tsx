@@ -27,6 +27,7 @@ import {
   wrongModel,
 } from "../providers/offer.ts";
 import type { Where } from "../reading/newcomers.ts";
+import { FIRST_AGENT } from "./first-agent.ts";
 import { handlesOf, sayHandle, suggestHandle, unlessTaken } from "./handle.ts";
 import { CreateForm, type Problems } from "./parts/form.tsx";
 import { announce, toast } from "./parts/messages.ts";
@@ -52,8 +53,15 @@ const EMPTY: Draft = {
   persona: "",
 };
 
-/** The first one can be added as it is. The name is marked, to type over it. */
-const FIRST: Draft = { ...EMPTY, name: "Planner" };
+/**
+ * The first one can be added as it is: it is the one that Home offers. The name is
+ * marked, to type over it.
+ */
+const FIRST: Draft = {
+  ...EMPTY,
+  name: FIRST_AGENT.name,
+  persona: FIRST_AGENT.persona,
+};
 
 /** Longer names would make the button too wide. */
 const SHORT = 24;
