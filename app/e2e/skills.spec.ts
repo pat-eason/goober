@@ -119,9 +119,10 @@ test("skills: one is chosen after a slash, and what was sent can be read", async
   await expect(going(page)).toHaveCount(0);
   await ws.quiet(session);
 
-  // All of it went as text, with what the user wrote where it belongs.
+  // All of it went as text, with what the user wrote where it belongs. The field is
+  // empty before the engine has the message.
+  await expect.poll(() => sent(ws)).toContain("Plan this: the *garden*");
   const all = await sent(ws);
-  expect(all).toContain("Plan this: the *garden*");
   expect(all).toContain("Run !`git log` first.");
   expect(all).toContain("allowed-tools: Bash");
   await expect(messages(page).first()).toContainText("/create-plan the garden");
@@ -150,7 +151,8 @@ test("skills: of two with one name the chosen one is sent", async ({ ws }) => {
   await page.keyboard.press("Enter");
   await expect(field(page)).toHaveValue("");
   await ws.quiet(session);
-  expect(await sent(ws)).toContain("Explain it to me.");
+  // The field is empty before the engine has the message.
+  await expect.poll(() => sent(ws)).toContain("Explain it to me.");
   expect(await sent(ws)).not.toContain("Explain it to us.");
 
   // Written by hand it is the one of the project, once nothing else is chosen.

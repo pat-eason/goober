@@ -519,8 +519,13 @@ test("inbox_stays_in_place: what loads below it moves no button aside", async ({
     name: "Growth",
     agents: [margo],
   });
+  // Low enough that what loads makes the page longer than the window.
+  await toSize(ws, 1440, 680);
   await ws.open("home");
   await failSetup(ws, channel, "Gift cards", "test -e ../ready");
+  const isLonger = () =>
+    page.locator(".screen").evaluate((it) => it.scrollHeight > it.clientHeight);
+  expect(await isLonger()).toBe(false);
   const places = await page.evaluateHandle(() => {
     const seen = new Set<string>();
     const look = () => {
@@ -536,10 +541,7 @@ test("inbox_stays_in_place: what loads below it moves no button aside", async ({
   await answerOn(page, "Run setup again");
   // The page is longer than the window now, and has a bar.
   await expect(page.locator(".work-line")).toHaveCount(1);
-  const isLonger = page
-    .locator(".screen")
-    .evaluate((it) => it.scrollHeight > it.clientHeight);
-  expect(await isLonger).toBe(true);
+  expect(await isLonger()).toBe(true);
   expect(await places.evaluate((seen) => [...seen])).toHaveLength(1);
 });
 

@@ -271,6 +271,9 @@ test("send_to_running_tool: of several it is the one used last, by its name", as
   await isDone(first);
   await expect(it.news).toContainText(/This goes to .?Fix the cart.?\./);
   await it.isReady();
+  // Until the window has heard that it is done, the button says "Send when it's done".
+  // What goes that way opens no tab.
+  await expect(it.send).toHaveText("Send to Claude Code");
   await it.send.click();
   await it.hasStarted();
   expect(await gotBy(ws, await nextOf(ws, first))).toContain(ANSWER);
