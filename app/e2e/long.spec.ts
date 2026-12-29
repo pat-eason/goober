@@ -735,3 +735,33 @@ test("long_reply: a piece of a reply touches its own message and nothing else", 
   await goober.close();
   await talk.stub.stop();
 });
+
+test("find_in_conversation: all of it, and only what somebody goes to comes into the page", async ({
+  goober,
+}) => {
+  await LongTalk.start(goober.dir);
+  const page = await openTalk(goober);
+  await page.keyboard.press("Meta+f");
+  const box = page.getByRole("search", { name: "Find" });
+  await expect(box.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("message number 123");
+  // 123, 1230 to 1239, and none of them is loaded.
+  const said = box.getByRole("status");
+  await expect(said).toHaveText("11 of 11");
+  await expect(page.getByText("Message number 1239")).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText("10 of 11");
+  await expect(page.getByText("Message number 1238")).toBeInViewport();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(said).toHaveText("1 of 11");
+  await expect(
+    page.getByText("Message number 123", { exact: true }),
+  ).toBeInViewport();
+  expect((await count(page)).messages).toBeLessThanOrEqual(MOST);
+  await page.keyboard.press("Escape");
+  const left = await page.evaluate(() =>
+    ["found", "found-front"].map((it) => CSS.highlights.get(it)?.size),
+  );
+  expect(left).toEqual([0, 0]);
+});

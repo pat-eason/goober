@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { DownIcon, Icon } from "../shell/icons.tsx";
 import { shortcutOf, signsOf } from "../workarea/keys.ts";
 import type { Finder } from "./finder.ts";
@@ -37,14 +38,14 @@ export function FindHere({ finder }: { finder: Finder }) {
     const next = isOne ? selected.slice(0, LONGEST) : now.current.text;
     const { activeElement } = document;
     if (activeElement !== field.current) last.current = activeElement;
-    setText(next);
-    setOpen(true);
-    finder.go(next, 0);
-    // It is there after the next drawing, or was there before.
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.select();
+    // At once, so that what is typed right after the key is in it.
+    flushSync(() => {
+      setText(next);
+      setOpen(true);
     });
+    field.current?.focus();
+    field.current?.select();
+    finder.go(next, 0);
   }, [finder]);
   const step = useCallback(
     (by: 1 | -1) => {

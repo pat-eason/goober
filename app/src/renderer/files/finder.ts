@@ -45,9 +45,13 @@ export class RowsFinder extends Finding {
     this.#view = view;
     if (this.text === "" || this.#of?.rows === view.rows) return;
     const front = this.#at === undefined ? undefined : this.#all[this.#at];
+    const wasEmpty = this.#of?.rows.length === 0;
     this.#look();
-    // The same one, as far as anybody can tell after the file has changed.
-    this.#at = front && this.#from(front.row);
+    // The same one, as far as anybody can tell after the file has changed. Or the
+    // first one, when none was there before.
+    this.#at = this.#from(front?.row ?? view.first());
+    // The text was typed before there were any lines, so nobody reads them yet.
+    if (wasEmpty) this.#bring();
     this.#show();
   }
 
