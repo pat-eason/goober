@@ -131,6 +131,7 @@ export type SettingInfo = {
 } & (
   | { type: "switch"; default: boolean }
   | { type: "name"; names: readonly string[]; default: string }
+  | { type: "font"; names: readonly string[]; default: string }
   | { type: "number"; min: number; max: number; default: number }
   | { type: "color"; default: string }
   | {
@@ -192,6 +193,7 @@ export type SettingInfo = {
 export type SettingType =
   | { type: "switch"; default: boolean }
   | { type: "name"; names: readonly string[]; default: string }
+  | { type: "font"; names: readonly string[]; default: string }
   | { type: "number"; min: number; max: number; default: number }
   | { type: "color"; default: string }
   | {

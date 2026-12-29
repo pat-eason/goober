@@ -1350,10 +1350,14 @@ about one setting, whose key is the `entity_id`.
 | `look.palette` | charcoal, midnight, spruce, plum, paper, high_contrast, own | `"charcoal"` | at once | no | yes |
 | `look.own_base` | `#rrggbb` | `"#1c1a22"` | at once | no | yes |
 | `look.own_track` | `#rrggbb` | `"#9ad0c2"` | at once | no | yes |
-| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system | `"figtree"` | at once | no | yes |
-| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo | `"jetbrains_mono"` | at once | no | yes |
-| `look.size` | 12 to 18 | `14` | at once | no | yes |
-| `look.mono_size` | 11 to 20 | `13` | at once | no | yes |
+| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system, or `mac:` and the name of a font | `"figtree"` | at once | no | yes |
+| `look.reading_font` | interface, figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system, or `mac:` and the name of a font | `"interface"` | at once | no | yes |
+| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo, or `mac:` and the name of a font | `"jetbrains_mono"` | at once | no | yes |
+| `look.size` | 11 to 22 | `14` | at once | no | yes |
+| `look.reading_size` | 12 to 28 | `15` | at once | no | yes |
+| `look.mono_size` | 10 to 28 | `13` | at once | no | yes |
+| `look.reading_lines` | tight, normal, loose | `"normal"` | at once | no | yes |
+| `look.mono_lines` | tight, normal, loose | `"normal"` | at once | no | yes |
 | `look.space` | compact, roomy | `"compact"` | at once | no | yes |
 | `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
 | `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |

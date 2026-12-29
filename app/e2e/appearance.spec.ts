@@ -11,6 +11,12 @@ import {
   PALETTES,
   type PaletteName,
 } from "../src/renderer/appearance/tokens/palettes.ts";
+import {
+  CODE_FONTS,
+  familyOf,
+  INTERFACE_FONTS,
+  READING_FONTS,
+} from "../src/renderer/shell/tokens/fonts.ts";
 import type { Palette } from "../src/renderer/shell/tokens/palette.ts";
 import {
   expect,
@@ -29,6 +35,12 @@ const STANDARD = Object.fromEntries(
   LOOK.map(([key, info]) => [key, "default" in info ? info.default : null]),
 );
 const NAMES = Object.keys(PALETTE_NAMES) as PaletteName[];
+
+const FAMILIES = {
+  "look.font": INTERFACE_FONTS,
+  "look.reading_font": READING_FONTS,
+  "look.mono": CODE_FONTS,
+};
 
 type Look = Record<string, string | number | boolean>;
 
@@ -83,9 +95,13 @@ const UNREADABLE: Look = {
   "look.own_base": "#ffffff",
   "look.own_track": "#ffffff",
   "look.font": "system",
+  "look.reading_font": "mac:Zapf Dingbats",
   "look.mono": "menlo",
   "look.size": 12,
+  "look.reading_size": 28,
   "look.mono_size": 20,
+  "look.reading_lines": "loose",
+  "look.mono_lines": "loose",
   "look.space": "roomy",
   "look.strip": "bottom",
   "look.names": "icons_and_names",
@@ -367,18 +383,27 @@ test("every font that can be stored is offered, and is the one that is drawn", a
     page.evaluate(() =>
       document.documentElement.style.getPropertyValue("--font-code"),
     );
+  const reading = () =>
+    page
+      .locator(".type-sample .text")
+      .evaluate((it) => getComputedStyle(it).fontFamily);
   for (const [id, stack] of [
     ["look.font", async () => (await drawn(page)).font],
+    ["look.reading_font", reading],
     ["look.mono", code],
   ] as const) {
     const seen = new Set<string | undefined>();
     for (const name of SETTINGS[id].names) {
       await put(ws, { [id]: name });
-      await expect(control(page, id)).toHaveValue(name);
+      const { name: shown } = familyOf(FAMILIES[id], name);
+      await expect(control(page, id)).toHaveText(shown);
       await expect(page.getByText("isn't in this version")).toHaveCount(0);
       seen.add(await stack());
     }
-    expect(seen.size, [...seen].join("; ")).toBe(SETTINGS[id].names.length);
+    // "Same as the interface" is one that is there already.
+    const { length } = SETTINGS[id].names;
+    const others = id === "look.reading_font" ? length - 1 : length;
+    expect(seen.size, [...seen].join("; ")).toBe(others);
   }
 });
 
@@ -396,11 +421,11 @@ test("sizes_spacing: text and space change everywhere, and nothing is cut off", 
   await page.keyboard.press("End");
   await expect
     .poll(() => drawn(page))
-    .toMatchObject({ size: 18, codeSize: 20 });
-  await expect(size).toHaveAttribute("aria-valuetext", "18 pixels");
+    .toMatchObject({ size: 22, codeSize: 28 });
+  await expect(size).toHaveAttribute("aria-valuetext", "22 pixels");
   await expect
     .poll(() => stored(ws))
-    .toMatchObject({ "look.size": 18, "look.mono_size": 20 });
+    .toMatchObject({ "look.size": 22, "look.mono_size": 28 });
 
   const item = page.locator(".strip-item").first();
   const height = async () => (await item.boundingBox())?.height as number;
@@ -414,11 +439,16 @@ test("sizes_spacing: text and space change everywhere, and nothing is cut off", 
         .filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
         .map(({ className }) => className),
     );
-  for (const [text, code] of [
-    [18, 20],
-    [12, 11],
+  for (const [text, reading, code] of [
+    [22, 28, 28],
+    [18, 20, 20],
+    [11, 12, 10],
   ] as const) {
-    await put(ws, { "look.size": text, "look.mono_size": code });
+    await put(ws, {
+      "look.size": text,
+      "look.reading_size": reading,
+      "look.mono_size": code,
+    });
     await expect.poll(async () => (await drawn(page)).size).toBe(text);
     for (const width of [1440, 860, 480]) {
       await toSize(ws, width, 600);
@@ -432,14 +462,118 @@ test("sizes_spacing: text and space change everywhere, and nothing is cut off", 
       }
     }
   }
-  // Code goes with its own size.
+});
+
+test("type_of_chats: what is read has a font, a size and lines of its own", async ({
+  ws,
+}) => {
+  const session = await waiting(ws);
+  const { page } = ws;
   await ws.open(...session);
-  const code = page.locator(".message code").first();
-  const inCode = () =>
-    code.evaluate((it) => Number.parseFloat(getComputedStyle(it).fontSize));
-  const small = await inCode();
-  await put(ws, { "look.mono_size": 20 });
-  await expect.poll(inCode).toBeGreaterThan(1.5 * small);
+  const look = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((it) => {
+        const { fontFamily, fontSize, lineHeight } = getComputedStyle(it);
+        const size = Number.parseFloat(fontSize);
+        return {
+          font: fontFamily.split(",")[0]?.replaceAll('"', ""),
+          size,
+          line: Number((Number.parseFloat(lineHeight) / size).toFixed(2)),
+        };
+      });
+  const said = ".message .text p";
+  const field = ".composer textarea";
+  const title = ".session-header";
+  expect(await look(said)).toEqual({ font: "Figtree", size: 15, line: 1.55 });
+  const around = await look(title);
+
+  await put(ws, {
+    "look.reading_font": "inter",
+    "look.reading_size": 20,
+    "look.reading_lines": "loose",
+  });
+  await expect
+    .poll(() => look(said))
+    .toEqual({ font: "Inter", size: 20, line: 1.75 });
+  // What is written is as large as what was said.
+  expect(await look(field)).toMatchObject({ font: "Inter", size: 20 });
+  // Code in a sentence goes with the sentence.
+  expect((await look(".message .text code")).size).toBeCloseTo(20 / 1.2, 1);
+  await put(ws, { "look.mono_size": 28 });
+  expect((await look(".message .text code")).size).toBeCloseTo(20 / 1.2, 1);
+  // Everything around it stays, and the other way round.
+  expect(await look(title)).toEqual(around);
+  await put(ws, { "look.size": 18, "look.font": "ibm_plex_sans" });
+  await expect.poll(async () => (await look(title)).font).toBe("IBM Plex Sans");
+  expect(await look(said)).toMatchObject({ font: "Inter", size: 20 });
+  // Unless it is to be the same.
+  await put(ws, { "look.reading_font": "interface" });
+  await expect.poll(async () => (await look(said)).font).toBe("IBM Plex Sans");
+});
+
+test("fonts_of_the_mac: any font of this Mac can be found and chosen", async ({
+  ws,
+}) => {
+  await ws.onboard();
+  await ws.open("settings", "appearance");
+  const { page } = ws;
+  const reading = page.getByRole("button", { name: "Chat and plan font" });
+  await expect(reading).toHaveAccessibleName(
+    "Chat and plan font: Same as the interface",
+  );
+  const find = page.getByRole("combobox", { name: "Find a font" });
+  const options = page.getByRole("option");
+  await reading.click();
+  await expect(find).toBeFocused();
+  // Those of Goober are there at once. The first look at the Mac takes a while.
+  await expect(options.first()).toHaveText(/^Same as the interface/);
+  const ofMac = page.getByRole("group", { name: "On your Mac" });
+  await expect(ofMac.getByRole("option").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.keyboard.type("new roman times");
+  await expect(options).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(find).toHaveCount(0);
+  await expect(reading).toBeFocused();
+  await expect(reading).toHaveText("Times New Roman");
+  await expect
+    .poll(() => stored(ws))
+    .toMatchObject({ "look.reading_font": "mac:Times New Roman" });
+  const drawnWith = () =>
+    page
+      .locator(".type-sample .text")
+      .evaluate((it) => getComputedStyle(it).fontFamily);
+  expect(await drawnWith()).toMatch(/^"Times New Roman", /);
+
+  // Leaving the list changes nothing.
+  await page.keyboard.press("ArrowDown");
+  await expect(find).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  await expect(reading).toBeFocused();
+  await expect(reading).toHaveText("Times New Roman");
+
+  // A terminal gets only those whose letters are all as wide.
+  const mono = page.getByRole("button", { name: "Code and terminal font" });
+  await mono.click();
+  await page.keyboard.type("courier new");
+  await expect(options).toHaveCount(1);
+  await find.fill("times");
+  await expect(page.getByText("No font has this name.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // What isn't there any more is said, and the standard one is used.
+  await put(ws, { "look.font": "mac:Nowhere Grotesk" });
+  await expect(
+    page.getByText("This font isn't on your Mac any more, so you see Figtree."),
+  ).toBeVisible();
+  // Another start knows it before it has asked for any font.
+  await put(ws, { "look.font": "mac:Courier New" });
+  await expect.poll(async () => (await drawn(page)).font).toBe("Courier New");
 });
 
 test("the slider for the size stays under the pointer while the text grows", async ({
@@ -455,17 +589,19 @@ test("the slider for the size stays under the pointer while the text grows", asy
   if (start === null) throw new Error("the slider is not there");
   const y = start.y + start.height / 2;
   const at = (share: number) => start.x + 8 + share * (start.width - 16);
-  await page.mouse.move(at(2 / 6), y);
+  const { min, max } = SETTINGS["look.size"];
+  const all = max - min;
+  await page.mouse.move(at(3 / all), y);
   await page.mouse.down();
-  for (const step of [3, 4, 5, 6]) {
-    await page.mouse.move(at(step / 6), y);
-    await expect.poll(async () => (await drawn(page)).size).toBe(12 + step);
+  for (const step of [4, 6, 8, all]) {
+    await page.mouse.move(at(step / all), y);
+    await expect.poll(async () => (await drawn(page)).size).toBe(min + step);
     const now = await slider.boundingBox();
     expect(Math.abs((now?.x ?? 0) - start.x)).toBeLessThan(2);
     expect(Math.abs((now?.y ?? 0) - start.y)).toBeLessThan(2);
   }
   await page.mouse.up();
-  await expect.poll(async () => (await stored(ws))["look.size"]).toBe(18);
+  await expect.poll(async () => (await stored(ws))["look.size"]).toBe(max);
 });
 
 // Layout --------------------------------------------------------------------------------
@@ -792,7 +928,8 @@ test("look_stored_as_names: the engine and the note of the last look have names,
   await ws.open("settings", "appearance");
   const { page } = ws;
   await pick(page, "look.palette", "High contrast");
-  await control(page, "look.mono").selectOption({ label: "Menlo" });
+  await control(page, "look.mono").click();
+  await page.getByRole("option", { name: "Menlo" }).click();
   await pick(page, "look.names", "Icons and names");
   const chosen = {
     ...STANDARD,

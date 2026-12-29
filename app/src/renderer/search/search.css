@@ -278,7 +278,7 @@
 
 .search-none-title {
   color: var(--color-ink);
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
   font-weight: var(--weight-strong);
 }
 

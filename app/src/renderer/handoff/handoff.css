@@ -224,7 +224,7 @@
   font-size: var(--text-code);
   /* Each character is drawn as what it is, and "->" as no arrow. */
   font-variant-ligatures: none;
-  line-height: var(--line-body);
+  line-height: var(--line-code);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -276,7 +276,7 @@
 
 .handoff .handoff-field {
   field-sizing: content;
-  min-height: calc(14 * var(--text-code) * var(--line-body));
+  min-height: calc(14 * var(--text-code) * var(--line-code));
   padding: var(--space-4);
   border-radius: var(--radius-card);
   font-family: var(--font-code);

@@ -540,3 +540,30 @@ fn sites_that_open_without_a_question() {
     app.value("links.allow_site", host("example.com"));
     assert_eq!(app.call("test.rebuild", json!({})), true);
 }
+
+/// Goober knows its own fonts and can read them. What is on this Mac can also have
+/// pictures instead of letters.
+#[test]
+fn settings_font_of_mac() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let message = said(&mut app);
+    let own = tool(&mut app, &message, one("look.font", json!("inter")));
+    assert_eq!(own["result"]["values"]["look.font"], "inter", "{own}");
+    let other = json!("mac:Zapf Dingbats");
+    let refused = tool(&mut app, &message, one("look.font", other.clone()));
+    assert_eq!(refused["error"]["code"], "setting_needs_card", "{refused}");
+    assert_eq!(get(&mut app, "look.font"), "inter");
+
+    // The user can, and gets back what was there, from one column and the other.
+    let first = set(&mut app, "look.font", json!("mac:Charter"));
+    assert_eq!(get(&mut app, "look.font"), "mac:Charter");
+    let second = set(&mut app, "look.font", json!("mac:Avenir Next"));
+    undo(&mut app, &second);
+    assert_eq!(get(&mut app, "look.font"), "mac:Charter");
+    undo(&mut app, &first);
+    assert_eq!(get(&mut app, "look.font"), "inter");
+    // No event has the name.
+    let events = app.query("SELECT payload FROM events");
+    assert!(!events.iter().any(|it| it.concat().contains("Charter")));
+}

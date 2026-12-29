@@ -59,7 +59,16 @@ export function confine(contents: WebContents): void {
 }
 
 /**
- * No permission is given, no file is saved, and no request leaves. The policies
+ * Our own page may see which fonts this Mac has, so that the user can choose one.
+ * No other page gets that, and a page gets nothing else.
+ */
+const mayAsk = (permission: string, from: string, isMainFrame: boolean) =>
+  permission === "local-fonts" &&
+  isMainFrame &&
+  (from === ORIGIN || from.startsWith(`${ORIGIN}/`));
+
+/**
+ * One permission is given, no file is saved, and no request leaves. The policies
  * in bundle.ts say the same about requests. This also holds for a page that is
  * not ours and has no policy.
  *
@@ -68,10 +77,12 @@ export function confine(contents: WebContents): void {
  */
 export function lockDown(session: Session, packaged: boolean): void {
   session.on("will-download", (event) => event.preventDefault());
-  session.setPermissionRequestHandler((_contents, _permission, answer) =>
-    answer(false),
+  session.setPermissionRequestHandler((_contents, permission, answer, asked) =>
+    answer(mayAsk(permission, asked.requestingUrl, asked.isMainFrame)),
   );
-  session.setPermissionCheckHandler(() => false);
+  session.setPermissionCheckHandler((_contents, permission, from, asked) =>
+    mayAsk(permission, from, asked.isMainFrame),
+  );
   session.setDevicePermissionHandler(() => false);
   session.setDisplayMediaRequestHandler((_request, answer) => answer(null));
   session.webRequest.onBeforeRequest((details, answer) =>

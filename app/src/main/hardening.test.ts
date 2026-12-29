@@ -179,11 +179,38 @@ test("no permission is given and nothing is asked of the network", () => {
   let answer: unknown;
   const call = (name: string, ...args: unknown[]) =>
     (given.get(name) as (...args: unknown[]) => unknown)(...args);
-  call("setPermissionRequestHandler", null, "media", (given: unknown) => {
-    answer = given;
-  });
-  expect(answer).toBe(false);
-  expect(call("setPermissionCheckHandler")).toBe(false);
+  const PAGE = "app://goober/index.html";
+  for (const [permission, from, isMainFrame, may] of [
+    ["local-fonts", PAGE, true, true],
+    ["local-fonts", PAGE, false, false],
+    ["local-fonts", "https://example.com/", true, false],
+    ["local-fonts", "app://goober.example.com/", true, false],
+    ["local-fonts", "", true, false],
+    ["media", PAGE, true, false],
+    ["clipboard-read", PAGE, true, false],
+    ["fileSystem", PAGE, true, false],
+  ] as const) {
+    const asked = { requestingUrl: from, isMainFrame };
+    answer = undefined;
+    call(
+      "setPermissionRequestHandler",
+      null,
+      permission,
+      (given: unknown) => {
+        answer = given;
+      },
+      asked,
+    );
+    expect(answer, `${permission} ${from}`).toBe(may);
+    const checked = call(
+      "setPermissionCheckHandler",
+      null,
+      permission,
+      from,
+      asked,
+    );
+    expect(checked, `${permission} ${from}`).toBe(may);
+  }
   expect(call("setDevicePermissionHandler")).toBe(false);
 });
 

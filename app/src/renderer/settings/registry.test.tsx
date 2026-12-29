@@ -132,7 +132,15 @@ test("look_registry_entries: other words for how Goober looks lead to it", () =>
     ).map(({ id }) => id);
   expect(found("dark mode")).toEqual(["look.palette"]);
   expect(found("bigger text")).toEqual(["look.size"]);
-  expect(found("font")).toEqual(["look.font", "look.mono"]);
+  expect(found("font")).toEqual([
+    "look.font",
+    "look.reading_font",
+    "look.mono",
+  ]);
+  expect(found("line height")).toEqual([
+    "look.reading_lines",
+    "look.mono_lines",
+  ]);
   expect(found("high contrast")).toEqual(["look.palette"]);
   expect(found("banner")).toEqual(["look.home_scene", "look.home_animate"]);
   expect(found("animation")).toEqual([

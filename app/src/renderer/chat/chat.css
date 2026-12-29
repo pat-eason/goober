@@ -367,7 +367,9 @@
 }
 
 .as-written {
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
+  line-height: var(--line-reading);
   white-space: pre-wrap;
 }
 
@@ -416,8 +418,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
-  line-height: 1.55;
+  line-height: var(--line-reading);
 }
 
 /* What the user has said. */
@@ -554,6 +557,7 @@
 .code-block figcaption {
   padding: var(--space-1) var(--space-4) 0;
   color: var(--color-ink-soft);
+  font-family: var(--font-interface);
   font-size: var(--text-small);
 }
 
@@ -561,7 +565,7 @@
   margin: 0;
   padding: var(--space-3) var(--space-4);
   color: var(--color-code-plain);
-  line-height: 1.6;
+  line-height: calc(var(--line-code) + 0.15);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 4;
@@ -761,7 +765,7 @@
   background: none;
   border: 0;
   color: var(--color-ink);
-  font-family: inherit;
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
   line-height: 1.5;
   resize: none;

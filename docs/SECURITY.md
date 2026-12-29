@@ -196,7 +196,13 @@ content policy. The session lives in memory: no cache, service worker or storage
 is left for a later version.
 
 **Where pages can go.** Nowhere. Navigation, new windows, embedded pages and
-saving files are refused, and so is every permission.
+saving files are refused, and so is every permission but one: the start page of
+Goober itself may see which fonts this Mac has, so that one can be chosen in the
+settings. It asks when that part of the settings is open. The names stay in the
+page. Only the one that is chosen is stored, as a text of the user's, and it can't
+hold a quote, a backslash or a character that hides, because it goes between quotes
+into a style. The assistant can use Goober's own fonts at once, and one of the Mac
+only after a click: a font can have pictures instead of letters.
 
 A link to an `https` address, without a name or password in it, opens in the
 user's browser when the user has clicked it or pressed Enter on it. The preload

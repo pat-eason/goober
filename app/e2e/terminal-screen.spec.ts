@@ -598,6 +598,8 @@ test("sizes_spacing: a terminal follows the font for code, its size and the pale
     .poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize))
     .toBe("18px");
   expect(await row()).toBe(menlo);
+  await set("look.mono_lines", "loose");
+  await expect.poll(row).toBeGreaterThan(1.1 * menlo);
   await set("look.palette", "paper");
   await expect.poll(async () => (await look()).ground).not.toBe(ground);
 

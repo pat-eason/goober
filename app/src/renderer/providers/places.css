@@ -27,7 +27,7 @@
 }
 
 .place-about h2 {
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
   font-weight: var(--weight-strong);
 }
 

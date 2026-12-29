@@ -38,7 +38,7 @@ export const SETTINGS = {
   },
   "look.font": {
     group: "look",
-    type: "name",
+    type: "font",
     names: [
       "figtree",
       "inter",
@@ -51,9 +51,25 @@ export const SETTINGS = {
     user_only: false,
     undoable: true,
   },
+  "look.reading_font": {
+    group: "look",
+    type: "font",
+    names: [
+      "interface",
+      "figtree",
+      "inter",
+      "ibm_plex_sans",
+      "atkinson_hyperlegible",
+      "system",
+    ],
+    default: "interface",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
   "look.mono": {
     group: "look",
-    type: "name",
+    type: "font",
     names: ["jetbrains_mono", "fira_code", "ibm_plex_mono", "menlo"],
     default: "jetbrains_mono",
     tool_access: "right_away",
@@ -63,9 +79,19 @@ export const SETTINGS = {
   "look.size": {
     group: "look",
     type: "number",
-    min: 12,
-    max: 18,
+    min: 11,
+    max: 22,
     default: 14,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.reading_size": {
+    group: "look",
+    type: "number",
+    min: 12,
+    max: 28,
+    default: 15,
     tool_access: "right_away",
     user_only: false,
     undoable: true,
@@ -73,9 +99,27 @@ export const SETTINGS = {
   "look.mono_size": {
     group: "look",
     type: "number",
-    min: 11,
-    max: 20,
+    min: 10,
+    max: 28,
     default: 13,
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.reading_lines": {
+    group: "look",
+    type: "name",
+    names: ["tight", "normal", "loose"],
+    default: "normal",
+    tool_access: "right_away",
+    user_only: false,
+    undoable: true,
+  },
+  "look.mono_lines": {
+    group: "look",
+    type: "name",
+    names: ["tight", "normal", "loose"],
+    default: "normal",
     tool_access: "right_away",
     user_only: false,
     undoable: true,
@@ -539,10 +583,27 @@ export interface SettingValues {
     | "inter"
     | "ibm_plex_sans"
     | "atkinson_hyperlegible"
-    | "system";
-  "look.mono": "jetbrains_mono" | "fira_code" | "ibm_plex_mono" | "menlo";
+    | "system"
+    | `mac:${string}`;
+  "look.reading_font":
+    | "interface"
+    | "figtree"
+    | "inter"
+    | "ibm_plex_sans"
+    | "atkinson_hyperlegible"
+    | "system"
+    | `mac:${string}`;
+  "look.mono":
+    | "jetbrains_mono"
+    | "fira_code"
+    | "ibm_plex_mono"
+    | "menlo"
+    | `mac:${string}`;
   "look.size": number;
+  "look.reading_size": number;
   "look.mono_size": number;
+  "look.reading_lines": "tight" | "normal" | "loose";
+  "look.mono_lines": "tight" | "normal" | "loose";
   "look.space": "compact" | "roomy";
   "look.strip": "left" | "right" | "top" | "bottom";
   "look.names": "icons" | "icons_and_names";

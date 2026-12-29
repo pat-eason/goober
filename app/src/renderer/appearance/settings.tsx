@@ -4,6 +4,7 @@
 import { SETTINGS } from "@goober/protocol";
 import {
   type ReactNode,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -13,7 +14,6 @@ import { pictureFor, SCENES, type SceneChoice } from "../home/day.ts";
 import { Still } from "../home/sheet.tsx";
 import {
   Button,
-  Choice,
   Field,
   Section as Part,
   Problem,
@@ -25,12 +25,16 @@ import type { Control, Section } from "../settings/section.ts";
 import { WaitingDot } from "../shell/icons.tsx";
 import {
   CODE_FONTS,
-  type Family,
+  type Families,
   familyOf,
   INTERFACE_FONTS,
+  nameOnMac,
+  READING_FONTS,
 } from "../shell/tokens/fonts.ts";
+import { fontsOfMac, isOnMac } from "../shell/tokens/mac-fonts.ts";
 import "./appearance.css";
 import { backToStandard, choose, tryOwn } from "./change.ts";
+import { FontPicker } from "./font-picker.tsx";
 import { type Look, type OwnKey, useLook, useOwnCheck } from "./look.tsx";
 import { inPalette, Sample, Track } from "./sample.tsx";
 import {
@@ -57,12 +61,7 @@ function Appearance({ rest }: { rest: readonly string[] }) {
         </p>
       </Part>
       <Part title="Text">
-        <div className="pairs">
-          <FontChoice {...FONT} look={look} />
-          <FontChoice {...CODE_FONT} look={look} />
-          <Size {...SIZE} look={look} />
-          <Size {...CODE_SIZE} look={look} />
-        </div>
+        <Text look={look} />
       </Part>
       <Part title="Layout">
         <div className="pairs">
@@ -213,9 +212,9 @@ function Own({
 // Text ----------------------------------------------------------------------------------
 
 interface FontRow {
-  id: "look.font" | "look.mono";
+  id: "look.font" | "look.reading_font" | "look.mono";
   label: string;
-  families: readonly [Family, ...Family[]];
+  families: Families;
 }
 
 const FONT: FontRow = {
@@ -223,36 +222,80 @@ const FONT: FontRow = {
   label: "Interface font",
   families: INTERFACE_FONTS,
 };
+const READING_FONT: FontRow = {
+  id: "look.reading_font",
+  label: "Chat and plan font",
+  families: READING_FONTS,
+};
 const CODE_FONT: FontRow = {
   id: "look.mono",
   label: "Code and terminal font",
   families: CODE_FONTS,
 };
 
-function FontChoice({ id, label, families, look }: FontRow & { look: Look }) {
+/** What is on the page above it, when that says a part of its name. */
+interface Short {
+  short?: string | undefined;
+}
+
+function FontChoice({
+  id,
+  label,
+  short,
+  families,
+  look,
+}: FontRow & Short & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
-  const used = familyOf(families, look[id]);
   return (
-    <Choice
-      label={label}
-      data-setting-id={id}
-      value={used.id}
-      options={families.map((family) => [family.id, family.name])}
+    <Field
+      label={short ?? label}
       problem={problem}
-      {...(used.id !== look[id] && {
-        note: `The font that was chosen isn't in this version of Goober, so this is ${used.name}.`,
-      })}
-      onChoose={(font) => void run(() => choose(id, font as Look[typeof id]))}
-    />
+      note={missing(families, look[id])}
+    >
+      {(wiring) => (
+        <FontPicker
+          {...wiring}
+          aria-label={label}
+          data-setting-id={id}
+          isCode={id === "look.mono"}
+          families={families}
+          chosen={look[id]}
+          onChoose={(font) =>
+            void run(() => choose(id, font as Look[typeof id]))
+          }
+        />
+      )}
+    </Field>
   );
 }
 
+/** The user has to know why it looks different from what they chose. */
+function missing(families: Families, id: string): string | undefined {
+  const name = nameOnMac(id);
+  const { name: instead } = families[0];
+  if (name === undefined)
+    return familyOf(families, id).id === id
+      ? undefined
+      : `The font that was chosen isn't in this version of Goober, so this is ${instead}.`;
+  return isOnMac(name)
+    ? undefined
+    : `This font isn't on your Mac any more, so you see ${instead}.`;
+}
+
 interface SizeRow {
-  id: "look.size" | "look.mono_size" | "look.sidebar_width";
+  id:
+    | "look.size"
+    | "look.reading_size"
+    | "look.mono_size"
+    | "look.sidebar_width";
   label: string;
 }
 
 const SIZE: SizeRow = { id: "look.size", label: "Interface size" };
+const READING_SIZE: SizeRow = {
+  id: "look.reading_size",
+  label: "Chat and plan size",
+};
 const CODE_SIZE: SizeRow = {
   id: "look.mono_size",
   label: "Code and terminal size",
@@ -260,18 +303,19 @@ const CODE_SIZE: SizeRow = {
 
 const SIDEBAR: SizeRow = { id: "look.sidebar_width", label: "Sidebar width" };
 
-function Size({ id, label, look }: SizeRow & { look: Look }) {
+function Size({ id, label, short, look }: SizeRow & Short & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
   const { min, max } = SETTINGS[id];
   const size = look[id];
   return (
     <div className="size">
-      <Field label={label} problem={problem}>
+      <Field label={short ?? label} problem={problem}>
         {(wiring) => (
           <input
             {...wiring}
             type="range"
             data-setting-id={id}
+            aria-label={label}
             min={min}
             max={max}
             value={size}
@@ -290,16 +334,91 @@ function Size({ id, label, look }: SizeRow & { look: Look }) {
   );
 }
 
+const LINES = [
+  ["tight", "Tight"],
+  ["normal", "Normal"],
+  ["loose", "Loose"],
+] as const;
+
+const READING_LINES = {
+  id: "look.reading_lines",
+  label: "Chat and plan line spacing",
+  options: LINES,
+} as const;
+const CODE_LINES = {
+  id: "look.mono_lines",
+  label: "Code and terminal line spacing",
+  options: LINES,
+} as const;
+
+/** What text is for, with everything about it in one row. */
+function Type({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="plain type">
+      <legend className="type-title">{title}</legend>
+      <div className="type-row">{children}</div>
+    </fieldset>
+  );
+}
+
+function Text({ look }: { look: Look }) {
+  // It takes some seconds the first time, so it begins before a list is open.
+  // Without a click just before, the browser refuses. Then the list asks.
+  useEffect(() => void fontsOfMac().catch(() => {}), []);
+  return (
+    <>
+      <Type title="Interface">
+        <FontChoice {...FONT} short="Font" look={look} />
+        <Size {...SIZE} short="Size" look={look} />
+      </Type>
+      <Type title="Chats and plans">
+        <FontChoice {...READING_FONT} short="Font" look={look} />
+        <Size {...READING_SIZE} short="Size" look={look} />
+        <Segments {...READING_LINES} short="Line spacing" look={look} />
+      </Type>
+      <Type title="Code and terminals">
+        <FontChoice {...CODE_FONT} short="Font" look={look} />
+        <Size {...CODE_SIZE} short="Size" look={look} />
+        <Segments {...CODE_LINES} short="Line spacing" look={look} />
+      </Type>
+      <TypeSample />
+    </>
+  );
+}
+
+/** Letters that are easily taken for others, in the places where they matter. */
+const TypeSample = () => (
+  <div
+    className="type-sample"
+    role="img"
+    aria-label="Some lines of a chat and of code as they look now"
+  >
+    <div className="text">
+      <p>
+        Retries wait 2, 4 and 8 seconds. After the third one the event goes to{" "}
+        <code className="code">dead_letters</code>, where somebody can look at
+        it and send it again.
+      </p>
+    </div>
+    <pre className="type-code">
+      {"const wait = 2 ** attempt * 1_000; // 0O 1lI\n$ pnpm test retries"}
+    </pre>
+  </div>
+);
+
 // Layout --------------------------------------------------------------------------------
 
 type LayoutKey =
   "look.strip" | "look.names" | "look.session_side" | "look.space";
+type SegmentKey = LayoutKey | "look.reading_lines" | "look.mono_lines";
 
-const LAYOUT: {
-  id: LayoutKey;
+interface SegmentRow<K extends SegmentKey = SegmentKey> {
+  id: K;
   label: string;
   options: readonly (readonly [value: string, name: string])[];
-}[] = [
+}
+
+const LAYOUT: SegmentRow<LayoutKey>[] = [
   {
     id: "look.strip",
     label: "Icon strip",
@@ -340,14 +459,15 @@ const LAYOUT: {
 function Segments({
   id,
   label,
+  short,
   options,
   look,
-}: (typeof LAYOUT)[number] & { look: Look }) {
+}: SegmentRow & Short & { look: Look }) {
   const { problem, run } = useSaving(UNCHANGED);
   const name = useId();
   return (
-    <fieldset className="plain" data-setting-id={id}>
-      <legend className="label">{label}</legend>
+    <fieldset className="plain" data-setting-id={id} aria-label={label}>
+      <legend className="label">{short ?? label}</legend>
       <div className="modes">
         {options.map(([value, words]) => (
           <label key={value}>
@@ -356,7 +476,7 @@ function Segments({
               name={name}
               checked={look[id] === value}
               onChange={() =>
-                void run(() => choose(id, value as Look[LayoutKey]))
+                void run(() => choose(id, value as Look[SegmentKey]))
               }
             />
             {words}
@@ -532,14 +652,21 @@ const CONTROLS: readonly Control[] = [
     id: "look.font",
     itself: here((look) => <FontChoice {...FONT} look={look} />),
     label: "Interface font",
-    synonyms: ["typeface", "lettering", "easier to read"],
+    synonyms: ["typeface", "typography", "lettering", "easier to read"],
+    kind: "choice",
+  },
+  {
+    id: "look.reading_font",
+    itself: here((look) => <FontChoice {...READING_FONT} look={look} />),
+    label: "Chat and plan font",
+    synonyms: ["typeface", "typography", "message font", "serif"],
     kind: "choice",
   },
   {
     id: "look.mono",
     itself: here((look) => <FontChoice {...CODE_FONT} look={look} />),
     label: "Code and terminal font",
-    synonyms: ["monospace", "typeface"],
+    synonyms: ["monospace", "typeface", "typography"],
     kind: "choice",
   },
   {
@@ -550,11 +677,32 @@ const CONTROLS: readonly Control[] = [
     kind: "number",
   },
   {
+    id: "look.reading_size",
+    itself: here((look) => <Size {...READING_SIZE} look={look} />),
+    label: "Chat and plan size",
+    synonyms: ["bigger messages", "smaller messages", "larger chat"],
+    kind: "number",
+  },
+  {
+    id: "look.reading_lines",
+    itself: here((look) => <Segments {...READING_LINES} look={look} />),
+    label: "Chat and plan line spacing",
+    synonyms: ["line height", "leading", "typography", "dense", "airy"],
+    kind: "choice",
+  },
+  {
     id: "look.mono_size",
     itself: here((look) => <Size {...CODE_SIZE} look={look} />),
     label: "Code and terminal size",
     synonyms: ["bigger code", "smaller code", "larger terminal"],
     kind: "number",
+  },
+  {
+    id: "look.mono_lines",
+    itself: here((look) => <Segments {...CODE_LINES} look={look} />),
+    label: "Code and terminal line spacing",
+    synonyms: ["line height", "leading", "typography"],
+    kind: "choice",
   },
   {
     id: "look.strip",

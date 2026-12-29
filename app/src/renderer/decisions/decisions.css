@@ -32,7 +32,7 @@
 
 .decision h3 {
   margin: 0;
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
   font-weight: var(--weight-strong);
   line-height: var(--line-body);
 }

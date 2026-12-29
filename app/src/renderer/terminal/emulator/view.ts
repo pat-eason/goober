@@ -32,7 +32,11 @@ export interface Look
   extends Required<
     Pick<
       ITerminalOptions,
-      "fontFamily" | "fontSize" | "theme" | "minimumContrastRatio"
+      | "fontFamily"
+      | "fontSize"
+      | "lineHeight"
+      | "theme"
+      | "minimumContrastRatio"
     >
   > {
   /** Say what is printed to a screen reader. It slows output down. */

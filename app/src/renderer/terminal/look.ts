@@ -11,6 +11,7 @@ export function readLook(size?: number, readAloud = false): Look {
   return {
     fontFamily: value("--font-code"),
     fontSize: size ?? Number(value("--code-size")),
+    lineHeight: Number(value("--line-terminal")) || 1,
     theme: terminalTheme(
       style.colorScheme === "light" ? "light" : "dark",
       (token) => value(`--color-${token}`),

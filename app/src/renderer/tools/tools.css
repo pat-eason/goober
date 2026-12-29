@@ -9,7 +9,7 @@
 }
 
 .tool-answer {
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
   font-weight: var(--weight-medium);
 }
 
@@ -31,7 +31,7 @@
 }
 
 .page .tool-head h2 {
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
 }
 
 .tool[data-found="missing"] h2 {
@@ -65,7 +65,7 @@
 
 @container tools (width < 52em) {
   .tool-answer {
-    min-height: calc(2 * var(--line-body) * var(--text-reading));
+    min-height: calc(2 * var(--line-body) * var(--text-lead));
   }
 
   .tool-rows {

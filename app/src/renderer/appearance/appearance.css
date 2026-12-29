@@ -3,7 +3,10 @@
 /* The palettes. Each sample is drawn in its own colours. */
 .palettes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(94px * var(--text-scale), 100%), 1fr)
+    );
   gap: 8px;
 }
 
@@ -134,6 +137,137 @@
     );
   gap: var(--space-4) var(--space-5);
   align-items: start;
+}
+
+/* Text: one row for each thing that has letters of its own. The third column stays
+   where it is when a row has only two. How many columns there are doesn't go with
+   the size of the text, or the slider for it would move away from the pointer. */
+.type-title {
+  padding: 0 0 var(--space-2);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+}
+
+.type-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: var(--space-3) var(--space-5);
+  align-items: start;
+}
+
+.type:not(:first-of-type) {
+  margin-block-start: var(--space-3);
+}
+
+.type .modes {
+  flex-wrap: wrap;
+}
+
+.type .modes label {
+  padding-inline: var(--space-1);
+}
+
+.type .label {
+  color: var(--color-ink-soft);
+  font-weight: inherit;
+}
+
+.font-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.font-button > span {
+  font-family: var(--letters);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-button > .icon {
+  flex: none;
+  width: var(--size-icon-small);
+  color: var(--color-ink-soft);
+}
+
+.fonts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(360px * var(--text-scale), 100vw - 40px);
+}
+
+.fonts-list {
+  height: min(380px, 55vh);
+  overflow-y: auto;
+}
+
+.fonts .note {
+  padding-inline: var(--space-3);
+}
+
+/* There can be some hundred, and each has letters that have to be fetched. */
+.font-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: calc(30px * var(--text-scale));
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-block-size: calc(30px * var(--text-scale));
+}
+
+.font-row[aria-selected="true"] {
+  background: var(--color-raised);
+}
+
+.font-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-row[data-chosen] > .font-name {
+  font-weight: var(--weight-strong);
+}
+
+.font-letters {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  font-family: var(--letters);
+  font-size: var(--text-lead);
+  white-space: nowrap;
+}
+
+.type-sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.type-code {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink-soft);
+  font-family: var(--font-code);
+  font-size: calc(1px * var(--code-size));
+  line-height: var(--line-code);
 }
 
 /* See shell/layout/shell.css for what is different then. */
@@ -308,7 +442,7 @@ kbd {
 
 .sample-title {
   padding: var(--space-1) var(--space-2) var(--space-2);
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
   font-weight: var(--weight-strong);
 }
 

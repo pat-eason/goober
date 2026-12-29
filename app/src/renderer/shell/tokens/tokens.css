@@ -11,21 +11,31 @@
   --text-scale: 1;
   --text-title: calc(26px * var(--text-scale));
   --text-screen: calc(22px * var(--text-scale));
-  --text-reading: calc(15px * var(--text-scale));
+  --text-lead: calc(15px * var(--text-scale));
   --text-body: calc(14px * var(--text-scale));
   --text-interface: calc(13.5px * var(--text-scale));
   --text-small: calc(12.5px * var(--text-scale));
+  /* What is read at length has a typeface and a size of its own: what was said,
+     what is written to say it, and the documents of a plan. In pixels, without a
+     unit. */
+  --font-reading: var(--font-interface);
+  --reading-size: 15;
+  --text-reading: calc(1px * var(--reading-size));
   /* Pixels of the text in a terminal, without a unit. Code elsewhere goes with
      it, a little smaller, because it stands among other text. */
   --code-size: 13;
   --text-code: calc(12.5px * var(--code-size) / 13);
-  /* The same within a text, where it goes with the size of that as well. */
-  --text-code-inside: calc(12.5em / 15 * var(--code-size) / 13);
+  /* In the middle of a sentence it goes with the size of that. */
+  --text-code-inside: calc(12.5em / 15);
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;
   --line-tight: 1.25;
   --line-body: 1.45;
+  /* As the user has them. A terminal counts from the height of the letters. */
+  --line-reading: 1.55;
+  --line-code: 1.45;
+  --line-terminal: 1;
 
   /* Space inside and between things. `data-space` changes these. */
   --space-1: 3px;
@@ -41,8 +51,9 @@
 
   --size-control: 34px;
   --size-strip-item: 36px;
-  --size-icon: 18px;
-  --size-icon-small: 14px;
+  /* Those beside words are as high as the words. */
+  --size-icon: round(18px * (1 + var(--text-scale)) / 2, 1px);
+  --size-icon-small: round(14px * var(--text-scale), 1px);
   --size-dot: 7px;
   --size-top-bar: 48px;
   --size-status-bar: 36px;
@@ -53,7 +64,7 @@
   --most-sidebar: 40vw;
   --size-text-column: 62ch;
   /* What was said and the field below it, with the track. */
-  --size-talk: calc(760px * var(--text-scale));
+  --size-talk: calc(760px * var(--reading-size) / 15);
   /* Where the window's own buttons are, at the start of the top bar. */
   --size-window-buttons: 84px;
 
