@@ -2,6 +2,7 @@
 // else: those of a project are in its sessions, where the talk about them is.
 
 import { useEffect } from "react";
+import { WhatIs } from "../guide/link.tsx";
 import { marked, Name } from "../identifiers/names.tsx";
 import { explain } from "../nav/data/problems.ts";
 import { useOne } from "../nav/data/workspace.ts";
@@ -139,6 +140,7 @@ const NoTerminal = () => (
       press ⌘T. All of them are in the list on the left.
     </p>
     <OpenTerminal place="home" project={undefined} />
+    <WhatIs idea="coding-tools" />
   </>
 );
 

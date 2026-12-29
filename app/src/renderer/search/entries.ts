@@ -8,6 +8,7 @@
 
 import { SETTINGS, type SettingInfo } from "@goober/protocol";
 import { type ReactNode, useMemo } from "react";
+import { GUIDE_NAME, guideAt, IDEAS } from "../guide/ideas.ts";
 import { toMessageBox } from "../home/start.tsx";
 import { explainUndone } from "../nav/data/problems.ts";
 import { goTo, placeOf } from "../nav/places.ts";
@@ -256,6 +257,20 @@ const places: readonly Own[] = [
   },
 ];
 
+/** What Goober's own words mean: all of them, and each at its place. */
+const guide: readonly Own[] = [
+  action(
+    "guide",
+    GUIDE_NAME,
+    ["help", "guide", "manual", "tutorial", "learn", "introduction"],
+    "What its own words mean, with one example and pictures.",
+    () => goTo(guideAt()),
+  ),
+  ...IDEAS.map(({ id, asks, words, says }) =>
+    action(`guide-${id}`, asks, [...words], says, () => goTo(guideAt(id))),
+  ),
+];
+
 async function makeAgain(): Promise<void> {
   const text =
     "Goober is making its search index again. Until that's done, something can be missing from what is found.";
@@ -272,6 +287,7 @@ export const OWN: readonly Own[] = [
   ...pages,
   ...BEGINNINGS,
   ...places,
+  ...guide,
 ];
 
 /** Those without the row of a plan that isn't there to be set. */

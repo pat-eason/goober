@@ -11,6 +11,7 @@ import type {
 } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { outbox } from "../chat/data/talk.ts";
+import { WhatIs } from "../guide/link.tsx";
 import {
   FolderPath,
   marked,
@@ -431,6 +432,7 @@ function nameAndChannel(
           problem={wrong ?? tooLong(name) ?? refused}
         />
         {taken && <GoToProject project={taken} />}
+        <WhatIs idea="project" />
       </div>
       {common.channel === undefined ? (
         <TextField
