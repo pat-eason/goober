@@ -4,7 +4,12 @@
 // It is asked only when somebody writes a slash at the beginning of a message, or has
 // one there and goes on. What it said stays in memory until the next time.
 
-import { SKILL_LIMITS, type SkillEntry, type SkillRef } from "@goober/protocol";
+import {
+  SKILL_LIMITS,
+  type SkillEntry,
+  type SkillRef,
+  type SkillSize,
+} from "@goober/protocol";
 import { useSyncExternalStore } from "react";
 import { call, EngineError } from "../../shell/engine.ts";
 import { keyOf, type Line } from "../data/conversation.ts";
@@ -80,29 +85,67 @@ export const isSame = (a: SkillRef, b: SkillRef): boolean =>
 /** What was chosen from the list, by the field. It is in no file. */
 const chosen = new Map<string, SkillRef>();
 
-/** Until something else is chosen there. */
+/** Until something else is chosen there, or the text begins with another name. */
 export const choose = (line: Line, skill: SkillRef): void =>
   void chosen.set(keyOf(line), skill);
 
+/** The text begins with this name now, or with none. A choice of another is over. */
+export function nameIs(line: Line, name: string | undefined): void {
+  if (chosen.get(keyOf(line))?.name !== name) chosen.delete(keyOf(line));
+}
+
 /**
  * The skill that goes along with this text. Whoever wrote the name by hand means the
- * first one that has it, which is the one of the project.
+ * first one that has it, which is the one of the project. One that the user chose is
+ * `gone` when it isn't there any more, and no other takes its place: one with the same
+ * name can be from somebody else. `skills` is undefined until anybody has said.
  */
 export function skillFor(
   line: Line,
   text: string,
-  skills: readonly SkillEntry[],
-): SkillEntry | undefined {
+  skills: readonly SkillEntry[] | undefined,
+): SkillEntry | "gone" | undefined {
   const name = nameIn(text);
-  if (name === undefined) return undefined;
+  if (name === undefined || skills === undefined) return undefined;
   const known = chosen.get(keyOf(line));
-  const all = skills.filter(({ skill }) => skill.name === name);
-  return all.find(({ skill }) => known && isSame(skill, known)) ?? all[0];
+  if (known?.name === name)
+    return skills.find(({ skill }) => isSame(skill, known)) ?? "gone";
+  return skills.find(({ skill }) => skill.name === name);
 }
 
 /** Longer than what the engine sends. */
 export const isLong = ({ bytes }: SkillEntry): boolean =>
   bytes > SKILL_LIMITS.bytes;
+
+// How much goes along --------------------------------------------------------------
+
+/** What the engine said about a skill and one text. */
+export interface Measured {
+  skill: SkillRef;
+  text: string;
+  /** Undefined when it can't be sent. */
+  size: SkillSize | undefined;
+  /** Why not, by its code. */
+  problem: string | undefined;
+}
+
+/** How long the text of a skill is that would go along with this message. */
+export const measure = (
+  project: string | undefined,
+  text: string,
+  skill: SkillRef,
+): Promise<Measured> =>
+  call("skill.measure", {
+    text,
+    skill,
+    ...(project !== undefined && { project_id: project }),
+  }).then(
+    (size) => ({ skill, text, size, problem: undefined }),
+    (error) => ({ skill, text, size: undefined, problem: codeOf(error) }),
+  );
+
+const codeOf = (error: unknown): string =>
+  error instanceof EngineError ? error.code : "internal";
 
 // The list -------------------------------------------------------------------------
 
@@ -164,9 +207,7 @@ export function look(project: string | undefined): Promise<Skills> {
         isMore: truncated,
         problem: undefined,
       }),
-      (error): Partial<Skills> => ({
-        problem: error instanceof EngineError ? error.code : "internal",
-      }),
+      (error): Partial<Skills> => ({ problem: codeOf(error) }),
     )
     .then((change) => {
       looking.delete(key);

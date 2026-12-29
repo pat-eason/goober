@@ -17,7 +17,11 @@ export const SKILLS = {
   looking: "Looking for skills\u{2026}",
   /** Sent before anybody knows what its first word is. */
   waits:
-    "Goober is still looking for this skill. Your message goes out right after.",
+    "Goober is still looking for this skill. Nothing is sent until you can see here what goes along.",
+  /** After what goes along, when it wasn't there yet as the user sent it. */
+  again: "Press Return again to send it.",
+  /** Another one with its name may be there. The list opens at the name. */
+  gone: "The skill you chose isn't there any more. Click its name to choose again.",
   copy: "Copy these instructions",
 } as const;
 
@@ -26,7 +30,7 @@ const WHOSE = {
   sentence: { project: "this project", user: "your Mac" },
 } as const;
 
-const FOLDERS: Readonly<Record<SkillRef["place"], string>> = {
+export const FOLDERS: Readonly<Record<SkillRef["place"], string>> = {
   claude_skills: ".claude/skills",
   claude_commands: ".claude/commands",
   agents_skills: ".agents/skills",
@@ -72,7 +76,7 @@ export function whatIsMissing(
     isMore &&
       `Goober looks at ${SKILL_LIMITS.listed} skills at most, and there are more.`,
     leftOut > 0 &&
-      `${counted(leftOut, "skill", "skills")} can't be used here. The name has a space in it, or a link leads out of the project.`,
+      `${counted(leftOut, "skill", "skills")} can't be used here. The name has a space or a hidden character in it, or a link leads to where Goober doesn't look.`,
   ].filter((each) => each !== false);
   return all.length === 0 ? undefined : all.join(" ");
 }
@@ -84,8 +88,9 @@ export const cantLook = (why: string): string =>
   `Goober couldn't look for skills. ${why}`;
 
 /**
- * Before it is sent. `from` is there when several have this name, `size` is "6 KB", and
- * `to` is everybody who gets it.
+ * Before it is sent. `from` is there when it is the project's, which somebody else may
+ * have written, and when several have this name. `size` is "6 KB", and `to` is everybody
+ * who gets it.
  */
 export const goesAlong = (
   name: string,

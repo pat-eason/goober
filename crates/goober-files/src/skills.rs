@@ -14,13 +14,14 @@
 //! - **A skill of the user's own can be behind a link**, because people keep their
 //!   settings in another folder and link to them. What the link leads to still has
 //!   to be an ordinary file with the same name, and to be outside of what the tools
-//!   keep for themselves.
+//!   keep for themselves. The same holds for a whole place that is a link, see [`Home`].
 //! - **It is text and nothing else.** A few lines at its start say what it is for.
 //!   Whatever else is written there has no effect here.
 
 use std::collections::HashSet;
-use std::fs::canonicalize;
+use std::fs::{canonicalize, symlink_metadata};
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rustix::io::pread;
@@ -108,8 +109,17 @@ const PLACES: [Shelf; 5] = [
     },
 ];
 
+impl Place {
+    /// Its folder, below that of a project or the home folder. This is for tests that
+    /// write skills. What is there is opened and listed through [`Shelves`] only.
+    pub fn folder(self) -> &'static str {
+        let shelf = PLACES.iter().find(|it| it.place == self);
+        shelf.expect("every place is in the list").folder
+    }
+}
+
 /// What the tools keep for themselves, but for the places in it. No link of a
-/// skill may lead there.
+/// skill or of a place may lead there.
 const THEIRS: [&str; 3] = [".claude", ".codex", ".agents"];
 
 /// One skill, as a list has it.
@@ -310,7 +320,8 @@ fn path_of(shelf: &Shelf, name: &str) -> Option<String> {
 }
 
 /// Whether this can be a part of a name. It is written in a message as one word, and
-/// becomes a part of a path: so no blank, no slash, and no dot in front.
+/// becomes a part of a path: so no blank, no slash, and no dot in front. A few letters
+/// can't be seen, and whoever shows a name has to look for those.
 fn is_name(part: &str) -> bool {
     let starts = part.starts_with(|it: char| it.is_alphanumeric() || it == '_');
     let plain = |it: char| it.is_alphanumeric() || matches!(it, '-' | '_' | '.');
@@ -455,22 +466,47 @@ fn head(file: &ForAgents) -> Option<String> {
     without_keys(&file.path, text).map(|(text, _)| text)
 }
 
+/// Which folder it is, whatever it is called. The drive has two names for many of
+/// them: `/System/Volumes/Data/Users` is `/Users`.
+type Which = (u64, u64);
+
+/// None when there is nothing. A link is not what it leads to.
+fn which(path: &Path) -> Option<Which> {
+    symlink_metadata(path).ok().map(|it| (it.dev(), it.ino()))
+}
+
 /// The home folder, as far as it has skills.
+///
+/// A place in it can be a link, because many people keep their settings in a folder
+/// of their own. It leads anywhere but to what the tools keep for themselves: not to
+/// one of their folders, to something in there that is no place, or to a folder that
+/// one of them is in.
 #[derive(Debug)]
 struct Home {
     path: PathBuf,
     /// Where [`THEIRS`] are.
-    theirs: Vec<PathBuf>,
-    /// Where the places are.
-    places: Vec<PathBuf>,
+    theirs: Vec<Which>,
+    /// The places that are in there. One that is a link isn't.
+    places: Vec<Which>,
+    /// The home folder, and every folder that this or one of [`THEIRS`] is in.
+    above: Vec<Which>,
 }
 
 impl Home {
     fn new(path: &Path) -> Self {
         let real = |below: &str| canonicalize(path.join(below)).ok();
+        let theirs: Vec<_> = THEIRS.iter().filter_map(|it| real(it)).collect();
+        let place = |it: &Shelf| {
+            let (tool, name) = it.folder.split_once('/')?;
+            which(&real(tool)?.join(name))
+        };
+        let above = theirs.iter().filter_map(|it| it.parent());
+        let home = canonicalize(path).ok();
+        let above = above.chain(home.as_deref()).flat_map(Path::ancestors);
         Self {
-            theirs: THEIRS.iter().filter_map(|it| real(it)).collect(),
-            places: PLACES.iter().filter_map(|it| real(it.folder)).collect(),
+            places: PLACES.iter().filter_map(place).collect(),
+            above: above.filter_map(which).collect(),
+            theirs: theirs.iter().filter_map(|it| which(it)).collect(),
             path: path.to_owned(),
         }
     }
@@ -483,8 +519,15 @@ impl Home {
             ErrorKind::NotADirectory => Refused::NotAFolder,
             _ => Refused::Unreadable,
         })?;
-        let is_in = |all: &[PathBuf]| all.iter().any(|it| real.starts_with(it));
-        if is_in(&self.theirs) && !is_in(&self.places) {
+        let way: Option<Vec<_>> = real.ancestors().map(which).collect();
+        let way = way.ok_or(Refused::Unreadable)?;
+        // From the inside out: a place is in a folder of theirs, and what is in the
+        // place is not theirs.
+        let is_known = |it: &&Which| self.places.contains(it) || self.theirs.contains(it);
+        let is_theirs = way.iter().find(is_known);
+        let is_theirs = is_theirs.is_some_and(|it| !self.places.contains(it));
+        let is_above = way.first().is_some_and(|it| self.above.contains(it));
+        if is_theirs || is_above {
             return Err(Refused::Link);
         }
         // Also the folders on the way.
@@ -496,6 +539,12 @@ impl Home {
     }
 
     fn open(&self, path: &str) -> Result<ForAgents, Refused> {
+        // Nothing is read out of a folder that wouldn't be listed: the place, and what
+        // is on the way from there.
+        let above = path.match_indices('/').skip(1);
+        for (at, _) in above {
+            self.real(&path[..at])?;
+        }
         let real = self.real(path)?;
         let wanted = path.rsplit('/').next().ok_or(Refused::Path)?;
         let name = real.file_name().and_then(|it| it.to_str());

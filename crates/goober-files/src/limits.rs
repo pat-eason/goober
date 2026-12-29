@@ -41,6 +41,9 @@ pub const CHANGED: usize = 1_000;
 /// The longest skill that is used, in bytes.
 pub const SKILL_BYTES: u64 = 64 * 1024;
 
+/// The longest text that one can become with what the user wrote in it, in bytes.
+pub const SKILL_FILLED: usize = 256 * 1024;
+
 /// Files that one list of skills opens.
 pub const SKILLS: usize = 300;
 

@@ -22,21 +22,22 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use goober_chat::skills::{Skill, fill};
+use goober_chat::skills::{Skill, fill, takes_words};
 use goober_files::skills::{NoSkill, Place as Shelf, Shelves, apart};
 use goober_files::{Refused, Root, limits};
 use goober_protocol::skills::{
-    ListSkills, MessageSkill, SkillEntry, SkillList, SkillPlace, SkillRef, SkillText,
+    ListSkills, MeasureSkill, MessageSkill, SkillEntry, SkillList, SkillPlace, SkillRef, SkillSize,
+    SkillText,
 };
 use goober_protocol::work_layout::FolderKind;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentKind, Id, WriteTx};
-use goober_text::visible;
+use goober_text::{has_hidden, visible};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
-use super::{Chat, ChatError, Place, messages, send};
+use super::{Chat, ChatError, messages, send};
 use crate::login::Login;
 use crate::services::files::{can_be_read, find_ready};
 use crate::services::work_layout::folders_of;
@@ -50,8 +51,6 @@ const AT_ONCE: usize = 2;
 /// How many files a list looks into for a project. The rest is for the user's own,
 /// so that a project can't push those out.
 const OF_PROJECT: usize = limits::SKILLS / 3 * 2;
-/// The longest text that a skill can become when what the user wrote is filled in.
-const FILLED: usize = 256 * 1024;
 
 /// The kind of text that a skill of a message is.
 const KIND: ContentKind = ContentKind("skill");
@@ -65,6 +64,12 @@ pub(super) const ABOUT: &str = "
     (SELECT json_remove(k.body, '$.text') FROM content AS k
      WHERE k.created_seq = m.created_seq AND k.kind = 'skill')";
 
+/// Of a message `m`: whether the user sent one with it. That is so for good, also once
+/// the skill was deleted.
+pub(super) const HAD_ONE: &str = "
+    (m.author = 'user' AND EXISTS (SELECT 1 FROM events AS k WHERE k.seq = m.created_seq
+       AND json_extract(k.payload, '$.data.skill_content_id') IS NOT NULL))";
+
 /// What is stored.
 #[derive(Debug, Serialize, Deserialize)]
 struct Kept {
@@ -76,14 +81,25 @@ struct Kept {
 
 /// A skill that was read for a message.
 #[derive(Debug)]
-pub(super) struct Chosen(Kept);
+pub(super) struct Chosen {
+    kept: Kept,
+    /// It has a place for what the user writes after its name.
+    filled_in: bool,
+}
 
 impl Chosen {
     /// A text for the event of the message, which has to name its id.
     pub(super) fn store(self, tx: &mut WriteTx<'_>) -> goober_store::ContentId {
         // Writing this type into memory cannot fail.
-        tx.text(KIND, serde_json::to_string(&self.0).unwrap_or_default())
+        tx.text(KIND, serde_json::to_string(&self.kept).unwrap_or_default())
     }
+}
+
+/// Whose skills can be chosen, beside the user's own.
+pub(super) enum Of {
+    /// The project that this session belongs to.
+    Session(Id),
+    Project(Option<String>),
 }
 
 /// What [`TEXT`] says, for the agents.
@@ -196,20 +212,25 @@ fn add(
 ) {
     let found = shelves.list(most);
     let plain = |text: String| visible(&text, "").into_owned();
-    list.left_out += u32::try_from(found.left_out).unwrap_or(u32::MAX);
+    // Whoever reads a name has to see all of it, or two could look the same.
+    let (unseen, skills): (Vec<_>, Vec<_>) = found
+        .skills
+        .into_iter()
+        .partition(|it| has_hidden(&it.name));
+    let left_out = found.left_out + unseen.len();
+    list.left_out += u32::try_from(left_out).unwrap_or(u32::MAX);
     list.truncated |= found.truncated;
-    list.skills
-        .extend(found.skills.into_iter().map(|it| SkillEntry {
-            skill: SkillRef {
-                name: it.name,
-                place: place(it.place),
-                folder_id: folder_id.map(str::to_owned),
-            },
-            folder: folder.cloned(),
-            description: it.about.description.map(plain),
-            hint: it.about.hint.map(plain),
-            bytes: it.bytes,
-        }));
+    list.skills.extend(skills.into_iter().map(|it| SkillEntry {
+        skill: SkillRef {
+            name: it.name,
+            place: place(it.place),
+            folder_id: folder_id.map(str::to_owned),
+        },
+        folder: folder.cloned(),
+        description: it.about.description.map(plain),
+        hint: it.about.hint.map(plain),
+        bytes: it.bytes,
+    }));
 }
 
 fn place(shelf: Shelf) -> SkillPlace {
@@ -242,6 +263,10 @@ fn arguments<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// The text for the agents. `of` is a folder of the project, or None for the user's
 /// own.
 fn read(chosen: SkillRef, of: Option<&str>, text: &str) -> Result<Chosen, NoSkill> {
+    // In no list either.
+    if has_hidden(&chosen.name) {
+        return Err(NoSkill::NotFound);
+    }
     let shelf = shelf(chosen.place);
     let given = arguments(text, &chosen.name).unwrap_or_default();
     let found = match of {
@@ -257,14 +282,19 @@ fn read(chosen: SkillRef, of: Option<&str>, text: &str) -> Result<Chosen, NoSkil
     // before them.
     let (_, body) = apart(&found.text);
     let settings = &found.text[..found.text.len() - body.len()];
-    let most = FILLED - settings.len().min(FILLED);
-    let body = fill(body, given, first, most).ok_or(NoSkill::TooLarge)?;
-    let text = format!("{settings}{body}");
-    Ok(Chosen(Kept {
-        skill: chosen,
-        bytes: text.len() as u64,
-        text,
-    }))
+    // What nobody would see in the file is written out, as when an agent reads it.
+    let [settings, body] = [settings, body].map(|it| visible(it, "\n\t\r"));
+    let most = limits::SKILL_FILLED.saturating_sub(settings.len());
+    let filled = fill(&body, given, first, most).ok_or(NoSkill::TooLarge)?;
+    let text = format!("{settings}{filled}");
+    Ok(Chosen {
+        kept: Kept {
+            skill: chosen,
+            bytes: text.len() as u64,
+            text,
+        },
+        filled_in: takes_words(&body),
+    })
 }
 
 impl Chat {
@@ -283,14 +313,25 @@ impl Chat {
         list.await
     }
 
+    /// How long the text would be that goes with a message, so that the user knows it
+    /// before they send it. It is made in the same way, and nothing of it is kept.
+    pub async fn measure_skill(&self, params: MeasureSkill) -> Result<SkillSize, ChatError> {
+        let of = Of::Project(params.project_id);
+        let read = self.skill_for(of, params.text, params.skill).await?;
+        Ok(SkillSize {
+            bytes: read.kept.bytes,
+            filled_in: read.filled_in,
+        })
+    }
+
     /// Read the skill that the user chose for a message.
     pub(super) async fn skill_for(
         &self,
-        place: &Place,
-        text: &str,
+        of: Of,
+        text: String,
         chosen: SkillRef,
     ) -> Result<Chosen, ChatError> {
-        if arguments(text, &chosen.name).is_none() {
+        if arguments(&text, &chosen.name).is_none() {
             return Err(ChatError::refused(
                 "skill_not_in_message",
                 "skill: the text has to begin with a slash and its name",
@@ -298,10 +339,17 @@ impl Chat {
         }
         let path = match chosen.folder_id.clone() {
             Some(folder) => {
-                let (session, wanted) = (place.session.clone(), folder.clone());
+                let wanted = folder.clone();
                 let is_there = self.read(move |r| {
-                    let all = participants(r, &session)?.ok_or_else(send::no_session)?;
-                    let folders = folders_of(r, all.project.as_str())?;
+                    let project = match of {
+                        Of::Session(session) => {
+                            let all = participants(r, &session)?;
+                            all.ok_or_else(send::no_session)?.project
+                        }
+                        Of::Project(Some(project)) => find_project(r, &project)?.0,
+                        Of::Project(None) => return Ok(false),
+                    };
+                    let folders = folders_of(r, project.as_str())?;
                     let is_it = |it: &goober_protocol::work_layout::ProjectFolder| {
                         it.kind == FolderKind::Project && it.id == wanted
                     };
@@ -315,7 +363,6 @@ impl Chat {
             }
             None => None,
         };
-        let text = text.to_owned();
         let reading = &self.inner.skills;
         let read = reading.on_drive(move || read(chosen, path.as_deref(), &text));
         read.await?.map_err(no)
@@ -345,126 +392,5 @@ impl Chat {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::mpsc;
-    use std::{fs, thread};
-
-    use super::*;
-
-    /// SL-7. As many lists as can wait for the drive get no answer from it, and the
-    /// engine goes on: with one thread for everything, that is only so if none of
-    /// them has it.
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_slow_drive_keeps_nothing_else_waiting() {
-        let reading = Arc::new(Reading {
-            longest: Duration::MAX,
-            ..Reading::default()
-        });
-        let (answers, drives): (Vec<_>, Vec<_>) =
-            (0..AT_ONCE).map(|_| mpsc::channel::<()>()).unzip();
-        let here = thread::current().id();
-        let waiting: Vec<_> = drives
-            .into_iter()
-            .map(|drive| {
-                let reading = Arc::clone(&reading);
-                let job = move || {
-                    assert_ne!(thread::current().id(), here, "it has the engine's thread");
-                    drive.recv()
-                };
-                tokio::spawn(async move { reading.on_drive(job).await })
-            })
-            .collect();
-        // Each of them has begun once no place is left.
-        while reading.places.available_permits() > 0 {
-            tokio::task::yield_now().await;
-        }
-        let other = tokio::spawn(async { "went on" });
-        assert_eq!(other.await.expect("it runs"), "went on");
-        assert!(waiting.iter().all(|it| !it.is_finished()));
-        for drive in answers {
-            drive.send(()).expect("somebody waits for it");
-        }
-        for list in waiting {
-            list.await
-                .expect("it runs")
-                .expect("it is done")
-                .expect("it was told");
-        }
-        assert_eq!(reading.places.available_permits(), AT_ONCE);
-    }
-
-    #[tokio::test]
-    async fn a_drive_that_says_nothing_is_given_up() {
-        let reading = Reading {
-            longest: Duration::ZERO,
-            ..Reading::default()
-        };
-        let places = Arc::clone(&reading.places);
-        let taken = places.acquire_many_owned(AT_ONCE as u32).await;
-        let done = reading.on_drive(|| ()).await;
-        assert_eq!(
-            done.expect_err("there is no place").code(),
-            "skills_timeout"
-        );
-        drop(taken);
-    }
-
-    /// SL-7. Those of the project come first, and a project with more of them than a
-    /// list has leaves room for the user's own.
-    #[test]
-    fn a_list_has_those_of_every_folder_and_the_users_own() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let real = dir.path().canonicalize().expect("exists");
-        let write = |folder: &str, name: &str| {
-            let place = real.join(folder).join(".agents/skills").join(name);
-            fs::create_dir_all(&place).expect("creates");
-            fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
-        };
-        for number in 0..limits::SKILLS {
-            write("many", &format!("m{number:03}"));
-        }
-        write("few", "water");
-        write("home", "plan");
-        let folder = |id: &str| Folder {
-            id: id.to_owned(),
-            name: StoredText::Text(format!("the {id}")),
-            path: real.join(id).display().to_string(),
-        };
-        let home = real.join("home");
-        let of = |it: &SkillEntry| (it.skill.folder_id.clone(), it.folder.clone());
-
-        // One that is gone has none, and says nothing.
-        let found = list(vec![folder("few"), folder("gone")], &home);
-        assert!(!found.truncated);
-        let few = StoredText::Text("the few".to_owned());
-        let whose: Vec<_> = found.skills.iter().map(of).collect();
-        assert_eq!(whose, [(Some("few".to_owned()), Some(few)), (None, None)]);
-
-        let found = list(vec![folder("many")], &home);
-        assert!(found.truncated);
-        assert_eq!(found.skills.len(), OF_PROJECT + 1);
-        assert_eq!(
-            of(&found.skills[0]),
-            (Some("many".to_owned()), None),
-            "one folder needs no name"
-        );
-        assert_eq!(found.skills[OF_PROJECT].skill.name, "plan");
-    }
-
-    #[test]
-    fn a_skill_is_what_the_text_begins_with() {
-        let all = [
-            ("/plan", Some("")),
-            (" \n/plan the garden", Some(" the garden")),
-            ("/plan\nthe garden", Some("\nthe garden")),
-            ("/planning", None),
-            ("/plan:b", None),
-            ("plan", None),
-            ("do /plan", None),
-            ("//plan", None),
-        ];
-        for (text, expected) in all {
-            assert_eq!(arguments(text, "plan"), expected, "{text}");
-        }
-    }
-}
+#[path = "skills_tests.rs"]
+mod tests;

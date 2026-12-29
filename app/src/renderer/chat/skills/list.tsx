@@ -54,7 +54,7 @@ const idOfCommand = ({ id }: Command): string => `command ${id}`;
 const PATIENCE_MS = 250;
 
 /** Whether something that is usually there at once takes longer than that. */
-function useIsLate(isWaiting: boolean): boolean {
+export function useIsLate(isWaiting: boolean): boolean {
   const [isLate, setLate] = useState(false);
   useEffect(() => {
     if (!isWaiting) return;
@@ -70,6 +70,8 @@ function useIsLate(isWaiting: boolean): boolean {
 export function useSlash(
   slash: Slash | undefined,
   { skills, leftOut, isMore, isLooking, problem }: Skills,
+  /** The one that the user chose isn't there any more, so there is a choice again. */
+  isGone: boolean,
   commands: () => readonly Command[],
   project: Project | undefined,
   write: { skill: (skill: SkillRef) => void; command: (it: Command) => void },
@@ -78,19 +80,22 @@ export function useSlash(
     slash !== undefined && skills === undefined && problem === undefined;
   const isLate = useIsLate(isWaiting);
   if (slash === undefined || (isWaiting && !isLate)) return undefined;
-  const { part } = slash;
   const known = skills ?? [];
   // Behind the name of a skill the user has begun to write what it is about.
-  const [word = "", ...more] = part.split(" ");
-  const isBegun = known.some(({ skill }) => skill.name === word);
+  const [word = "", ...more] = slash.part.split(" ");
+  const isBegun = isGone || known.some(({ skill }) => skill.name === word);
   if (more.length > 0 && (isBegun || isWaiting)) return undefined;
-  const some = fitting(known, part, ({ skill }) => skill.name);
+  const fits = (part: string) =>
+    fitting(known, part, ({ skill }) => skill.name);
+  // When nothing is like the one that is gone, there is all the rest.
+  const part = isGone && fits(word).length === 0 ? "" : slash.part;
+  const some = fits(part);
   const others = fitting(commands(), part, ({ name }) => name);
   const [skill] = some;
   const [command] = others;
   const isAlone = some.length === 1 && others.length === 0;
   // It is written out, and there is nothing left to choose.
-  if (isAlone && skill?.one.skill.name === part) return undefined;
+  if (isAlone && skill?.one.skill.name === part && !isGone) return undefined;
   const isBare = part === "";
   // It is text like any other, and nothing is said about it.
   if (!isBare && some.length + others.length === 0 && !isWaiting)
@@ -104,7 +109,7 @@ export function useSlash(
     isBare && whatIsMissing(leftOut, isMore),
   ].filter((each) => typeof each === "string");
   return {
-    written: `/${part}`,
+    written: `/${slash.part}`,
     label: SKILLS.list,
     groups: [
       {

@@ -196,6 +196,7 @@ export const METHODS = [
   "settings.undo",
   "settings.undo_all",
   "skill.list",
+  "skill.measure",
   "tasks.accept",
   "tasks.add",
   "tasks.blocks",

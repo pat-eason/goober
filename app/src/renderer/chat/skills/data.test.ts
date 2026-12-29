@@ -2,8 +2,16 @@ import type { SkillEntry, SkillRef } from "@goober/protocol";
 import { expect, test, vi } from "vitest";
 
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { afterName, choose, nameFirst, nameIn, ownPart, skillFor, slashAt } =
-  await import("./data.ts");
+const {
+  afterName,
+  choose,
+  nameFirst,
+  nameIn,
+  nameIs,
+  ownPart,
+  skillFor,
+  slashAt,
+} = await import("./data.ts");
 
 const LINE = { session: "s" };
 const entry = (
@@ -84,10 +92,26 @@ test("of two with one name the first is meant, until the user chooses", () => {
   expect(skillFor(LINE, "/plan it", all)).toBe(ours);
   choose(LINE, mine.skill);
   expect(skillFor(LINE, "/plan it", all)).toBe(mine);
-  // It is about that name, in that field, and while it is there.
+  // It is about that name, in that field.
   expect(skillFor(LINE, "/water it", all)).toBe(all[0]);
   expect(skillFor({ session: "other" }, "/plan it", all)).toBe(ours);
-  expect(skillFor(LINE, "/plan it", [ours])).toBe(ours);
   expect(skillFor(LINE, "/planning", all)).toBeUndefined();
   expect(skillFor(LINE, "plan it", all)).toBeUndefined();
+});
+
+test("no other one takes the place of the one that was chosen", () => {
+  const [ours, mine] = [entry("plan"), entry("plan", "agents_skills", null)];
+  choose(LINE, mine.skill);
+  expect(skillFor(LINE, "/plan it", [ours])).toBe("gone");
+  expect(skillFor(LINE, "/plan it", [])).toBe("gone");
+  // As long as nobody has said what there is, nobody knows.
+  expect(skillFor(LINE, "/plan it", undefined)).toBeUndefined();
+  // Until the user writes another name, or chooses again.
+  nameIs(LINE, "plan");
+  expect(skillFor(LINE, "/plan it", [ours])).toBe("gone");
+  nameIs(LINE, "pla");
+  expect(skillFor(LINE, "/plan it", [ours])).toBe(ours);
+  choose(LINE, mine.skill);
+  nameIs(LINE, undefined);
+  expect(skillFor(LINE, "/plan it", [ours, mine])).toBe(ours);
 });

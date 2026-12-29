@@ -78,8 +78,34 @@ pub struct SkillEntry {
     pub description: Option<String>,
     /// What to write behind the name.
     pub hint: Option<String>,
-    /// How long its file is. One with more than `SKILL_LIMITS.bytes` is refused.
+    /// How long its file is. One with more than `SKILL_LIMITS.bytes` is refused. What
+    /// goes with a message can be longer, see `skill.measure`.
     pub bytes: u64,
+}
+
+/// Parameters of `skill.measure`: a message that isn't sent yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "skills.ts"))]
+pub struct MeasureSkill {
+    /// Whose skill it can be. Left out for the user's own alone.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub project_id: Option<String>,
+    /// All of the message. It has to begin with a slash and the name of the skill.
+    pub text: String,
+    pub skill: SkillRef,
+}
+
+/// The answer of `skill.measure`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "skills.ts"))]
+pub struct SkillSize {
+    /// How long the text is that would go with this message now.
+    pub bytes: u64,
+    /// The skill has a place for what the user writes after its name. Without one it
+    /// is as long whatever they write.
+    pub filled_in: bool,
 }
 
 /// The skill that went with a message.
@@ -92,7 +118,8 @@ pub struct MessageSkill {
 }
 
 /// The answer of `message.skill`: what the agents got, to the letter. It is what the
-/// file said when the message was sent, without what looked like a key.
+/// file said when the message was sent, without what looked like a key, and with
+/// everything written out that nobody would see.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "skills.ts"))]
 pub struct SkillText {

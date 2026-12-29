@@ -12,6 +12,21 @@ export type ListSkills = {
 };
 
 /**
+ * Parameters of `skill.measure`: a message that isn't sent yet.
+ */
+export type MeasureSkill = {
+  /**
+   * Whose skill it can be. Left out for the user's own alone.
+   */
+  project_id?: string;
+  /**
+   * All of the message. It has to begin with a slash and the name of the skill.
+   */
+  text: string;
+  skill: SkillRef;
+};
+
+/**
  * The skill that went with a message.
  */
 export type MessageSkill = {
@@ -40,7 +55,8 @@ export type SkillEntry = {
    */
   hint: string | null;
   /**
-   * How long its file is. One with more than `SKILL_LIMITS.bytes` is refused.
+   * How long its file is. One with more than `SKILL_LIMITS.bytes` is refused. What
+   * goes with a message can be longer, see `skill.measure`.
    */
   bytes: number;
 };
@@ -90,7 +106,23 @@ export type SkillRef = {
 };
 
 /**
+ * The answer of `skill.measure`.
+ */
+export type SkillSize = {
+  /**
+   * How long the text is that would go with this message now.
+   */
+  bytes: number;
+  /**
+   * The skill has a place for what the user writes after its name. Without one it
+   * is as long whatever they write.
+   */
+  filled_in: boolean;
+};
+
+/**
  * The answer of `message.skill`: what the agents got, to the letter. It is what the
- * file said when the message was sent, without what looked like a key.
+ * file said when the message was sent, without what looked like a key, and with
+ * everything written out that nobody would see.
  */
 export type SkillText = { skill: SkillRef; text: string };
