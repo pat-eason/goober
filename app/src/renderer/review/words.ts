@@ -1,5 +1,5 @@
-// What is said about comments on lines of files. `who` is what the coding tool is
-// called: see tools/names.ts.
+// What is said about comments on lines of files. `who` is what the coding tool or the
+// agent is called: for a tool see tools/names.ts.
 
 import {
   REVIEW_LIMITS,
@@ -71,9 +71,18 @@ const WAITS: Readonly<Record<ReviewReason | "turn", (who: string) => string>> =
     background_unknown: (who) =>
       `Waits, because ${who} doesn't say what still runs`,
     run_ended: (who) => `Waits, because ${who} has ended`,
+    reopened: (who) => `Waits, because ${who} was closed and opened again`,
     not_taken: (who) => `Waits, because ${who} didn't take it`,
     engine_restarted: () => "Not sent, because Goober was restarted",
+    conversation_changed: (who) =>
+      `Not sent, because ${who} is in another conversation now`,
   };
+
+/** Those of what came back to the user. */
+const CAME_BACK: readonly unknown[] = [
+  "engine_restarted",
+  "conversation_changed",
+];
 
 export const waitsFor = (reason: ReviewReason | null, who: string): string =>
   (WAITS[reason ?? "turn"] ?? WAITS.turn)(who);
@@ -86,13 +95,18 @@ export function stateOf(
 ): string {
   switch (state) {
     case "draft":
-      return "Not sent yet";
+      return send && CAME_BACK.includes(send.reason)
+        ? waitsFor(send.reason, who)
+        : "Not sent yet";
     case "queued":
       return waitsFor(send?.reason ?? null, who);
     case "sent":
+      if (send?.reason === "run_ended") return `${who} may not have read it`;
       return send?.via === "copied" ? `Copied for ${who}` : `Sent to ${who}`;
     case "answered":
-      return `${who} has finished a turn since`;
+      return send?.via === "chat"
+        ? `${who} has answered`
+        : `${who} has finished. Check it.`;
     case "done":
       return "Done";
   }
@@ -114,7 +128,13 @@ export function noteOnLines({
 export const linesSaid = ({ start_line, end_line }: Lines): string =>
   start_line === end_line ? "The line said:" : "The lines said:";
 
-export const DELETED = "Comment deleted.";
+/** `keeps` is what the tool is called that has got it, or who has it in a thread. */
+export function deleted(keeps: string | undefined, inThread: boolean): string {
+  if (keeps === undefined) return "Comment deleted.";
+  return inThread
+    ? `Comment deleted here. It is still in the thread with ${keeps}.`
+    : `Comment deleted here. ${keeps} keeps what it was sent.`;
+}
 export const SPLIT =
   "This comment was changed in another window. What you wrote here is now a comment of its own.";
 export const stillThere = (blocked_by: string | null): string =>
@@ -125,7 +145,7 @@ export const stillThere = (blocked_by: string | null): string =>
 export const LIST = {
   title: "Comments",
   /** For a screen reader. */
-  keys: "Your comments. Return goes to one, and D marks one that was sent as done.",
+  keys: "Return goes to a comment, and D marks one that was sent as done.",
 } as const;
 
 export const GROUPS = {

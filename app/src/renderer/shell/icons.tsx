@@ -58,6 +58,13 @@ export const DownIcon = () => (
   </Icon>
 );
 
+/** Something was added and something taken away. */
+export const ChangesIcon = () => (
+  <Icon>
+    <path d="M8 2.500v6.500M4.800 5.700h6.400M4.800 12.800h6.400" />
+  </Icon>
+);
+
 /**
  * Something waits on the user. It goes beside words that say what, and only
  * this has the colour for it.

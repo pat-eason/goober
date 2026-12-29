@@ -1,0 +1,59 @@
+# Your comments and notes on their way back to a coding tool or to an agent. See schema.md.
+
+[[entry]]
+method = "review.preview"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Shows the text that your coding tool or an agent would get, before anything is sent."
+screen = "projects/project"
+field = "comments"
+reason = "approval_itself"
+withheld = "An outside tool has no part in what the user says yes to before something is sent."
+note = "What it answers with is what the user is being shown, and the id in it sends that. No model gets either of them."
+
+[[entry]]
+method = "review.send"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Sends your coding tool or an agent exactly the text that you were shown. A tool at work gets it when it has finished what it is doing."
+screen = "projects/project"
+field = "comments"
+reason = "approval_itself"
+withheld = "The text tells a coding tool on this Mac what to do, or an agent, so only the user can send it, on the screen that shows all of it."
+note = "It takes only what the preview gave and the size of the terminal. If anything is different by then it sends nothing and says so."
+
+[[entry]]
+method = "review.send_now"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Sends a text that still waits, although its coding tool was stopped before it had finished."
+screen = "projects/project"
+field = "comments"
+reason = "approval_itself"
+withheld = "It ends the program that runs and starts it again with a text, so only the user can say so."
+note = "It takes only the id of what waits and the size of the terminal. While the tool is at work it goes on waiting."
+
+[[entry]]
+method = "review.copied"
+class = 3
+group = "go"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Notes that you have copied a text and take it to your coding tool yourself."
+screen = "projects/project"
+field = "comments"
+reason = "approval_itself"
+withheld = "It marks comments as sent, and only the user knows whether they have pasted them."
+note = "It takes only what the preview gave. The app copies the text, and the engine never touches the clipboard."
+
+[[entry]]
+method = "review.cancel"
+class = 2
+group = "review"
+exposure = { assistant = true, mcp_look = false, mcp_change = false }
+does = "Takes back a text that still waits for your coding tool. Its comments are drafts again."
+does_not = "Stops nothing that runs, and takes back nothing that the coding tool has read."
+withheld = "An outside tool does not get to know what waits."
+note = "What a note said is deleted with this, so show it on the card."

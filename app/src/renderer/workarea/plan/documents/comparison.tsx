@@ -50,7 +50,7 @@ export function Comparison({
 /** What the two signs mean. */
 export function Legend({ of: { added, removed } }: { of: Said }) {
   return (
-    <p className="doc-facts">
+    <p className="doc-facts dotted">
       <span>
         {SIGNS.added} {added}
       </span>

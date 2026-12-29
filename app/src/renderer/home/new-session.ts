@@ -3,13 +3,16 @@
 // is in memory only, and it is still there after the user went to get a key, an
 // agent or their limits first.
 
+import type { Session } from "@goober/protocol";
 import { useMemo, useState } from "react";
 import type { Participant } from "../chat/composer.tsx";
 import { outbox } from "../chat/data/talk.ts";
-import { written } from "../identifiers/names.tsx";
-import { createSession, useAll } from "../nav/data/workspace.ts";
+import { isNamesake, written } from "../identifiers/names.tsx";
+import { createSession, readAll, useAll } from "../nav/data/workspace.ts";
 import { goTo, placeOf } from "../nav/places.ts";
+import { joinAll } from "../session/begin.ts";
 import { announce } from "../settings/parts/messages.ts";
+import { call } from "../shell/engine.ts";
 import {
   leadOf,
   offeredAgents,
@@ -78,6 +81,40 @@ export function useNewSession(wanted: string | undefined) {
   };
 }
 
+/**
+ * The session that the project began with, while nothing was said in it. A project
+ * that was begun with a coding tool has one, and nobody takes part in that. The first
+ * question about that work belongs beside the tool. In a session of its own, the
+ * project would have two, and one of them would be called like the project and have
+ * nothing in it that anybody said.
+ */
+async function emptyOf(
+  project: string,
+  participants: readonly Participant[],
+): Promise<Session | undefined> {
+  const its = [...readAll("sessions").values()].filter(
+    ({ project_id, state }) => project_id === project && state !== "archived",
+  );
+  const [only] = its;
+  if (only === undefined || its.length > 1 || only.state !== "open") return;
+  if (!isNamesake(only, readAll("projects").get(project))) return;
+  // Whoever was chosen here is who takes part.
+  const isAll =
+    only.agents.length === participants.length &&
+    participants.every(({ id }) => only.agents.includes(id));
+  if (only.agents.length > 0 && !isAll) return;
+  try {
+    const { messages, waiting } = await call("message.list", {
+      session_id: only.id,
+      limit: 1,
+    });
+    return messages.length + waiting.length === 0 ? only : undefined;
+  } catch {
+    // Then it says why when the new one is made.
+    return;
+  }
+}
+
 /** Makes the session, sends what was written if there is any, and goes there. */
 export async function begin(
   project: string,
@@ -85,16 +122,22 @@ export async function begin(
   lead: Participant | undefined,
   text: string,
 ): Promise<void> {
-  const id = await createSession({
-    project_id: project,
-    agents: participants.map(({ id }) => id),
-    ...(lead ? { lead: lead.id } : {}),
-  });
+  const there = await emptyOf(project, participants);
+  if (there?.agents.length === 0)
+    await joinAll(there.id, { all: participants, lead });
+  const id =
+    there?.id ??
+    (await createSession({
+      project_id: project,
+      agents: participants.map(({ id }) => id),
+      ...(lead ? { lead: lead.id } : {}),
+    }));
   outbox.setDraft(NEW, "");
   kept = {};
   if (text.trim() !== "") {
     void outbox.send({ session: id }, text);
     announce("Sent.");
   }
-  goTo(placeOf.session(id));
+  // The conversation, also where a coding tool was looked at last.
+  goTo(there ? placeOf.thread(id) : placeOf.session(id));
 }

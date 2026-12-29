@@ -398,6 +398,18 @@ test("review_scroll: 40 comments in 50,000 lines, and nothing moves by itself", 
   const panel = panelOf(page, "long.txt", "Text of");
   await expect(lineWith(panel, "line 1")).toBeVisible();
   await expect(panel.getByRole("article")).toHaveCount(40);
+  // Each was measured before the lines were there, when it stood in no place yet.
+  const [placed, unplaced] = await panel
+    .locator(".view-between")
+    .first()
+    .evaluate((it: HTMLElement) => {
+      const placed = it.offsetHeight;
+      it.style.position = "static";
+      const unplaced = it.offsetHeight;
+      it.style.position = "";
+      return [placed, unplaced];
+    });
+  expect(unplaced).toBe(placed);
   const height = () => panel.evaluate((it) => it.scrollHeight);
   const whole = await height();
 
@@ -473,6 +485,48 @@ test("review_scroll: 40 comments in 50,000 lines, and nothing moves by itself", 
   await expect.poll(stands).toBe(was);
 });
 
+test("review_list_long: what a group is called stays in sight, and nothing is below it", async ({
+  ws,
+}) => {
+  const { desk, folder } = await changeOfTwo(ws);
+  const { page } = desk;
+  for (let at = 1; at <= 20; at++)
+    await ws.call("review.add", {
+      workspace_id: folder,
+      client_id: `c${at}`,
+      place: {
+        path: "src/cart.ts",
+        side: "new",
+        start_line: 4,
+        end_line: 4,
+      },
+      quote: "    sum += item.price * item.count;",
+      body: `Number ${at}`,
+    });
+  await toSize(ws, 1440, 900);
+  await toggle(desk);
+  const rows = listIn(page).locator(".review-rows");
+  await expect(rows.getByRole("option")).toHaveCount(20);
+  await rows.getByRole("listbox").focus();
+  await desk.press("End");
+  await expect.poll(() => rows.evaluate((it) => it.scrollTop)).not.toBe(0);
+  // How far the chosen one is below the name, and the name below the edge.
+  const places = () =>
+    rows.evaluate((it) => {
+      const box = (what: string) =>
+        it.querySelector(what)?.getBoundingClientRect() ?? new DOMRect();
+      const name = box(".review-group");
+      const row = box("[aria-selected=true]");
+      return [name.top - it.getBoundingClientRect().top, row.top - name.bottom];
+    });
+  for (let at = 0; at < 19; at++) {
+    await desk.press("ArrowUp");
+    const [name, row] = await places();
+    expect(Math.abs(name ?? 9)).toBeLessThan(1);
+    expect(row).toBeGreaterThan(-1);
+  }
+});
+
 test("review_a11y: all of it can be read and used without a mouse", async ({
   ws,
 }) => {
@@ -483,7 +537,9 @@ test("review_a11y: all of it can be read and used without a mouse", async ({
     [1024, 700],
   ] as const) {
     await toSize(ws, width, height);
-    if (!(await drawerOf(page).isVisible())) await toggle(desk);
+    // It closes by itself where there is little room.
+    await expect(drawerOf(page)).toHaveCount(0);
+    await toggle(desk);
     await changeOf(page, "cart.ts").click();
     const cart = panelOf(page, "cart.ts");
     await numberOf(cart, "item.count").click();

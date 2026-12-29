@@ -595,7 +595,12 @@ test("inbox_finished_changes: from what is finished straight to what it has chan
     /Changed since the work began:\s*1 file\s*\+2/,
   );
   const buttons = itemOn(page).locator(".buttons").getByRole("button");
-  await expect(buttons).toHaveText(["See changes", "Open terminal", /^Later/]);
+  await expect(buttons).toHaveText([
+    "See changes",
+    "Open terminal",
+    /^Dismiss/,
+    /^Later/,
+  ]);
 
   await buttons.first().click();
   // What it said last is beside what it has changed, and the keyboard is in that.

@@ -419,9 +419,156 @@ fn resume_session_id_checked() {
         ));
         (stored == [[other]]).then_some(())
     });
+    tool.prompted();
+    tool.done();
+    yard.until(&run, "done");
     yard.park(&run);
     let next = yard.resume(&run, json!({}));
     assert_eq!(next.argv()[2..], ["--resume", other]);
+}
+
+/// The words of a program that was started with a new conversation, and its id.
+fn begins(yard: &mut Yard, run: &str, tool: &Tool, before: &str) -> Vec<String> {
+    let argv = tool.argv();
+    let id = tool.session();
+    assert_eq!(argv[2..4], ["--session-id".to_owned(), id.clone()]);
+    assert_ne!(id, before, "no id is used twice");
+    wait_for("the run is in the new one", || {
+        let stored = format!("SELECT tool_session_id FROM coding_run WHERE id = '{run}'");
+        (yard.scene.app.query(&stored) == [[id.as_str()]]).then_some(())
+    });
+    argv[4..].to_vec()
+}
+
+/// A tool keeps no conversation in which nothing was said, and finds none then. So a
+/// text for such a run would be lost with the program that was to get it.
+#[test]
+fn a_run_that_was_never_used_begins() {
+    let mut yard = Yard::new();
+    let (run, tool) = yard.start(json!({}));
+    yard.until(&run, "idle");
+
+    // It is open. The text gets there, in the same run.
+    let next = yard.resume(&run, json!({"prompt": "Rename it."}));
+    assert!(!exists(tool.pid()));
+    let text = format!("{FIRST_LINE}Rename it.");
+    assert_eq!(begins(&mut yard, &run, &next, &tool.session()), [text]);
+    yard.until(&run, "working");
+    assert_eq!(yard.scene.app.query("SELECT id FROM coding_run").len(), 1);
+
+    // From then on there is something to go on with, also when it was broken off.
+    let mut tool = next;
+    tool.fire("Interrupt", json!({}));
+    yard.until(&run, "idle");
+    let next = yard.resume(&run, json!({"prompt": "Rename it."}));
+    assert_eq!(next.argv()[2..4], ["--resume".to_owned(), tool.session()]);
+
+    // The user has cleared it, so it is in one again in which nothing was said.
+    let mut tool = next;
+    yard.until(&run, "working");
+    tool.done();
+    yard.until(&run, "done");
+    let cleared = "11111111-2222-4333-8444-555555555555";
+    tool.order(json!({"session": cleared}));
+    tool.fire("SessionStart", json!({"source": "clear"}));
+    yard.until(&run, "idle");
+    let next = yard.resume(&run, json!({"prompt": "Rename it."}));
+    assert_eq!(begins(&mut yard, &run, &next, cleared).len(), 1);
+
+    // And back in one that there is.
+    let mut tool = next;
+    yard.until(&run, "working");
+    tool.done();
+    yard.until(&run, "done");
+    let first = tool.session();
+    tool.order(json!({"session": cleared}));
+    tool.fire("SessionStart", json!({"source": "clear"}));
+    tool.order(json!({"session": first}));
+    tool.fire("SessionStart", json!({"source": "resume"}));
+    yard.until(&run, "idle");
+    let next = yard.resume(&run, json!({"prompt": "Rename it."}));
+    assert_eq!(next.argv()[2..4], ["--resume".to_owned(), first]);
+}
+
+/// The same when its program has ended, also with the engine.
+#[test]
+fn an_ended_run_that_was_never_used_begins() {
+    let mut yard = Yard::new();
+    let (run, tool) = yard.start(json!({}));
+    yard.until(&run, "idle");
+    yard.park(&run);
+    let next = yard.resume(&run, json!({}));
+    let nothing: [String; 0] = [];
+    assert_eq!(begins(&mut yard, &run, &next, &tool.session()), nothing);
+    yard.until(&run, "idle");
+
+    let mut yard = yard.next_engine(true);
+    yard.until(&run, "lost");
+    let again = yard.resume(&run, json!({}));
+    assert_eq!(begins(&mut yard, &run, &again, &next.session()), nothing);
+    yard.until(&run, "idle");
+}
+
+/// The report of a turn's beginning can get lost, and its end says as well that
+/// something was said. So does a question that nobody has answered.
+#[test]
+fn a_turn_whose_beginning_nobody_heard() {
+    let mut yard = Yard::new();
+    for (event, input, state) in [
+        (
+            "Stop",
+            json!({"background_tasks": [], "session_crons": []}),
+            "done",
+        ),
+        ("StopFailure", json!({}), "errored"),
+        (
+            "PermissionRequest",
+            json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            "needs_you",
+        ),
+    ] {
+        let (run, mut tool) = yard.start(json!({}));
+        yard.until(&run, "idle");
+        let kept = yard.home().join("kept");
+        fs::create_dir_all(&kept).expect("creates");
+        fs::write(kept.join(tool.session()), "").expect("writes");
+        tool.fire(event, input);
+        yard.until(&run, state);
+        tool.order(json!({"exit": 0}));
+        yard.until(&run, "ended");
+        let next = yard.resume(&run, json!({}));
+        assert_eq!(next.argv()[2..], ["--resume".to_owned(), tool.session()]);
+        yard.until(&run, "idle");
+        yard.park(&run);
+    }
+}
+
+/// For a run of an engine that did not write down whether anything was said in it,
+/// everything stays as it was.
+#[test]
+fn a_run_of_an_older_engine_goes_on() {
+    let mut yard = Yard::new();
+    let (run, tool) = yard.start(json!({}));
+    yard.until(&run, "idle");
+    yard.park(&run);
+    let scene = yard.scene.after_a_crash(|dir| {
+        let db = rusqlite::Connection::open(dir.join("goober.db")).expect("opens");
+        let keeps = "SELECT sql FROM sqlite_schema WHERE name = 'events_no_update'";
+        let keeps: String = db.query_row(keeps, [], |row| row.get(0)).expect("there");
+        let changed = db.execute_batch(&format!(
+            "DROP TRIGGER events_no_update;
+             UPDATE events SET payload = json_remove(payload, '$.data.empty');
+             {keeps};"
+        ));
+        changed.expect("changes");
+    });
+    let mut yard = Yard { scene, ..yard };
+    yard.waits(json!({}));
+    let kept = yard.home().join("kept");
+    fs::create_dir_all(&kept).expect("creates");
+    fs::write(kept.join(tool.session()), "").expect("writes");
+    let next = yard.resume(&run, json!({}));
+    assert_eq!(next.argv()[2..], ["--resume".to_owned(), tool.session()]);
 }
 
 /// However a program ends, its run does not say that it works.

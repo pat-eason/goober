@@ -71,6 +71,17 @@ fn a_handoff_stays_private() {
         ] {
             fails(&mut desk, "handoff.confirm", with(start(&shown), wrong));
         }
+        let here = json!({"session_id": desk.session});
+        for (method, wrong) in [
+            ("handoff.draft_price", json!({ "session_id": brief_text })),
+            ("handoff.draft_price", json!({ "thread_id": brief_text })),
+            ("handoff.draft", json!({ "agent_id": brief_text })),
+            ("handoff.draft", json!({ "shown_micro_usd": brief_text })),
+            ("handoff.draft", json!({ "brief": brief_text })),
+            ("handoff.draft_stop", json!({ "draft_id": [brief_text] })),
+        ] {
+            fails(&mut desk, method, with(here.clone(), wrong));
+        }
         let described = describe_protocol();
         let all_of_it = described["methods"].as_array().expect("methods").iter();
         let all_of_it = all_of_it.filter_map(|it| it["name"].as_str().map(str::to_owned));

@@ -1,0 +1,124 @@
+/* The last look at what is sent, and in the drawer what waits to be sent. */
+
+.review-waits {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.review-waits > p {
+  flex: 1 1 16ch;
+}
+
+.dialog.send {
+  max-width: calc(var(--size-text-column) + 2 * var(--space-5));
+  overflow: hidden;
+}
+
+.dialog.send > * {
+  flex: none;
+}
+
+.dialog.send > .send-text {
+  flex: 0 1 auto;
+  min-height: calc(5 * var(--text-code) * var(--line-body));
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+}
+
+.send-part {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.send-part > .button {
+  min-height: 24px;
+  padding-inline: 7px;
+}
+
+.send-text pre {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* What the user wrote stands out from what is around it. */
+.send-text [data-from="user"] {
+  font-weight: var(--weight-strong);
+}
+
+/* Each line of a file. Where one wraps, the rest of it stays behind the bar and the
+   space that it begins with. Only the look: the text has nothing of this in it. */
+.send-text [data-from="file"] {
+  display: block;
+  padding-inline-start: 2ch;
+  color: var(--color-ink-soft);
+  text-indent: -2ch;
+}
+
+.send-note {
+  width: 100%;
+  min-height: calc(5 * var(--text-code) * var(--line-body));
+  margin-block: var(--space-2);
+  field-sizing: content;
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge-strong);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font-family: var(--font-code);
+  font-size: var(--text-code);
+  line-height: var(--line-body);
+  resize: none;
+}
+
+/* Which conversation it is, right below what the tool is called. */
+.dialog.send > .send-title {
+  margin-block-start: calc(-1 * var(--space-2));
+  overflow-wrap: anywhere;
+}
+
+/* It is only a warning, so it is not in the color of what stops them. */
+.send-keys {
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-strong);
+}
+
+/* What an agent has no answer without, and the way to it. */
+.send-need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.send-need > p {
+  flex: 1 1 16rem;
+}
+
+.send-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.send-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-control);
+  cursor: pointer;
+}

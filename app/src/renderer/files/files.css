@@ -44,15 +44,19 @@
 /* At the end of the line, and no reason for that line to be higher. */
 .view-acts {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   align-self: center;
+  justify-content: flex-end;
+  min-width: 0;
   gap: var(--space-1);
   margin-block: calc(-1 * var(--space-1));
   margin-inline-start: auto;
 }
 
-.view-acts > .button {
+.view-acts > .button,
+.view-commit > .button {
   min-height: 24px;
   padding-inline: 7px;
 }
@@ -181,7 +185,8 @@
   color: var(--color-ink);
 }
 
-[data-writes] .view-number:hover::after {
+/* It shows from anywhere on the line that the number takes a comment. */
+[data-writes] .view-line:hover > .view-number::after {
   position: absolute;
   inset-inline-end: 0.7ch;
   content: "+";
@@ -251,7 +256,13 @@
   text-overflow: ellipsis;
 }
 
-/* What stands between two lines. It doesn't go to the side with a long line. */
+/* What stands between two lines. It doesn't go to the side with a long line. The space
+   around what is in it is a part of it, also before the lines are there. Otherwise it
+   would get higher when they come, and all that is below it would move. */
+.view-between {
+  display: flow-root;
+}
+
 .view-rows > .view-between {
   position: absolute;
   inset-inline-start: 0;

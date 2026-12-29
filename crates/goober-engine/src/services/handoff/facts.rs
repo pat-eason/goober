@@ -345,6 +345,7 @@ mod tests {
             name: StoredText::Text(id.to_owned()),
             path: StoredText::Text(format!("/{id}")),
             branch: None,
+            base: None,
         }
     }
 

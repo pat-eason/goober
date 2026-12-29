@@ -470,6 +470,7 @@ fn codex_hook_mapping() {
             wakeups: 0
         }))
     );
+    assert!(!Codex.tells_background());
     assert_eq!(event("Interrupt", json!({})), Some(Event::Interrupted));
     // Events that Codex has and that Goober does not use, and ones it does not have.
     for other in [

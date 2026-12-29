@@ -45,15 +45,16 @@ test("what an address wants to have in front", () => {
   expect(wish("thread/t")).toEqual({ kind: "thread", ref: "t" });
   expect(wish("run/r")).toEqual({ kind: "coding_run", ref: "r" });
   expect(wish("terminal/x")).toEqual({ kind: "terminal", ref: "x" });
-  // A session has one plan, and only a document of it can come after that.
-  expect(wish("plan")).toEqual({ kind: "plan", ref: undefined });
-  expect(wish("plan/x")).toEqual({ kind: "plan", ref: undefined });
-  expect(wish("plan/doc")).toEqual({ kind: "plan", ref: undefined });
-  expect(wish("plan/doc/d")).toEqual({
-    kind: "plan",
-    ref: undefined,
-    doc: "d",
-  });
+  // A session has one plan. After that comes a document of it, or a build that was
+  // started from it.
+  for (const page of ["plan", "plan/x", "plan/x/y", "plan/doc", "plan/run"])
+    expect(wish(page)).toEqual({ kind: "plan", ref: undefined });
+  for (const opened of ["doc/d", "run/r"])
+    expect(wish(`plan/${opened}`)).toEqual({
+      kind: "plan",
+      ref: undefined,
+      opened,
+    });
   // Without saying which one, or with a word that nobody knows.
   expect(wish("thread")).toBe("as_left");
   expect(wish("coding_run/r")).toBe("as_left");
@@ -72,9 +73,11 @@ test("each tab has an address that leads back to it", () => {
   expect(addressOfTab("s", { kind: "plan", ref: "s" })).toBe(
     "#/projects/session/s/plan",
   );
-  const opened = addressOfTab("s", { kind: "plan", ref: "s" }, "d");
-  expect(opened).toBe("#/projects/session/s/plan/doc/d");
-  expect(wishOf(opened.split("/").slice(4))).toMatchObject({ doc: "d" });
+  for (const opened of ["doc/d", "run/r"] as const) {
+    const address = addressOfTab("s", { kind: "plan", ref: "s" }, opened);
+    expect(address).toBe(`#/projects/session/s/plan/${opened}`);
+    expect(wishOf(address.split("/").slice(4))).toMatchObject({ opened });
+  }
 });
 
 test("a project goes on in the open session that was used last", async () => {

@@ -36,8 +36,15 @@ import { useTitleOfRun } from "../workarea/kinds/coding-run.tsx";
 import { AfterRun, Changed } from "./after-run.tsx";
 import { type Answering, Answers } from "./answers.tsx";
 import { Body, useWho } from "./bodies.tsx";
-import { answerItem, putOff, takeBack } from "./data/inbox.ts";
+import {
+  answerItem,
+  dismiss,
+  isOfRun,
+  putOff,
+  takeBack,
+} from "./data/inbox.ts";
 import { AskedBy, DecisionBody } from "./decision.tsx";
+import { DISMISS_KEY, DismissButton } from "./dismiss.tsx";
 import { backAt, type Choice } from "./later.ts";
 import { LATER_KEY, LaterButton } from "./later-button.tsx";
 import { ProjectOf, What } from "./line.tsx";
@@ -47,6 +54,7 @@ import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
 import {
   CHANGED,
+  dismissed,
   done,
   OVER,
   TOO_EARLY,
@@ -72,20 +80,25 @@ export function OpenItem({
   const frame = useRef<HTMLElement>(null);
   const block = useRef<HTMLDivElement>(null);
   const laterButton = useRef<HTMLButtonElement>(null);
+  const dismissButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (turn > 0) focusAfterOpening(frame.current);
   }, [turn]);
 
   /** What the user was shown first, and what they have done with it since. */
   const [read] = useState(version);
-  const [did, setDid] = useState<"read" | "tried" | "later">("read");
+  const [did, setDid] = useState<"read" | "tried" | "later" | "dismissed">(
+    "read",
+  );
   const [isEarly, setEarly] = useState(false);
   const held = useWho(heldOf(item));
   const who = held ? plainName(held.agent.name) : "The agent";
   const answered = useAction("Not answered.");
   const waited = useAction("Not put off.");
-  const problem = answered.problem ?? waited.problem;
-  const busy = answered.busy || waited.busy;
+  const left = useAction("Not dismissed.");
+  const problem = answered.problem ?? waited.problem ?? left.problem;
+  const busy = answered.busy || waited.busy || left.busy;
+  const project = useOne("projects", item.project_id ?? "");
   const give = (answer: InboxAnswer) => {
     setEarly(false);
     void answered.run(async () => {
@@ -120,6 +133,13 @@ export function OpenItem({
       });
     });
   };
+  const leave = () =>
+    void left.run(async () => {
+      const { count, inbox } = await dismiss([item]);
+      if (count === 0) return setDid("dismissed");
+      goOn(id, inbox);
+      toast({ text: dismissed(project && plainName(project.name)) });
+    });
   const tooEarly = () => {
     setEarly(true);
     announce(TOO_EARLY);
@@ -139,11 +159,15 @@ export function OpenItem({
     // In the menu on top of it the keys are the menu's.
     if (event.target instanceof Element && event.target.closest("[popover]"))
       return;
-    if (isPlain(event, LATER_KEY) && laterButton.current) {
-      event.preventDefault();
-      if (!event.repeat) laterButton.current.click();
-      return;
-    }
+    for (const [key, button] of [
+      [LATER_KEY, laterButton.current],
+      [DISMISS_KEY, dismissButton.current],
+    ] as const)
+      if (isPlain(event, key) && button) {
+        event.preventDefault();
+        if (!event.repeat) button.click();
+        return;
+      }
     numbers.onKeyDown(event);
   };
   const notice = isOver
@@ -196,6 +220,9 @@ export function OpenItem({
         <Actions item={item} answering={answering}>
           {numbers.hint !== undefined && (
             <p className="note waiting-keys">{numbers.hint}</p>
+          )}
+          {isOfRun(item) && (
+            <DismissButton ref={dismissButton} busy={busy} dismiss={leave} />
           )}
           {item.can_wait !== null && (
             <LaterButton

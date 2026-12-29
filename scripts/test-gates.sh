@@ -199,9 +199,23 @@ seed_pass "a longer name" $G scripts/x.sh "ls $LIVE-backup"
 # --- check-git-commands -----------------------------------------------------
 G=check-git-commands
 TREE=crates/goober-worktree/src/x.rs
-for word in push commit checkout switch clean reset prune fetch stash; do
+for word in push commit checkout switch clean reset prune fetch ls-remote stash; do
   seed_fail "git $word" $G $TREE "let args = [\"$word\", path];"
 done
+FETCH=crates/goober-worktree/src/fetch.rs
+# An exception has to have its line, so the file has both of them each time.
+BOTH='"fetch",
+let question = ["ls-remote", "--quiet", "--", remote, &head, &branches];'
+seed_pass "the one fetch and the one question to a remote" $G $FETCH "$BOTH"
+seed_fail "an exception that is not needed any more" $G $FETCH '"fetch",'
+seed_fail "another question to a remote" $G $FETCH "$BOTH
+let args = [\"ls-remote\", address];"
+seed_fail "another command where the fetch is" $G $FETCH "$BOTH
+let args = [\"push\", remote];"
+seed_fail "a fetch of another shape" $G $FETCH "$BOTH
+let args = [\"fetch\", \"--prune\", remote];"
+seed_fail "a fetch in the service" $G crates/goober-engine/src/services/project_workspace/x.rs '"fetch",'
+seed_fail "a way out for another command" $G $TREE 'self.ask(about, Takes::Fetch, &args, Vec::new());'
 seed_fail "git worktree prune" $G $TREE 'let args = ["worktree", "prune"];'
 seed_fail "hard" $G $TREE 'let args = ["--hard"];'
 seed_fail "a short force flag" $G $TREE 'let args = ["worktree", "remove", "-f", path];'

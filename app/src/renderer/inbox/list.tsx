@@ -11,6 +11,8 @@ import { Button } from "../settings/parts/parts.tsx";
 import { DownIcon } from "../shell/icons.tsx";
 import { HowMuch } from "./after-run.tsx";
 import type { DrawnItem } from "./data/drawn.ts";
+import { DismissAll } from "./dismiss.tsx";
+import { GoOnWithAll } from "./go-on.tsx";
 import "./inbox.css";
 import { OpenItem } from "./item.tsx";
 import { isSaid, ProjectOf, useGist, What } from "./line.tsx";
@@ -61,7 +63,14 @@ function Items({ list }: { list: List }) {
   }, [isEmpty, turn]);
 
   const open = items.find(({ item }) => item.id === list.opened);
-  const entries = entriesOf(items, apart ? apart.alone : open?.item.id);
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
+  const entries = entriesOf(items, apart ? apart.alone : open?.item.id, going);
+  const ofThem = items
+    .filter(
+      ({ item, isOver }) =>
+        item.kind === "run_cut_off" && (!isOver || going.has(item.id)),
+    )
+    .map(({ item }) => item);
   const hasOpen = ({ items }: Entry) =>
     open !== undefined && items.includes(open);
   const few = entries.filter((each, at) => at < FEW || hasOpen(each));
@@ -108,6 +117,19 @@ function Items({ list }: { list: List }) {
                     turn={() =>
                       setApart(apart ? undefined : { alone: open?.item.id })
                     }
+                    more={
+                      <>
+                        {apart !== undefined && going.size === 0 && (
+                          <DismissAll items={ofThem} list={list} />
+                        )}
+                        <GoOnWithAll
+                          items={ofThem}
+                          list={list}
+                          going={going}
+                          setGoing={setGoing}
+                        />
+                      </>
+                    }
                   >
                     {row}
                   </Together>
@@ -143,12 +165,15 @@ function Together({
   isApart,
   isOpen,
   turn,
+  more,
   children,
 }: Entry & {
   isApart: boolean;
   /** One of them is open. */
   isOpen: boolean;
   turn: () => void;
+  /** What can be done with all of them, beside the line. */
+  more: ReactNode;
   children: (each: DrawnItem) => ReactNode;
 }) {
   const projects = useAll("projects");
@@ -167,20 +192,23 @@ function Together({
   );
   return (
     <>
-      {isOpen ? (
-        // It can't fold up over the one that is open.
-        <p className="waiting-line">{says}</p>
-      ) : (
-        <button
-          type="button"
-          className="waiting-line"
-          aria-expanded={isApart}
-          onClick={turn}
-        >
-          {says}
-          <DownIcon />
-        </button>
-      )}
+      <div className="waiting-together">
+        {isOpen ? (
+          // It can't fold up over the one that is open.
+          <p className="waiting-line">{says}</p>
+        ) : (
+          <button
+            type="button"
+            className="waiting-line"
+            aria-expanded={isApart}
+            onClick={turn}
+          >
+            {says}
+            <DownIcon />
+          </button>
+        )}
+        {more}
+      </div>
       {isApart && (
         <ul className="waiting-apart">
           {items.map((each) => (

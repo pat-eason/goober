@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use goober_protocol::claude_plan::{
     AskUsedUp, ClaudePlanEnabled, ClaudePlanState, ClaudePlanUsedUp, PlanKind, PlanSignIn,
-    PlanTool, PlanTrouble, SetClaudePlan,
+    PlanTool, PlanTrouble, SetClaudePlan, UsageCredits,
 };
 use goober_store::{Actor, Id, StoreError};
 use serde_json::json;
@@ -295,6 +295,12 @@ impl PlanProgram {
             agreement,
             ..about(PlanTrouble::PlanUsageCredits)
         }))
+    }
+
+    /// Whether usage credits would pay for what comes next in this session.
+    pub(super) fn credits(&self, session: Option<&Id>) -> UsageCredits {
+        let here = lock(&self.inner.usage).used_up_in(now_ms(), session);
+        here.used_up.map_or(UsageCredits::No, |it| it.credits)
     }
 
     /// Everything that was said in this session is deleted, with the question about

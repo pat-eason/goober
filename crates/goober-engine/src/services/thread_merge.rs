@@ -172,6 +172,7 @@ impl ThreadMerges {
             agent: None,
             instruction: instruction.to_owned(),
             shown: Shown::of(params.shown_micro_usd, params.shown_on_plan),
+            model: None,
         };
         let done = self.chat.draft(draft).await?;
         Ok(Versioned {

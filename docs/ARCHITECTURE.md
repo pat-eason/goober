@@ -295,6 +295,10 @@ and what a run of it cannot tell. A tool that is added gets its words there.
 - `services/handoff` shows what a build starts with, and starts it. What that is stands
   in one struct, `Facts` in `facts.rs`. It is read for the preview and again in the
   transaction that stores the run, and the two have to be the same to the byte.
+- The brief can come from an agent. `services/handoff/draft.rs` has what it is asked, and
+  `Chat::draft_until` asks it like for every other draft. What a purpose is not made from
+  stands in `DraftPurpose::leaves_out`: a new kind of message that carries the text of a
+  file or a page belongs in there.
 - A run can be started for something: an `Errand`, in `services/agents/errand.rs`. It
   writes what it has to say in the transaction of the run, and hears whether the program
   started. `services/agents` starts runs and does not know what they are for. A later

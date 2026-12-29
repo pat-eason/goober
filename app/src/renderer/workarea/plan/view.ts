@@ -1,18 +1,30 @@
 // What the plan tab of each session shows, for as long as the window is there:
-// the page, one of the documents in it, everything in the project, or what the plan
-// leads to. A session that is looked at again has it as it was left.
+// the page, one thing of it that is opened on all of the tab, everything in the
+// project, or what the plan leads to. A session that is looked at again has it as
+// it was left.
 
 import { useSyncExternalStore } from "react";
+import { DOC, RUN } from "../../nav/places.ts";
 
-/** One of the documents, by its id. */
-type Opened = `doc/${string}`;
+type What = typeof DOC | typeof RUN;
+/**
+ * One of the documents, or what a build was asked for, each by its id. It is the
+ * end of its address as well.
+ */
+export type Opened = `${What}/${string}`;
 export type PlanView = "page" | Opened | "everything" | "handoff";
 
-const DOC = "doc/";
-export const viewOfDocument = (id: string): PlanView => `${DOC}${id}`;
-/** Undefined when it is no document that is shown. */
-export const documentIn = (view: PlanView): string | undefined =>
-  view.startsWith(DOC) ? view.slice(DOC.length) : undefined;
+export const viewOfDocument = (id: string): Opened => `${DOC}/${id}`;
+export const viewOfRun = (id: string): Opened => `${RUN}/${id}`;
+
+/** What it is that is opened. Undefined for all that has no address of its own. */
+export function openedIn(
+  view: string,
+): { what: What; id: string; opened: Opened } | undefined {
+  const [what, id] = view.split("/");
+  if ((what !== DOC && what !== RUN) || !id) return undefined;
+  return { what, id, opened: `${what}/${id}` };
+}
 
 const views = new Map<string, PlanView>();
 const listeners = new Set<() => void>();

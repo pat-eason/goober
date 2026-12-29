@@ -34,3 +34,11 @@ test("three or more tools that were cut off are one line, where the first was", 
   const over = item("over", "run_cut_off", true);
   expect(ids([a, over, b])).toEqual([["a"], ["over"], ["b"]]);
 });
+
+test("they stay one line while the user goes on with all of them", () => {
+  const each = ["a", "b", "c"].map((id, at) => item(id, "run_cut_off", at < 2));
+  const entries = entriesOf(each, undefined, new Set(["a", "b", "c"]));
+  expect(entries.map(({ items }) => items.length)).toEqual([3]);
+  // Without that, each that is over has a line of its own.
+  expect(entriesOf(each, undefined).length).toBe(3);
+});

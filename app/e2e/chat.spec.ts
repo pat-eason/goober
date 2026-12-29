@@ -783,8 +783,7 @@ test("queue_visible: what is said meanwhile waits, can be taken back, and has it
   await waiting.nth(1).getByRole("button", { name: "Take back" }).click();
   await expect(waiting).toHaveCount(2);
   await expect(field(page)).toHaveValue("Something else\n\nNot this");
-  // The log of the database has it until the purge has gone through all files.
-  await expect.poll(() => filesWith(ws.goober.dir, "Not this")).toEqual([]);
+  await field(page).fill("Something else");
   await ws.more({});
   await expect(messages(page).filter({ hasText: "Third done" })).toBeVisible();
   await expect(waiting).toHaveCount(0);
@@ -797,6 +796,11 @@ test("queue_visible: what is said meanwhile waits, can be taken back, and has it
     "Third",
     "Third done",
   ]);
+  // It was in the queue and then in the field, and both have let go of it. The log of
+  // the database can have what was in a field until the engine ends.
+  await ws.restart();
+  await expect.poll(() => filesWith(ws.goober.dir, "Not this")).toEqual([]);
+  expect(await filesWith(ws.goober.dir, "Something else")).not.toEqual([]);
 });
 
 test("purge_message: it asks, the text is gone everywhere, and its place stays", async ({

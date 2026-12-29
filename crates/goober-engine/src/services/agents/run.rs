@@ -184,6 +184,8 @@ struct Stored {
 struct Bound {
     session: Option<String>,
     changed: bool,
+    /// Nothing was in it when the run came to it.
+    empty: bool,
 }
 
 /// What a tool says that it works on, on its way to the database.
@@ -262,7 +264,7 @@ impl Agents {
         }
         let mut session = Bound {
             session: known,
-            changed: false,
+            ..Bound::default()
         };
         let mut stored = stored(&status, &session);
         let mut parking = false;
@@ -422,6 +424,7 @@ impl Agents {
         let change = Change {
             state: (!same).then(|| next.state.as_str()),
             session: (next.session != stored_now.session).then(|| next.session.clone()),
+            empty: session.empty,
             session_changed: next.changed && !stored_now.changed,
             reason: next.reason.map(Reason::as_str),
             running: next.running,
@@ -466,6 +469,7 @@ impl Live {
     fn bind(&self, bound: &mut Bound, report: &Report, by_the_tool: bool) {
         if self.adapter.names_sessions() {
             bound.session = self.session_of(report, by_the_tool);
+            bound.empty = self.adapter.begins_empty(report);
             return;
         }
         // The first that is reported with this terminal's token, from its folder,

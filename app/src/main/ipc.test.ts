@@ -539,6 +539,18 @@ test("GitHub is asked for a project only after a click", async () => {
   expect(asked).toHaveLength(1);
 });
 
+test("the servers of a repository are asked only after a click", async () => {
+  const params = { id: "r", hosts: ["github.com"] };
+  const fetch = () => send(CHANNEL.invoke, ["repository.fetch", params]);
+  const refused = { error: { code: "no_click" } };
+  expect(await fetch()).toMatchObject(refused);
+  expect(asked).toEqual([]);
+  click(page);
+  expect(await fetch()).toEqual({ result: "done" });
+  expect(asked).toEqual([["repository.fetch", params]]);
+  expect(await fetch()).toMatchObject(refused);
+});
+
 test("to stop asking GitHub takes no click, and uses none up", async () => {
   click(page);
   expect(
@@ -570,6 +582,58 @@ test("a coding tool is started only after a click, and one click starts one", as
     ["handoff.preview", { session_id: "s" }],
     ["handoff.confirm", START],
   ]);
+});
+
+test.each([
+  ["review.send", { preview_id: "p", cols: 80, rows: 24 }],
+  ["review.send_now", { id: "s", reason: null, cols: 80, rows: 24 }],
+] as const)(
+  "%s takes a click, and one click sends one",
+  async (method, params) => {
+    const go = () => send(CHANNEL.invoke, [method, params]);
+    const refused = { error: { code: "no_click" } };
+    expect(await go()).toMatchObject(refused);
+    // What somebody does in another window counts there.
+    click(admit());
+    expect(await go()).toMatchObject(refused);
+    expect(asked).toEqual([]);
+
+    click(page);
+    // To look at it, and to take it back, takes none and uses none up.
+    await send(CHANNEL.invoke, ["review.list", { workspace_id: "w" }]);
+    await send(CHANNEL.invoke, ["review.cancel", { id: "s" }]);
+    expect(await go()).toEqual({ result: "done" });
+    expect(await go()).toMatchObject(refused);
+    expect(asked.filter(([it]) => it === method)).toEqual([[method, params]]);
+  },
+);
+
+test("a brief is written only after a click, and one click pays for one", async () => {
+  const DRAFT = { session_id: "s", agent_id: "a", shown_micro_usd: 9 };
+  const draft = () => send(CHANNEL.invoke, ["handoff.draft", DRAFT]);
+  const refused = { error: { code: "no_click" } };
+  expect(await draft()).toMatchObject(refused);
+  click(admit());
+  expect(await draft()).toMatchObject(refused);
+  expect(asked).toEqual([]);
+
+  // Neither what it can cost nor its end takes a click, or uses one up.
+  click(page);
+  for (const free of [
+    ["handoff.draft_price", { session_id: "s" }],
+    ["handoff.draft_stop", { draft_id: "d" }],
+  ])
+    expect(await send(CHANNEL.invoke, free)).toEqual({ result: "done" });
+  expect(await draft()).toEqual({ result: "done" });
+  expect(await draft()).toMatchObject(refused);
+  expect(asked.filter(([method]) => method === "handoff.draft")).toEqual([
+    ["handoff.draft", DRAFT],
+  ]);
+  // Nor does it start anything: that takes a click of its own.
+  const START = { preview_id: "p", cols: 80, rows: 24 };
+  expect(await send(CHANNEL.invoke, ["handoff.confirm", START])).toMatchObject(
+    refused,
+  );
 });
 
 test("an editor is started only after a click", async () => {

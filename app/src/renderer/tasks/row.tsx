@@ -35,7 +35,15 @@ import { Grip, type GripProps } from "./drag.tsx";
 import { focusForm, focusIn, focusNext, rootOf, stayWith } from "./focus.ts";
 import { EditForm } from "./form.tsx";
 import { canMove, MoveMenu, usePlaces } from "./move-menu.tsx";
-import { Rest, Source, Title, usePlace, Versions, Warnings } from "./text.tsx";
+import {
+  AskedBefore,
+  Before,
+  Rest,
+  Source,
+  Title,
+  usePlace,
+  Warnings,
+} from "./text.tsx";
 import { Trouble, useDoing } from "./trouble.tsx";
 import { MOVE, numberOf, TASK } from "./words.ts";
 
@@ -282,9 +290,11 @@ export function TaskRow({
                 isOpen={isOpen}
               />
               <Source of={task} />
+              <AskedBefore of={task} />
               <Before
                 task={task}
-                write={isOpen ? (words) => begin(at(), words) : undefined}
+                name={`before/${task.id}`}
+                edit={isOpen ? (words) => begin(at(), words) : undefined}
               />
               {isOpen && (
                 <div className="buttons">
@@ -449,7 +459,7 @@ function Notes({
   if (wordsOf(task).doneWhen === "") notes.push(TASK.noDoneWhen);
   if (notes.length === 0 || isOpened) return null;
   return (
-    <p className="task-notes">
+    <p className="task-notes dotted">
       {notes.map((note, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: they stay in their order.
         <span key={at}>{note}</span>
@@ -465,30 +475,3 @@ const CameFrom = ({
   session: string;
   thread: string | null;
 }): string => TASK.from(usePlace(session, thread));
-
-function Before({
-  task,
-  write,
-}: {
-  task: Task;
-  write: ((words: Words) => void) | undefined;
-}) {
-  const name = `before/${task.id}`;
-  const isOpened = useOpened(name);
-  if (task.revision === 1) return null;
-  return (
-    <>
-      <p className="task-soft">
-        <button
-          type="button"
-          className="plan-link"
-          aria-expanded={isOpened}
-          onClick={() => setOpened(name, !isOpened)}
-        >
-          {TASK.before}
-        </button>
-      </p>
-      {isOpened && <Versions task={task} edit={write} />}
-    </>
-  );
-}

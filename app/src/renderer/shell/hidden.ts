@@ -81,7 +81,7 @@ export function parts(text: string, keep = "\n\t"): Part[] {
 }
 
 /** Such as `U+202E`. */
-const nameOf = (each: string): string =>
+export const nameOf = (each: string): string =>
   `U+${(each.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** The same as one text, for places that take nothing else. */

@@ -50,6 +50,19 @@ export type PreviewReview = {
 };
 
 /**
+ * An agent, and who gets everything that it is asked.
+ */
+export type ReviewAgent = { id: string; provider: string; model: string };
+
+export type ReviewAgents = {
+  session_id: string;
+  /**
+   * They answer in this order. Nobody who is only named in the text is asked.
+   */
+  agent_ids: Array<string>;
+};
+
+/**
  * Why only the user can take a text to a run.
  */
 export type ReviewByHand = "cannot_park" | "conversation_unknown";
@@ -106,7 +119,40 @@ export type ReviewCopied = { preview_id: string };
 /**
  * What `review.send` would do.
  */
-export type ReviewHow = "now" | "waits" | "resumes" | "starts" | "by_hand";
+export type ReviewHow =
+  "now" | "waits" | "resumes" | "starts" | "asks" | "by_hand";
+
+/**
+ * The thread of a session that began with a text.
+ */
+export type ReviewInThread = {
+  session_id: string;
+  thread_id: string;
+  /**
+   * Who was asked, in this order.
+   */
+  agent_ids: Array<string>;
+};
+
+/**
+ * A line that looks like it has a key in it.
+ */
+export type ReviewKey = {
+  /**
+   * `file` for a line that is quoted, and `user` for what the user has written.
+   */
+  from: ReviewPartFrom;
+  /**
+   * The file that the comment is on. Null in a text of the user's own.
+   */
+  path: string | null;
+  side: ReviewSide;
+  /**
+   * In the file, and for what is written in a comment the last line that it is
+   * about. In a text of the user's own the line of that.
+   */
+  line: number;
+};
 
 export type ReviewLines = "current" | "changed" | "file_missing" | "unknown";
 
@@ -197,7 +243,7 @@ export type ReviewPreview = {
    */
   parts: Array<ReviewPart>;
   /**
-   * In bytes.
+   * In bytes for a coding tool, and in characters for agents.
    */
   size: number;
   limit: number;
@@ -211,15 +257,54 @@ export type ReviewPreview = {
    */
   by_hand: ReviewByHand | null;
   /**
-   * Such as `claude`.
+   * Such as `claude`. Null when agents get it.
    */
-  tool: string;
+  tool: string | null;
   run_id: string | null;
+  /**
+   * Another text when the run is in another conversation. It says nothing else.
+   * Null for a new run, for agents, and while nobody knows which one it is.
+   */
+  conversation: string | null;
+  /**
+   * The thread that begins with it, when agents get it. Null for a coding tool.
+   */
+  thread: ReviewThread | null;
+  /**
+   * Nothing was said in that conversation yet, so it begins with the text. False for
+   * a new run, and when nobody can say.
+   */
+  begins: boolean;
   /**
    * The comments whose lines are left out of the text, because their files may
    * contain secrets.
    */
   without_quote: Array<string>;
+  /**
+   * Where a key seems to be in the text. A help and no promise: it can be none, and
+   * there can be others. It is sent all the same.
+   */
+  keys: Array<ReviewKey>;
+};
+
+/**
+ * The answer of `review.delete`.
+ */
+export type ReviewPurge = {
+  /**
+   * Like `TextPurge.finished`.
+   */
+  finished: boolean;
+  /**
+   * Like `TextPurge.blocked_by`.
+   */
+  blocked_by: string | null;
+  /**
+   * The threads that still have it, in the message that they began with. Other
+   * comments can be in there too, and agents have answered it. It goes when that
+   * message is deleted.
+   */
+  threads: Array<ReviewInThread>;
 };
 
 /**
@@ -233,8 +318,10 @@ export type ReviewReason =
   | "background_work"
   | "background_unknown"
   | "run_ended"
+  | "reopened"
   | "not_taken"
-  | "engine_restarted";
+  | "engine_restarted"
+  | "conversation_changed";
 
 export type ReviewRun = { run_id: string };
 
@@ -253,9 +340,19 @@ export type ReviewSend = {
   run_id: string | null;
   /**
    * Why it still waits, or why it did not go. Null when there is nothing to say
-   * but that the run is at work.
+   * but that the run is at work. For one that was sent it is `run_ended` when the
+   * program ended and never said that it had begun with it.
    */
   reason: ReviewReason | null;
+  /**
+   * What the user has written, for a note that waits or that did not go. Null for
+   * all others.
+   */
+  note: string | null;
+  /**
+   * Where agents have it, when it went to some. Null for all others.
+   */
+  thread: ReviewInThread | null;
   /**
    * Milliseconds since 1970, UTC.
    */
@@ -287,7 +384,25 @@ export type ReviewState = "draft" | "queued" | "sent" | "answered" | "done";
  * Who gets it.
  */
 export type ReviewTarget =
-  ({ kind: "run" } & ReviewRun) | ({ kind: "new_run" } & ReviewNewRun);
+  | ({ kind: "run" } & ReviewRun)
+  | ({ kind: "new_run" } & ReviewNewRun)
+  | ({ kind: "chat" } & ReviewAgents);
+
+/**
+ * A thread that a send would begin.
+ */
+export type ReviewThread = {
+  session_id: string;
+  /**
+   * What it will be called. The name of a branch is in it.
+   */
+  title: string;
+  /**
+   * Who answers there. If one of them has another provider or model by then,
+   * nothing is sent.
+   */
+  agents: Array<ReviewAgent>;
+};
 
 export type ReviewVia = "argv" | "chat" | "copied";
 
@@ -300,13 +415,29 @@ export type ReviewWhat =
 /**
  * Parameters of `review.send`.
  */
-export type SendReview = { preview_id: string; cols: number; rows: number };
+export type SendReview = {
+  preview_id: string;
+  /**
+   * Of the terminal of a coding tool. For agents it says nothing.
+   */
+  cols: number;
+  rows: number;
+};
 
 /**
  * Parameters of `review.send_now`: a send that waits, although nothing says that
  * its run has finished what it was doing.
  */
-export type SendReviewNow = { id: string; cols: number; rows: number };
+export type SendReviewNow = {
+  id: string;
+  /**
+   * Its `reason`, as the user has read it. When its run was opened again since
+   * then, nothing is ended and nothing is sent.
+   */
+  reason: ReviewReason | null;
+  cols: number;
+  rows: number;
+};
 
 /**
  * Parameters of `review.update`. Only a draft can be changed: what somebody has

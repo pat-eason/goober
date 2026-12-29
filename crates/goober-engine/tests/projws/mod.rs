@@ -120,7 +120,9 @@ fn add_methods(context: &Context, registry: &mut Registry) {
     let agents = context.agents.clone();
     registry.method("test.reports", move |_: AppOrigin, params: ById| {
         let counted = agents.reports(&params.id);
-        let counted = counted.map(|(taken, open)| json!({"taken": taken, "open": open}));
+        let counted = counted.map(
+            |(terminal, taken, open)| json!({"terminal": terminal, "taken": taken, "open": open}),
+        );
         async { Ok::<_, ErrorBody>(counted) }
     });
     let agents = context.agents.clone();

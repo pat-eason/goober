@@ -169,6 +169,11 @@ impl CodingAgentAdapter for Codex {
         false
     }
 
+    /// Its `Stop` has nothing about that.
+    fn tells_background(&self) -> bool {
+        false
+    }
+
     fn to_trust(&self, hook: &Path) -> Option<ToTrust> {
         Some(ToTrust {
             commands: EVENTS

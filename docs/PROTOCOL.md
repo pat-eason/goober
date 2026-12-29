@@ -568,6 +568,8 @@ Where the worktree of a project comes from. `project.create` makes it, with
 | `repository.get` | `ById` | `Versioned<RepositoryDetails>` |
 | `repository.list` | `ListAll` | `Page<Repository>` |
 | `repository.refs` | `ById` | `RepositoryRefs` |
+| `repository.fetch` | `FetchRepository` | `RepositoryFetched` |
+| `repository.find_pull_request` | `FindPullRequest` | `PullRequestFound` |
 | `repository.set_setup` | `SetSetup` | `Versioned<SetupSaved>` |
 | `repository.check_copy_files` | `CheckCopyFiles` | `CopyFilesChecked` |
 | `repository.remove` | `ById` | `Versioned<TextPurge>` |
@@ -613,7 +615,60 @@ which folder. Those can't be opened, because git lets one worktree have a branch
 `remotes` has the names of the remotes, which can have a slash in them, to tell
 what a branch of one would be called here. The one that the current branch follows
 comes first, and then `origin`. When two have a branch of the same name, a client
-should offer the one of the first.
+should offer the one of the first. `fetched_at` is when something was fetched the
+last time, by whoever it was. It is null when nobody can say, and after a fetch
+that failed. `hosts` has the servers that a fetch would ask, each once and without
+anything else of their addresses.
+
+### Fetching
+
+`repository.fetch` gets what is new from the remotes of a repository, with the
+user's own sign-in there. It uses the network, so call it only when the user has
+clicked something that says so and names the `hosts` of `repository.refs`. They go
+along with the call, and a remote that is at another one by then isn't asked. It
+answers when it is done, which can take minutes. Then ask for `repository.refs`
+again. No branch of the user's changes, no file, and no branch of a remote is
+deleted. The rules are in [SECURITY.md](SECURITY.md#fetching). Once something came,
+the event `repository.fetched` says when that was.
+
+With `pull_request`, the link of one, only the remote is asked that the link is
+about, and with `hosts` only when it is at one of these. `branch` in the answer is then the branch that the
+pull request is from, by its full name. One from another repository, or one whose
+branch can't be told from others at the same commit, gets the name
+`refs/remotes/<remote>/pull/<number>`. Nothing is fetched from the link itself.
+`repository.find_pull_request` says before that which repository in the list has a
+remote where the link leads and what `host` that is, and uses no network. Both know the links that GitHub
+has: `https://<host>/<owner>/<name>/pull/<number>`, and anything after that.
+
+`remotes` has at most one entry for each remote. The `code` of an entry says why
+nothing came from it:
+
+| Code | Meaning |
+|---|---|
+| `fetch_unreachable` | There is no way to it at the moment |
+| `fetch_no_access` | It did not let git in, or git or ssh would have asked something |
+| `fetch_protocol` | It is reached by something else than https or ssh, or programs could read its address in different ways |
+| `fetch_left_out` | There are more than ten remotes |
+| `fetch_changed` | Its host is none of `hosts` |
+| `fetch_linked` | In git's folder there is a link where a fetch writes |
+| `fetch_own_settings` | The settings were changed while another remote was asked |
+| `fetch_failed`, `git_timed_out`, `disk_full` | |
+
+When no remote was asked, the call itself fails:
+
+| Code | Meaning |
+|---|---|
+| `fetch_own_settings` | The repository has settings of its own about reaching a remote, or its remotes write to other branches than those of remotes |
+| `fetch_no_remote` | There is none |
+| `fetch_running` | Somebody has asked for it already |
+
+With `pull_request` the call fails with any of the codes above, or with one of these:
+
+| Code | Meaning |
+|---|---|
+| `link_not_pull_request` | It is another link, or none |
+| `pull_request_elsewhere` | No remote of this repository is where the link leads |
+| `pull_request_not_found` | The remote has none with this number, or doesn't say so |
 
 ### From `creating` to `ready`
 
@@ -1089,13 +1144,16 @@ changes without an event, so ask again after a message about
 
 `state` is `draft`, `queued`, `sent`, `answered` or `done`. Only `review.mark_done`
 makes it `done`, and only the user calls that. With `done: false` the comment is what
-it was before.
+it was before. When there is too much for one answer, `review.list` leaves out the ones
+that have been done for longest. Those that are not done are always in it.
 
 Of a file that may contain secrets no line is stored, whatever the client sends:
 `quote` is null, and `lines` is never `changed`. It goes by the name of the file, as
 `secrets_hint` does.
 
-A comment is deleted for good, with everything that it ever said. The purge of a
+A comment is deleted for good, with everything that it ever said. `review.delete` answers
+with `ReviewPurge`: `threads` has the threads that still have it, in the message that they
+began with. That message is deleted with `message.purge`. The purge of a
 project deletes all of its comments. They stay when a workspace is in the Trash.
 
 Events are `review_comment.added`, `.changed`, `.done`, `.reopened` and `.deleted`.
@@ -1114,10 +1172,144 @@ They have the id of the comment and `workspace_id`, and nothing that somebody wr
 | `client_id_invalid` | Something else than up to 64 letters, digits and dashes, or a hash |
 | `lines_out_of_range` | No line, lines in the wrong order, or more than 200 |
 | `quote_has_other_lines` | `quote` has more or fewer lines than `place` |
-| `review_full` | The folder has 500 comments that are not done |
+| `review_full` | The folder has 500 comments that are not done, or they and their lines take more than 1.3 MB |
 | `workspace_not_found` | There is no such folder, or it was given up |
 
 The path can be refused as in [files](#errors-of-files).
+
+### Sending comments
+
+Comments of a folder, or a note, go to a coding tool or to agents in two steps: the user
+sees the text, and then sends that.
+
+| Method | Parameters | Answers with |
+|---|---|---|
+| `review.preview` | `PreviewReview` | `Versioned<ReviewPreview>` |
+| `review.send` | `SendReview` | `Versioned<ReviewSent>` |
+| `review.send_now` | `SendReviewNow` | `Versioned<ReviewSent>` |
+| `review.copied` | `ReviewCopied` | `Versioned<ReviewSend>` |
+| `review.cancel` | `ById` | `Versioned<ReviewSend>` |
+
+**First the preview.** `what` is `{"kind": "comments", "ids": […]}` with drafts of this
+folder, or `{"kind": "note", "text": …}` with a text of the user's own. `to` is
+`{"kind": "run", "run_id": …}`, a run that works in this folder, or
+`{"kind": "new_run"}` with a `tool` and a `session_id` if you like. For agents see
+[below](#to-agents). Show `text` as plain
+text: it is what the tool gets, to the letter. `parts` is the same in pieces, with whose
+each one is. A text longer than `limit` can be shown and copied, and not sent. `keys` has
+the lines that look like they have a key in them. Say so before the user sends it: the
+engine sends it all the same.
+
+`how` says what a send would do:
+
+| `how` | |
+|---|---|
+| `now` | The program of the run is ended, and its conversation goes on with the text. With the `reason` `interrupted` the last turn was broken off, so say that |
+| `waits` | The same happens when the turn is over. `reason` says why that can take longer |
+| `resumes` | The program has ended, and the conversation goes on |
+| `starts` | A new run begins with the text |
+| `asks` | A thread begins with the text, and agents answer there |
+| `by_hand` | Goober can't send it, and `by_hand` says why. The user copies `text`; then call `review.copied` |
+
+**Then the send.** `review.send` takes the `preview_id` and the size of the terminal, and
+nothing that could say something else than the preview. A preview can be used once, within
+30 minutes, and not by the next engine. If anything is different by then the code is
+`preview_stale` and nothing was sent: show another one. A run that has more to do than when
+the preview was made gets the text later, and one that was broken off or has ended since
+then does not get it without another click. When `how` was `resumes` and somebody has
+opened the run since then, it is `preview_stale` as well.
+
+**In which conversation.** `conversation` in the preview is another text when the run is in
+another conversation, and says nothing else. The text goes to that one only. When the run
+has left it, the code is `conversation_changed` and nothing was sent. When the
+`conversation` of one preview differs from the last one, say so. When the tool has begun to
+work and nobody is certain which one it is in, `how` is `by_hand` with
+`conversation_unknown`. For a tool that has only just started, `conversation` is null, and
+the text goes to the first one that it names. `begins` is true when nothing was said in
+that conversation yet. Then `now` and `resumes` begin a new one with the text, in the same
+run: see [Parking and resuming](#parking-and-resuming).
+
+When the answer has a `run`, that run has the text. When `run` is null, the send waits.
+Its `state` is `queued`, and its comments are `queued` too and can't be changed. It goes by
+itself, once, when the run is `done` and nothing goes on beside it. Those for one run go in
+the order in which the user has sent them. `reason` says what keeps it from that:
+
+| `reason` | |
+|---|---|
+| null | The run is at work |
+| `needs_you` | It asks the user something |
+| `interrupted` | Its turn was broken off |
+| `errored` | Its turn ended with an error. It goes when a later one ends well |
+| `background_work`, `background_unknown` | Something that it has started goes on, or nobody knows |
+| `run_ended` | Its program has ended |
+| `reopened` | Its program has ended, and somebody has opened it again |
+| `not_taken` | It should have gone, and that failed |
+
+After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
+so again, with `review.send_now`. That stays so whatever the run does by then. The end of
+the program counts more than what was before it, so after `interrupted` the reason can
+still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
+the user has read. When the run is there again and that was not `reopened`, the answer is
+`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
+send back until it goes, and its comments are drafts again. While it is going, both
+answer `send_on_its_way`.
+
+**What comes back.** When the engine ends, nothing waits any more. The next one has such a
+send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
+conversation while a send waits, that is `returned_to_draft` with `conversation_changed`.
+Its comments are drafts. A note has no other place, so its text stays in `note` until
+`review.cancel` says that it is not needed.
+
+**Whether it was read.** A comment is `sent` when its run was started with it, and
+`answered` when that run has begun and ended a turn since then. When the program ended and
+never said that it had begun, the send has the reason `run_ended`: nobody knows. The
+user can take it back with `review.cancel` then, and send it again.
+
+`review.list` has the sends of the folder in `sends`, without those that were taken back.
+Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.returned` and
+`.cancelled`, and for the comments in it `review_comment.queued`, `.sent`, `.answered` and
+`.returned`. They have ids and no text.
+
+| Code | When |
+|---|---|
+| `nothing_to_send` | No comment, or nothing but spaces |
+| `comment_not_draft` | One of them is gone, belongs to another folder or was sent already |
+| `review_target_unknown` | This engine knows no such kind of `to` |
+| `run_not_in_workspace` | The run works in another folder |
+| `workspace_has_run` | `to` is a new run, and another one is at work in this folder |
+| `review_too_long` | It is more than anybody could shorten here |
+| `prompt_too_long` | It is longer than `limit` |
+| `preview_over`, `preview_stale` | It was used or is too old; or something is not what was shown any more |
+| `conversation_changed` | The run is in another conversation than the one that was shown |
+| `send_by_hand` | `how` was `by_hand`, or the run can't get it any more |
+| `send_not_found`, `send_is_over` | There is no such send, or it has gone or was taken back |
+| `send_on_its_way` | It is being sent at this moment |
+
+What starts a run can also be refused with the codes of [coding runs](#coding-runs).
+
+#### To agents
+
+`to` can be `{"kind": "chat", "session_id": …, "agent_ids": […]}`: agents who take part in
+an open session of the same project. `how` is `asks`. `thread` has the title that the
+thread will have, and who answers with which `provider` and `model`. Say who gets the text
+and with it what was said in the session so far. `tool`, `run_id` and `conversation` are
+null, and `size` and `limit` are in characters.
+
+`review.send` forks a thread at the end of the session, with the `origin` `review`. Its
+first message is `text`, of the `kind` `review`. The agents answer in the order of
+`agent_ids`, as after any message of the user, and nobody else is asked, whoever is named
+in the text. Show that message as plain text. The answer has the send with the `state`
+`sent`, and its `thread` says where it is. It never waits, so `review.send_now` and
+`review.cancel` have nothing to do here. When an agent has another model or provider than
+in the preview, the code is `preview_stale`.
+
+Its comments are `answered` when the first reply in the thread is complete.
+
+| Code | When |
+|---|---|
+| `session_not_found`, `session_closed` | |
+| `session_not_in_project` | The session is about another project than the comments |
+| `nobody_to_answer` | There is no agent in `agent_ids`, or one that can't answer in this session |
 
 ## The settings
 
@@ -1804,9 +1996,11 @@ although the plan has refused it is paid with credits too.
 - **No limit in dollars counts what credits cost**, because the program doesn't say it.
   Their `cost.basis` is `unknown`, and only the limits in requests hold them. A
   question about credits has to say so.
-- A draft is made in a session: `thread.merge.draft` and `tasks.check` run when that
-  session has a yes. Without one they are refused with `plan_usage_credits`, and
-  nothing is sent. `provider.test` is in no session and is always refused then.
+- A draft is made in a session: `thread.merge.draft`, `handoff.draft` and `tasks.check`
+  run when that session has a yes. Without one they are refused with
+  `plan_usage_credits`, and nothing is sent. The offer of `handoff.draft_price` also says
+  that credits would pay, and its click has to give that back. `provider.test` is in no
+  session and is always refused then.
 
 `used_up.credits` of the state is one value for the plan. `no`: nothing has said that
 credits are used. `asks`: they are, and no session has a yes. `allowed`: at least one
@@ -2099,6 +2293,10 @@ change there, is listed with the kind `document`. It stays, also with `copies`: 
 with `docs.purge`. With a session goes its plan, and every document that was in it is in
 none then.
 
+A [comment on a change](#comments-on-the-lines-of-a-file) that agents got in what is
+deleted is listed with the kind `comment`. It stays, also with `copies`: delete it with
+`review.delete`.
+
 Deleting a message that stands for a whole thread takes it out of that line. The
 thread still has its messages and is listed with the kind `thread`.
 
@@ -2126,6 +2324,7 @@ to a provider.
 | `merge_stale`, `merge_target_changed` | It is not what the user was shown any more. Ask for a new preview |
 | `price_changed` | The draft can cost more than the user was shown |
 | `nobody_to_answer` | Every agent that could is archived |
+| `nothing_said` | There is nothing in it that a draft could be written from |
 | `limits_not_set`, `plan_limits_not_set` | The user has to choose both limits first, in dollars or for plans |
 | `paid_by_plan` | A provider with a plan has no price to set |
 | `question_answered` | The question is not open any more |
@@ -2135,7 +2334,7 @@ to a provider.
 | `number_too_large` | A limit for plans above `CHAT_LIMITS.planRequests` |
 | `provider_unknown`, `model_invalid` | |
 | `context_full` | The conversation is longer than the model can read, so it can write no draft |
-| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain and of a `PlanTrouble` | `provider.test`, `thread.merge.draft` and `tasks.check` only, for which nobody is asked |
+| `price_unknown`, `daily_stop`, `plan_daily_stop`, `no_key`, `no_address`, `model_not_chosen`, `provider_unavailable`, and the codes of the Keychain and of a `PlanTrouble` | `provider.test`, `thread.merge.draft`, `handoff.draft` and `tasks.check` only, for which nobody is asked |
 
 ### An engine for tests
 
@@ -3043,8 +3242,9 @@ purge took it. Both have no text. `changed_at` stays as it is.
 A run that is `done` or `errored`, or whose program ended while it was at work,
 waits in the [inbox](#the-decision-inbox) until the user has looked at it. Send
 `coding_run.seen` whenever they have its terminal in front of them, and once more
-when the state changes while they do. Nothing else says that they have looked. A
-run that is `done` becomes `idle` then.
+when the state changes while they do. Send it as well when they dismiss the item,
+which says that they don't have to look. Nothing else does either. A run that is
+`done` becomes `idle` then.
 
 If there was something to see, there is an event `coding_run.seen`. Its `left`
 says how the run was left: `done`, `failed` or `cut_off`. When there was nothing,
@@ -3058,6 +3258,16 @@ the conversation. A run can be parked while it is `done` or `idle`, when nothing
 that it started goes on. `coding_run.resume` goes on with the conversation, for a
 run that is `parked`, `ended` or `lost`. With a `prompt` it also takes one that is
 `done` or `idle`, and parks it first.
+
+**When nothing was said in it yet.** With `--resume`, Claude Code looks for a stored
+conversation with messages, and ends with `No conversation found with session ID` when
+there is none. A text for it would be lost. So a run that was opened and never asked
+anything, or that was emptied with `/clear` since its last message, begins a new
+conversation with `--session-id`, in the same run. Whether something was said is known
+from its reports: of a `SessionStart` with `startup` or `clear`, and of anything of a
+turn since then: its beginning, its end or a question to the user. For a run that an engine from before this has looked after, nobody knows, and it
+goes on with `--resume`. All of this is from Claude Code's documentation. No test starts
+the real one, and the stand-in in the tests refuses such an id.
 
 `can_resume` is false when the engine is not certain which conversation it was.
 It is certain when the tool reported an id for the folder of the run, and that is
@@ -3125,11 +3335,93 @@ a build starts with, and then starts exactly that. The types are in `handoff.ts`
 
 | Method | Parameters | Answers with |
 |---|---|---|
+| `handoff.draft_price` | `PriceHandoffDraft` | `Versioned<HandoffDraftPrice>`. Sends nothing |
+| `handoff.draft` | `DraftHandoff` | `Versioned<HandoffDrafted>`, once it is over |
+| `handoff.draft_stop` | `StopHandoffDraft` | `Empty` |
 | `handoff.preview` | `PreviewHandoff` | `Versioned<HandoffPreviewed>`. Changes nothing |
 | `handoff.confirm` | `StartHandoff` | `Versioned<HandoffConfirmed>`, once the program was started |
 
-Some types there are for what this engine does not do yet: having an agent draft the
-brief, and giving a second build a folder of its own.
+Some types there are for what this engine does not do yet: giving a second build a folder
+of its own.
+
+### A draft of the brief
+
+An agent of the session can write the brief. What it writes is a proposal: it is stored
+nowhere, no agent is shown it, and it starts nothing. The user can change it or throw it
+away, and it gets into a build only as the text of a preview, like one that they typed.
+
+**First what it costs.** `handoff.draft_price` has an `offer`, or null when there is
+nothing to write from or nobody who could. The offer says who would write it, with which
+model, and what it is made from. It has either the most that it can cost in `micro_usd` or,
+with `on_plan`, says that a [plan](#plans) of the user's pays for it. Say so on the button:
+"Up to $0.05", "On your plan", or that nobody knows the price. When `agent_id` is left out,
+or that agent can't write, it is the lead of the session.
+
+`credits` is what `claude_plan.used_up` says about the session. When it is not `no`,
+[usage credits](#usage-credits) would pay and not the plan. They cost money and nobody says
+how much, so "On your plan" would not be true: say "On usage credits". With `asks` the user
+has not said yes to them in this session, and the click is refused with
+`plan_usage_credits`.
+
+**Then the click.** `handoff.draft` takes what the offer said: the agent, and
+`shown_provider`, `shown_model`, `shown_micro_usd`, `shown_on_plan` and `shown_credits`. If
+it could cost more by now, or something else would pay for it, or the agent has another
+model, the answer is `price_changed` and nothing is sent. That is so for a cheaper model as
+well, because all of the conversation would go to somebody whom the user was not shown. No
+other agent takes the place of the one that was shown. It counts toward the limit of the
+day, in dollars or in requests to a plan, and nobody is asked about it.
+
+**What it is made from.** What people and agents have said in this conversation and what
+came back from threads: with `thread_id` that of the thread, with what it began with.
+`messages` says how many that is. No file is in it and no list of tasks. The agent is not
+given the decisions of the plan either, because Goober puts those below the brief itself,
+as they are when the build starts. But when the user decides something, Goober tells the
+agents in the conversation, and that is a part of it. So a brief can repeat an answer that
+the user has changed since. The coding tool is told that the list below counts.
+
+`left_out` counts messages of a kind that it is not made from, such as those with something
+that was looked up. A kind that is new stays out until the engine says that it goes in. An
+answer that an agent gave after it had read something is a message like any other, and can
+repeat what it has read. `marks` says what that was, as for a
+[document of the plan](#plan-documents): files, pages of the web, or something from a
+connected tool.
+
+The answer has an `outcome`:
+
+- `draft`, with the `text`. It is never empty. Show it as plain text, in a field that the
+  user can change. An agent can end it with a list of tasks or a question for the user all
+  the same, like any other message. That is no part of the text, and `taken_off` says which
+  of the two it was. Tell the user, who can't see it. `made_from` has the ids of all
+  messages that the agent was shown, also of those in threads that came back. The text can
+  repeat each of them, so keep the ids with it. Then it goes with the first one that is
+  deleted for good, as [everything that isn't sent](#what-the-user-is-still-writing) does.
+- `unfinished`, without any text. Half a brief is never given out, because what is missing
+  could be what must not be done. `why` is `stopped`, `too_long`, `declined`, `empty`,
+  `only_tasks` or `only_question` when there was nothing but that, or `failed`, and with
+  the last one `problem` says what the provider did. Whatever the user had written stays
+  as it was.
+
+Both have a `cost` like that of a message. After most stops it is `estimated`, the most
+that it can have been, so call it "up to". It is null when it was free, because nothing
+was sent or the provider refused.
+
+There is one draft at a time of a conversation. It goes on when the window that asked for
+it is closed, and any window can end it with `handoff.draft_stop`. That takes the `id` of
+the draft that is meant, so that a stop that comes too late does not end the next one. It
+is no error when that one is over. A draft also ends, as if somebody had stopped it, when
+its project, its session or its thread is closed, because no build could start with it.
+`running` of the price says that somebody is at it. When one begins and when it is over, a
+live message says so:
+
+```json
+{ "push": "live", "kind": "handoff.drafting", "payload": {
+  "session_id": "...", "thread_id": null,
+  "running": { "id": "...", "agent_id": "...", "provider": "openai",
+    "shown_micro_usd": 48000, "on_plan": false, "on_credits": false } } }
+```
+
+`running` is null when it is over. No live message is sent twice, so ask for the price
+again after a new connection. The text is in none of them: only who asked for it gets it.
 
 ### The preview
 
@@ -3203,6 +3495,10 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | Code | When |
 |---|---|
 | `brief_source_unknown` | This engine knows no such kind of brief |
+| `draft_running` | An agent is already writing a brief from this conversation. Wait for it or stop it |
+| `nothing_said` | Nobody has said anything here yet that a brief could be written from |
+| `agent_not_found`, `nobody_to_answer` | From `handoff.draft`: there is no such agent, or it is archived or not in this session |
+| `price_changed` | The draft can cost more than the user was shown, something else would pay for it, or the agent has another model |
 | `handoff_empty` | There is neither a brief nor a confirmed task |
 | `handoff_too_large` | With everything written out it is longer than `limit` |
 | `placement_not_available` | This engine starts builds in the project's own folder only |
@@ -3221,7 +3517,8 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `size_out_of_range` | The preview was not used and is still good |
 
 `handoff.confirm` can also fail in the ways that `coding_run.start` can. The preview is
-used then.
+used then. `handoff.draft` can fail like every other draft, see
+[Errors of the chat](#errors-of-the-chat).
 
 ## The work area
 

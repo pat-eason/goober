@@ -85,7 +85,8 @@ use goober_chat::provider::{
 use goober_chat::rounds::Asked;
 use goober_chat::spend::{Approval, Ask, Ledger, Pays};
 use goober_chat::tokens::KnownPrefix;
-use goober_protocol::chat::UsageToday;
+use goober_protocol::chat::{Cost, UsageToday};
+use goober_protocol::claude_plan::UsageCredits;
 use goober_protocol::models::{ListedModel, ModelsMissing};
 use goober_protocol::search::AgentToday;
 use goober_secrets::Secret;
@@ -133,6 +134,12 @@ pub(super) trait PlanRoute: Send + Sync {
     /// has its seat. It was let in a while ago, and the user can have said something
     /// since then.
     fn goes_on(&self, session: Option<Id>) -> BoxFuture<'_, Result<(), Held>>;
+
+    /// Whether usage credits would pay for the next request of this session and not
+    /// the plan, as far as anything has said so.
+    fn credits(&self, _session: Option<&Id>) -> UsageCredits {
+        UsageCredits::No
+    }
 
     /// The models that this user has there, as far as that is known here. Only with
     /// `may_ask` is the company asked, which takes nothing from the plan. `today` is the
@@ -335,8 +342,8 @@ pub(super) enum Held {
     NoProvider,
     /// It is for a plan that can't be used just now.
     Plan(PlanHeld),
-    /// It can cost more than the user was shown, or is paid for in another way:
-    /// this much, or nobody knows.
+    /// It can cost more than the user was shown, or is paid for in another way: this
+    /// much, or nobody knows. Usage credits are another way than their plan.
     Dearer(Pays, Option<MicroUsd>),
     /// The user has to say yes first, and is asked once for all the rest of the
     /// reply.
@@ -370,10 +377,10 @@ impl From<StoreError> for Held {
 
 /// Ends something when it is asked to.
 #[derive(Clone)]
-pub(super) struct Stop(watch::Receiver<Option<Actor>>);
+pub(in crate::services) struct Stop(watch::Receiver<Option<Actor>>);
 
 impl Stop {
-    pub(super) fn new() -> (watch::Sender<Option<Actor>>, Self) {
+    pub(in crate::services) fn new() -> (watch::Sender<Option<Actor>>, Self) {
         let (ask, asked) = watch::channel(None);
         (ask, Self(asked))
     }
@@ -407,8 +414,8 @@ pub(super) struct Belongs {
 pub(super) struct Order<'a> {
     pub provider: ProviderId,
     pub request: &'a ProviderRequest,
-    /// `reply`, `recap`, `handoff`, `tasks` or `test`, and `reply_round` for all
-    /// but the first request of a reply.
+    /// `reply`, `recap`, `handoff`, `brief`, `tasks` or `test`, and `reply_round`
+    /// for all but the first request of a reply.
     pub purpose: &'static str,
     pub belongs: Belongs,
     pub burst: Option<&'a Ledger>,
@@ -434,6 +441,9 @@ pub(super) struct Order<'a> {
 pub(super) struct Done {
     pub how: How,
     pub known: Option<KnownPrefix>,
+    /// As it is in the books. None when it is not in them, because the provider has
+    /// refused it.
+    pub cost: Option<Cost>,
     /// What the agent wants to look at. There when it ended with [`How::Asked`].
     pub asked: Option<Asked>,
     /// What is left of the user's yes to all of the reply.
@@ -768,8 +778,12 @@ impl Till {
                 (refusal, ..) => Held::Refused(refusal),
             }
         })?;
-        if shown.is_some_and(|shown| !shown.covers(id.pays(), call.reserve())) {
-            return Err(Held::Dearer(id.pays(), call.reserve()));
+        if let Some(shown) = shown {
+            // After it has waited: the plan can be used up since then.
+            let credits = self.credits(id, belongs.session.as_ref());
+            if !shown.covers(id.pays(), credits, call.reserve()) {
+                return Err(Held::Dearer(id.pays(), call.reserve()));
+            }
         }
         // Not before: the Keychain may ask the user something.
         let key = async {
@@ -860,6 +874,10 @@ impl Till {
             proxy.leave_unmarked(request.model()).await;
         }
         let (known, approval) = (settlement.known.clone(), settlement.approval.take());
+        let cost = settlement.billed.then(|| Cost {
+            micro_usd: settlement.cost.map(MicroUsd::get),
+            basis: paid_by(Some(id), settlement.basis.as_str().to_owned()),
+        });
         let of = Entry {
             provider: id,
             model: token,
@@ -886,6 +904,7 @@ impl Till {
         Ok(Done {
             how,
             known,
+            cost,
             asked: asked.filter(|_| how == How::Asked),
             approval,
         })
@@ -911,6 +930,12 @@ impl Till {
             Ok(())
         })
         .await
+    }
+
+    /// See [`PlanRoute::credits`]. No for who is paid by key.
+    pub(super) fn credits(&self, id: ProviderId, session: Option<&Id>) -> UsageCredits {
+        let plan = self.providers.plan(id);
+        plan.map_or(UsageCredits::No, |plan| plan.credits(session))
     }
 
     /// Whether the limits have room for one more request to a plan. Nobody waits for

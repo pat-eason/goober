@@ -10,6 +10,7 @@ use goober_store::{
 use crate::services::workspace::{Rows, WorkspaceError, versioned};
 
 use super::errand::Errand;
+use super::going_on::Turns;
 
 /// Those in which no program runs.
 pub(super) const OVER: [&str; 3] = ["parked", "ended", "lost"];
@@ -20,7 +21,7 @@ pub(in crate::services) const GOES_ON: &str = "r.state NOT IN ('parked', 'ended'
 /// For a query over runs `r` and events `e`: the events with which a run got
 /// from one state to another. Others say that it still is in the same one, and
 /// that less or more goes on beside it.
-pub(super) const TURNS: &str = "e.entity_type = 'coding_run' AND e.entity_id = r.id
+pub(in crate::services) const TURNS: &str = "e.entity_type = 'coding_run' AND e.entity_id = r.id
     AND e.kind IN ('coding_run.starting', 'coding_run.idle', 'coding_run.working',
       'coding_run.needs_you', 'coding_run.done', 'coding_run.working_background',
       'coding_run.errored', 'coding_run.unknown', 'coding_run.parked', 'coding_run.ended',
@@ -223,8 +224,8 @@ pub(super) fn place(
 /// whatever project it is. `itself` is one that does not count.
 ///
 /// One that waits for the user to type changes no file, so it is not at work: they
-/// can have a tool open in the folder all day. One that was started with a text is,
-/// from the moment that it starts.
+/// can have a tool open in the folder all day. One that was started with a text, or
+/// that goes on with one, is, from the moment that it starts.
 pub(super) fn at_work(
     db: &impl Rows,
     project: &str,
@@ -235,10 +236,12 @@ pub(super) fn at_work(
     let sql = format!(
         "SELECT r.id FROM coding_run AS r
          WHERE (r.state IN ('working', 'needs_you', 'working_background', 'unknown')
-                OR (r.brief_content_id IS NOT NULL
-                    AND (r.state = 'starting'
-                         OR (r.state = 'idle' AND NOT EXISTS (SELECT 1 FROM events AS e
-                             WHERE {TURNS} AND e.kind = 'coding_run.working')))))
+                OR (r.state IN ('starting', 'idle') AND EXISTS (SELECT 1 FROM events AS e
+                    WHERE {TURNS} AND e.kind = 'coding_run.starting'
+                      AND json_extract(e.payload, '$.data.has_text')
+                      AND e.seq > coalesce((SELECT max(e.seq) FROM events AS e
+                        WHERE {TURNS} AND e.kind IN ('coding_run.working', 'coding_run.parked',
+                          'coding_run.ended', 'coding_run.lost')), 0))))
            AND r.id IS NOT ?2
            AND (r.cwd = ?1 OR substr(r.cwd, 1, length(?1) + 1) = ?1 || '/'
                 OR (r.cwd IS NULL AND r.project_id = ?3))
@@ -268,6 +271,8 @@ pub(super) struct NewRun {
     pub(super) session: Option<Id>,
     pub(super) tool: &'static str,
     pub(super) brief: Option<String>,
+    /// It does not wait for the user to type.
+    pub(super) has_text: bool,
 }
 
 pub(super) fn enter(
@@ -297,6 +302,7 @@ pub(super) fn enter(
             .data("session_id", new.session.as_ref())
             .data("tool", new.tool)
             .data("has_brief", brief.is_some())
+            .data("has_text", new.has_text)
             .row(RowChange::insert(
                 "coding_run",
                 [("id", (&new.id).into())],
@@ -374,6 +380,8 @@ pub(super) struct Change {
     pub(super) state: Option<&'static str>,
     /// Some(None) when nobody knows any more which conversation it is.
     pub(super) session: Option<Option<String>>,
+    /// Nothing was said in that conversation yet. Only with a `session`.
+    pub(super) empty: bool,
     /// Another conversation was reported after the one that it is bound to. It
     /// stays so.
     pub(super) session_changed: bool,
@@ -425,6 +433,10 @@ pub(super) fn change(
     let event = match change.session_changed {
         true => event.data("session_changed", true),
         false => event,
+    };
+    let event = match change.session {
+        Some(_) => event.data("empty", change.empty),
+        None => event,
     };
     let event = match change.by_user {
         true => event.data("by_user", true),
@@ -484,7 +496,12 @@ pub(super) fn keep_title(
 }
 
 /// Say that a run begins again. It has to be in this state.
-pub(super) fn resume(tx: &mut WriteTx<'_>, id: &Id, from: &str) -> Result<(), WorkspaceError> {
+pub(super) fn resume(
+    tx: &mut WriteTx<'_>,
+    id: &Id,
+    from: &str,
+    has_text: bool,
+) -> Result<(), WorkspaceError> {
     let now = find(tx, id.as_str())?;
     if now.run.state != from {
         return Err(refused(
@@ -492,19 +509,20 @@ pub(super) fn resume(tx: &mut WriteTx<'_>, id: &Id, from: &str) -> Result<(), Wo
             "this run has changed just now; look at it again",
         ));
     }
-    put(tx, id, "coding_run.starting", "starting", from)
+    let event = NewEvent::new(Actor::User, "coding_run.starting", "coding_run", id);
+    put(tx, id, event.data("has_text", has_text), "starting", from)
 }
 
 /// Undo [`resume`] for a program that could not be started.
 pub(super) fn not_resumed(tx: &mut WriteTx<'_>, id: &Id, back: &str) -> Result<(), WorkspaceError> {
-    let back = super::known_state(back);
-    put(tx, id, "coding_run.not_started", back, "starting")
+    let event = NewEvent::new(Actor::User, "coding_run.not_started", "coding_run", id);
+    put(tx, id, event, super::known_state(back), "starting")
 }
 
 fn put(
     tx: &mut WriteTx<'_>,
     id: &Id,
-    kind: &'static str,
+    event: NewEvent,
     state: &'static str,
     was: &str,
 ) -> Result<(), WorkspaceError> {
@@ -513,10 +531,52 @@ fn put(
         [("id", id.into())],
         [("state", state.into()), ("updated_seq", Value::SEQ)],
     );
-    let event = NewEvent::new(Actor::User, kind, "coding_run", id);
     let event = event.data("was", super::known_state(was));
     tx.append(event.row(row))?;
     Ok(())
+}
+
+/// What the events say about the program that a run has now, or had last.
+pub(super) fn turns(db: &impl Rows, id: &str) -> Result<Turns, StoreError> {
+    let sql = format!(
+        "SELECT
+           (SELECT json_extract(e.payload, '$.data.was') FROM events AS e
+            WHERE {TURNS} ORDER BY e.seq DESC LIMIT 1),
+           json_extract(began.payload, '$.data.has_text'),
+           EXISTS (SELECT 1 FROM events AS e
+             WHERE {TURNS} AND e.kind = 'coding_run.working' AND e.seq > began.seq)
+         FROM coding_run AS r JOIN events AS began ON began.seq =
+           (SELECT max(e.seq) FROM events AS e
+            WHERE {TURNS} AND e.kind = 'coding_run.starting')
+         WHERE r.id = ?1"
+    );
+    let turns = db.one(&sql, [id], |row| {
+        Ok(Turns {
+            was: row.get(0)?,
+            has_text: row.get::<_, Option<bool>>(1)? == Some(true),
+            has_worked: row.get(2)?,
+        })
+    })?;
+    Ok(turns.unwrap_or_default())
+}
+
+/// Whether nothing was said yet in the conversation that a run is in. False when
+/// nobody can say, such as for one that an older engine has looked after.
+///
+/// The report of a turn's beginning can get lost, so its end counts as well, and so does
+/// a question of the tool. To take a conversation for an empty one is the worse mistake
+/// of the two: the user's own would be left behind, and nothing would say so.
+pub(super) fn is_empty(db: &impl Rows, id: &str) -> Result<bool, StoreError> {
+    let sql = "
+        SELECT json_extract(e.payload, '$.data.empty') AND NOT EXISTS (
+          SELECT 1 FROM events AS said WHERE said.entity_type = 'coding_run'
+            AND said.entity_id = e.entity_id AND said.seq > e.seq
+            AND said.kind IN ('coding_run.working', 'coding_run.working_background',
+              'coding_run.needs_you', 'coding_run.done', 'coding_run.errored'))
+        FROM events AS e WHERE e.entity_type = 'coding_run' AND e.entity_id = ?1
+          AND json_extract(e.payload, '$.data.empty') IS NOT NULL
+        ORDER BY e.seq DESC LIMIT 1";
+    Ok(db.one(sql, [id], |row| row.get(0))?.unwrap_or(false))
 }
 
 /// One kind of event for each state, so that the log reads as what happened.

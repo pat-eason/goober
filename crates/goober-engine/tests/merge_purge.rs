@@ -168,7 +168,9 @@ fn merge_purge_with_copies() {
         ["system: purged", "system: Nothing about it"]
     );
     assert_eq!(app.lines(&trail.other), ["system: purged"; 2]);
-    // With the header above nothing, as agents see it.
+    // With the header above nothing, as agents see it. Nobody is asked to write
+    // about a conversation that says nothing, so it needs one more word.
+    app.talk(&trail.other, None, "What now?", &["Yes."]);
     let seen = app.view(&trail.other, None);
     assert!(seen[0].contains("This session goes on from a side thread") && seen[0].contains(GONE));
     // Again is fine.

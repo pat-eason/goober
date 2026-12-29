@@ -9,6 +9,7 @@ mod workspace;
 
 use std::fs;
 
+use delivery::Follower;
 use projws::{Scene, commit, git, write};
 use review::{Reviews, at, bodies, removed};
 use serde_json::{Value, json};
@@ -283,6 +284,47 @@ fn review_only_so_many() {
     let first = app.comments(&tree.id).remove(0);
     app.value("review.mark_done", json!({"id": first["id"], "done": true}));
     app.value("review.add", more);
+}
+
+/// However much they and their lines say, the app gets all that are not done. Those
+/// that are done make room for it, and the ones that were done first go first.
+#[test]
+fn review_list_fits_in_one_answer() {
+    let mut scene = Scene::new();
+    let tree = scene.tree("shop", |_| {});
+    let app = &mut scene.app;
+    // Such a character takes six bytes in an answer, so there is no longer one.
+    let lines = vec!["\u{1}".repeat(1_000); 200].join("\n");
+    let body = "\u{1}".repeat(9_999) + ".";
+    let most = |app: &Follower| app.comment(&tree.id, at("a.txt", 1, 200), &lines, &body);
+    let mut done = Vec::new();
+    for _ in 0..5 {
+        let comment = most(app);
+        let there = app.value("review.add", comment);
+        let more = most(app);
+        assert_eq!(app.code("review.add", more), "review_full");
+        app.value("review.mark_done", json!({"id": there["id"], "done": true}));
+        done.push(there["id"].clone());
+    }
+    let last = most(app);
+    let last = app.value("review.add", last);
+    let listed: Vec<_> = app
+        .comments(&tree.id)
+        .iter()
+        .map(|it| it["id"].clone())
+        .collect();
+    assert_eq!(listed, [done[4].clone(), last["id"].clone()]);
+
+    // Neither one that is open again nor a longer text may be too much for it.
+    let again = json!({"id": done[0], "done": false});
+    assert_eq!(app.code("review.mark_done", again), "review_full");
+    app.value("review.mark_done", json!({"id": last["id"], "done": true}));
+    let short = app.say(&tree.id, at("b.txt", 1, 200), &lines, "short");
+    let other = app.say(&tree.id, at("c.txt", 1, 1), "x", &"\u{1}".repeat(8_000));
+    let longer = json!({"id": short["id"], "revision": short["revision"], "body": body});
+    assert_eq!(app.code("review.update", longer), "review_full");
+    let shorter = json!({"id": other["id"], "revision": other["revision"], "body": "x"});
+    app.value("review.update", shorter);
 }
 
 /// By their files, and in each of these by their lines, whenever they were written.

@@ -44,12 +44,16 @@ export async function holdBack(
     [CHANNEL.invoke, methods as string[]] as const,
   );
   type Held = { held: { waiting: unknown[]; letThrough: () => void } };
+  const waiting = () =>
+    app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
   return {
     /** Resolves once the engine has done so many of them. */
     async isHeld(count = 1): Promise<void> {
-      const waiting = () =>
-        app.evaluate(() => (globalThis as unknown as Held).held.waiting.length);
       await expect.poll(waiting).toBe(count);
+    },
+    /** The same for what a page asks for again whenever it hears of something. */
+    async isAsked(): Promise<void> {
+      await expect.poll(waiting).toBeGreaterThan(0);
     },
     letThrough: () =>
       app.evaluate(() => (globalThis as unknown as Held).held.letThrough()),
@@ -62,6 +66,32 @@ export async function holdBack(
       });
     },
   };
+}
+
+/** How often the app asks the engine for any of these from now on. */
+export async function countCalls(
+  { app }: Goober,
+  ...methods: KnownMethod[]
+): Promise<() => Promise<number>> {
+  await app.evaluate(
+    ({ ipcMain }, [channel, methods]) => {
+      const { _invokeHandlers: all } = ipcMain as unknown as {
+        _invokeHandlers: Map<string, Handler>;
+      };
+      const real = all.get(channel);
+      if (real === undefined) throw new Error("nobody answers the page");
+      const counted = { calls: 0 };
+      all.set(channel, (event, method, params) => {
+        if (methods.includes(method)) counted.calls += 1;
+        return real(event, method, params);
+      });
+      Object.assign(globalThis, { counted });
+    },
+    [CHANNEL.invoke, methods as string[]] as const,
+  );
+  type Counted = { counted: { calls: number } };
+  return () =>
+    app.evaluate(() => (globalThis as unknown as Counted).counted.calls);
 }
 
 /**

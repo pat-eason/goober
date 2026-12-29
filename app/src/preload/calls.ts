@@ -53,16 +53,19 @@ import type {
   Decision,
   DecisionBlock,
   DecisionList,
+  DraftHandoff,
   DraftMerge,
   EditDecision,
   EditorList,
   EditTask,
   Empty,
+  FetchRepository,
   FileContent,
   FileDiff,
   FileList,
   FilesRead,
   FindProgram,
+  FindPullRequest,
   ForkThread,
   FoundLines,
   GetDiff,
@@ -71,6 +74,8 @@ import type {
   GetSettings,
   GetSetupLog,
   HandoffConfirmed,
+  HandoffDrafted,
+  HandoffDraftPrice,
   HandoffPreviewed,
   Inbox,
   InboxNewsList,
@@ -135,8 +140,10 @@ import type {
   PlanLimits,
   PreviewHandoff,
   PreviewOf,
+  PreviewReview,
   PreviewTaskCheck,
   PrFolder,
+  PriceHandoffDraft,
   PriceReply,
   Profile,
   ProgramElsewhere,
@@ -151,6 +158,7 @@ import type {
   PrRefreshed,
   PrStatus,
   PrStatusSwitch,
+  PullRequestFound,
   PurgeSetting,
   PurgeText,
   PutOffInboxItem,
@@ -168,6 +176,7 @@ import type {
   ReplyPrice,
   Repository,
   RepositoryDetails,
+  RepositoryFetched,
   RepositoryRefs,
   ResetSettings,
   ResizeTerminal,
@@ -176,8 +185,14 @@ import type {
   ResumeCodingRun,
   RetrySetup,
   ReviewComment,
+  ReviewCopied,
   ReviewList,
+  ReviewPreview,
+  ReviewPurge,
+  ReviewSend,
+  ReviewSent,
   ReviewTasks,
+  RunDecisions,
   RunTasks,
   SavePlanDocument,
   SearchFiles,
@@ -190,6 +205,8 @@ import type {
   SecretName,
   SeenPlanDocument,
   SendMessage,
+  SendReview,
+  SendReviewNow,
   Session,
   SessionAgentAdded,
   SetAgentPlanDocuments,
@@ -228,6 +245,7 @@ import type {
   SpendLimits,
   StartCodingRun,
   StartHandoff,
+  StopHandoffDraft,
   TakeBackInboxItem,
   TakeProgram,
   Task,
@@ -388,6 +406,10 @@ export interface Calls {
   "tasks.leave_out": Call<LeaveOutTask, Versioned<TaskReview>>;
   "tasks.confirm": Call<ConfirmTasks, Versioned<TasksConfirmed>>;
   "tasks.of_run": Call<ById, Versioned<RunTasks>>;
+  "handoff.draft_price": Call<PriceHandoffDraft, Versioned<HandoffDraftPrice>>;
+  // Only for a button with that amount on it. It answers when the brief is written.
+  "handoff.draft": Call<DraftHandoff, Versioned<HandoffDrafted>>;
+  "handoff.draft_stop": Call<StopHandoffDraft, Empty>;
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
@@ -405,6 +427,7 @@ export interface Calls {
   "decisions.drop": Call<ShownDecision, Versioned<Decision>>;
   "decisions.move": Call<MoveDecision, Versioned<Decision>>;
   "decisions.restore": Call<ById, Versioned<Decision>>;
+  "decisions.of_run": Call<ById, Versioned<RunDecisions>>;
   "docs.list": Call<ListPlanDocuments, Page<PlanDocument>>;
   "docs.get": Call<GetPlanDocument, Versioned<PlanDocumentText>>;
   "docs.history": Call<PlanDocumentHistory, Page<PlanDocumentVersion>>;
@@ -474,7 +497,14 @@ export interface Calls {
   "review.add": Call<AddReviewComment, Versioned<ReviewComment>>;
   "review.update": Call<UpdateReviewComment, Versioned<ReviewComment>>;
   "review.mark_done": Call<MarkReviewDone, Versioned<ReviewComment>>;
-  "review.delete": Call<ById, Versioned<TextPurge>>;
+  "review.delete": Call<ById, Versioned<ReviewPurge>>;
+  // All of what would go to a coding tool. It sends nothing.
+  "review.preview": Call<PreviewReview, Versioned<ReviewPreview>>;
+  // Only for a button that the user pressed below that preview.
+  "review.send": Call<SendReview, Versioned<ReviewSent>>;
+  "review.send_now": Call<SendReviewNow, Versioned<ReviewSent>>;
+  "review.cancel": Call<ById, Versioned<ReviewSend>>;
+  "review.copied": Call<ReviewCopied, Versioned<ReviewSend>>;
   // What a terminal shows comes over a port: see `GooberApi.terminalPort`.
   "terminal.spawn": Call<SpawnTerminal, Versioned<Terminal>>;
   "terminal.get": Call<ById, Versioned<Terminal>>;
@@ -527,6 +557,8 @@ export interface Calls {
   "repository.list": Call<ListAll, Page<Repository>>;
   "repository.update": Call<UpdateRepository, Versioned<RepositoryDetails>>;
   "repository.refs": Call<ById, RepositoryRefs>;
+  "repository.fetch": Call<FetchRepository, RepositoryFetched>;
+  "repository.find_pull_request": Call<FindPullRequest, PullRequestFound>;
   "repository.check_copy_files": Call<CheckCopyFiles, CopyFilesChecked>;
   "repository.set_setup": Call<SetSetup, Versioned<SetupSaved>>;
   "repository.remove": Call<ById, Versioned<TextPurge>>;

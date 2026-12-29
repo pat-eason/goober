@@ -10,8 +10,10 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
 import { openInEditor, useEditor } from "../editors/editors.ts";
 import { marked } from "../identifiers/names.tsx";
 import { hasCode } from "../nav/data/problems.ts";
+import { useOne } from "../nav/data/workspace.ts";
+import { CommitPart } from "../review/commit-button.tsx";
 import { CommentList } from "../review/list.tsx";
-import { Icon } from "../shell/icons.tsx";
+import { ChangesIcon } from "../shell/icons.tsx";
 import { counted } from "../workspaces/words.ts";
 import { Cut } from "./cut.tsx";
 import {
@@ -32,12 +34,6 @@ import { InRow, type RowProps, Rows } from "./rows.tsx";
 import { TickIcon } from "./tick-icon.tsx";
 import { useTicks } from "./ticks.ts";
 import { COMPARED_WITH, RENAMED_FROM, wordsFor } from "./words.ts";
-
-const ChangesIcon = () => (
-  <Icon>
-    <path d="M8 2.500v6.500M4.800 5.700h6.400M4.800 12.800h6.400" />
-  </Icon>
-);
 
 /** As many characters as git shows of a commit. */
 const SHORT_ID = 7;
@@ -67,7 +63,8 @@ function ChangesMark(props: MarkProps) {
 }
 
 function Changes(props: PartProps) {
-  const { folder, drawer, choose, instead } = props;
+  const { folder, drawer, choose, instead, session } = props;
+  const project = useOne("projects", props.project);
   const { open, compare, look, seen } = useChanges(props);
   const inFront = useInFront(props);
   const { problem, isSlow } = seen;
@@ -142,6 +139,12 @@ function Changes(props: PartProps) {
       </List>
       <NotWatching folder={open} />
       <CommentList props={props} open={open} changed={changed} />
+      {project && (
+        <CommitPart
+          {...{ open, project, folder, session }}
+          hasChanges={answer.list.count > 0}
+        />
+      )}
       <p className="drawer-foot">
         Files that git ignores aren't listed.{" "}
         <button

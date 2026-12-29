@@ -708,7 +708,8 @@ test("editor_opens: a file alone, and the whole folder once the user knows what 
   const zed = join(apps, "Zed.app");
   const opened = async () => {
     const text = await readFile(told, "utf8").catch(() => "");
-    await rm(told, { force: true });
+    // Only what was read. It can have come right after somebody looked for it.
+    if (text !== "") await rm(told);
     return text;
   };
 

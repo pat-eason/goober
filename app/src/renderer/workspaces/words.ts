@@ -1,5 +1,8 @@
 // What is said in the same words wherever it is said.
 
+import { agoWords } from "../home/when.ts";
+import { unhidden } from "../shell/hidden.ts";
+
 /**
  * Where a worktree is made, and where it is described. People take a separate
  * folder for a wall, and it is none.
@@ -92,3 +95,24 @@ export const counted = (count: number, one: string, many: string): string =>
 /** The short name of a branch, remote branch or tag, as people say it. */
 export const shortRef = (name: string): string =>
   name.replace(/^refs\/(heads|remotes|tags)\//, "");
+
+/** Beside the button that fetches. */
+export const fetchedWords = (at: number | null, now: number): string =>
+  at === null
+    ? "Fetch to see what others have pushed."
+    : `Last fetched ${agoWords(at, now)}.`;
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/**
+ * On its button. All of the hosts, because an agent can have changed where it goes,
+ * and whoever clicks agrees to that. None is known when no remote can be reached.
+ */
+export const fetchFromWords = (hosts: readonly string[]): string =>
+  hosts.length === 0
+    ? "Fetch"
+    : `Fetch from ${LIST.format(hosts.map((host) => unhidden(host, "")))}`;
+
+export const FETCHING = "Fetching. It can take a while.";
+
+export const FETCHED = "Fetched what is new.";

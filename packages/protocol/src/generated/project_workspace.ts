@@ -62,6 +62,28 @@ export type CopyFilesChecked = {
 };
 
 /**
+ * The parameters of `repository.fetch`.
+ */
+export type FetchRepository = {
+  id: string;
+  /**
+   * The hosts that the user has seen. A remote at another one isn't asked. With a
+   * link there can be none, because it has one in it.
+   */
+  hosts: Array<string>;
+  /**
+   * The link of a pull request whose branch is wanted. Then only its remote is
+   * asked. It only says which one that is: nothing is fetched from a link.
+   */
+  pull_request?: string;
+};
+
+/**
+ * The parameters of `repository.find_pull_request`.
+ */
+export type FindPullRequest = { link: string };
+
+/**
  * Parameters of `workspace.setup_log`.
  */
 export type GetSetupLog = {
@@ -73,6 +95,32 @@ export type GetSetupLog = {
    * The `next` of the answer before this one.
    */
   from?: number;
+};
+
+/**
+ * Which of the repositories in the list a pull request is of.
+ */
+export type PullRequestFound = {
+  /**
+   * Null when none of them has a remote that leads there.
+   */
+  repository_id: string | null;
+  /**
+   * Where that remote is, as `hosts` in `RepositoryRefs` has it. It can be the
+   * user's own name for the host in the link. Show it before you ask to fetch.
+   */
+  host: string | null;
+};
+
+/**
+ * How it went with one of them.
+ */
+export type RemoteFetched = {
+  name: string;
+  /**
+   * Why nothing came, or null when everything did.
+   */
+  code: string | null;
 };
 
 /**
@@ -126,6 +174,18 @@ export type RepositoryDetails = {
 };
 
 /**
+ * The answer of `repository.fetch`: the remotes, those that matter most first.
+ */
+export type RepositoryFetched = {
+  remotes: Array<RemoteFetched>;
+  /**
+   * The full name of the branch that the pull request is from
+   * (`refs/remotes/…`). Null when none was asked for.
+   */
+  branch: string | null;
+};
+
+/**
  * The answer of `repository.refs`: what a worktree can start from.
  */
 export type RepositoryRefs = {
@@ -155,9 +215,19 @@ export type RepositoryRefs = {
    */
   remotes: Array<string>;
   /**
+   * The hosts that a fetch would reach, each once. Somebody else can have
+   * chosen them, like the names.
+   */
+  hosts: Array<string>;
+  /**
    * The branches in `names` that have a folder. Git gives each only one.
    */
   checked_out: Array<CheckedOut>;
+  /**
+   * When something was fetched the last time, by Goober or by anybody else. In
+   * milliseconds since 1970. Null when nobody can say.
+   */
+  fetched_at: number | null;
 };
 
 /**

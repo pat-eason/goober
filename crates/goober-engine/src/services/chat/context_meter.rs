@@ -57,6 +57,8 @@ impl Chat {
             provider,
             model,
             render,
+            counts: _,
+            made_from: _,
             last_reply,
             recorded,
             given,

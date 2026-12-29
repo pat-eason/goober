@@ -517,9 +517,7 @@ test("empty_plan_page_asks: one click, and the plan stands on the page", async (
   await ws.open("projects", "session", session, "main");
   await expect(messages(page).nth(2)).toContainText(ASKED);
   const line = messages(page).last().locator(".doc-wrote");
-  await expect(line).toHaveText(
-    "Wrote plan document Retry failed payments (version 1)",
-  );
+  await expect(line).toHaveText(/^\W*Retry failed payments\W* New plan$/);
   expect(await violations(page)).toEqual([]);
   await line.getByRole("link").click();
   await expect(textOn(page)).toContainText("Failed payments are tried again.");

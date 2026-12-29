@@ -56,6 +56,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     // A click on "Start Claude Code", below what it gets. The engine has started
     // it by then, and the tab is the way to it.
     "handoff/start.ts",
+    // A click on "Send", below all of what goes to a new coding agent.
+    "review/send/send.ts",
     // Somebody followed a link, or typed an address.
     "session/address.ts",
     // A click on a thread: on the map, below a message, or "Start a thread".
@@ -115,6 +117,8 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
   expect(using(/\bbeginSessionFor\(/)).toEqual([
     "session/begin.ts",
     "session/start-in.ts",
+    // What has changed, where no session shows it yet.
+    "work/go.ts",
     "workspaces/new-project.tsx",
   ]);
   expect(using(/\bopenShell\(/)).toEqual([
@@ -131,6 +135,11 @@ test("open_tab_places: only what the user does opens a tab or starts a terminal"
     "workarea/area.tsx",
     // The button below one that has ended.
     "workarea/kinds/coding-run.tsx",
+    "workarea/kinds/start-run.ts",
+  ]);
+  expect(using(/\bgoOnWithAll\(/)).toEqual([
+    // "Go on" on Home, for one or for all that a restart has ended.
+    "inbox/go-on.tsx",
     "workarea/kinds/start-run.ts",
   ]);
   expect(using(/"coding_run\.(start|resume)"/)).toEqual([

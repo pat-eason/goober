@@ -22,6 +22,9 @@
 //! transaction. That a task was asked for is written down once the program runs. If
 //! the engine ends in between, the record says that nobody knows.
 //!
+//! Before all of that, an agent can write a proposal of the text: see [`draft`]. It
+//! is no part of a build until somebody passes it to the preview.
+//!
 //! - [`facts`] is what a build starts with, and what the bytes are.
 //! - [`build`] checks them in that transaction, and writes down what was started.
 //! - [`written_out`] says which characters are not sent as they were written.
@@ -32,9 +35,10 @@ use std::sync::{Arc, Mutex};
 use goober_agents::prompt;
 use goober_protocol::agents::CodingRun;
 use goober_protocol::handoff::{
-    BriefSource, ChangedHandoff, HandoffConfirmed, HandoffFolder, HandoffNote, HandoffPart,
-    HandoffPlacement, HandoffPreview, HandoffPreviewed, HandoffTasks, HandoffTool, OpenTasks,
-    PreviewHandoff, RunningBuild, StartHandoff, StartedBuild,
+    BriefSource, ChangedHandoff, DraftHandoff, HandoffConfirmed, HandoffFolder, HandoffNote,
+    HandoffPart, HandoffPlacement, HandoffPreview, HandoffPreviewed, HandoffTasks, HandoffTool,
+    OpenTasks, PreviewHandoff, PriceHandoffDraft, RunningBuild, StartHandoff, StartedBuild,
+    StopHandoffDraft,
 };
 use goober_protocol::message::ErrorBody;
 use goober_protocol::tasks::PlanScope;
@@ -48,9 +52,11 @@ use crate::bound::{Kind, LIFE, Previews, Shown, is_changed, same};
 use crate::connection::AppOrigin;
 use crate::database::Database;
 use crate::registry::Registry;
+use crate::subscriptions::Subscriptions;
 
 use super::agents::{Agents, StartRun, mentions_are_read, not_ready};
 use super::changes::Changes;
+use super::chat::Chat;
 use super::decisions;
 use super::files::find_ready;
 use super::project_workspace::ProjectWorkspaces;
@@ -59,10 +65,12 @@ use super::terminal::check_size;
 use super::threads::{self, check_open};
 use super::workspace::{Rows, WorkspaceError, versioned};
 use build::{Build, Found, Held, LastEngine, changed, lock};
+use draft::Drafts;
 use facts::{Brief, Outside, Source, ToolFact, Wanted, folder_of};
 use written_out::written_out;
 
 mod build;
+mod draft;
 mod facts;
 mod written_out;
 
@@ -83,9 +91,13 @@ struct Inner {
     tasks: Tasks,
     changes: Changes,
     workspaces: ProjectWorkspaces,
+    chat: Chat,
+    subscriptions: Subscriptions,
+    drafts: Drafts,
 }
 
 impl Handoffs {
+    #[expect(clippy::too_many_arguments, reason = "each is another service")]
     pub(crate) fn new(
         database: Database,
         previews: Previews,
@@ -93,6 +105,8 @@ impl Handoffs {
         tasks: Tasks,
         changes: Changes,
         workspaces: ProjectWorkspaces,
+        chat: Chat,
+        subscriptions: Subscriptions,
     ) -> Self {
         // Before anything can look for the runs of the last engine.
         agents.set_recovery(Arc::new(LastEngine));
@@ -104,6 +118,9 @@ impl Handoffs {
                 tasks,
                 changes,
                 workspaces,
+                chat,
+                subscriptions,
+                drafts: Drafts::default(),
             }),
         }
     }
@@ -427,7 +444,6 @@ impl Asked {
     /// Find all of it. The inner error is that there are open tasks which the user
     /// has said nothing about.
     fn look_up(self, db: &impl Rows) -> Result<Result<Wanted, Open>, WorkspaceError> {
-        let no_session = || refused("session_not_found", "there is no such session");
         let session = Id::parse(&self.session).map_err(|_| no_session())?;
         let project = db.one(
             "SELECT project_id FROM session WHERE id = ?1 AND kind = 'chat'",
@@ -522,8 +538,36 @@ fn refused(code: &'static str, message: &'static str) -> WorkspaceError {
     WorkspaceError::refused(code, message)
 }
 
+fn no_session() -> WorkspaceError {
+    refused("session_not_found", "there is no such session")
+}
+
 /// Everything the app can ask this service for.
 pub(super) fn register(registry: &mut Registry, service: &Handoffs) {
+    let it = service.clone();
+    registry.method(
+        "handoff.draft_price",
+        move |_: AppOrigin, params: PriceHandoffDraft| {
+            let it = it.clone();
+            async move { it.draft_price(params).await.map_err(ErrorBody::from) }
+        },
+    );
+    let it = service.clone();
+    registry.method(
+        "handoff.draft",
+        move |origin: AppOrigin, params: DraftHandoff| {
+            let it = it.clone();
+            async move { it.draft(&origin, params).await.map_err(ErrorBody::from) }
+        },
+    );
+    let it = service.clone();
+    registry.method(
+        "handoff.draft_stop",
+        move |origin: AppOrigin, params: StopHandoffDraft| {
+            let it = it.clone();
+            async move { Ok::<_, ErrorBody>(it.draft_stop(&origin, &params)) }
+        },
+    );
     let it = service.clone();
     registry.method(
         "handoff.preview",

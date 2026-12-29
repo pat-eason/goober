@@ -112,7 +112,10 @@ test("a session where a message was left says so on its row, until it is sent", 
   await expect(again.locator(".tree-written")).toBeVisible();
   await again.click();
   await ws.script([{ text: ["Yes."] }]);
-  await ws.page.locator(".composer textarea").press("Enter");
+  // The field of the session before can still be there for a moment.
+  const its = ws.page.locator(".composer textarea");
+  await expect(its).toHaveValue("Half a sentence");
+  await its.press("Enter");
   await ws.open("projects", "session", other);
   await ws.quiet(session);
   await expect(again.locator(".tree-written")).toHaveCount(0);

@@ -1,7 +1,7 @@
 // A document as it is read: the text of a conversation, with the same rules. No
 // picture is loaded, nothing in it becomes markup, and each link asks.
 
-import type { PlanDocumentText, Project, Session } from "@goober/protocol";
+import type { PlanDocumentText, Project } from "@goober/protocol";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef } from "react";
 import "../../../highlight/highlight.css";
 import "../../../chat/chat.css";
@@ -27,8 +27,6 @@ import { DOCUMENTS } from "./words.ts";
 
 interface DocumentProps {
   id: string;
-  /** In whose tab this is. */
-  session: Session;
   project: Project;
   /** Otherwise nobody can write in it. */
   isOpen: boolean;

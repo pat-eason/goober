@@ -16,7 +16,6 @@ const LATER = [
   "agent_changed",
   // Starting a coding tool with a text.
   "prompt_empty",
-  "prompt_too_long",
   // What only agents and tools do: they change passages, and the user the text.
   "edit_empty",
   "edits_too_long",

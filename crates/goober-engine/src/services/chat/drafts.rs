@@ -1,5 +1,5 @@
-//! Requests that are no part of a conversation: a draft of a recap or a note
-//! for a handoff, and trying out a key. They keep to the limits like any other.
+//! Requests that are no part of a conversation: a draft of a recap, a note or a
+//! brief, and trying out a key. They keep to the limits like any other.
 //!
 //! The text of a draft is given to whoever asked and stored nowhere. It becomes
 //! part of something only when the user confirms it.
@@ -12,17 +12,20 @@ use goober_chat::context::{Block, Part, Render, Role};
 use goober_chat::money::MicroUsd;
 use goober_chat::provider::{ModelList, ProviderId, StopReason};
 use goober_chat::spend::Pays;
-use goober_protocol::chat::{ModelName, ProviderProblem, ProviderTest};
+use goober_protocol::chat::{Cost, ModelName, ProviderProblem, ProviderTest};
+use goober_protocol::claude_plan::UsageCredits;
 use goober_protocol::litellm::LiteLlmModels;
 use goober_protocol::models::ModelList as PlanModelList;
 use goober_store::Id;
 
-use super::history::{self, Place, View};
+use super::history::{self, Counts, Place, View};
 use super::messages::newest;
-use super::till::{Belongs, Errand, Held, How, Job, Order, Parked, Stop};
+use super::reading::kept::has_read;
+use super::till::{Belongs, Done, Errand, Held, How, Job, Order, Parked, Stop};
 use super::turn::{MAX_REPLY, problem};
 use super::{Chat, ChatError, lock, send, settings};
 use crate::connection::AppOrigin;
+use crate::services::plan_documents::HasRead;
 use crate::services::threads;
 use crate::services::workspace::{Rows, participants, words};
 
@@ -30,7 +33,10 @@ use crate::services::workspace::{Rows, participants, words};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftPurpose {
     Recap,
+    /// A note that another session starts with.
     Handoff,
+    /// What a coding tool is to do.
+    Brief,
     /// Comparing the list of tasks with the conversation.
     Tasks,
 }
@@ -40,7 +46,20 @@ impl DraftPurpose {
         match self {
             Self::Recap => "recap",
             Self::Handoff => "handoff",
+            Self::Brief => "brief",
             Self::Tasks => "tasks",
+        }
+    }
+
+    /// The kinds of messages that it is made from, and None for all that there are.
+    /// A brief leaves the conversation for a tool that works on the user's files. So
+    /// it has only what somebody has said, what Goober has told the agents and what
+    /// came back from threads, and nothing that was looked up. A kind that is new
+    /// stays out until somebody has said here that it goes in.
+    fn made_from(self) -> Option<&'static [&'static str]> {
+        match self {
+            Self::Brief => Some(&["chat", "decision", "handoff", "merge", "recap", "system"]),
+            Self::Recap | Self::Handoff | Self::Tasks => None,
         }
     }
 }
@@ -58,6 +77,10 @@ pub struct Draft {
     /// The amount that the user has seen for this, from [`Chat::draft_prices`].
     /// If it can cost more by now it is not sent.
     pub shown: Shown,
+    /// The model that the user has seen for this agent. When it has another one by
+    /// now, nothing is sent: the conversation would go to somebody else. None when
+    /// they were shown none.
+    pub model: Option<ModelName>,
 }
 
 /// What the user was shown that something can cost.
@@ -66,27 +89,55 @@ pub enum Shown {
     /// At most this much. None when that was not known.
     Money(Option<u64>),
     /// One request to a plan, and no amount.
-    Plan,
+    Plan {
+        /// Whether they were also shown that usage credits pay and not the plan.
+        /// None when that is something they were not told about.
+        credits: Option<bool>,
+    },
 }
 
 impl Shown {
     /// As a client says it.
     pub fn of(micro_usd: Option<u64>, on_plan: Option<bool>) -> Self {
         match on_plan {
-            Some(true) => Self::Plan,
+            Some(true) => Self::Plan { credits: None },
             _ => Self::Money(micro_usd),
         }
     }
 
+    /// The same, for a client that says who pays when the plan is used up.
+    pub(in crate::services) fn with_credits(self, shown: UsageCredits) -> Self {
+        match self {
+            Self::Money(_) => self,
+            Self::Plan { .. } => Self::Plan {
+                credits: Some(credits_pay(shown)),
+            },
+        }
+    }
+
     /// Money for a plan and the other way round is something else than the user
-    /// has said yes to, however little it is.
-    pub(super) fn covers(self, pays: Pays, reserve: Option<MicroUsd>) -> bool {
+    /// has said yes to, however little it is. So are usage credits, which are money
+    /// as well.
+    pub(super) fn covers(
+        self,
+        pays: Pays,
+        credits: UsageCredits,
+        reserve: Option<MicroUsd>,
+    ) -> bool {
         match (self, pays, reserve) {
-            (Self::Plan, Pays::Plan, _) | (Self::Money(None), Pays::Money, None) => true,
+            (Self::Plan { credits: shown }, Pays::Plan, _) => {
+                shown.is_none_or(|shown| shown == credits_pay(credits))
+            }
+            (Self::Money(None), Pays::Money, None) => true,
             (Self::Money(Some(shown)), Pays::Money, Some(reserve)) => reserve.get() <= shown,
             _ => false,
         }
     }
+}
+
+/// Whether credits pay for what is sent now. Without a yes nothing is sent at all.
+pub(in crate::services) fn credits_pay(credits: UsageCredits) -> bool {
+    credits != UsageCredits::No
 }
 
 /// What drafts would cost, and who would write them.
@@ -106,7 +157,35 @@ pub struct Drafted {
     pub text: String,
     /// The model came to its end by itself.
     pub complete: bool,
+    /// Why it did not. Also None when nobody can say.
+    pub why: Option<Why>,
     pub problem: Option<ProviderProblem>,
+    /// What it was made from.
+    pub counts: Counts,
+    /// The ids of all of that. See [`View::made_from`].
+    pub made_from: Vec<String>,
+    /// What was read for something in the conversation, so that it can repeat it.
+    pub has_read: HasRead,
+    /// None when the provider has refused the request, which is free.
+    pub cost: Option<Cost>,
+}
+
+/// Why the text of a draft is not all of it, where that is no
+/// [`Drafted::problem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    Stopped,
+    TooLong,
+    Declined,
+}
+
+/// The same, with what the agent answers, and what they would be made from.
+pub(in crate::services) struct Offer<const N: usize> {
+    pub costs: DraftCosts<N>,
+    pub model: ModelName,
+    /// Whether usage credits would pay and not the plan.
+    pub credits: UsageCredits,
+    pub counts: Counts,
 }
 
 /// Only collects the text.
@@ -207,22 +286,32 @@ impl Chat {
     /// asked about: a draft belongs to no burst, so only the limit of the day
     /// can refuse it.
     pub async fn draft(&self, draft: Draft) -> Result<Drafted, ChatError> {
+        self.draft_until(draft, None).await
+    }
+
+    /// The same, for somebody who can stop it. What it cost until then is known.
+    pub(in crate::services) async fn draft_until(
+        &self,
+        draft: Draft,
+        stop: Option<Stop>,
+    ) -> Result<Drafted, ChatError> {
         let Draft {
             place,
             purpose,
             agent,
             instruction,
             shown,
+            model,
         } = draft;
         let _drafting = Counted::draft(self, &place).ok_or_else(busy)?;
         let here = place.clone();
-        let (seq, found) = self
+        let (seq, has_read, found) = self
             .read(move |r| {
-                let found = drafter(r, &here, agent)?;
+                let found = drafter(r, &here, purpose, agent)?;
                 if let Some((_, view)) = &found {
                     settings::check_chosen(r, view.provider.pays())?;
                 }
-                Ok((newest(r)?, found))
+                Ok((newest(r)?, has_read(r, &here)?, found))
             })
             .await?;
         let (agent, view) = found.ok_or_else(|| {
@@ -231,6 +320,20 @@ impl Chat {
                 "the agent is archived or not in this session",
             )
         })?;
+        // The request goes out with what was just read, so nobody else can come in
+        // after this.
+        if model.is_some_and(|shown| shown != its_model(&view)) {
+            return Err(ChatError::refused(
+                "price_changed",
+                "the agent answers with another model now than the one that was shown",
+            ));
+        }
+        if view.counts.messages == 0 {
+            return Err(ChatError::refused(
+                "nothing_said",
+                "nobody has said anything here yet that this could be written from",
+            ));
+        }
         let request = view.render.draft(view.model, &instruction);
         let known = self.known(&place.session, &agent, &request, view.recorded.as_ref());
         let order = Order {
@@ -250,16 +353,29 @@ impl Chat {
             parked: &mut Parked::default(),
             sign_in: &mut None,
         };
-        let (text, how) = self.collect(order).await?;
+        let (text, Done { how, cost, .. }) = self.collect(order, stop).await?;
         Ok(Drafted {
             seq,
             agent,
             text,
             complete: how == How::Done(StopReason::EndTurn),
+            why: match how {
+                How::Stopped(_) => Some(Why::Stopped),
+                How::TooLong | How::Done(StopReason::MaxTokens | StopReason::ContextWindow) => {
+                    Some(Why::TooLong)
+                }
+                How::Done(StopReason::Refusal) => Some(Why::Declined),
+                // The second is for a reply that looks at files, which is no draft.
+                How::Done(_) | How::Asked | How::Failed(_) => None,
+            },
             problem: match how {
                 How::Failed(err) => Some(problem(err)),
                 _ => None,
             },
+            counts: view.counts,
+            made_from: view.made_from,
+            has_read,
+            cost,
         })
     }
 
@@ -271,10 +387,23 @@ impl Chat {
         place: Place,
         instructions: [T; N],
     ) -> Result<Option<DraftCosts<N>>, ChatError> {
+        // Of all purposes only a brief is not made from everything.
+        let offer = self.offer(place, DraftPurpose::Recap, None, instructions);
+        Ok(offer.await?.map(|offer| offer.costs))
+    }
+
+    /// The same for this purpose and this agent, and with what it is made from.
+    pub(in crate::services) async fn offer<T: AsRef<str>, const N: usize>(
+        &self,
+        place: Place,
+        purpose: DraftPurpose,
+        agent: Option<Id>,
+        instructions: [T; N],
+    ) -> Result<Option<Offer<N>>, ChatError> {
         let session = place.session.clone();
         let found = self
             .read(move |r| {
-                let Some((agent, view)) = drafter(r, &place, None)? else {
+                let Some((agent, view)) = drafter(r, &place, purpose, agent)? else {
                     return Ok(None);
                 };
                 let prices = settings::prices(r, view.provider, &view.model)?;
@@ -284,6 +413,8 @@ impl Chat {
         let Some((agent, view, prices)) = found else {
             return Ok(None);
         };
+        let model = its_model(&view);
+        let credits = self.inner.till.credits(view.provider, Some(&session));
         let micro_usd = instructions.map(|instruction| {
             let render = view.render.clone();
             let request = render.draft(view.model.clone(), instruction.as_ref());
@@ -291,10 +422,15 @@ impl Chat {
             let quote = quote(view.provider, &request, &prices, known.as_ref());
             quote.reserve.map(MicroUsd::get)
         });
-        Ok(Some(DraftCosts {
-            agent,
-            micro_usd,
-            on_plan: view.provider.pays() == Pays::Plan,
+        Ok(Some(Offer {
+            costs: DraftCosts {
+                agent,
+                micro_usd,
+                on_plan: view.provider.pays() == Pays::Plan,
+            },
+            model,
+            credits,
+            counts: view.counts,
         }))
     }
 
@@ -319,9 +455,9 @@ impl Chat {
             parked: &mut Parked::default(),
             sign_in: &mut None,
         };
-        let (_, how) = self.collect(order).await?;
+        let (_, done) = self.collect(order, None).await?;
         Ok(ProviderTest {
-            problem: match how {
+            problem: match done.how {
                 How::Failed(err) => Some(problem(err)),
                 _ => None,
             },
@@ -373,19 +509,38 @@ impl Chat {
         })
     }
 
-    async fn collect(&self, order: Order<'_>) -> Result<(String, How), ChatError> {
+    /// None when nobody can stop it.
+    async fn collect(
+        &self,
+        order: Order<'_>,
+        stop: Option<Stop>,
+    ) -> Result<(String, Done), ChatError> {
         let mut text = Collect::default();
-        // Nobody stops it: kept so that it is not taken for an abandoned one.
-        let (_keep, stop) = Stop::new();
+        let stop = stop.unwrap_or_else(|| Stop::new().1);
         let done = self.inner.till.call(order, &mut text, stop).await;
-        Ok((text.0, done.map_err(refused)?.how))
+        Ok((text.0, done.map_err(refused)?))
     }
+}
+
+/// This agent of a session, or its lead when that one cannot write or when it is
+/// None. None when nobody can.
+pub(in crate::services) fn writer(
+    db: &impl Rows,
+    session: &Id,
+    wanted: Option<&str>,
+) -> Result<Option<Id>, ChatError> {
+    let all = participants(db, session)?.ok_or_else(send::no_session)?;
+    let mut here = all.agents.iter().filter(|it| history::can_reply(it));
+    let wanted = here.find(|it| Some(it.id.as_str()) == wanted);
+    let wanted = wanted.map(|it| it.id.clone());
+    Ok(wanted.or_else(|| history::lead(&all)))
 }
 
 /// The agent that writes a draft and what it sees. None when it cannot.
 fn drafter(
     db: &impl Rows,
     place: &Place,
+    purpose: DraftPurpose,
     agent: Option<Id>,
 ) -> Result<Option<(Id, View)>, ChatError> {
     let all = participants(db, &place.session)?.ok_or_else(send::no_session)?;
@@ -397,8 +552,17 @@ fn drafter(
     let Some(agent) = agent else {
         return Ok(None);
     };
-    let view = history::view(db, place, &agent, history::Tools::None)?;
+    let (tools, only) = (history::Tools::None, purpose.made_from());
+    let view = history::view_of(db, place, &agent, tools, only)?;
     Ok(view.map(|view| (agent, view)))
+}
+
+/// What the agent of this view answers with.
+fn its_model(view: &View) -> ModelName {
+    ModelName {
+        provider: view.provider.as_str().to_owned(),
+        model: view.model.clone(),
+    }
 }
 
 /// Why a request was not sent, for somebody who cannot be asked.
@@ -406,13 +570,13 @@ fn refused(held: Held) -> ChatError {
     match held {
         Held::Dearer(pays, reserve) => {
             let now = match (pays, reserve) {
-                (Pays::Plan, _) => "a request to a plan".to_owned(),
+                (Pays::Plan, _) => "a request to a plan, which usage credits can pay".to_owned(),
                 (Pays::Money, Some(reserve)) => format!("up to {reserve}"),
                 (Pays::Money, None) => "nobody knows how much".to_owned(),
             };
             ChatError::refused(
                 "price_changed",
-                format!("it can cost more than was shown: {now}"),
+                format!("what it can cost, or who pays, is not what was shown: {now}"),
             )
         }
         Held::Store(err) => ChatError::Store(err),
@@ -457,6 +621,43 @@ fn refused(held: Held) -> ChatError {
         // The last three are for a reply that looks at files, which is no draft.
         Held::Stopped | Held::Rest(_) | Held::Full | Held::Changed(_) => {
             ChatError::refused("stopped", "it was stopped")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing is sent that costs more than the user has seen, or that is paid for in
+    /// another way. That is also so when it would be less for them.
+    #[test]
+    fn covers_what_was_shown() {
+        use UsageCredits::{Allowed, Asks, No};
+        let plan = |shown| Shown::of(None, Some(true)).with_credits(shown);
+        let money = |shown| Shown::of(shown, Some(false)).with_credits(No);
+        let usd = |it: u64| Some(MicroUsd::new(it));
+        for (shown, pays, credits, reserve, is_covered) in [
+            (money(Some(9)), Pays::Money, No, usd(9), true),
+            (money(Some(9)), Pays::Money, No, usd(10), false),
+            (money(Some(9)), Pays::Money, No, None, false),
+            (money(None), Pays::Money, No, None, true),
+            (money(None), Pays::Money, No, usd(1), false),
+            (money(Some(9)), Pays::Plan, No, None, false),
+            (plan(No), Pays::Money, No, usd(0), false),
+            (plan(No), Pays::Plan, No, None, true),
+            (plan(No), Pays::Plan, Allowed, None, false),
+            (plan(Asks), Pays::Plan, Allowed, None, true),
+            (plan(Allowed), Pays::Plan, Allowed, None, true),
+            (plan(Allowed), Pays::Plan, No, None, false),
+            // For those who are not told of credits.
+            (Shown::of(None, Some(true)), Pays::Plan, Allowed, None, true),
+        ] {
+            assert_eq!(
+                shown.covers(pays, credits, reserve),
+                is_covered,
+                "{shown:?} {pays:?} {credits:?} {reserve:?}"
+            );
         }
     }
 }

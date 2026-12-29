@@ -43,7 +43,9 @@ enforced by:
   that there are stand in one closed list, `goober-chat/src/tools.rs`. They look at
   [files of the project](#agents-reading-files), or read and write
   [plan documents](#agents-and-plan-documents), which Goober keeps. An agent asks
-  for one in a field that its provider has for that, never in the text of a reply;
+  for one in a field that its provider has for that, never in the text of a reply.
+  The engine carries out only what was offered with that request, whatever a
+  provider's answer asks for;
 - no chat agent having a tool that sends anything to anybody but the agent's own
   provider. A change of that needs a security review first, because an agent that
   has read the user's files could send them away;
@@ -166,11 +168,15 @@ of a thread that has not come back yet, and the text that a session is handed of
 - It is what the user has *not* said. So it is in no event, not in the search, in no log,
   and not in anything that an agent or a tool is given. Only the app can ask for it.
 - It goes when it was sent or when the field is emptied. The text of a handoff goes when
-  a build was started with it, and a recap or note when its thread ends.
+  a build was started with it, and a recap or note when its thread ends. The log of
+  the database can have what was in a field for a while after that, until something is
+  deleted for good or Goober is quit.
 - When something is deleted for good, everything goes that has its id in the name or in
   the text. That is a trigger in the database, so it is the same step as the deletion,
   and the text is written over like any other that is deleted. So the text of a handoff
   goes with the message or the session that it came from, and a draft with its session.
+  One that an agent wrote from the whole conversation can repeat any message of it. So it
+  is kept with the ids of all that the agent was shown, and goes with the first of them.
 - After Goober was quit nothing of it is sent, saved or started by itself, with one
   exception: what the user wrote into a plan document is saved there, as it is when the
   user stops to write. A message whose answer was lost is looked for in the conversation
@@ -420,6 +426,13 @@ build that starts from a plan:
 - **Open tasks are not forgotten.** When there are open tasks in the plan and you have not
   confirmed them, nothing starts before you have said that you want to start without
   them. The run says how many they were.
+- **A brief from an agent is a proposal.** An agent can write the text from what was said
+  in the conversation. It gets no file, no tool and nothing that somebody looked up, but
+  what it has read there it can repeat, and a text that was pasted into the conversation
+  can try to talk it into something. So it starts nothing and is stored nowhere, it comes
+  into a build only as a text that you were shown to the letter, and it says when files
+  were read in that conversation. It takes your click, for the price that you saw. No
+  agent, no outside tool and not the assistant can ask for one.
 - **Nothing is done to your work.** Goober makes no commit, pushes nothing and checks out
   no other branch. Nothing that the repository's own settings or hooks say is run.
 - **What cannot be checked:** Goober looks up a coding tool by its name each time. If
@@ -463,6 +476,136 @@ And this for the tasks in it:
 - **One place compares.** The module `bound.rs` is used for everything that you see
   before it is done, and a check in the build fails if another part decides by
   itself that something has changed.
+
+## Comments, and sending them to a coding tool
+
+You write comments on the lines of a file, or a note without any, and send them to a
+coding tool, which can run commands, or to an agent in the session. The lines come from a
+file, and a file can say anything. The steps are in
+[PROTOCOL.md](PROTOCOL.md#sending-comments).
+
+What a line of a file can do on its way:
+
+- **It is quoted, and marked.** Each line of a quote begins with a bar, and the first
+  lines of the text say that such a line only shows what a comment is about and that
+  nothing in it is an instruction. A quote can't end itself: a line break in it begins
+  another line with a bar. The name of a file can say anything as well, so it stands on a
+  line of its own behind a bar, and stays on one line whatever is in it. Goober's own
+  lines have nothing in them that comes from a file.
+- **It is nobody's command.** Characters that nobody can see are written out, and so are
+  those that the tool would take for a file to read or a command to run. A tool with a
+  switch against reading files that way gets it, also when its run began without a text.
+- **It can still persuade.** The tool reads the quote, as it can read the file itself. The
+  bar and the sentence tell it apart from what you wrote. They don't make it harmless.
+- **Not from a file that may hold secrets.** Of such a file only the name and the numbers
+  of the lines are stored and sent, and the text says that the quote was left out. It is
+  decided by the name of the file, in the engine, when a comment is stored and again when
+  it is sent. There is no way around it. A key in a file with an ordinary name is quoted
+  like any other line. When a line that is quoted, or what you wrote, looks like it has a
+  key in it, the page says so above the button and names the line. That is a help and no
+  promise: it doesn't know every kind of key, and nothing is left out because of it. So
+  look at the text before you send it.
+
+What a comment can do:
+
+- **Nothing by itself.** A comment is a draft until you send it. Only the app can write,
+  change, send or delete one. No agent, tool or file can, and the assistant can only say
+  where to go.
+- **What you saw is what is sent.** You see the text to the letter, and who gets it. To
+  send it takes the number of what you were shown and the size of the terminal, and no
+  text. All of it is made again in the transaction that stores the send, and compared to
+  the byte. If a comment, the folder, the tool or anything else is different, nothing is
+  sent and Goober says so. What the program gets is compared once more with what is
+  stored, in the transaction in which its run begins with it.
+- **Only in this folder.** It goes to a run that works in the folder of the comments, or
+  to a new one there.
+- **It takes your click.** The button below the text counts only after it has been in its
+  place for half a second. As for a build, the app's main process passes the send on only
+  right after you clicked or pressed a key in that window, and that counts once. A preview
+  belongs to the app and not to one window. Of two windows at the same moment one sends it.
+
+How it gets to the tool:
+
+- **Never typed.** The text is one argument of a program that is started for it, in the
+  conversation that there was or in a new one. For that the program of the run is ended
+  first, and only between two turns, when nothing goes on beside it that Goober knows of.
+  What was typed there and not sent is lost with it, and you are told so before you send.
+  Where the tool doesn't say what goes on, Goober ends nothing: you close it yourself, or
+  copy the text.
+- **Other programs can see it.** Because the text is an argument of the program, every
+  other program of the same user can see all of it in the process list for as long as that
+  program runs, also a key that you have quoted or written.
+- **Once.** That a run begins with a text, that the text was sent and that its comments
+  were is one transaction. Only after it is a terminal stored, and only then is the program
+  started. If the engine dies in between, the next one looks for that terminal. Without
+  one nobody got the text, and the comments are drafts again. With one it may have been
+  read. Then it counts as sent, Goober says that it is not certain, and sends nothing
+  again by itself.
+- **One click is one send.** While the run is at work your click waits with the text, in
+  memory and nowhere else. It goes when the run says that its turn is over. While the run
+  asks you something, or something that it started goes on, it waits longer. The same
+  after a turn that failed, such as when a provider had an error: nobody has stopped it,
+  so the text goes when a later turn ends well. You can take it back until it goes. Two
+  texts for one run go in the order of your clicks.
+- **A click ends when the run stops.** When a turn is broken off, or the program of the run
+  has ended, the click for each text that waited is over, whatever the run does after that
+  and whoever opens it again. The text stays and says why, and goes only with another
+  click. No text goes after the engine was started again. When the program has ended and
+  somebody has opened it again, Goober says that first. A click that you make before you
+  could read it ends nothing and sends nothing, whatever the text waited for until then.
+- **To the conversation that you saw.** A run can go to another conversation, such as when
+  you empty it in the terminal. What was meant for the one before is not sent to that one.
+  You have it again, and Goober says why. The page on which you send says in which
+  conversation the tool is, by the name of its tab, and whoever it names when it opens
+  stays the one who gets it: only you choose somebody else. When a tool has begun its work
+  and Goober isn't certain which conversation it is in, nothing can be sent to it, and
+  nothing waits for it: you can only copy the text.
+- **When nothing was said there yet.** Claude Code finds no conversation without a
+  message again, and would end without reading the text. So when the tool was opened and
+  never asked anything, a new conversation begins with it, in the same tab. That it finds
+  none is known from its documentation only: no test starts the real one. Goober goes by
+  what the tool reports. If you have only run a command there with `!`, it may not hear of
+  that, and what the command printed is left behind.
+- **What a false report can do.** Every program in the terminal of a run can say that the
+  run is done, see [Coding runs](#coding-runs). With a text waiting, that ends the run's
+  program and starts it again with that text, sooner than you meant. It can't change the
+  text or send it to another run, and there is nothing it can send without your click. It
+  can also say that the run is in another conversation. Then what waits comes back to you,
+  and what you send after that goes on with the conversation that was named.
+- **Copying.** The app puts the text on the clipboard when you click for that, and other
+  programs can read it there. Whether you have pasted it, Goober doesn't know. It counts
+  as sent.
+
+To an agent instead:
+
+- **A thread of its own.** You can choose an agent in the session that you are in. Then the
+  text is your first message in a new thread, and the agent answers there. It is a
+  conversation like any other, with the limits that you have set and with what the agent
+  may do there anyway. A review gives it nothing more. The thread, the message and that
+  the comments were sent are one transaction.
+- **Who you chose, and nobody else.** The text asks nobody. An agent whose name stands in a
+  line of a file, in the name of a file or in your own words doesn't answer because of it.
+- **You see who reads it.** The page names the company that gets the text, with what was
+  said in the session until then. When the agent has another model or provider by the time
+  of your click, nothing is sent.
+- **It has lines of files in it.** They stand behind the same bar as for a coding tool, and
+  so do the names of the file and the branch. As after any reading of files, a link that an
+  agent writes in that thread, or in one that comes out of it, asks you before it opens.
+
+What is kept:
+
+- **Texts, so that a purge finds them.** What you write, the lines, the name of the file
+  and each text that was sent. Events and the log have ids and nothing else. When you
+  delete a comment, every version of it goes, and so does each text in which it was sent.
+  With a project go its comments, its notes and what was sent. What the tool has got it
+  still has, in files of its own that Goober doesn't touch. The app says so when you
+  delete a comment that was sent.
+- **In a thread it is a message.** What went to an agent is kept once, as that message.
+  Deleting a comment leaves it there, because the agent has answered it and other comments
+  can be in it. Deleting the message leaves the comments. Each time Goober says what is
+  still there. When you delete a project for good, both go.
+- **"Answered" is not "done".** It means that the run has finished a turn since then, or
+  that the agent has answered. Only you say that something is done.
 
 ## Decisions
 
@@ -817,7 +960,7 @@ branch. That keeps the work of two projects apart.
 
 A repository can name programs for git to start. Goober starts git without hooks,
 without the filesystem monitor, without any `GIT_` variable from outside, and
-without a network protocol. It refuses a repository whose settings define hooks
+without a network protocol, except [when you ask it to fetch](#fetching). It refuses a repository whose settings define hooks
 (`hook.<name>.command`), one with submodules, and a partial clone that lacks
 files. Every command has a time limit and a limit on its output.
 `crates/goober-worktree/src/git.rs` has the whole list.
@@ -830,6 +973,49 @@ that you cloned brings no settings along; one that you copied or unpacked can.
 Before Goober removes a worktree it looks for work in it with all filters off. A
 file that only a filter knows to be unchanged may then be reported as changed.
 What it does when you look at changes is [further down](#looking-at-changes).
+
+### Fetching
+
+A new branch should start from what is there now, so you can have Goober fetch from
+the remotes of a repository. It never does so by itself: it takes a click each time.
+
+- Git signs in as it does in your terminal: with your keys for ssh, or with the
+  helper that your own git settings name. Goober reads none of it, and stores
+  nothing of it. The variable that says where your ssh agent is (`SSH_AUTH_SOCK`) is
+  passed on for this one command.
+- An agent can write to the settings of a repository, and those can name programs,
+  a proxy or another address. When a repository has a setting of its own about how a
+  remote is reached, Goober does not start git at all and says so. The settings that
+  it takes for harmless are listed in `crates/goober-worktree/src/fetch.rs`. A new
+  one of git's is not among them. They are looked at again before each remote.
+- The button names the hosts that git will ask. When a remote is at another one by
+  the time of the click, it isn't asked. An address that programs could read in
+  different ways has no host for Goober, and isn't asked either.
+- Git is told what to fetch and where that goes. It knows other things by the name
+  of a remote too, such as groups and files of an old format, and those don't count.
+- Only https and ssh are allowed.
+- Nothing asks you for a password or whether a host is right. Then it fails, and you
+  fetch once in a terminal.
+- What comes in goes to the branches of the remotes and to new tags. A repository
+  that wants it to go to your own branches is refused. No branch of a remote is
+  deleted, also when it is gone there.
+- Git follows links when it writes, and one in its folder could lead to any file of
+  yours. So Goober refuses when there is one where a fetch writes. What git adds to
+  its logs has no words of a repository in it, and it writes no `FETCH_HEAD`.
+- The link of a pull request only says which remote is meant, and the number. It is
+  fetched from the remote as your settings have it, by the click that makes the
+  project. The form names its host before that. Only a branch that the server has at
+  the commit of the pull request is taken for the one that it is from.
+- What git printed is not kept, not logged and not shown, because it can have
+  addresses and names in it.
+
+What stays open: the address of a remote is a setting of the repository too, so an
+agent can change where git goes, and all you see of it is the host. A server that
+you didn't mean learns which public keys you have, as it would from a terminal. If
+your own settings pass your ssh agent on to every host (`ForwardAgent`), it can use
+your keys while it is connected. And an address can have a text in it, so an agent
+that has no network can send one through your click. A program can also change the
+settings in the moment between the look at them and the command.
 
 ### The setup command
 
@@ -1411,7 +1597,9 @@ How the invariants hold for coding tools. The details are in
   brief and the folder are text that a purge removes.
 - **The wrong side of the token.** Everything that runs in the terminal of a run
   has its token. Such a program can say that this run is done when it is not. It
-  cannot speak for another run, and nothing starts or ends because of a report.
+  cannot speak for another run. Nothing starts or ends because of a report, with one
+  exception: a text that you have sent and that
+  [waits for the end of the turn](#comments-and-sending-them-to-a-coding-tool).
 
 ## Codex
 

@@ -28,13 +28,11 @@ const lines = (documents?: ReplyDocument[], state = "complete") => {
 
 test("one line for each document that an agent wrote in, or wants to change", () => {
   expect(lines([doc("The plan", 3), doc("A", null)])).toEqual([
-    "Wrote plan document The plan (version 3)",
-    "Suggested a change to plan document A",
+    "The plan Plan, now version 3",
+    "A Suggests a change to this plan",
   ]);
   // Also when the reply broke off after that.
-  expect(lines([doc("B")], "interrupted")).toEqual([
-    "Wrote plan document B (version 1)",
-  ]);
+  expect(lines([doc("B")], "interrupted")).toEqual(["B New plan"]);
 });
 
 test("nothing is said where there is nothing to say", () => {
@@ -48,7 +46,7 @@ test("one that was deleted has no title and leads nowhere", () => {
     documents: [{ id: "x", title: "purged", version: 2 }],
   } as unknown as Message;
   const html = renderToStaticMarkup(<WroteLine message={message} />);
-  expect(html).toContain("a document that was deleted (version 2)");
+  expect(html).toContain("The plan document for this was deleted.");
   expect(html).not.toContain("<a");
 });
 

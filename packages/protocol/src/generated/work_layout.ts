@@ -279,6 +279,12 @@ export type ProjectFolder = {
    * Null for a folder that is not one of a repository.
    */
   branch: StoredText | null;
+  /**
+   * What that branch began from: the full name of a branch or a tag, or the id
+   * of a commit. For a branch that was there before the folder it can be that
+   * branch itself. Null like `branch`.
+   */
+  base: StoredText | null;
 };
 
 /**

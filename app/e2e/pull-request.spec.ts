@@ -8,6 +8,7 @@ import {
   drawerOf,
   edgeOf,
   partOf,
+  put,
   seqOf,
   storedIn,
   toggle,
@@ -524,6 +525,26 @@ test("what is missing: each has its own sentence, and what helps is there as tex
   it.becomes(noneYet);
   await expect(firstLine(page)).toHaveText("No pull request yet");
   await expect(pane(page)).toContainText("No pull request for this branch in");
+});
+
+test("commit_from_there: where there is none yet, the changes can become one", async ({
+  pulls,
+}) => {
+  const it = await pulls();
+  const { page, desk } = it;
+  const { ws } = it.between;
+  const { path } = (await ws.call("project.get", { id: desk.project }))
+    .workspace;
+  if (path === null || path === "purged") throw new Error("no folder");
+  await put(path.text, "src/cart.ts", "export const cart = [];\n");
+  it.status = noneYet;
+  await it.open();
+  await expect(firstLine(page)).toHaveText("No pull request yet");
+  const name = "Commit and open a pull request";
+  await drawerOf(page).getByRole("button", { name }).click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await violations(page)).toEqual([]);
 });
 
 test("the settings: the same switch is there, and says what it does before", async ({

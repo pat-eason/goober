@@ -11,6 +11,8 @@
 
 .terminal-well {
   position: relative;
+  /* The layers of xterm.js are above each other in here, and above nothing else. */
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   margin: 10px 4px 6px 14px;
@@ -60,6 +62,31 @@
 
 .terminal-offers:empty {
   display: none;
+}
+
+/* In the middle, where somebody looks who finds nothing else there. */
+.terminal-pane[data-bare] .terminal-note {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex-flow: column;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow: auto;
+  background: var(--color-well);
+  border: 0;
+  text-align: center;
+}
+
+.terminal-pane[data-bare] .terminal-note p {
+  max-width: 44ch;
+  color: var(--color-ink-soft);
+  text-wrap: balance;
+}
+
+.terminal-pane[data-bare] .terminal-offers {
+  justify-content: center;
 }
 
 /* With the mouse a link is clicked where it is. These are for the keyboard, and

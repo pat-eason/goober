@@ -7,6 +7,7 @@ import type {
   HandoffPart,
   HandoffPreview,
   HandoffTask,
+  TaskReview,
 } from "@goober/protocol";
 import { marked, plainName, written } from "../identifiers/names.tsx";
 import { numberOf } from "../tasks/words.ts";
@@ -120,6 +121,32 @@ export function factsChanged(
     ["tasks", left(before) !== left(now)],
   ];
   return new Set(all.filter(([, isOther]) => isOther).map(([fact]) => fact));
+}
+
+/**
+ * What is different in the open tasks since the user was shown them. Nothing when
+ * they are the same.
+ */
+export function tasksBetween(before: TaskReview, now: TaskReview): string[] {
+  const all = ({ tasks, left_out }: TaskReview) =>
+    tasksIn(
+      [...tasks.map(({ task }) => task), ...left_out].map((task) => ({
+        ...task,
+        task_id: task.id,
+      })),
+    );
+  const words = compare(["task", "tasks"], all(before), all(now));
+  if (words.length > 0) return words;
+  // They are the same tasks and say the same. What is left is how they stand.
+  const isOther = (of: (review: TaskReview) => unknown) =>
+    JSON.stringify(of(before)) !== JSON.stringify(of(now));
+  if (isOther(({ left_out }) => left_out.map(({ id }) => id).sort()))
+    return ["Others of them are left out now."];
+  if (isOther(({ tasks }) => tasks.map(({ task }) => task.id)))
+    return ["They are in another order now."];
+  if (isOther(({ tasks }) => tasks.map((each) => each.after_not_in_build)))
+    return ["What some of them come after is different now."];
+  return [];
 }
 
 const branchOf = ({ folder }: HandoffPreview): string | undefined =>

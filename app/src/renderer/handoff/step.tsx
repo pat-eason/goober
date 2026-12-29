@@ -3,8 +3,22 @@
 
 import { registerLeadsTo } from "../threads/leads-to.ts";
 import { registerHandoffStep } from "../workarea/plan/parts.ts";
+import { AskedPage, OfTask, Started } from "./asked.tsx";
+import { wasAsked } from "./data/asked.ts";
 import { HandoffPage } from "./page.tsx";
-import { FromConversation, FromMessage, FromPlan } from "./ways.tsx";
+import {
+  FromConversation,
+  FromMessage,
+  FromPlan,
+  FromThread,
+} from "./ways.tsx";
 
-registerHandoffStep({ Action: FromPlan, Panel: HandoffPage });
-registerLeadsTo({ FromTop: FromConversation, FromMessage });
+registerHandoffStep({
+  Action: FromPlan,
+  Panel: HandoffPage,
+  Started,
+  Asked: AskedPage,
+  OfTask,
+  wasAsked,
+});
+registerLeadsTo({ FromTop: FromConversation, FromThread, FromMessage });

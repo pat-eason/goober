@@ -3,11 +3,18 @@
 
 import { useSyncExternalStore } from "react";
 
+export interface MessageLink {
+  label: string;
+  href: string;
+  /** Done before it goes there, for a place that can show one of several things. */
+  go?: () => void;
+}
+
 interface Message {
   text: string;
   undo?: () => Promise<unknown>;
   /** Where to go on, for those who want to. */
-  link?: { label: string; href: string };
+  link?: MessageLink;
 }
 
 /** Each has a number, so that the same words again are something new. */
@@ -31,15 +38,18 @@ export const announce = (text: string): void =>
 
 /**
  * Replaces the one before. What comes back takes this one away again, for when
- * it is no longer true, and leaves any other that has come since.
+ * it is no longer true, and leaves any other that has come since. It says whether
+ * this one was still there.
  */
-export function toast(message: Message): () => void {
+export function toast(message: Message): () => boolean {
   const number = ++last;
   set({ ...state, shown: { ...message, number } });
   const { text, undo } = message;
   announce(undo ? `${text} You can undo this.` : text);
   return () => {
-    if (state.shown?.number === number) dismiss();
+    const isThere = state.shown?.number === number;
+    if (isThere) dismiss();
+    return isThere;
   };
 }
 

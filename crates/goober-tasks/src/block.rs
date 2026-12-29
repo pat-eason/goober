@@ -47,6 +47,16 @@ pub fn read(message: &str) -> Option<Block> {
     Some(block)
 }
 
+/// What a message says before its list, and all of it when it has none.
+pub fn before(message: &str) -> &str {
+    if read(message).is_none() {
+        return message;
+    }
+    let lines = message.split_inclusive('\n');
+    let before = lines.take_while(|line| line.trim_end_matches('\n') != HEADER);
+    &message[..before.map(str::len).sum()]
+}
+
 /// The lines of a message, and whether each is the author's own: in no code and
 /// in no quote.
 fn lines(message: &str) -> impl Iterator<Item = (&str, bool)> {
@@ -180,6 +190,8 @@ mod tests {
             let block = read(&message).unwrap_or_else(|| panic!("{message:?}"));
             assert_eq!(block.tasks, [beans()], "{message:?}");
             assert_eq!((block.skipped, block.over), (0, 0));
+            let list = message.rfind("TASKS:\n").expect("a list");
+            assert_eq!(before(&message), &message[..list]);
         }
         assert_eq!(read("TASKS:\n"), Some(Block::default()));
     }
@@ -215,6 +227,7 @@ mod tests {
             format!("TASKS:\n{GOOD}\n  in the garden"),
         ] {
             assert_eq!(read(&message), None, "{message:?}");
+            assert_eq!(before(&message), message);
         }
     }
 
@@ -312,6 +325,11 @@ mod tests {
                 .map(|_| PIECES[below(PIECES.len())])
                 .collect();
             let Some(block) = read(&text) else { continue };
+            assert!(
+                text[before(&text).len()..].starts_with("TASKS:"),
+                "{text:?}"
+            );
+            assert_eq!(read(before(&text)), None, "{text:?}");
             let mut lines = text.split('\n').filter(|line| !line.trim().is_empty());
             assert!(lines.any(|line| line == HEADER));
             let lines: Vec<_> = lines.collect();

@@ -10,9 +10,10 @@ use goober_protocol::context_meter::LastReply;
 use goober_protocol::workspace::StoredText;
 use goober_store::{ContentId, Id, StoreError};
 
+use super::merges::{self, Kinds};
 use super::names::Names;
 use super::reading::access::{Access, Given};
-use super::{merges, told};
+use super::told;
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 use crate::services::{decisions, tasks};
 
@@ -176,6 +177,9 @@ pub(super) struct View {
     pub provider: ProviderId,
     pub model: String,
     pub render: Render,
+    pub counts: Counts,
+    /// The ids of all messages in it, also of those in threads that came back.
+    pub made_from: Vec<String>,
     /// None before the first one that the provider took on.
     pub last_reply: Option<LastReply>,
     pub recorded: Option<Recorded>,
@@ -197,6 +201,15 @@ pub(super) struct Recorded {
     pub told_anew: bool,
 }
 
+/// How many messages are in a view, and how many were left out of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Of people and agents, and what came back from threads. One whose text was
+    /// deleted does not count, and neither does a note of the app.
+    pub messages: usize,
+    pub left_out: usize,
+}
+
 /// The conversation as this agent is shown it now. See [`Conversation::view`].
 pub(super) fn view(
     db: &impl Rows,
@@ -204,7 +217,18 @@ pub(super) fn view(
     agent: &Id,
     tools: Tools,
 ) -> Result<Option<View>, StoreError> {
-    let conversation = conversation(db, place, tools)?;
+    view_of(db, place, agent, tools, None)
+}
+
+/// The same with `only` the messages of these kinds. None is for all of them.
+pub(super) fn view_of(
+    db: &impl Rows,
+    place: &Place,
+    agent: &Id,
+    tools: Tools,
+    only: Option<&[&str]>,
+) -> Result<Option<View>, StoreError> {
+    let conversation = conversation_of(db, place, tools, only)?;
     Ok(conversation.and_then(|it| it.view(agent)))
 }
 
@@ -239,6 +263,15 @@ pub(super) fn conversation(
     place: &Place,
     tools: Tools,
 ) -> Result<Option<Conversation>, StoreError> {
+    conversation_of(db, place, tools, None)
+}
+
+fn conversation_of(
+    db: &impl Rows,
+    place: &Place,
+    tools: Tools,
+    only: Option<&[&str]>,
+) -> Result<Option<Conversation>, StoreError> {
     let Some(all) = participants(db, &place.session)? else {
         return Ok(None);
     };
@@ -256,7 +289,7 @@ pub(super) fn conversation(
             Tools::Given { files } => Access::read(db, &place.session, &all, files)?,
         },
         started: started.unwrap_or(0),
-        said: said(db, place, &names)?,
+        said: said(db, place, &names, only)?,
         replies: replies(db, place)?,
         names,
         all,
@@ -296,24 +329,30 @@ impl Conversation {
         let counted = mine.find(|it| {
             it.tokens.is_some() && (&it.provider, &it.model) == (&me.provider, &me.model)
         });
+        // Otherwise the provider has counted more than there is here.
+        let is_whole = self.said.counts.left_out == 0;
         Some(View {
             provider,
             model: me.model.clone(),
             given,
             render,
+            counts: self.said.counts,
+            made_from: self.said.made_from.clone(),
             last_reply: last.map(|reply| LastReply {
                 at: reply.at,
                 counted: reply.tokens.is_some(),
             }),
-            recorded: counted.filter(|it| !it.deleted_since).and_then(|reply| {
-                let before = self.said.placed.partition_point(|at| *at < reply.placed);
-                Some(Recorded {
-                    at: reply.at,
-                    tokens: reply.tokens?,
-                    blocks: before + opening,
-                    told_anew: reply.told_anew,
-                })
-            }),
+            recorded: counted
+                .filter(|it| !it.deleted_since && is_whole)
+                .and_then(|reply| {
+                    let before = self.said.placed.partition_point(|at| *at < reply.placed);
+                    Some(Recorded {
+                        at: reply.at,
+                        tokens: reply.tokens?,
+                        blocks: before + opening,
+                        told_anew: reply.told_anew,
+                    })
+                }),
         })
     }
 }
@@ -408,7 +447,7 @@ pub(super) fn members(db: &impl Rows, all: &Participants) -> Result<Vec<Member>,
         .collect())
 }
 
-pub(super) fn can_reply(agent: &Participant) -> bool {
+pub(in crate::services) fn can_reply(agent: &Participant) -> bool {
     !agent.archived && ProviderId::from_name(&agent.provider).is_some()
 }
 
@@ -424,8 +463,14 @@ pub(super) fn lead(all: &Participants) -> Option<Id> {
 
 /// What has been said. Left out is what nobody has seen: messages that wait for
 /// their turn, the reply that is being written, and replies that broke off
-/// before their first word.
-fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError> {
+/// before their first word. And with `only` the messages of all other kinds, which
+/// are counted.
+fn said(
+    db: &impl Rows,
+    place: &Place,
+    names: &Names,
+    only: Option<&[&str]>,
+) -> Result<Said, StoreError> {
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
@@ -434,7 +479,7 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
          ORDER BY m.placed_seq, m.created_seq"
     );
-    let rows = db.rows(&sql, of(place), |row| {
+    let mut rows = db.rows(&sql, of(place), |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
@@ -447,15 +492,25 @@ fn said(db: &impl Rows, place: &Place, names: &Names) -> Result<Said, StoreError
             row.get::<_, i64>(8)?,
         ))
     })?;
+    let mut said = Said::default();
+    let mut kinds = Kinds {
+        only,
+        left_out: 0,
+        taken: Vec::new(),
+    };
+    rows.retain(|row| kinds.takes(&row.7, &row.6));
     let ids = rows.iter().filter(|row| merges::may_be_merge(&row.7));
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
-    let mut came_back = merges::read(db, names, &ids, true)?;
+    let mut came_back = merges::read(db, names, &ids, Some(&mut kinds))?;
+    said.counts.left_out = kinds.left_out;
+    said.made_from = kinds.taken;
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;
-    let mut said = Said::default();
-    for (author, agent, note, body, seq, own, id, _, placed) in rows {
+    for (author, agent, note, body, seq, own, id, kind, placed) in rows {
         said.placed.push(placed);
+        let is_said = author != "system" || merges::may_be_merge(&kind);
+        said.counts.messages += usize::from(is_said && body.is_some());
         let body = body.map_or(Body::Purged, Body::Text);
         let came_back = came_back.remove(&id).map(|it| Entry::Merge(it.merge));
         let told = || decided.remove(&id).map(|it| Entry::Decision(it.decision));
@@ -510,6 +565,8 @@ struct Said {
     own: Vec<Entry>,
     /// The places of all of them.
     placed: Vec<i64>,
+    counts: Counts,
+    made_from: Vec<String>,
 }
 
 /// The parameters of [`CONVERSATION`].

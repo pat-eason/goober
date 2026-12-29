@@ -6,8 +6,15 @@ import type { Facts, Way } from "./places.ts";
 
 // Nothing here asks the engine. What it is asked through is there all the same.
 vi.stubGlobal("window", { goober: { onStatus() {} } });
-const { choicesOf, claudeFact, inUse, isSettled, mainOf, placeOfProvider } =
-  await import("./places.ts");
+const {
+  choicesOf,
+  claudeFact,
+  inUse,
+  isSettled,
+  isWayTo,
+  mainOf,
+  placeOfProvider,
+} = await import("./places.ts");
 const words = await import("./place-words.ts");
 const { chatGptFact } = await import("./place-facts.ts");
 const { groupsOf, sourcesOf, useUsual, wrongModel } = await import(
@@ -60,6 +67,21 @@ describe("the four places", () => {
     expect(main({ claude_plan: { ...ON_MAX }, keys: looking })).toBe(
       "claude_plan",
     );
+  });
+
+  test("a company's models need its own key, and a plan has to be chosen", () => {
+    const isWay = (facts: Partial<Facts>, provider: string) =>
+      isWayTo({ ...NOTHING, ...facts }, provider);
+    expect(isWay({ keys: A_KEY }, "openai")).toBe(true);
+    expect(isWay({ keys: A_KEY }, "anthropic")).toBe(false);
+    expect(isWay({}, "openai")).toBe(false);
+    expect(isWay({ claude_plan: ON_MAX }, "claude_plan")).toBe(true);
+    const off = { ...ON_MAX, chosen: false };
+    expect(isWay({ claude_plan: off }, "claude_plan")).toBe(false);
+    expect(isWay({ litellm: A_PROXY }, "litellm")).toBe(true);
+    // Until it is known nobody is told that there is none.
+    const looking = { is: "looking", chosen: false } as const;
+    expect(isWay({ claude_plan: looking }, "claude_plan")).toBe(true);
   });
 
   test("agents can use what is chosen and there", () => {

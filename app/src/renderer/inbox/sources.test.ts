@@ -41,7 +41,15 @@ test("inbox_open_by_run_id: the place comes with the item, and a run goes by its
 });
 
 test("inbox_run_seen_on_open: what shows the terminal of a run says that it was seen", () => {
-  expect(using(/"coding_run\.seen"/)).toEqual(["workarea/data/seen.ts"]);
+  expect(using(/"coding_run\.seen"/)).toEqual([
+    // When the user dismisses it, with a click or with its key.
+    "inbox/data/inbox.ts",
+    "workarea/data/seen.ts",
+  ]);
+  expect(using(/\bdismiss\(\[?item/)).toEqual([
+    "inbox/dismiss.tsx",
+    "inbox/item.tsx",
+  ]);
   // Every way leads to a tab, and this is what is in the tab of a run.
   expect(using(/\buseSeen\(/)).toEqual([
     "workarea/data/seen.ts",

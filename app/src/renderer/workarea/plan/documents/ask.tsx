@@ -98,12 +98,15 @@ function useTalk(session: string, documents: Shelf): Talk | undefined {
 export function AskForPlan({
   session,
   documents,
+  hasArchive,
   isMain,
   own,
 }: {
   session: Session;
   /** Those that are in the plan. */
   documents: Shelf;
+  /** Others were put away from it. */
+  hasArchive: boolean;
   /** It is what the page is for. */
   isMain: boolean;
   /** "Write it yourself", where there is nothing yet. */
@@ -123,7 +126,10 @@ export function AskForPlan({
     return (
       isEmpty && (
         <div className="doc-ask">
-          <p>{lead ? DOCUMENTS.untouched : DOCUMENTS.byHand}</p>
+          <p>
+            {DOCUMENTS.bare(hasArchive)}{" "}
+            {lead ? DOCUMENTS.untouched : DOCUMENTS.byHand(hasArchive)}
+          </p>
           <div className="buttons">{own?.(isMain)}</div>
         </div>
       )
@@ -144,13 +150,9 @@ export function AskForPlan({
         <Without {...props} asking={asking} />
       ) : (
         <p>
-          {!isEmpty
-            ? DOCUMENTS.wentOn
-            : who
-              ? DOCUMENTS.empty(nameOf(who))
-              : why
-                ? DOCUMENTS.bare
-                : DOCUMENTS.byHand}
+          {isEmpty ? DOCUMENTS.bare(hasArchive) : DOCUMENTS.wentOn}{" "}
+          {isEmpty && who && DOCUMENTS.empty(nameOf(who), hasArchive)}
+          {isEmpty && !who && !why && DOCUMENTS.byHand(hasArchive)}
         </p>
       )}
       {who ? (

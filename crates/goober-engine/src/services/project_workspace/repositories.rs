@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use goober_protocol::project_workspace::{
-    self as wire, AddRepository, CheckCopyFiles, CheckedOut, CopyFilesChecked, RepositoryDetails,
+    self as wire, AddRepository, CheckCopyFiles, CheckedOut, CopyFilesChecked, FetchRepository,
+    FindPullRequest, PullRequestFound, RemoteFetched, RepositoryDetails, RepositoryFetched,
     RepositoryRefs, SetSetup, SetupSaved, UpdateRepository, WorkspaceLimits,
 };
 use goober_protocol::workspace::{
@@ -14,7 +15,9 @@ use goober_protocol::workspace::{
 use goober_store::{
     Actor, ContentId, ContentKind, Id, NewEvent, Row, RowChange, StoreError, Value, WriteTx,
 };
-use goober_worktree::{Refused, Repository, check_sources, folder_name};
+use goober_worktree::{
+    Address, PullLink, Refused, Repository, check_sources, folder_name, host_of,
+};
 
 use crate::connection::AppOrigin;
 use crate::services::workspace::folders::Folder;
@@ -26,6 +29,9 @@ use super::{COPY, ProjectWorkspaces, blocking, refused};
 /// How long to wait for a workspace that is being made from a repository that
 /// is to be removed.
 const REMOVAL: Duration = Duration::from_secs(5);
+
+/// The most repositories that are looked at for the one that a link is about.
+const SEARCHED: i64 = 200;
 
 /// What is stored about a repository.
 #[derive(Debug, Clone)]
@@ -138,6 +144,33 @@ fn find_in_use(db: &impl Rows, id: &str) -> Result<Known, WorkspaceError> {
 
 fn answer(tx: &WriteTx<'_>, id: &Id) -> Result<Versioned<RepositoryDetails>, WorkspaceError> {
     versioned(tx, find(tx, id.as_str())?.details())
+}
+
+/// The event that says when Goober has fetched.
+const FETCHED: &str = "repository.fetched";
+
+fn fetched_by_goober(db: &impl Rows, id: &Id) -> Result<Option<i64>, WorkspaceError> {
+    let sql = "SELECT max(ts) FROM events
+        WHERE entity_type = 'repository' AND entity_id = ?1 AND kind = ?2";
+    let found = db.one(sql, [id.as_str(), FETCHED], |row| {
+        row.get::<_, Option<i64>>(0)
+    })?;
+    Ok(found.flatten())
+}
+
+/// The pull request that a link is about. The link isn't repeated.
+fn pull_link(link: &str) -> Result<PullLink, WorkspaceError> {
+    PullLink::read(link).ok_or_else(|| {
+        refused(
+            "link_not_pull_request",
+            "this is not the link of a pull request: https://github.com/<owner>/<name>/pull/<number>",
+        )
+    })
+}
+
+/// The first remote that a pull request is at.
+fn remote_of(there: Vec<Address>, pull: &PullLink) -> Option<Address> {
+    there.into_iter().find(|it| pull.is_at(&it.address))
 }
 
 /// The folder whose path the client sent, or that is stored. A drive can take
@@ -289,6 +322,16 @@ impl ProjectWorkspaces {
         let known = self.known(id).await?;
         let found = self.at_hand(&known).await?;
         let refs = self.git().refs(&found).await?;
+        // Without them nothing can be fetched, and all of the rest is of use.
+        let there = self.git().addresses(&found, refs.remotes.clone()).await;
+        let hosts = there.unwrap_or_default().into_iter();
+        let mut hosts: Vec<_> = hosts.filter_map(|it| host_of(&it.address)).collect();
+        let mut seen = HashSet::new();
+        hosts.retain(|it| seen.insert(it.clone()));
+        let in_files = blocking(move || Ok(found.fetched_at())).await?;
+        let in_files = in_files.and_then(|it| it.duration_since(UNIX_EPOCH).ok());
+        let in_files = in_files.and_then(|it| i64::try_from(it.as_millis()).ok());
+        let own = self.read(move |r| fetched_by_goober(r, &known.id)).await?;
         let checked_out = refs.checked_out.into_iter();
         Ok(RepositoryRefs {
             names: refs.names,
@@ -296,9 +339,132 @@ impl ProjectWorkspaces {
             current: refs.current,
             suggested: refs.suggested,
             remotes: refs.remotes,
+            hosts,
             checked_out: checked_out
                 .map(|(name, path)| CheckedOut { name, path })
                 .collect(),
+            fetched_at: in_files.max(own),
+        })
+    }
+
+    /// Get what is new at the remotes. It uses the network and the user's own
+    /// sign-in there, so it takes a click: only the app has an [`AppOrigin`].
+    pub async fn fetch(
+        &self,
+        _origin: &AppOrigin,
+        params: FetchRepository,
+    ) -> Result<RepositoryFetched, WorkspaceError> {
+        let pull = params.pull_request.as_deref().map(pull_link).transpose()?;
+        let known = self.known(params.id).await?;
+        let found = self.at_hand(&known).await?;
+        let held = self.inner.fetches.hold(&found.common_dir, Duration::ZERO);
+        let _held = held.await.map_err(|_| {
+            refused(
+                "fetch_running",
+                "this repository is being fetched already; it takes a moment",
+            )
+        })?;
+        if let Some(pull) = pull {
+            let fetched = self.fetch_pull_request(&found, &pull, &params.hosts);
+            let fetched = fetched.await?;
+            self.note_fetched(&known.id).await?;
+            return Ok(fetched);
+        }
+        let is_meant = |address: &str| Some(params.hosts.contains(&host_of(address)?));
+        let all = self.git().fetch(&found, &is_meant).await?;
+        if all.iter().any(|it| it.problem.is_none()) {
+            self.note_fetched(&known.id).await?;
+        }
+        let remotes = all.into_iter().map(|it| RemoteFetched {
+            name: it.remote,
+            code: it.problem.map(|why| why.code.to_owned()),
+        });
+        Ok(RepositoryFetched {
+            remotes: remotes.collect(),
+            branch: None,
+        })
+    }
+
+    async fn fetch_pull_request(
+        &self,
+        repository: &Repository,
+        pull: &PullLink,
+        seen: &[String],
+    ) -> Result<RepositoryFetched, WorkspaceError> {
+        let git = self.git();
+        let found = remote_of(self.addresses(repository).await?, pull);
+        let Address { remote, .. } = found.ok_or_else(|| {
+            refused(
+                "pull_request_elsewhere",
+                "this pull request is of another repository",
+            )
+        })?;
+        let number = pull.number();
+        let is_meant = |address: &str| {
+            let host = host_of(address)?;
+            Some(pull.is_at(address) && (seen.is_empty() || seen.contains(&host)))
+        };
+        let fetched = git.fetch_pull_request(repository, &remote, number, &is_meant);
+        let branch = fetched.await?;
+        Ok(RepositoryFetched {
+            remotes: vec![RemoteFetched {
+                name: remote,
+                code: None,
+            }],
+            branch: Some(branch),
+        })
+    }
+
+    /// Git writes down no time of its own here: see `goober_worktree`'s `fetch.rs`.
+    async fn note_fetched(&self, id: &Id) -> Result<(), WorkspaceError> {
+        let id = id.clone();
+        let done = self.write(move |tx| {
+            let event = NewEvent::new(Actor::User, FETCHED, "repository", &id);
+            Ok(tx.append(event).map(|_| ())?)
+        });
+        done.await.map(|_| ())
+    }
+
+    /// Those that matter most first.
+    async fn addresses(&self, repository: &Repository) -> Result<Vec<Address>, Refused> {
+        let git = self.git();
+        let remotes = git.refs(repository).await?.remotes;
+        git.addresses(repository, remotes).await
+    }
+
+    /// Which repository in the list has a remote that a pull request is at. Only
+    /// looks at their settings, one after the other.
+    pub async fn find_pull_request(
+        &self,
+        params: FindPullRequest,
+    ) -> Result<PullRequestFound, WorkspaceError> {
+        let pull = pull_link(&params.link)?;
+        let all = self
+            .read(|r| {
+                let sql = "SELECT id FROM repository WHERE removed_seq IS NULL
+                    ORDER BY created_seq LIMIT ?1";
+                Ok(r.rows(sql, [SEARCHED], |row| row.get::<_, String>(0))?)
+            })
+            .await?;
+        for id in all {
+            let Ok(known) = self.known(id).await else {
+                continue;
+            };
+            // One that is gone, or that git can't read, is not the one.
+            let Ok(found) = self.at_hand(&known).await else {
+                continue;
+            };
+            let there = self.addresses(&found).await.unwrap_or_default();
+            if let Some(at) = remote_of(there, &pull) {
+                return Ok(PullRequestFound {
+                    repository_id: Some(known.id.to_string()),
+                    host: host_of(&at.address),
+                });
+            }
+        }
+        Ok(PullRequestFound {
+            repository_id: None,
+            host: None,
         })
     }
 

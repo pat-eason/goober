@@ -7,11 +7,19 @@ import type { HandoffPreview, Project } from "@goober/protocol";
 import { type ReactNode, useId } from "react";
 import { FolderPath, marked, written } from "../identifiers/names.tsx";
 import { here, placeOf } from "../nav/places.ts";
+import { WHY_THAT_MATTERS } from "../reading/words.ts";
+import { useTasks } from "../tasks/data/lists.ts";
 import { nameOf, type Runnable } from "../tools/names.ts";
 import { OwnSettings } from "../tools/project.tsx";
 import type { Fact } from "./changes.ts";
 import type { ToolChoice } from "./tools.ts";
-import { FACTS, NOTES, sizeOf, writtenOutWords } from "./words.ts";
+import {
+  afterReading,
+  FACTS,
+  NOTES,
+  sizeOf,
+  writtenOutWords,
+} from "./words.ts";
 
 /** One of two, when both are here. It is as high with one of them as with both. */
 export function ToolPicker({
@@ -120,6 +128,7 @@ export function Facts({
         />
         <Line name={FACTS.tasks} says={tasks} mark={mark("tasks")} />
       </dl>
+      {preview && <AfterReading of={preview} />}
       {preview &&
         writtenOutWords(preview.tool.id, preview.written_out).map((words) => (
           <p key={words} className="note">
@@ -136,6 +145,33 @@ export function Facts({
       ))}
       {tool !== undefined && <OwnSettings tool={tool} project={project.id} />}
     </section>
+  );
+}
+
+/**
+ * The tasks and decisions in the text that carry the mark. The text itself is what
+ * the tool gets, to the letter, so it has no place for one.
+ */
+function AfterReading({
+  of: { project_id, tasks, decisions },
+}: {
+  of: HandoffPreview;
+}) {
+  const known = useTasks(project_id)?.tasks ?? [];
+  const isMarked = new Set(
+    known.filter(({ after_reading }) => after_reading).map(({ id }) => id),
+  );
+  const numbers = tasks
+    .filter(({ task_id }) => isMarked.has(task_id))
+    .map(({ number }) => number);
+  const questions = [...decisions.decided, ...decisions.open]
+    .filter(({ after_reading }) => after_reading)
+    .map(({ question }) => marked(question));
+  if (numbers.length + questions.length === 0) return null;
+  return (
+    <p className="note" title={WHY_THAT_MATTERS}>
+      {afterReading(numbers, questions)}
+    </p>
   );
 }
 

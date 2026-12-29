@@ -58,6 +58,21 @@ export const SEE_CHANGES = "See changes";
 export const cutOffTogether = (count: number, isMore: boolean): string =>
   `${NUMBERS[count - 1] ?? count.toLocaleString("en")} ${isMore ? "more " : ""}coding tools ended in the middle of their work`;
 
+export const GO_ON = "Go on with it";
+/** `of` is how many there are in all. */
+export const goOnWithThem = (count: number, of: number): string => {
+  const number = (
+    NUMBERS[count - 1] ?? count.toLocaleString("en")
+  ).toLowerCase();
+  if (count < of) return `Go on with ${number} of them`;
+  return count === 2 ? "Go on with both" : `Go on with all ${number}`;
+};
+/** Nothing is said to them, so they do nothing yet. */
+export const goesOnAgain = (count: number): string =>
+  count === 1
+    ? "It is open again, and waits for what you type."
+    : `${NUMBERS[count - 1] ?? count.toLocaleString("en")} coding tools are open again. Each waits for what you type.`;
+
 /** On the row of a project. A single one is said as it is on Home. */
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined
@@ -158,14 +173,29 @@ export const CHANGED = {
     "This changed before your answer arrived, so nothing was answered. This is how it is now.",
   later:
     "This changed at the same moment, so it wasn't put off. This is how it is now.",
+  dismissed:
+    "This changed at the same moment, so it wasn't dismissed. This is how it is now.",
   read: "This has changed since you opened it. This is how it is now.",
 } as const;
 
 export const OVER = {
   tried: "Nothing was answered, because this doesn't wait any more.",
   later: "Nothing was put off, because this doesn't wait any more.",
+  dismissed: "This was over already, so there was nothing to dismiss.",
   read: "This doesn't wait any more. It was answered or put off somewhere else, or it ended.",
 } as const;
+
+export const dismissAll = (count: number): string =>
+  count === 2
+    ? "Dismiss both"
+    : `Dismiss all ${(NUMBERS[count - 1] ?? count.toLocaleString("en")).toLowerCase()}`;
+/** Once a coding tool that is over is off the list. `where` is its project. */
+export const dismissed = (where: string | undefined): string =>
+  where === undefined
+    ? "Dismissed."
+    : `Dismissed. What it did is still in ${where}.`;
+export const dismissedAll = (count: number): string =>
+  `${NUMBERS[count - 1] ?? count.toLocaleString("en")} dismissed. What they did is still in their projects.`;
 
 /** After "Back at 4:08 PM", once something is put off. */
 export const UNDER_LATER = "Until then it is under Later.";

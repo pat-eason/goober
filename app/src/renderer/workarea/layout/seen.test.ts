@@ -71,9 +71,9 @@ test("address_steps: the same tabs somewhere else are no other sight", () => {
 });
 
 test("address_steps: another document in the same tab is another sight", () => {
-  const one = { ...see(TWO, "p"), doc: "d" };
+  const one = { ...see(TWO, "p"), opened: "doc/d" } as const;
   expect(isSameSight(one, { ...one })).toBe(true);
-  expect(isSameSight(one, { ...one, doc: "e" })).toBe(false);
+  expect(isSameSight(one, { ...one, opened: "doc/e" })).toBe(false);
   expect(isSameSight(one, see(TWO, "p"))).toBe(false);
 });
 

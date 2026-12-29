@@ -301,3 +301,112 @@ test("inbox_together: what a restart ends is one line, and each has its own answ
   await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(3);
   await expect(page.getByText("their work")).toHaveCount(0);
 });
+
+test("inbox_dismiss: what the user doesn't need is off the list, one or all of them", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { project } = await talkAway(ws);
+  await installTool(ws);
+  const end = async () => {
+    const run = await startRun(ws, project);
+    await run.works();
+    await run.ends();
+    return run.id;
+  };
+  const count = async () => (await inboxOf(ws)).items.length;
+  const kinds = async () => (await inboxOf(ws)).items.map(({ kind }) => kind);
+  for (let at = 0; at < 5; at += 1) await end();
+  await expect.poll(count).toBe(5);
+  await goHome(ws);
+  const dismiss = itemOn(page).getByRole("button", { name: /^Dismiss/ });
+  const first = await itemOn(page).getAttribute("data-item");
+
+  // With a click, and the second half of a double click is not for the next one.
+  await dismiss.dblclick();
+  await expect.poll(count).toBe(4);
+  await expect(
+    page.getByRole("paragraph").filter({
+      hasText: /^Dismissed\. What it did is still in \W*checkout\W*\.$/,
+    }),
+  ).toBeVisible();
+  await expect(itemOn(page)).toBeFocused();
+  await expect(itemOn(page)).not.toHaveAttribute("data-item", first ?? "");
+  expect(await violations(page)).toEqual([]);
+
+  // With its key, and nothing that somebody types into the message is one.
+  await page.keyboard.press("d");
+  await expect.poll(count).toBe(3);
+  await page.locator(".home-card textarea").pressSequentially("d");
+  expect(await count()).toBe(3);
+
+  // All of them only once they were seen.
+  const all = listOn(page).getByRole("button", { name: "Dismiss all three" });
+  await expect(all).toHaveCount(0);
+  await end();
+  await expect.poll(count).toBe(4);
+  await page.locator(".home-card textarea").fill("");
+  await page.getByRole("button", { name: "Show 1 new" }).click();
+  await listOn(page)
+    .getByRole("button", { name: /^Three more coding tools ended/ })
+    .click();
+  await listOn(page).getByRole("button", { name: "Dismiss all four" }).click();
+  // Nothing of them stays behind as a line that is over.
+  await expect(
+    page.getByText("Nothing is waiting for you").first(),
+  ).toBeVisible();
+  await expect(linesOn(page)).toHaveCount(0);
+  expect(await count()).toBe(0);
+  // It was only taken off the list. Each can still go on where it was.
+  const { items } = await ws.call("coding_run.list", {});
+  expect(items.filter(({ can_resume }) => can_resume)).toHaveLength(6);
+  expect(await kinds()).toEqual([]);
+});
+
+test("inbox_go_on: tools that a restart ended go on from Home, one or all of them", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { project } = await talkAway(ws);
+  await installTool(ws);
+  const ended: string[] = [];
+  for (let at = 0; at < 5; at += 1) {
+    const run = await startRun(ws, project);
+    await run.works();
+    await run.ends();
+    ended.push(run.id);
+  }
+  const stillOver = async () => {
+    const { items } = await ws.call("coding_run.list", {});
+    return items.filter(
+      ({ id, state }) =>
+        ended.includes(id) && ["ended", "lost"].includes(state),
+    ).length;
+  };
+  await expect.poll(async () => (await inboxOf(ws)).items.length).toBe(5);
+  await goHome(ws);
+  // One is open, and the button is for that one as well.
+  await expect(
+    listOn(page).getByRole("button", { name: "Go on with all five" }),
+  ).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await itemOn(page).getByRole("button", { name: "Go on with it" }).click();
+  await expect.poll(stillOver).toBe(4);
+  // It is in front, because something has to be typed into it.
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain("run/");
+
+  await goHome(ws);
+  await listOn(page)
+    .getByRole("button", { name: "Go on with all four" })
+    .click();
+  await expect.poll(stillOver).toBe(0);
+  // The user is where they were, and nothing is left on the list.
+  await expect(
+    page.getByText("Nothing is waiting for you").first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Four coding tools are open again.").first(),
+  ).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toMatch(/^#\/home/);
+  expect((await inboxOf(ws)).items).toEqual([]);
+});

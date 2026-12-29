@@ -6,14 +6,18 @@
 
 import type {
   CodingRun,
+  Cost,
+  DraftTakenOff,
   HandoffFolder,
   HandoffPreview,
   NotInBuild,
   OutsideScope,
+  RunKickoff,
   WhyNotInBuild,
   WrittenOut,
 } from "@goober/protocol";
 import { marked, written } from "../identifiers/names.tsx";
+import { roundDollars, spentDollars } from "../settings/money.ts";
 import { momentOf } from "../tasks/when.ts";
 import { numberOf, suggestionsOf, tasksOf } from "../tasks/words.ts";
 import { nameOf } from "../tools/names.ts";
@@ -71,13 +75,20 @@ export const TEXT = {
 
 /** Where the text was taken from, above it. */
 export const FROM = {
-  said: (name: string) => `This is what ${name} said.`,
-  you: "This is what you said.",
+  /** Above a choice, when there is more than one place. */
+  source: "Taken from",
+  conversation: "The conversation",
+  /** `who` can be "you". With a place it was said in a thread. */
+  said: (who: string, place: string | undefined) =>
+    `This is what ${who} said${place === undefined ? "" : ` in ${place}`}.`,
   isChanged: "You have changed it.",
   own: "You wrote this yourself.",
   /** The user came from another message, and has a text of their own here. */
   offered:
     "You came from another message. This is still the text that you wrote.",
+  /** The same when an agent wrote it, and the user has not changed it. */
+  offeredOver: (name: string) =>
+    `You came from another message. This is still the text from ${name}.`,
   take: "Use the message instead",
   keep: "Keep my text",
 } as const;
@@ -200,10 +211,21 @@ export const TASKS = {
   looking: "Looking for the tasks.",
   confirm: (of: number) => `Confirm ${tasksOf(of)}`,
   without: (of: number) => `Go on without ${it(of)}`,
+  /** There are others that stay in it. */
+  someOut: (of: number) =>
+    `You have left out ${of} of them. ${of === 1 ? "It stays" : "They stay"} on the list.`,
   allOut: "You have left out all of them, so there is nothing to confirm.",
   tooLarge:
     "These are more words than a coding tool can be started with. Leave some of the tasks out.",
   again: "See them",
+  /** After a click on Confirm that came too late. What is different follows. */
+  notConfirmed: "Nothing was confirmed.",
+  early:
+    "That was too soon to count, so nothing was confirmed. Press it again.",
+  readNew: "Read what is new before you confirm.",
+  /** Nothing is different. The check was over, or the engine has started anew. */
+  sameAgain: (of: number) =>
+    `Goober had to look at ${it(of)} once more, and ${of === 1 ? "it is" : "they are"} the same. Confirm ${it(of)} again.`,
 
   // Each of them.
   heading: (of: number) => (of === 1 ? "This task" : `These ${of} tasks`),
@@ -228,10 +250,33 @@ export const TASKS = {
 
   // The text beside them.
   background: "Background",
-  noBackground:
-    "None. It gets only the tasks and what is decided in the plan, unless you add some.",
+  /** Whoever has a document in the plan could think that the tool gets it. */
+  noBackground: (hasDocument: boolean) =>
+    hasDocument
+      ? "None. It gets only the tasks and what is decided in the plan. The document in the plan isn't part of that, unless you add what it says."
+      : "None. It gets only the tasks and what is decided in the plan, unless you add some.",
   addBackground: "Add background",
 } as const;
+
+/** Another tool was chosen since. What the user confirms is for one of them. */
+export const confirmedBefore = (
+  before: string,
+  tool: string,
+  of: number,
+): string =>
+  `You confirmed ${it(of)} for ${nameOf(before)}. Confirm ${it(of)} once more for ${nameOf(tool)}.`;
+
+/** Below the facts: which of what it gets an agent wrote after reading files. */
+export const afterReading = (
+  tasks: readonly number[],
+  questions: readonly string[],
+): string => {
+  const all = [
+    ...tasks.map(numberOf),
+    ...questions.map((question) => `"${question}"`),
+  ];
+  return `${and.format(all)} ${all.length === 1 ? "was" : "were"} written after reading files.`;
+};
 
 /** Among the facts. */
 export function tasksIn(tasks: number, left: number): string {
@@ -269,6 +314,74 @@ export const DECISIONS = {
   told: (tool: string | undefined) =>
     `${tool === undefined ? "Your coding tool" : nameOf(tool)} is told to ask you and not to choose.`,
 } as const;
+
+// To read it again ---------------------------------------------------------------------------
+
+const decisionsOf = (of: number): string =>
+  `${of.toLocaleString("en")} ${of === 1 ? "decision" : "decisions"}`;
+
+export const ASKED = {
+  /** Above those that were started from a plan. */
+  title: "Handed off",
+  all: (of: number) => `Show all ${of.toLocaleString("en")}`,
+  looking: "Looking for what it was asked for.",
+  /** There is nothing to read about these. */
+  gone: "This one isn't there any more, and what it was asked for went with it.",
+  nothing:
+    "Nothing was handed off to this one. What it should do was typed into its terminal.",
+
+  tasks: (of: number) => `Asked for ${tasksOf(of)}`,
+  decisions: (of: number) => `Told of ${decisionsOf(of)}`,
+  whole: "The whole text",
+  wholeLead:
+    "This is what it was started with, word for word. Only Goober's first line is missing here, which says that you sent it.",
+  someDeleted: "Some of it was deleted for good since, and it says where.",
+  /** In the place of one of these. */
+  deleted: "This text was deleted for good.",
+  notWhole:
+    "Goober can't show the whole text of this one word for word. The tasks and decisions are here as they were then. If it was given a background, that is missing.",
+
+  // What became of each since.
+  isDone: "You marked it done.",
+  isOpen: "It is open again.",
+  isDropped: "You dropped it since.",
+  saysMore: "Its words were changed since. Here it says what it said then.",
+  wasOpen: "It was open then, so the tool was told to ask you.",
+  decidedSince: "You have decided it since:",
+  changedTo: "You have changed it since, to:",
+  hasChanged: "It has changed since.",
+
+  /** The engine ended while it started, and the tasks were left as they were. */
+  unknown:
+    "Goober can't tell whether it began, because its engine ended meanwhile. The tasks stayed open.",
+} as const;
+
+/** In a list, for each of them. */
+export const toolAt = (run: CodingRun, now: number): string =>
+  `${nameOf(run.tool)}, ${momentOf(run.created_at, now)}`;
+
+/** What was in it, in a few words. */
+export function askedFor(tasks: number, decisions: number): string {
+  const parts = [
+    tasks > 0 && tasksOf(tasks),
+    decisions > 0 && decisionsOf(decisions),
+  ].filter((it) => it !== false);
+  return parts.length === 0 ? "Without any task." : `${and.format(parts)}.`;
+}
+
+/** What was in the plan and not in it. Undefined when nothing was. */
+export function startedWithout({
+  skipped,
+  left_out: left,
+}: Pick<RunKickoff, "skipped" | "left_out">): string | undefined {
+  if (skipped) return "It was started without a task list.";
+  if (left === 0) return undefined;
+  return `It was started without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
+}
+
+/** On a task: which builds had it. */
+export const ofTask = (run: CodingRun, now: number): string =>
+  `${nameOf(run.tool)} was asked for this ${momentOf(run.created_at, now)}.`;
 
 // About the text --------------------------------------------------------------------------
 
@@ -322,3 +435,120 @@ export const AFTER = {
   /** After why there is none. */
   noTab: 'What was started is under "+", with what runs elsewhere.',
 } as const;
+
+// A text that an agent writes --------------------------------------------------------------
+
+const wholeOf = (isThread: boolean): string =>
+  `the whole ${isThread ? "thread" : "conversation"}`;
+
+export const DRAFT = {
+  // The button, and beside it who writes and who pays.
+  write: (isThread: boolean) => `Write it from ${wholeOf(isThread)}`,
+  again: "Write it again",
+  retry: "Try again",
+  others: (name: string) => `${name} writes it. Choose somebody else.`,
+  whoWrites: "Who writes it",
+  onPlan: (plan: string) => `on ${plan}`,
+  upTo: "up to",
+  free: "free",
+  unknown: "cost unknown",
+  onCredits: "on usage credits. Cost unknown",
+  /** Nobody can say yes to them here, so there is no button. */
+  asksFirst: (name: string, isThread: boolean) =>
+    `${name} can write this from ${wholeOf(isThread)}, but your plan is used up. Send ${name} a message there to use your usage credits, which cost money.`,
+  cannot: (names: readonly string[]) =>
+    `${and.format(names)} can't write it, because there is no way to ${names.length === 1 ? "its model" : "their models"} yet.`,
+  moreWasSaid: "More was said since.",
+
+  // While it is written.
+  isWriting: (name: string, isThread: boolean) =>
+    `${name} is writing it from ${wholeOf(isThread)}`,
+  elsewhere: (name: string, isThread: boolean) =>
+    `${name} is writing a text from ${wholeOf(isThread)}, but not for this page.`,
+  goOn: "You can leave this page.",
+  stop: "Stop",
+  stopping: "Stopping",
+  showMine: "Show the text that is there",
+  hideMine: "Hide it again",
+  waits: (name: string) =>
+    `${name} is writing the text. You see all of it before anything starts.`,
+
+  // When it is there.
+  wrote: (name: string, messages: number, thread: string | undefined) =>
+    `${name} wrote this from ${messages.toLocaleString("en")} ${messages === 1 ? "message" : "messages"}${thread === undefined ? "" : ` in ${thread}`}.`,
+  leftOut: (of: number) =>
+    of === 1
+      ? "A message with something that was looked up is not in it."
+      : `${of.toLocaleString("en")} messages with something that was looked up are not in it.`,
+  isLate: (name: string) =>
+    `${name} has written it. This text has changed since you asked, so it is still here.`,
+  keep: "Keep this one",
+
+  // The way to what isn't on the page.
+  takeMine: "Use my text again",
+  takeMessage: "Use the message again",
+  takeTheirs: (name: string) => `Use the text from ${name}`,
+  takeNone: "Go on without a text",
+
+  // An end without one.
+  stopped: (name: string) => `${name} was stopped, so there is no text.`,
+  tooLong: (name: string) =>
+    `${name} wrote more than one reply can hold, so there is no whole text. Ask ${name} in the conversation what counts, and try again.`,
+  declined: (name: string) => `${name} declined to write it.`,
+  empty: (name: string) => `${name} wrote nothing.`,
+  onlyTasks: (name: string) =>
+    `${name} wrote only a list of tasks, and that has a place of its own in the plan.`,
+  onlyQuestion: (name: string) =>
+    `${name} had a question for you, and wrote no text. Answer it in the conversation, and try again.`,
+  failed: (name: string) => `${name} couldn't write it.`,
+  closed: (name: string) =>
+    `The window was closed while ${name} was writing, so there is no text.`,
+  lost: (name: string) =>
+    `The connection to Goober's engine was lost while ${name} was writing, so there is no text.`,
+
+  /** Nobody heard what it was. The engine has counted it. */
+  isCounted: "What it cost counts toward today.",
+
+  // The ways on from there.
+  toConversation: "Open the conversation",
+  limits: "Open limits",
+  chooseLimits: "Choose limits",
+  addKey: "Add a key",
+  keys: "Models and keys",
+  model: "Choose another model",
+  price: "Enter the price",
+  litellm: "Open LiteLLM",
+
+  // When the page isn't on the screen.
+  isThere: (name: string) =>
+    `${name} has written the text for your coding tool.`,
+  isWithout: (name: string) => `${name} wrote no text for your coding tool.`,
+  dropped: (name: string, cost: string) =>
+    `${name} stopped writing, because the build has started with the text that was there. ${cost}`,
+  show: "Show it",
+  why: "See why",
+} as const;
+
+/** What an agent put at the end of its text that is not on the page. */
+export function takenOff(
+  what: DraftTakenOff,
+  name: string,
+  hasTasks: boolean,
+): string {
+  if (what === "question")
+    return `${name} also asked you something. It isn't in this text, so look at it before you start: a coding tool can't ask ${name}.`;
+  return `${name} also wrote a list of tasks. It isn't in this text${hasTasks ? ", because your tasks go along by themselves" : ""}.`;
+}
+
+/** What it cost, as a sentence. Null when nothing was charged. */
+export function costOf(cost: Cost | null): string {
+  if (cost === null) return "It cost nothing.";
+  const { basis, micro_usd } = cost;
+  if (basis === "plan") return "Your plan paid for it.";
+  if (basis === "plan_or_credits")
+    return "Your plan or your usage credits paid for it.";
+  if (micro_usd === null) return "Goober can't see what it cost.";
+  return basis === "measured"
+    ? `It cost ${spentDollars(micro_usd)}.`
+    : `It cost ${roundDollars(micro_usd)} at most.`;
+}

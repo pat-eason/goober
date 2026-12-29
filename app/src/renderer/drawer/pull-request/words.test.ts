@@ -6,9 +6,8 @@ import type {
   PullRequest,
 } from "@goober/protocol";
 import { expect, test } from "vitest";
+import { agoWords, atWords } from "../../home/when.ts";
 import {
-  agoWords,
-  atWords,
   durationOf,
   hasTime,
   inOrder,

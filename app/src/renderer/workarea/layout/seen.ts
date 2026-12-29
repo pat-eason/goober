@@ -3,6 +3,7 @@
 // that are still there. It opens none, closes none and moves none.
 
 import type { LayoutNode, LayoutTab } from "@goober/protocol";
+import type { Opened } from "../plan/view.ts";
 import {
   changeStacks,
   frontOf,
@@ -21,8 +22,8 @@ export interface Seen {
   tabs: readonly SeenTab[];
   /** The one of them that the user was in. */
   use: SeenTab;
-  /** The document that the plan showed, if one of them was the plan. */
-  doc?: string | undefined;
+  /** What was opened in the plan, if one of them was the plan. */
+  opened?: Opened | undefined;
 }
 
 const plain = ({ id, kind, ref }: LayoutTab): SeenTab => ({ id, kind, ref });
@@ -52,7 +53,7 @@ export function seenIn({
 export function isSameSight(one: Seen, other: Seen): boolean {
   const things = new Set(one.tabs.map(thingOf));
   return (
-    one.doc === other.doc &&
+    one.opened === other.opened &&
     one.tabs.length === other.tabs.length &&
     other.tabs.every((tab) => things.has(thingOf(tab)))
   );

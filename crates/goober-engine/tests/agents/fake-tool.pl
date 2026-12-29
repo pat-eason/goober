@@ -48,6 +48,14 @@ while (@arguments) {
     else { push @prompt, $it }
 }
 
+# As documented: it keeps a session once that has a message, and finds no other.
+sub keep { mkdir "$home/kept"; append("$home/kept/$_[0]", '') }
+
+if (($source // '') eq 'resume' && !-e "$home/kept/$session") {
+    print "No conversation found with session ID: $session\n";
+    exit 1;
+}
+
 mkdir "$home/tools";
 my $dir = "$home/tools/$ENV{GOOBER_TERMINAL_ID}";
 mkdir $dir or die;
@@ -59,6 +67,9 @@ my $fired = 0;
 
 sub fire {
     my ($event, $order) = @_;
+    # Its user can go back only to one that it has kept.
+    my $has_words = $event eq 'UserPromptSubmit' || ($order->{input}{source} // '') eq 'resume';
+    keep($order->{input}{session_id} // $session) if $has_words;
     my $input = $order->{raw} // $json->encode({
         session_id => $session,
         transcript_path => "/nowhere/$session.jsonl",
@@ -103,6 +114,7 @@ sub fire {
 # must not end this program.
 sub report {
     my ($event, $input) = @_;
+    keep($session) if $event eq 'UserPromptSubmit';
     local $SIG{PIPE} = 'IGNORE';
     while (1) {
         socket(my $socket, AF_UNIX, SOCK_STREAM, 0) or die;

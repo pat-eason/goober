@@ -193,7 +193,7 @@ fn with_notices(db: &impl Rows, session: &Id, messages: &mut [Message]) -> Resul
         return Ok(());
     };
     let names = history::names(db, &all)?;
-    let mut found = merges::read(db, &names, &ids, false)?;
+    let mut found = merges::read(db, &names, &ids, None)?;
     for message in messages {
         message.merge = found.remove(&message.id).map(merges::Found::notice);
         if let Some(merge) = &message.merge {
