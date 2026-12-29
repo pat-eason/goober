@@ -188,12 +188,12 @@ pub(in crate::services::chat) fn reading(found: &str) -> Option<ReplyReading> {
 /// A document of somebody who had read files counts like the files. So does a
 /// review: its thread begins with lines of files, which everybody has read who
 /// writes there or in a thread that came out of it. And so does a skill that the
-/// user sent with the message that began the burst: it is a file too, and somebody
-/// else can have written it.
+/// user has sent: it is a file too, and somebody else can have written it. That one
+/// isn't about the burst, because it stays in what every later agent is shown, also
+/// in a thread. So the event that began the message says whether there was one.
 pub(in crate::services::chat) const AFTER_READING: &str = "
-    (m.author = 'agent' AND (EXISTS (SELECT 1 FROM burst AS b JOIN message AS u ON u.id = b.message_id
-       JOIN events AS k ON k.seq = u.created_seq
-       WHERE b.id = m.burst_id AND json_extract(k.payload, '$.data.skill_content_id') IS NOT NULL)
+    (m.author = 'agent' AND (EXISTS (SELECT 1 FROM events AS k
+       WHERE k.seq = m.created_seq AND json_extract(k.payload, '$.data.after_skill') = 1)
      OR EXISTS (
        WITH RECURSIVE line (id) AS (
          SELECT m.thread_id
@@ -210,7 +210,8 @@ pub(in crate::services::chat) const AFTER_READING: &str = "
 #[derive(Debug, Clone, Copy)]
 pub(in crate::services) enum Written<'a> {
     /// In this message of an agent. Agents answer each other in a burst, so all
-    /// of it before that counts. A new message of the user begins a new one.
+    /// of it before that counts. A new message of the user begins a new one, which
+    /// has nothing of what was read before but the skills.
     In(&'a Id),
     /// By somebody who has read all of this conversation: what is in it by now,
     /// what it begins with and what came back into it.

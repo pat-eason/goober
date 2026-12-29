@@ -41,7 +41,7 @@ pub fn is_of_the_chat(method: &str) -> bool {
         _ if is_of_the_reading(method) || is_of_the_plan_documents(method) => false,
         _ if is_of_the_claude_plan(method) => false,
         "burst" | "context" | "fake" | "limits" | "message" => true,
-        "price" | "provider" | "thread" | "usage" => true,
+        "price" | "provider" | "skill" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }

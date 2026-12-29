@@ -50,7 +50,7 @@ use goober_protocol::chat::{
 use goober_protocol::claude_plan::{AskUsedUp, SetClaudePlan};
 use goober_protocol::context_meter::ReadContext;
 use goober_protocol::message::{Empty, ErrorBody};
-use goober_protocol::skills::ListSkills;
+use goober_protocol::skills::{ListSkills, MeasureSkill};
 use goober_protocol::workspace::ById;
 use goober_store::{Actor, Committed, Id, Reader, StoreError, WriteTx};
 
@@ -255,6 +255,7 @@ pub(super) fn register(registry: &mut Registry, chat: &Chat) {
     on.add("message.purge", |it, p: PurgeText| async move { it.purge_message(USER, p.id, p.copies).await });
     on.add("message.skill", |it, p: ById| async move { it.message_skill(p.id).await });
     on.add("skill.list", |it, p: ListSkills| async move { it.skills(p).await });
+    on.add("skill.measure", |it, p: MeasureSkill| async move { it.measure_skill(p).await });
 
     on.add("context.meter", |it, p: ReadContext| async move { it.context_meter(p).await });
 

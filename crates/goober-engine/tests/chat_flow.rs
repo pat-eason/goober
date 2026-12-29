@@ -725,8 +725,10 @@ fn chat_refusals() {
 /// in an event or in an error, in places where it belongs and where it does not.
 #[test]
 fn chat_nothing_logged() {
+    // The skills of whoever runs this are nobody's business here.
+    let home = temp_dir();
     let engine = start_with(temp_dir(), |command| {
-        command.env("GOOBER_LOG", "trace");
+        command.env("GOOBER_LOG", "trace").env("HOME", home.path());
     });
     let mut app = Follower::enter(&engine);
     let canary = Canary::new();
@@ -739,6 +741,11 @@ fn chat_nothing_logged() {
         json!({"id": room.agents[0], "persona": word}),
     );
     app.subscribe(0);
+    let skills = room.dir.path().join(".claude/skills").join(word);
+    std::fs::create_dir_all(&skills).expect("creates");
+    let about = format!("---\ndescription: {word}\n---\n{word} $ARGUMENTS");
+    std::fs::write(skills.join("SKILL.md"), about).expect("writes");
+    let nowhere = json!({"name": word, "place": "claude_skills", "folder_id": word});
 
     let mut called = BTreeSet::new();
     let mut failures = Vec::new();
@@ -768,6 +775,16 @@ fn chat_nothing_logged() {
         ("message.list", json!({"session_id": word})),
         ("message.get", json!({"id": word})),
         ("message.purge", json!({"id": word})),
+        ("message.skill", json!({"id": word})),
+        ("skill.list", json!({"project_id": word})),
+        (
+            "skill.measure",
+            json!({"project_id": word, "text": word, "skill": nowhere}),
+        ),
+        (
+            "skill.measure",
+            json!({"project_id": room.project, "text": format!("/{word}"), "skill": nowhere}),
+        ),
         ("burst.get", json!({"id": word})),
         ("burst.stop", json!({"id": word})),
         ("burst.continue", json!({"id": word, "question": 1})),
@@ -856,8 +873,21 @@ fn chat_nothing_logged() {
         "fake.script",
         json!({"provider": "openai", "replies": replies}),
     );
-    let sent = json!({"session_id": room.session, "text": format!("@ana {word}")});
+    let list = ask(&mut app, "skill.list", json!({"project_id": room.project}));
+    let skill = &list["skills"][0]["skill"];
+    assert_eq!(skill["name"], word);
+    let text = format!("/{word} @ana {word}");
+    let size = json!({"project_id": room.project, "text": text, "skill": skill});
+    let size = ask(&mut app, "skill.measure", size);
+    let sent = json!({"session_id": room.session, "text": text, "skill": skill});
     let sent = ask(&mut app, "session.send_message", sent);
+    assert_eq!(sent["value"]["skill"]["bytes"], size["bytes"]);
+    let text = ask(
+        &mut app,
+        "message.skill",
+        json!({"id": sent["value"]["id"]}),
+    );
+    assert!(canary.is_in(text.to_string().as_bytes()), "{text}");
     app.until("message.part_saved");
     let more = json!({"provider": "openai", "text": [word], "open": true});
     ask(&mut app, "fake.more", more);

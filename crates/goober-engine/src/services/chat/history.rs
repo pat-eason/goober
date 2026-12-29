@@ -178,6 +178,9 @@ pub(super) struct View {
     pub model: String,
     pub render: Render,
     pub counts: Counts,
+    /// The user sent a skill in here. Also when that was deleted since: what was
+    /// written with it is still there.
+    pub has_skill: bool,
     /// The ids of all messages in it, also of those in threads that came back.
     pub made_from: Vec<String>,
     /// None before the first one that the provider took on.
@@ -337,6 +340,7 @@ impl Conversation {
             given,
             render,
             counts: self.said.counts,
+            has_skill: self.said.has_skill,
             made_from: self.said.made_from.clone(),
             last_reply: last.map(|reply| LastReply {
                 at: reply.at,
@@ -474,11 +478,12 @@ fn said(
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
-           m.kind, m.placed_seq, {skill}
+           m.kind, m.placed_seq, {skill}, {had_skill}
          FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
          ORDER BY m.placed_seq, m.created_seq",
-        skill = skills::TEXT
+        skill = skills::TEXT,
+        had_skill = skills::HAD_ONE
     );
     let mut rows = db.rows(&sql, of(place), |row| {
         Ok((
@@ -492,6 +497,7 @@ fn said(
             row.get::<_, String>(7)?,
             row.get::<_, i64>(8)?,
             row.get::<_, Option<String>>(9)?,
+            row.get::<_, bool>(10)?,
         ))
     })?;
     let mut said = Said::default();
@@ -509,8 +515,9 @@ fn said(
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;
-    for (author, agent, note, body, seq, own, id, kind, placed, skill) in rows {
+    for (author, agent, note, body, seq, own, id, kind, placed, skill, had_skill) in rows {
         said.placed.push(placed);
+        said.has_skill |= had_skill;
         let is_said = author != "system" || merges::may_be_merge(&kind);
         said.counts.messages += usize::from(is_said && body.is_some());
         let body = body.map_or(Body::Purged, Body::Text);
@@ -571,6 +578,7 @@ struct Said {
     /// The places of all of them.
     placed: Vec<i64>,
     counts: Counts,
+    has_skill: bool,
     made_from: Vec<String>,
 }
 

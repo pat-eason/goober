@@ -76,6 +76,13 @@ pub fn fill(text: &str, arguments: &str, first: usize, most: usize) -> Option<St
     (out.len() <= most).then_some(out)
 }
 
+/// Whether [`fill`] has anything to do in this text, so that it can become longer with
+/// what the user writes.
+pub fn takes_words(text: &str) -> bool {
+    let mut all = text.match_indices('$');
+    all.any(|(at, _)| placeholder(&text[at..]).is_some())
+}
+
 enum Wanted {
     All,
     Word(usize),
@@ -174,6 +181,22 @@ mod tests {
     fn what_was_filled_in_is_not_looked_at_again() {
         assert_eq!(filled("$0 $1", "$1 $ARGUMENTS"), "$1 $ARGUMENTS");
         assert_eq!(filled("$ARGUMENTS", "$ARGUMENTS $0"), "$ARGUMENTS $0");
+    }
+
+    /// Only such a text is another one when the user writes something else.
+    #[test]
+    fn a_text_with_a_place_for_words_says_so() {
+        for (text, wanted) in [
+            ("Fix $ARGUMENTS.", true),
+            ("Fix $HOME, then $ARGUMENTS[1]", true),
+            ("It costs $5.", true),
+            ("$HOME and $ARGUMENTS_X and $", false),
+            ("no place for it", false),
+        ] {
+            assert_eq!(takes_words(text), wanted, "{text}");
+            let same = filled(text, "a b c d e f") == filled(text, "g h i j k l");
+            assert_eq!(same, !wanted, "{text}");
+        }
     }
 
     #[test]

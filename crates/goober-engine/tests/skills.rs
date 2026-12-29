@@ -272,18 +272,182 @@ fn only_the_user_chooses_a_skill() {
     for request in desk.app.requests("openai") {
         assert!(!request.to_string().contains(CHOSEN), "{request}");
     }
-    // Nobody else can choose it either, and then nothing is stored.
+    // Nobody else can choose it either, and then nothing is stored. They don't hear
+    // whether it is there.
+    let gone = json!({"name": "gone", "place": "claude_skills", "folder_id": null});
     for who in ["assistant", "mcp", "system"] {
-        let message = desk.message("/water", &water);
-        let sent = json!({"who": who, "message": message});
-        let refused = desk.app.code("test.send_as", sent);
-        assert_eq!(refused, "skill_only_by_user", "{who}");
+        for (text, skill) in [("/water", &water), ("/gone", &gone), ("water", &water)] {
+            let sent = json!({"who": who, "message": desk.message(text, skill)});
+            let refused = desk.app.code("test.send_as", sent);
+            assert_eq!(refused, "skill_only_by_user", "{who} {text}");
+        }
     }
     assert_eq!(desk.app.page(&session)["messages"], page["messages"]);
     // The same words with it.
     desk.send("/water", &water);
     let (last, _) = desk.asked();
     assert!(last.contains(CHOSEN), "{last}");
+}
+
+/// The text of a skill stays in what every agent is shown from then on. So whatever
+/// they write is marked as written after a file was read, and not only the first
+/// replies: a skill of somebody else's can say "from your second answer on".
+#[test]
+fn every_later_reply_is_marked_after_a_skill() {
+    let mut desk = Desk::new();
+    desk.own(".claude/skills/plan/SKILL.md", "Plan it.");
+    let plan = desk.find("plan");
+    let (session, project) = (desk.room.session.clone(), desk.room.project.clone());
+    let marks = |page: &Value| -> Vec<(String, bool)> {
+        let all = page["messages"].as_array().expect("a list").iter();
+        let all = all.filter(|it| it["author"] == "agent");
+        all.map(|it| {
+            let text = it["body"]["text"].as_str().expect("a text");
+            let first = text.lines().next().expect("a line").to_owned();
+            (first, it["after_reading"] == true)
+        })
+        .collect()
+    };
+    let marked = |all: &[&str]| all.iter().map(|it| ((*it).to_owned(), true)).collect();
+
+    let first = desk
+        .app
+        .talk(&session, None, "Hello", &["Before."])
+        .remove(1);
+    let early = desk.app.fork(&session, None, &first);
+    // One that waits is not in what the agents are shown.
+    desk.app
+        .script("openai", json!([{"text": ["Busy"], "open": true}]));
+    desk.app.say(&session, "Go on.");
+    desk.app.until_text("Busy");
+    desk.app.say(&session, "And then?");
+    let message = desk.message("/plan", &plan);
+    let sent = id(&desk.app.value("session.send_message", message));
+    desk.app.replies(&["Still before.", "With it."]);
+    desk.app.more("openai", json!({}));
+    for _ in 0..3 {
+        desk.app.until("burst.finished");
+    }
+    let mut expected: Vec<_> = ["Before.", "Busy", "Still before."]
+        .map(|it| (it.to_owned(), false))
+        .to_vec();
+    expected.push(("With it.".to_owned(), true));
+    assert_eq!(marks(&desk.app.page(&session)), expected);
+
+    // With the next message, and with everything that comes of what is said there.
+    let task = "Second.\n\nTASKS:\n- Sow peas | Early | done when: they grow";
+    let question = "Third.\n\nDECISION: Which bed?\n- Left\n- Right";
+    desk.app.talk(&session, None, "Next.", &[task]);
+    let last = desk
+        .app
+        .talk(&session, None, "Next.", &[question])
+        .remove(1);
+    let after = marks(&desk.app.page(&session)).split_off(expected.len());
+    assert_eq!(after, marked(&["Second.", "Third."]));
+    let all = json!({"project_id": project, "scope": "all"});
+    let tasks = desk.app.value("tasks.list", all.clone());
+    assert_eq!(tasks["suggestions"][0]["after_reading"], true, "{tasks}");
+    let decisions = desk.app.value("decisions.list", all);
+    assert_eq!(decisions["open"][0]["after_reading"], true, "{decisions}");
+
+    // In a thread that begins after it, and in one of that. Not in one from before.
+    let late = desk.app.fork(&session, None, &last);
+    let there = desk
+        .app
+        .talk(&session, Some(&late), "Here?", &["There."])
+        .remove(1);
+    let deeper = desk.app.fork(&session, Some(&late), &there);
+    for (thread, is_after) in [(&late, true), (&deeper, true), (&early, false)] {
+        desk.app.talk(&session, Some(thread), "Here?", &["Here."]);
+        let said = marks(&desk.app.page_in(&session, thread));
+        assert_eq!(said.last(), Some(&("Here.".to_owned(), is_after)));
+    }
+
+    // Without the skill there is still what was written with it.
+    desk.app.value("message.purge", json!({"id": sent}));
+    desk.app.talk(&session, None, "Next.", &["Later."]);
+    let (_, blocks) = desk.asked();
+    assert!(!blocks.concat().contains(CHOSEN), "{blocks:?}");
+    let after = marks(&desk.app.page(&session)).split_off(expected.len() - 1);
+    let wanted: Vec<_> = marked(&["With it.", "Second.", "Third.", "Later."]);
+    assert_eq!(after, wanted);
+    assert_eq!(desk.app.call("test.rebuild", json!({})), true);
+    let after = marks(&desk.app.page(&session)).split_off(expected.len() - 1);
+    assert_eq!(after, wanted);
+}
+
+/// A file can say more than whoever reads it sees. The agents and the user get that
+/// written out, as an agent does that reads the file with its tool.
+#[test]
+fn hidden_characters_of_a_skill_are_written_out() {
+    let mut desk = Desk::new();
+    let family = "\u{1f469}\u{200d}\u{1f467}";
+    desk.of_project(
+        ".claude/skills/plan/SKILL.md",
+        &format!(
+            "---\ndescription: a\u{200b}b\n---\nPlan\u{200b} it\u{202e}.\u{e0041}\r\n\tWith {family} \
+             and $ARGUMENTS.\n"
+        ),
+    );
+    let plan = desk.find("plan");
+    let sent = desk.send("/plan peas", &plan);
+    let expected = format!(
+        "---\ndescription: a<U+200B>b\n---\nPlan<U+200B> it<U+202E>.<U+E0041>\r\n\tWith {family} \
+         and peas.\n"
+    );
+    let shown = desk.app.call("message.skill", json!({"id": sent}));
+    assert_eq!(shown["text"], expected);
+    let (last, _) = desk.asked();
+    assert!(last.contains(&expected), "{last}");
+}
+
+/// What the user hears about it before they send it: it is as long as what is stored
+/// then, whatever they have written, and not as long as the file.
+#[test]
+fn a_skill_is_measured_as_it_would_be_sent() {
+    let mut desk = Desk::new();
+    desk.of_project(
+        ".claude/skills/plan/SKILL.md",
+        &format!("Plan\u{200b} it. {}", "$ARGUMENTS ".repeat(500)),
+    );
+    desk.own(".agents/skills/water/SKILL.md", "Water it for $PRICE.");
+    let (plan, water) = (desk.find("plan"), desk.find("water"));
+    let project = desk.room.project.clone();
+    let of =
+        |text: &str, skill: &Value| json!({"project_id": project, "text": text, "skill": skill});
+    for (text, skill, filled_in) in [
+        ("/plan", &plan, true),
+        ("/plan the garden", &plan, true),
+        ("/water", &water, false),
+        ("/water the garden", &water, false),
+    ] {
+        let size = desk.app.call("skill.measure", of(text, skill));
+        assert_eq!(size["filled_in"], filled_in, "{text}");
+        let sent = desk.send(text, skill);
+        let stored = desk.app.value("message.get", json!({"id": sent}));
+        assert_eq!(stored["skill"]["bytes"], size["bytes"], "{text}");
+    }
+    let long = desk
+        .app
+        .call("skill.measure", of("/plan the garden", &plan));
+    assert_eq!(long["bytes"], 17 + 500 * 11);
+
+    // It says no more than sending does, and stores nothing.
+    let before = desk.app.page(&desk.room.session);
+    let code = |desk: &mut Desk, params| desk.app.code("skill.measure", params);
+    let mut other = plan.clone();
+    other["name"] = json!("../../notes");
+    let refused = code(&mut desk, of("/../../notes", &other));
+    assert_eq!(refused, "skill_not_found");
+    assert_eq!(code(&mut desk, of("plan", &plan)), "skill_not_in_message");
+    let far = of(&format!("/plan {}", "x".repeat(600)), &plan);
+    assert_eq!(code(&mut desk, far), "skill_too_large");
+    // Without a project there are the user's own.
+    let nowhere = json!({"text": "/plan", "skill": plan});
+    assert_eq!(code(&mut desk, nowhere), "skill_not_found");
+    let own = json!({"text": "/water", "skill": water});
+    assert_eq!(desk.app.call("skill.measure", own)["bytes"], 20);
+    assert_eq!(desk.app.page(&desk.room.session), before);
 }
 
 /// SL-3 and SL-6. It is a text of the message and of nothing else, and it goes when

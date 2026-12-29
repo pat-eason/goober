@@ -10,7 +10,7 @@ use goober_protocol::workspace::{SessionState, Versioned};
 use goober_store::{Actor, ContentKind, Id, NewEvent, RowChange, StoreError, Value, WriteTx};
 
 use super::history::{Place, can_reply, lead, members};
-use super::skills::Chosen;
+use super::skills::{Chosen, Of};
 use super::{Chat, ChatError, messages, settings};
 use crate::services::threads;
 use crate::services::workspace::{Participant, Participants, Rows, participants};
@@ -149,6 +149,14 @@ impl Chat {
         let client = params.client_id.as_deref().map(ClientId::parse);
         let client = client.transpose()?;
         let chosen = params.skill.take();
+        // Whatever writes in the name of the user, it is not the user who chose this.
+        // Asked before anything is looked for, so nobody else learns what is there.
+        if chosen.is_some() && actor != Actor::User {
+            return Err(ChatError::refused(
+                "skill_only_by_user",
+                "skill: only the user can choose one",
+            ));
+        }
         let message = NewMessage::from_user(params)?;
         let place = message.place.clone();
         let skill = match chosen {
@@ -162,7 +170,8 @@ impl Chat {
                         return Ok(found);
                     }
                 }
-                Some(self.skill_for(&place, &message.text, chosen).await?)
+                let of = Of::Session(place.session.clone());
+                Some(self.skill_for(of, message.text.clone(), chosen).await?)
             }
             None => None,
         };
@@ -303,6 +312,7 @@ pub fn store_message(
     store(tx, actor, message, None, None)
 }
 
+/// `skill` is one that the user has chosen.
 fn store(
     tx: &mut WriteTx<'_>,
     actor: Actor,
@@ -310,13 +320,6 @@ fn store(
     client: Option<&ClientId>,
     skill: Option<Chosen>,
 ) -> Result<Versioned<Message>, ChatError> {
-    // Whatever writes in the name of the user, it is not the user who chose this.
-    if skill.is_some() && actor != Actor::User {
-        return Err(ChatError::refused(
-            "skill_only_by_user",
-            "skill: only the user can choose one",
-        ));
-    }
     let NewMessage {
         place,
         kind,

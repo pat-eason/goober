@@ -58,6 +58,7 @@ impl Chat {
             model,
             render,
             counts: _,
+            has_skill: _,
             made_from: _,
             last_reply,
             recorded,

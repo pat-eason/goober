@@ -22,11 +22,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use goober_chat::skills::{Skill, fill};
+use goober_chat::skills::{Skill, fill, takes_words};
 use goober_files::skills::{NoSkill, Place as Shelf, Shelves, apart};
 use goober_files::{Refused, Root, limits};
 use goober_protocol::skills::{
-    ListSkills, MessageSkill, SkillEntry, SkillList, SkillPlace, SkillRef, SkillText,
+    ListSkills, MeasureSkill, MessageSkill, SkillEntry, SkillList, SkillPlace, SkillRef, SkillSize,
+    SkillText,
 };
 use goober_protocol::work_layout::FolderKind;
 use goober_protocol::workspace::StoredText;
@@ -36,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
-use super::{Chat, ChatError, Place, messages, send};
+use super::{Chat, ChatError, messages, send};
 use crate::login::Login;
 use crate::services::files::{can_be_read, find_ready};
 use crate::services::work_layout::folders_of;
@@ -50,8 +51,6 @@ const AT_ONCE: usize = 2;
 /// How many files a list looks into for a project. The rest is for the user's own,
 /// so that a project can't push those out.
 const OF_PROJECT: usize = limits::SKILLS / 3 * 2;
-/// The longest text that a skill can become when what the user wrote is filled in.
-const FILLED: usize = 256 * 1024;
 
 /// The kind of text that a skill of a message is.
 const KIND: ContentKind = ContentKind("skill");
@@ -65,6 +64,12 @@ pub(super) const ABOUT: &str = "
     (SELECT json_remove(k.body, '$.text') FROM content AS k
      WHERE k.created_seq = m.created_seq AND k.kind = 'skill')";
 
+/// Of a message `m`: whether the user sent one with it. That is so for good, also once
+/// the skill was deleted.
+pub(super) const HAD_ONE: &str = "
+    (m.author = 'user' AND EXISTS (SELECT 1 FROM events AS k WHERE k.seq = m.created_seq
+       AND json_extract(k.payload, '$.data.skill_content_id') IS NOT NULL))";
+
 /// What is stored.
 #[derive(Debug, Serialize, Deserialize)]
 struct Kept {
@@ -76,14 +81,25 @@ struct Kept {
 
 /// A skill that was read for a message.
 #[derive(Debug)]
-pub(super) struct Chosen(Kept);
+pub(super) struct Chosen {
+    kept: Kept,
+    /// It has a place for what the user writes after its name.
+    filled_in: bool,
+}
 
 impl Chosen {
     /// A text for the event of the message, which has to name its id.
     pub(super) fn store(self, tx: &mut WriteTx<'_>) -> goober_store::ContentId {
         // Writing this type into memory cannot fail.
-        tx.text(KIND, serde_json::to_string(&self.0).unwrap_or_default())
+        tx.text(KIND, serde_json::to_string(&self.kept).unwrap_or_default())
     }
+}
+
+/// Whose skills can be chosen, beside the user's own.
+pub(super) enum Of {
+    /// The project that this session belongs to.
+    Session(Id),
+    Project(Option<String>),
 }
 
 /// What [`TEXT`] says, for the agents.
@@ -257,14 +273,19 @@ fn read(chosen: SkillRef, of: Option<&str>, text: &str) -> Result<Chosen, NoSkil
     // before them.
     let (_, body) = apart(&found.text);
     let settings = &found.text[..found.text.len() - body.len()];
-    let most = FILLED - settings.len().min(FILLED);
-    let body = fill(body, given, first, most).ok_or(NoSkill::TooLarge)?;
-    let text = format!("{settings}{body}");
-    Ok(Chosen(Kept {
-        skill: chosen,
-        bytes: text.len() as u64,
-        text,
-    }))
+    // What nobody would see in the file is written out, as when an agent reads it.
+    let [settings, body] = [settings, body].map(|it| visible(it, "\n\t\r"));
+    let most = limits::SKILL_FILLED.saturating_sub(settings.len());
+    let filled = fill(&body, given, first, most).ok_or(NoSkill::TooLarge)?;
+    let text = format!("{settings}{filled}");
+    Ok(Chosen {
+        kept: Kept {
+            skill: chosen,
+            bytes: text.len() as u64,
+            text,
+        },
+        filled_in: takes_words(&body),
+    })
 }
 
 impl Chat {
@@ -283,14 +304,25 @@ impl Chat {
         list.await
     }
 
+    /// How long the text would be that goes with a message, so that the user knows it
+    /// before they send it. It is made in the same way, and nothing of it is kept.
+    pub async fn measure_skill(&self, params: MeasureSkill) -> Result<SkillSize, ChatError> {
+        let of = Of::Project(params.project_id);
+        let read = self.skill_for(of, params.text, params.skill).await?;
+        Ok(SkillSize {
+            bytes: read.kept.bytes,
+            filled_in: read.filled_in,
+        })
+    }
+
     /// Read the skill that the user chose for a message.
     pub(super) async fn skill_for(
         &self,
-        place: &Place,
-        text: &str,
+        of: Of,
+        text: String,
         chosen: SkillRef,
     ) -> Result<Chosen, ChatError> {
-        if arguments(text, &chosen.name).is_none() {
+        if arguments(&text, &chosen.name).is_none() {
             return Err(ChatError::refused(
                 "skill_not_in_message",
                 "skill: the text has to begin with a slash and its name",
@@ -298,10 +330,17 @@ impl Chat {
         }
         let path = match chosen.folder_id.clone() {
             Some(folder) => {
-                let (session, wanted) = (place.session.clone(), folder.clone());
+                let wanted = folder.clone();
                 let is_there = self.read(move |r| {
-                    let all = participants(r, &session)?.ok_or_else(send::no_session)?;
-                    let folders = folders_of(r, all.project.as_str())?;
+                    let project = match of {
+                        Of::Session(session) => {
+                            let all = participants(r, &session)?;
+                            all.ok_or_else(send::no_session)?.project
+                        }
+                        Of::Project(Some(project)) => find_project(r, &project)?.0,
+                        Of::Project(None) => return Ok(false),
+                    };
+                    let folders = folders_of(r, project.as_str())?;
                     let is_it = |it: &goober_protocol::work_layout::ProjectFolder| {
                         it.kind == FolderKind::Project && it.id == wanted
                     };
@@ -315,7 +354,6 @@ impl Chat {
             }
             None => None,
         };
-        let text = text.to_owned();
         let reading = &self.inner.skills;
         let read = reading.on_drive(move || read(chosen, path.as_deref(), &text));
         read.await?.map_err(no)
@@ -451,6 +489,26 @@ mod tests {
             "one folder needs no name"
         );
         assert_eq!(found.skills[OF_PROJECT].skill.name, "plan");
+    }
+
+    /// `goober-files` depends on no other part of Goober, so it has a list of its own of
+    /// the letters that nobody sees. This is where the two are held together.
+    #[test]
+    fn a_name_shows_all_of_its_characters() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = dir.path().canonicalize().expect("exists");
+        let letters = ('\0'..=char::MAX).filter(|it| it.is_alphanumeric());
+        let unseen = letters.filter(|it| goober_text::has_hidden(&format!("a{it}b")));
+        let unseen: Vec<_> = unseen.collect();
+        assert_eq!(unseen.len(), 4, "{unseen:x?}");
+        for letter in &unseen {
+            let place = home.join(format!(".claude/skills/a{letter}b"));
+            fs::create_dir_all(&place).expect("creates");
+            fs::write(place.join("SKILL.md"), "Look at the soil.").expect("writes");
+        }
+        let found = list(Vec::new(), &home);
+        assert_eq!(found.skills, []);
+        assert_eq!(found.left_out as usize, unseen.len());
     }
 
     #[test]
