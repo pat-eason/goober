@@ -7,10 +7,7 @@ const LOST: readonly string[] = ["not_connected", "connection_lost"];
 const isLost = (error: unknown): boolean =>
   error instanceof EngineError && LOST.includes(error.code);
 
-/**
- * Used like `localStorage`. Nothing else in the page keeps a text there: the guide
- * has a word of its own in it, which says that somebody was there before.
- */
+/** Used like `localStorage`, and nothing else in the page uses that. */
 export const unsent = new UnsentTexts(() => localStorage, {
   list: async () => (await call("unsent.list", {})).items,
   keep: (name, text) => call("unsent.keep", { name, text }),

@@ -68,9 +68,7 @@ const stage = (picture: Locator): Locator => picture.locator(".picture-stage");
 const says = (picture: Locator): Locator => picture.getByRole("status");
 const button = (picture: Locator): Locator => picture.getByRole("button");
 
-/** Whoever was here before sees the page without anything that plays by itself. */
 async function open(ws: Workspace, ...idea: string[]): Promise<Page> {
-  await ws.page.evaluate(() => localStorage.setItem("guide.was-here", "yes"));
   await ws.open("guide", ...idea);
   return ws.page;
 }
@@ -413,50 +411,30 @@ test("pictures_drawn: one can be stopped, gives way to another, and ends with th
     await expect(picture).toHaveAttribute("data-at", "still");
 });
 
-test("pictures_drawn: the first one plays by itself the first time, and never again", async ({
+test("pictures_drawn: none of them plays before somebody asks for it", async ({
   ws,
 }) => {
   const { page } = ws;
   await motion(page, "no-preference");
   await ws.open("guide");
-  const first = pictures(page).first();
-  await expect(first).toHaveAttribute("data-at", /\d/);
-  // Nobody has asked for it, so nobody has it read out.
-  await expect(says(first)).toHaveAttribute("aria-live", "off");
-  await expect(button(first)).toHaveAccessibleName(/^Play again, /);
-  await expect(first).toHaveAttribute("data-at", "still");
-  for (const _ of ["here again", "and again"]) {
-    await ws.open("agents");
-    await ws.open("guide");
-    await expect(button(first)).toHaveAccessibleName(/^Play, /);
-    await expect(first).toHaveAttribute("data-at", "still");
+  for (const picture of await pictures(page).all()) {
+    await watch(picture);
+    await picture.scrollIntoViewIfNeeded();
+    await expect(stage(picture)).toBeInViewport({ ratio: 0.9 });
+    // Whatever looks at what is in view has been told by then.
+    await picture.evaluate(
+      (picture) =>
+        new Promise<void>((done) => {
+          const observer = new IntersectionObserver(() => {
+            observer.disconnect();
+            requestAnimationFrame(() => done());
+          });
+          observer.observe(picture);
+        }),
+    );
+    expect(await steps(page)).toEqual([]);
+    await expect(button(picture)).toHaveAccessibleName(/^Play, /);
   }
-});
-
-test("pictures_drawn: the first one waits until all of it can be seen", async ({
-  ws,
-}) => {
-  const { page } = ws;
-  await motion(page, "no-preference");
-  await toSize(ws, 1440, 560);
-  await ws.open("guide");
-  const first = pictures(page).first();
-  await expect(first).toBeInViewport();
-  await expect(first).not.toBeInViewport({ ratio: 1 });
-  // Whoever asks later hears later, so the page has looked by then.
-  await first.evaluate(
-    (picture) =>
-      new Promise<void>((done) => {
-        const observer = new IntersectionObserver(() => {
-          observer.disconnect();
-          requestAnimationFrame(() => done());
-        });
-        observer.observe(picture);
-      }),
-  );
-  await expect(first).toHaveAttribute("data-at", "still");
-  await first.evaluate((picture) => picture.scrollIntoView({ block: "end" }));
-  await expect(first).toHaveAttribute("data-at", /\d/);
 });
 
 test("pictures_still: with Reduce motion nothing moves, and the steps come when they are asked for", async ({
@@ -464,7 +442,6 @@ test("pictures_still: with Reduce motion nothing moves, and the steps come when 
 }) => {
   const { page } = ws;
   await motion(page, "reduce");
-  // Also not the first time.
   await ws.open("guide");
   for (const picture of await pictures(page).all()) {
     await expect(picture).toHaveAttribute("data-at", "still");
@@ -512,7 +489,6 @@ test("pictures_still: a screen reader gets the line and the button, and the mous
     expect(await picture.ariaSnapshot()).toBe(
       `- button "Show the steps"\n- status: ${line}`,
     );
-    await expect(says(picture)).toHaveAttribute("aria-live", "polite");
   }
   const stages = page.locator(".guide .picture-stage");
   await expect(stages).toHaveCount(9);

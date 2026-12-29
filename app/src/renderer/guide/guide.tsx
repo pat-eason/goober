@@ -2,7 +2,7 @@
 // read. It asks the engine for nothing, so it is the same with and without it, and
 // everything on it that can be pressed plays a picture or leads somewhere.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { ButtonLink, Page } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
@@ -31,8 +31,6 @@ export const GuideIcon = () => (
 
 function Guide({ rest }: { rest: readonly string[] }) {
   const wanted = ideaAt(rest[0])?.id;
-  const [isFirstVisit] = useState(() => !wasHere());
-  useEffect(noteVisit, []);
   const page = useRef<HTMLDivElement>(null);
   const before = useRef(wanted);
   useEffect(() => {
@@ -68,7 +66,6 @@ function Guide({ rest }: { rest: readonly string[] }) {
             chapter={chapter}
             wanted={wanted}
             isFirst={index === 0}
-            playsByItself={index === 0 && isFirstVisit}
           />
         ))}
       </Page>
@@ -80,17 +77,15 @@ function ChapterPart({
   chapter,
   wanted,
   isFirst,
-  playsByItself,
 }: {
   chapter: Chapter;
   wanted: string | undefined;
   /** The whole way. Its picture has all of the width. */
   isFirst: boolean;
-  playsByItself: boolean;
 }) {
   const picture =
     "picture" in chapter ? (
-      <Picture of={chapter.picture} playsByItself={playsByItself} />
+      <Picture of={chapter.picture} />
     ) : (
       <div className="picture-stage" inert aria-hidden="true">
         <chapter.still />
@@ -179,14 +174,6 @@ const WithCode = ({ children }: { children: string }) =>
       part
     ),
   );
-
-// The first time ----------------------------------------------------------------------
-
-/** That a picture has played by itself. Nothing that anybody wrote. */
-const WAS_HERE = "guide.was-here";
-
-const wasHere = (): boolean => localStorage.getItem(WAS_HERE) !== null;
-const noteVisit = (): void => localStorage.setItem(WAS_HERE, "yes");
 
 /** "How Goober works" in the menu of the app. Called once, when the page begins. */
 export function listenForGuide(): void {

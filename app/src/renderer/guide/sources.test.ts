@@ -45,14 +45,6 @@ test("the page calls nothing of the engine, and hears nothing from it", () => {
   expect(from.filter((it) => /\/data(\/|\.ts)/.test(it))).toEqual([]);
 });
 
-test("it keeps one word: that somebody was here", () => {
-  const kept = code.flatMap(([, it]) => it.match(/\w+Storage\.\w+\(.*/g) ?? []);
-  expect(kept).toEqual([
-    "localStorage.getItem(WAS_HERE) !== null;",
-    'localStorage.setItem(WAS_HERE, "yes");',
-  ]);
-});
-
 test("a picture is only drawn: nothing in it can be pressed, moved to or dropped on", () => {
   expect(
     using(

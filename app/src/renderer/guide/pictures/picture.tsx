@@ -5,7 +5,6 @@
 import {
   type ComponentType,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -40,20 +39,10 @@ const NextIcon = () => (
   </Icon>
 );
 
-export function Picture({
-  of: { says, steps, Draw },
-  playsByItself = false,
-}: {
-  of: Drawing;
-  /** Once, as soon as all of it is in view: its last step is at its end. */
-  playsByItself?: boolean;
-}) {
+export function Picture({ of: { says, steps, Draw } }: { of: Drawing }) {
   const [play] = useState(() => new Play(steps));
   const shown = useSyncExternalStore(play.watch, play.shown);
   const isStill = useLessMotion();
-  /** Nobody asked for it, so a screen reader goes on with what it was reading. */
-  const [isUnasked, setIsUnasked] = useState(false);
-  const whole = useRef<HTMLDivElement>(null);
   const { at, isMoving } = shown;
 
   // Whoever wants less motion wants it now.
@@ -71,27 +60,7 @@ export function Picture({
     return () => document.removeEventListener("visibilitychange", look);
   }, [play, isMoving]);
 
-  const isDue = useRef(playsByItself);
-  useEffect(() => {
-    if (!isDue.current || isStill || whole.current === null) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const isInView = entries.at(-1)?.isIntersecting ?? false;
-        if (!isDue.current || !isInView || document.hidden) return;
-        isDue.current = false;
-        observer.disconnect();
-        setIsUnasked(true);
-        play.start(true);
-      },
-      { threshold: 0.99 },
-    );
-    observer.observe(whole.current);
-    return () => observer.disconnect();
-  }, [play, isStill]);
-
   const press = () => {
-    isDue.current = false;
-    setIsUnasked(false);
     if (isMoving) play.stop();
     else if (at === undefined) play.start(!isStill);
     else play.next();
@@ -99,7 +68,7 @@ export function Picture({
 
   return (
     // No figure: its name would be its caption, and all of that would be read twice.
-    <div className="picture" data-at={at ?? "still"} ref={whole}>
+    <div className="picture" data-at={at ?? "still"}>
       <div className="picture-stage" inert aria-hidden="true">
         <Draw at={at} />
       </div>
@@ -109,9 +78,7 @@ export function Picture({
         </Button>
         <Stops count={steps.length} at={at} />
         <div className="picture-line">
-          <span role="status" aria-live={isUnasked ? "off" : "polite"}>
-            {at === undefined ? says : steps[at]?.says}
-          </span>
+          <span role="status">{at === undefined ? says : steps[at]?.says}</span>
           {/* The longest one makes the room, so that nothing moves for another. */}
           {[says, ...steps.map((step) => step.says)].map((line) => (
             <span key={line} aria-hidden="true">
