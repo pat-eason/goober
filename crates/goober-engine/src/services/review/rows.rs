@@ -210,7 +210,8 @@ pub(super) const SENDS: &str = "
       (SELECT json_group_array(asked.agent_id ORDER BY asked.position)
        FROM message AS m JOIN message_recipient AS asked ON asked.message_id = m.id
        WHERE m.session_id = s.session_id AND m.thread_id = s.thread_id
-         AND m.body_content_id = s.rendered_content_id)
+         AND m.body_content_id = s.rendered_content_id),
+      s.plan_session_id
     FROM review_send AS s
       JOIN events AS made ON made.seq = s.created_seq
       LEFT JOIN events AS sent ON sent.seq = s.sent_seq
@@ -222,6 +223,7 @@ pub(super) fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
         workspace_id: row.get(1)?,
         source: match row.get::<_, String>(2)?.as_str() {
             "note" => ReviewSource::Note,
+            "handoff" => ReviewSource::Handoff,
             _ => ReviewSource::Comments,
         },
         state: match row.get::<_, String>(3)?.as_str() {
@@ -248,6 +250,7 @@ pub(super) fn send(row: &Row<'_>) -> rusqlite::Result<ReviewSend> {
             }),
             _ => None,
         },
+        plan_session_id: row.get(13)?,
     })
 }
 

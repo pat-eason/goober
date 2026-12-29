@@ -105,8 +105,11 @@ a {
   height: 100%;
 }
 
-/* The top bar is also the handle that moves the window. */
+/* The top bar is also the handle that moves the window. What is in it asks for the
+   room there is, which is short sooner when the text is large. That is measured
+   between the window's buttons and the other end, about 100px less than the window. */
 .top-bar {
+  container: top-bar / inline-size;
   display: flex;
   flex: none;
   align-items: center;
@@ -126,6 +129,20 @@ a {
   height: 22px;
   stroke-linecap: round;
   stroke-width: 2.6;
+}
+
+/* Where the user is and what waits need that room more. */
+@container top-bar (width < calc(20em + 180px)) {
+  .top-bar .logo {
+    display: none;
+  }
+}
+
+/* The smallest window with large text. */
+@container top-bar (width < calc(20em + 80px)) {
+  .top-bar > .actions > .button {
+    padding-inline: var(--space-2);
+  }
 }
 
 .logo-track {
@@ -351,7 +368,7 @@ main:focus-visible {
 
 main > p {
   max-width: var(--size-text-column);
-  font-size: var(--text-reading);
+  font-size: var(--text-lead);
 }
 
 /* The main action of a screen. */

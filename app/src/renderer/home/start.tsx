@@ -1,9 +1,10 @@
 // The message box that begins a session: the greeting names it, and below it are
 // the project and the agents. Nothing is made and nothing is sent before the
 // user presses Start, or Return in the box. What is missing before that can
-// work is said above the box, with the way to it, and the text stays.
+// work is said above the box, with the way to it, and the text stays. Whoever is new
+// here is asked for it after they have said what they want: see setup/first.tsx.
 
-import type { ChatChannel, Project } from "@goober/protocol";
+import type { ChatChannel, Project, SkillRef } from "@goober/protocol";
 import {
   type ReactNode,
   useEffect,
@@ -12,7 +13,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Composer, type ComposerHandle } from "../chat/composer.tsx";
+import {
+  Composer,
+  type ComposerHandle,
+  type Participant,
+} from "../chat/composer.tsx";
 import { stillToAnswer } from "../chat/data/mentions.ts";
 import { outbox, useDraft, useToday } from "../chat/data/talk.ts";
 import { UsingPlans } from "../chat/plans.tsx";
@@ -22,6 +27,9 @@ import { isWanted } from "../inbox/view.ts";
 import { explainCode } from "../nav/data/problems.ts";
 import { type AgentEntry, useAll, useLimits } from "../nav/data/workspace.ts";
 import { goTo, here, placeOf } from "../nav/places.ts";
+import { GoesToPlan } from "../providers/goes-to-plan.tsx";
+import { modelName } from "../providers/model-names.ts";
+import { useKnownModels } from "../providers/offer.ts";
 import { InsteadNotice, KeyOrPlan } from "../providers/plan-instead.tsx";
 import { announce } from "../settings/parts/messages.ts";
 import {
@@ -31,8 +39,13 @@ import {
   Problem,
   useAction,
 } from "../settings/parts/parts.tsx";
+import { providerName } from "../settings/providers.ts";
+import { FIRST, FirstBelow, isLeft } from "../setup/first.tsx";
+import { goOn } from "../setup/go-on.tsx";
+import { makePlanner, usePlanner } from "../setup/planner.ts";
+import type { Open } from "../setup/words.ts";
 import { useEngineStatus } from "../shell/engine.ts";
-import { Icon } from "../shell/icons.tsx";
+import { CheckIcon, Icon } from "../shell/icons.tsx";
 import { useFolder } from "../workspaces/folder-line.tsx";
 import { giveKeys, keepPlace } from "./edge.ts";
 import { type Need, needOf } from "./needs.ts";
@@ -49,13 +62,24 @@ const NOT_CONNECTED = explainCode("not_connected");
 
 /** Puts the keyboard into the box, where there is one already. */
 export function toMessageBox(): boolean {
-  const box = document.querySelector<HTMLElement>(
+  const box = document.querySelector<HTMLTextAreaElement>(
     ":is(.home-card, .new-session) textarea",
   );
   // Another tab can be in front of it.
   if (!box?.checkVisibility()) return false;
+  // Whoever writes in it knows where it is.
+  if (box.value === "") light(box.closest<HTMLElement>(".home-card"));
   giveKeys(box);
   return true;
+}
+
+/** Once for each time that the user asks for it. */
+function light(card: HTMLElement | null): void {
+  if (card === null) return;
+  delete card.dataset["asked"];
+  // The browser would take both for no change at all.
+  void card.offsetWidth;
+  card.dataset["asked"] = "";
 }
 
 /** Puts words into the box, after what is there. The user sends them. */
@@ -65,38 +89,72 @@ export const addToMessageBox = (words: string): void =>
 export function Start({
   wanted,
   greeting,
+  setup: setupNow,
+  isFirst: isNew = false,
   isBelow = false,
   isAside = false,
+  below,
 }: {
   /** The project in the address. */
   wanted: string | undefined;
   greeting: ReactNode;
+  /** What is there before the first answer. */
+  setup?: Open | undefined;
+  /** Goober is new to the user. The box asks for their work, and for no more. */
+  isFirst?: boolean;
   /** Something else comes first, and this is as small as it can be. */
   isBelow?: boolean;
   /** The user has come for that, and has the keyboard there. */
   isAside?: boolean;
+  /** What stands below the box for everybody to whom Goober isn't new. */
+  below?: ReactNode;
 }) {
   const heading = useId();
   const Heading = isBelow ? "h2" : "h1";
   const [channels, projects] = [useAll("channels"), useAll("projects")];
   const agents = useAll("agents");
   const { offered, project, choose, ...who } = useNewSession(wanted);
-  const { all, usual, chosen, places, participants, lead } = who;
+  const { all, usual, chosen, places } = who;
+  const planner = usePlanner();
+  const start = useAction("Not started.");
+  /**
+   * What the user has pressed Start on. The agent and the session are there a moment
+   * before they are, and until then nothing changes under their eyes.
+   */
+  const [sent, setSent] = useState<{
+    setup: Open | undefined;
+    isFirst: boolean;
+    first: Participant | undefined;
+  }>();
+  const { setup, isFirst } = sent ?? { setup: setupNow, isFirst: isNew };
+  /** The agent that is only offered so far. */
+  const first = sent
+    ? sent.first
+    : typeof planner === "object" && project !== undefined
+      ? planner
+      : undefined;
+  const participants = first ? [first] : who.participants;
+  const lead = first ?? who.lead;
+  /** One thing after the other is asked for, and none of them here. */
+  const asksFirst = isFirst && setup !== undefined && isLeft(setup);
 
   const text = useDraft(NEW);
   const [limits, today] = [useLimits(), useToday()];
-  const troubles = useTroubles(all);
+  const troubles = useTroubles(first ? [first.agent] : all);
   const open = [...channels.values()].filter(({ archived }) => !archived);
-  const need = needOf({
+  const missing = needOf({
     channels: { all: channels.size, open: open.map(({ id }) => id) },
     projects: { all: projects.size, open: offered.length },
     agents: { all: agents.size, open: all.length },
+    offers:
+      typeof planner === "string" && planner !== "asking" ? planner : true,
     limits,
     today,
     asked: stillToAnswer(text, participants, lead).map(({ agent }) => agent),
     troubles,
     from: here(),
   });
+  const need = asksFirst ? undefined : missing;
   // Whoever has everything else is one step away from their session.
   const limitsMissing = need?.code === "limits_not_set";
 
@@ -116,7 +174,6 @@ export function Start({
     return undefined;
   }, [isBelow]);
 
-  const start = useAction("Not started.");
   const { state } = useEngineStatus();
   const connected = useEffectEvent(() => {
     if (start.problem?.endsWith(NOT_CONNECTED)) start.forget();
@@ -126,9 +183,13 @@ export function Start({
   }, [state]);
   /** Whoever was sent to the agents goes on in the box after that. */
   const comesBack = useRef(false);
-  const send = (text: string): boolean => {
+  const send = (text: string, skill?: SkillRef): boolean => {
     const to = (selector: string) =>
       card.current?.querySelector<HTMLElement>(selector)?.focus();
+    if (asksFirst) {
+      goOn(setup);
+      return false;
+    }
     if ((need && !limitsMissing) || project === undefined) {
       to(".home-need .button");
       return false;
@@ -143,42 +204,86 @@ export function Start({
       goTo(placeOf.firstLimits(here()));
       return false;
     }
-    void start.run(() => begin(project.id, participants, lead, text));
+    void start.run(async () => {
+      setSent({ setup, isFirst, first });
+      try {
+        if (first === undefined)
+          return await begin(project.id, participants, lead, text, skill);
+        // Whatever becomes of the session, the agent is there after this, and the
+        // next click finds it.
+        const made = await makePlanner(first, project.channel_id);
+        return await begin(project.id, [made], made, text, skill);
+      } catch (error) {
+        setSent(undefined);
+        throw error;
+      }
+    });
     // The text stays until the session is there.
     return false;
   };
 
-  return (
+  /** The button was pressed, and there was nothing to do it with. */
+  const [isAsked, setIsAsked] = useState(false);
+  const isEmpty = text.trim() === "";
+  if (isAsked && !isEmpty) setIsAsked(false);
+  const ask = () => {
+    if (isFirst && isEmpty) setIsAsked(true);
+  };
+  const isReady = isFirst && !asksFirst && need === undefined;
+  const ready =
+    isReady && lead
+      ? FIRST[first ? "offered" : "ready"](plainName(lead.agent.name))
+      : undefined;
+  useEffect(() => {
+    // For whoever comes back from the last step, and not for whoever opens the app.
+    if (ready !== undefined && location.hash !== "") announce(ready);
+  }, [ready]);
+
+  const box = (
     <section
       className="home-card"
       data-below={isBelow || undefined}
       ref={card}
       aria-labelledby={heading}
+      onSubmit={ask}
+      onKeyDown={({ key, target }) => {
+        if (key === "Enter" && target instanceof HTMLTextAreaElement) ask();
+      }}
     >
       <Composer
         ref={field}
         line={NEW}
         label={{ id: heading }}
-        hint="Describe the idea, or the thing that's bugging you"
+        hint={
+          isFirst
+            ? FIRST.hint
+            : "Describe the idea, or the thing that's bugging you"
+        }
         participants={participants}
         project={project}
         lead={lead}
         send={send}
         busy={false}
         action={{
-          name: "Start",
+          name: asksFirst ? FIRST.plan : "Start",
           busy: start.busy,
-          ready: (!need || limitsMissing) && participants.length > 0,
+          ready:
+            asksFirst || ((!need || limitsMissing) && participants.length > 0),
         }}
         // What else is missing is said above the field.
-        nobody={project && all.length > 0 ? NOBODY : ""}
+        nobody={!asksFirst && project && all.length > 0 ? NOBODY : ""}
         after={<UsingPlans participants={participants} />}
-        isHeld={need !== undefined && !limitsMissing}
+        isHeld={asksFirst || (need !== undefined && !limitsMissing)}
         before={
           <>
             <Heading className="home-greeting" id={heading}>
-              {isBelow ? "Start something new" : greeting}
+              {isBelow
+                ? "Start something new"
+                : isFirst
+                  ? FIRST.asks
+                  : greeting}
             </Heading>
+            {isFirst && <p className="first-lead">{ready ?? FIRST.lead}</p>}
             {need && <Missing key={need.code} need={need} />}
             {need === undefined && project && (
               <Folder key={project.id} project={project} />
@@ -186,34 +291,86 @@ export function Start({
           </>
         }
         choices={
-          <>
-            {project && (
-              <ProjectChoice
-                project={project}
-                offered={offered}
-                channels={channels}
-                choose={(project) => choose({ project })}
-              />
-            )}
-            {project && all.length > 0 && (
-              <AgentChoices
-                key={project.id}
-                all={all}
-                usual={usual}
-                chosen={chosen}
-                places={places}
-                choose={(agents) => {
-                  choose({ project: project.id, agents });
-                  if (comesBack.current) field.current?.focus();
-                  comesBack.current = false;
-                }}
-              />
-            )}
-          </>
+          !asksFirst && (
+            <>
+              {project && (
+                <ProjectChoice
+                  project={project}
+                  offered={offered}
+                  channels={channels}
+                  choose={(project) => choose({ project })}
+                />
+              )}
+              {project && !first && all.length > 0 && (
+                <AgentChoices
+                  key={project.id}
+                  all={all}
+                  usual={usual}
+                  chosen={chosen}
+                  places={places}
+                  choose={(agents) => {
+                    choose({ project: project.id, agents });
+                    if (comesBack.current) field.current?.focus();
+                    comesBack.current = false;
+                  }}
+                />
+              )}
+              {first && <OfferedAgent agent={first.agent} />}
+            </>
+          )
         }
       />
+      {isAsked && (
+        <p className="first-ask" role="alert">
+          {FIRST.empty}
+        </p>
+      )}
+      {first && !asksFirst && need === undefined && project && (
+        <GoesToPlan
+          who={{
+            names: [plainName(first.agent.name)],
+            provider: first.agent.provider,
+          }}
+          where={{ channel: project.channel_id }}
+          wasSaid={false}
+        />
+      )}
       {start.problem !== undefined && <Problem>{start.problem}</Problem>}
     </section>
+  );
+  return (
+    <>
+      {box}
+      {isFirst && setup ? <FirstBelow setup={setup} /> : below}
+    </>
+  );
+}
+
+/** Who answers somebody without an agent, and the form that changes that. */
+function OfferedAgent({
+  agent: { name, provider, model },
+}: Pick<Participant, "agent">) {
+  const known = useKnownModels();
+  const who = plainName(name);
+  return (
+    <span className="offered-agent">
+      <Avatar name={written(name)} place={0} />
+      <span className="offered-agent-name">
+        <b>{who}</b>{" "}
+        <span className="soft">
+          {model === ""
+            ? providerName(provider)
+            : modelName(known, provider, model)}
+        </span>
+      </span>
+      <ButtonLink
+        weight="quiet"
+        href={placeOf.newAgentFor(here())}
+        aria-label={`Change ${who}`}
+      >
+        Change
+      </ButtonLink>
+    </span>
   );
 }
 
@@ -319,6 +476,8 @@ function AgentChoices({
   const short = () => [...usual, ...chosen];
   const [few, setFew] = useState<readonly string[] | undefined>(short);
   const isOpen = few === undefined;
+  /** The one that was pressed last. The others were chosen before. */
+  const [last, setLast] = useState<string>();
   const some = all.filter(
     ({ id }) => (few ?? usual).includes(id) || chosen.includes(id),
   );
@@ -335,14 +494,19 @@ function AgentChoices({
             type="button"
             className="agent-choice"
             aria-pressed={on}
-            onClick={() =>
+            data-new={(on && id === last) || undefined}
+            onClick={() => {
+              setLast(id);
               choose(
                 on ? chosen.filter((each) => each !== id) : [...chosen, id],
-              )
-            }
+              );
+            }}
           >
             {on ? (
-              <Avatar name={written(name)} place={places.indexOf(id)} />
+              <span className="agent-on">
+                <Avatar name={written(name)} place={places.indexOf(id)} />
+                <CheckIcon />
+              </span>
             ) : (
               <span className="agent-off" aria-hidden="true">
                 <PlusIcon />

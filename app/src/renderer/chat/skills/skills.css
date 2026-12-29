@@ -1,0 +1,105 @@
+/* Skills in the field of a conversation, and in the messages that went with one. */
+
+/* The field, and what could still be written in it at the same place. */
+.composer-field {
+  display: grid;
+}
+
+.composer-field > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.going-hint {
+  color: var(--color-ink-soft);
+  font-size: var(--text-reading);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  /* It is only to be seen, and the field below it is what is pressed. */
+  pointer-events: none;
+}
+
+/* As much room as what is written takes, so that the hint begins behind it. */
+.going-text {
+  visibility: hidden;
+}
+
+.going {
+  overflow-wrap: anywhere;
+}
+
+/* The user has sent it, and has to see why it is still there. */
+.going strong {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
+/* It has more to say than a list of names. */
+.home-card .mentions:has(.slash-name) {
+  width: min(600px, anchor-size(inline));
+}
+
+.slash-name {
+  flex: none;
+  max-width: 60%;
+}
+
+.slash-about {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where it is from, or the keys. All of these end at one line. */
+.slash-from {
+  flex: none;
+  max-width: 45%;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-option[aria-disabled="true"] {
+  cursor: default;
+}
+
+.mention-option[aria-disabled="true"] .name {
+  color: var(--color-ink-soft);
+}
+
+.skill-name {
+  padding: 1px 6px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+button.skill-name {
+  cursor: pointer;
+}
+
+button.skill-name:hover {
+  background: var(--color-raised);
+}
+
+.skill-text {
+  max-height: 50vh;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}

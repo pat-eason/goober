@@ -51,6 +51,9 @@ pub enum ToolAccess {
     RightAway,
 }
 
+/// What the name of a family begins with that Goober does not bring along.
+pub const FONT_OF_MAC: &str = "mac:";
+
 /// What a value has to be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -60,6 +63,13 @@ pub enum SettingType {
     Switch { default: bool },
     /// One of these names.
     Name {
+        #[cfg_attr(test, ts(type = "readonly string[]"))]
+        names: &'static [&'static str],
+        default: &'static str,
+    },
+    /// A typeface: one of these names, or [`FONT_OF_MAC`] and the name of a
+    /// family that is installed on this Mac. Nobody has looked whether it is.
+    Font {
         #[cfg_attr(test, ts(type = "readonly string[]"))]
         names: &'static [&'static str],
         default: &'static str,

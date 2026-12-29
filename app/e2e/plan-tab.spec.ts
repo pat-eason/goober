@@ -240,7 +240,7 @@ test("plan_next: Command U leads from anywhere to the plan with suggestions, and
   const { page } = desk;
   await suggest(ws, { session_id: session }, "Yes.", { title: "Paint it" });
   await ws.open("agents");
-  await expect(countOn(page)).toHaveText("1 waiting");
+  await expect(countOn(page)).toHaveText("1 to look at");
   await expect(countOn(page).locator("[data-waiting]")).toHaveCount(0);
   const mark = page.locator(".tree-waiting");
   await expect(mark).toHaveCount(1);

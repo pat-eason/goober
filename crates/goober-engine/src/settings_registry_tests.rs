@@ -14,6 +14,11 @@ fn typescript(kind: &SettingType) -> String {
             let names: Vec<_> = names.iter().map(|name| format!("{name:?}")).collect();
             names.join(" | ")
         }
+        // One of the names, or one that this version has never heard of.
+        SettingType::Font { names, .. } => {
+            let names: Vec<_> = names.iter().map(|name| format!("{name:?}")).collect();
+            format!("{} | `{FONT_OF_MAC}${{string}}`", names.join(" | "))
+        }
         SettingType::Number { .. } => "number".to_owned(),
         SettingType::Color { .. } => "string".to_owned(),
         SettingType::Text { default, .. } => match default {
@@ -67,6 +72,12 @@ fn row(spec: &Spec) -> String {
     let value = match &spec.kind {
         SettingType::Switch { .. } => "on or off".to_owned(),
         SettingType::Name { names, .. } => names.join(", "),
+        SettingType::Font { names, .. } => {
+            format!(
+                "{}, or `{FONT_OF_MAC}` and the name of a font",
+                names.join(", ")
+            )
+        }
         SettingType::Number { min, max, .. } => format!("{min} to {max}"),
         SettingType::Color { .. } => "`#rrggbb`".to_owned(),
         SettingType::Text { most, lines, .. } => {

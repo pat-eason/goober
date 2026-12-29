@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use goober_engine::tasks::{Asks, Handoff, Kickoffs, TaskError};
+use goober_engine::tasks::{Asks, Handoff, KickoffBrief, Kickoffs, TaskError};
 use goober_engine::{AppOrigin, Context, Registry};
 use goober_protocol::message::ErrorBody;
 use goober_store::{Actor, ContentId, ContentKind, Id, NewEvent, RowChange, Value as Stored};
@@ -95,7 +95,7 @@ impl Start {
             session,
             tool: self.tool(),
             asks,
-            brief: self.brief.as_deref(),
+            brief: self.brief.as_deref().map(KickoffBrief::Text),
             decisions: &decisions.collect::<Vec<_>>(),
         })
     }
@@ -142,7 +142,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
             let job = move |store: &Store| {
                 store.write(move |tx| {
                     enter(tx, &new, &what_for)?;
-                    what_for.with(|it| on.enter(tx, &new, it))
+                    what_for.with(|it| on.enter(tx, &new, None, it))
                 })
             };
             let text = database.run(job).await?.value;
@@ -163,7 +163,7 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 store.write(move |tx| match worked {
                     true => kickoffs.started(tx, &id),
                     false => {
-                        Kickoffs::not_started(tx, &id)?;
+                        Kickoffs::not_started(tx, &id, None)?;
                         take_back(tx, &id)
                     }
                 })

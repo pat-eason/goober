@@ -88,7 +88,7 @@ mod store {
     };
 
     use crate::store::check_name;
-    use crate::{Secret, SecretError, SecretStore, service_name};
+    use crate::{Remembering, Secret, SecretError, SecretStore, service_name};
 
     const NOT_FOUND: i32 = -25300;
     /// The user cancelled, the password was wrong, no question may be shown.
@@ -97,7 +97,8 @@ mod store {
     /// Secrets as generic passwords in the user's login keychain.
     ///
     /// macOS decides who may read an entry by the program that made it, so a
-    /// rebuilt program may make it ask the user.
+    /// rebuilt program may make it ask the user. It can ask at every read, which
+    /// is why nobody gets one of these without the memory in front of it.
     #[derive(Debug)]
     pub struct KeychainStore {
         service: String,
@@ -107,8 +108,13 @@ mod store {
         /// The store that belongs to a data directory, which has to exist. See
         /// [`service_name`]. There is no way to choose a service by name.
         ///
-        /// Does not use the Keychain yet.
-        pub fn open(data_dir: &Path) -> Result<Self, SecretError> {
+        /// Does not use the Keychain yet. Each entry is read once, see
+        /// [`Remembering`].
+        pub fn open(data_dir: &Path) -> Result<Remembering<Self>, SecretError> {
+            Ok(Remembering::new(Self::of(data_dir)?))
+        }
+
+        fn of(data_dir: &Path) -> Result<Self, SecretError> {
             Ok(Self {
                 service: service_name(data_dir)?,
             })
@@ -175,7 +181,7 @@ mod store {
         #[test]
         fn a_temporary_directory_never_opens_the_real_service() {
             let dir = crate::keychain::tests::data_dir();
-            let store = KeychainStore::open(dir.path()).expect("opens");
+            let store = KeychainStore::of(dir.path()).expect("opens");
             assert_ne!(store.service, RELEASE_SERVICE);
             assert_eq!(Ok(store.service), service_name(dir.path()));
         }
@@ -186,9 +192,10 @@ mod store {
         #[ignore = "uses the login keychain and may show a prompt"]
         fn keychain_round_trip() {
             let dir = crate::keychain::tests::data_dir();
-            let store = KeychainStore::open(dir.path()).expect("opens");
+            let store = KeychainStore::of(dir.path()).expect("opens");
             assert_ne!(store.service, RELEASE_SERVICE);
             crate::store::round_trip(&store, "example");
+            crate::store::round_trip(&Remembering::new(store), "example");
         }
     }
 }

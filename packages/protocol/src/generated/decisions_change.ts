@@ -36,13 +36,18 @@ export type ChangeDecision = {
   from: number;
   /**
    * Which answer counts from now on. Either this or `own_text`, and never
-   * both. The same as `from` changes nothing.
+   * both. The same as `from` changes nothing, and is only good for somebody to
+   * go on with it.
    */
   position?: number;
   /**
    * What the user has written instead, as for `decisions.answer`.
    */
   own_text?: string;
+  /**
+   * The agent that is to reply to it, as for `decisions.answer`.
+   */
+  go_on_with?: string;
 };
 
 /**

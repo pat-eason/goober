@@ -13,6 +13,7 @@ use goober_protocol::workspace::Limits;
 use goober_store::{Id, Store};
 use nix::fcntl::{FcntlArg, fcntl};
 
+use crate::services::workspace::folders::{FileId, file_id};
 use crate::services::workspace::{Rows, WorkspaceError};
 
 /// Where a terminal should start.
@@ -26,6 +27,13 @@ pub enum Place {
     Folder {
         path: String,
         project: Option<String>,
+    },
+    /// The same for one that is known: this one and no other, by the path that the drive
+    /// gives for it and by what it is.
+    Known {
+        path: String,
+        folder: FileId,
+        project: String,
     },
 }
 
@@ -42,6 +50,7 @@ impl Place {
             Self::Home => None,
             Self::Project(project) => Some(project),
             Self::Folder { project, .. } => project.as_deref(),
+            Self::Known { project, .. } => Some(project),
         }
     }
 
@@ -50,16 +59,14 @@ impl Place {
         match self {
             Self::Home => Folder::open(home),
             Self::Folder { path, .. } => Folder::open(Path::new(path)),
+            Self::Known { path, folder, .. } => Folder::open_known(path, *folder),
             Self::Project(project) => {
                 let stored = store.read(|r| stored_path(r, project))?;
                 let folder = Folder::open(Path::new(&stored))?;
                 // Somebody can have moved the folder since the project was made
                 // and left a link, or put another folder there.
                 if folder.path != stored {
-                    return Err(WorkspaceError::refused(
-                        "folder_changed",
-                        "the project's folder was moved or replaced",
-                    ));
+                    return Err(changed());
                 }
                 Ok(folder)
             }
@@ -102,6 +109,13 @@ impl Place {
             Some(state) => Err(not_ready(&state)),
         }
     }
+}
+
+fn changed() -> WorkspaceError {
+    WorkspaceError::refused(
+        "folder_changed",
+        "the project's folder was moved or replaced",
+    )
 }
 
 /// Says what the user can do about it.
@@ -180,6 +194,18 @@ impl Folder {
     }
 }
 
+impl Folder {
+    /// Open the one that is known, and none that has taken its place.
+    fn open_known(path: &str, id: FileId) -> Result<Self, WorkspaceError> {
+        let folder = Self::open(Path::new(path))?;
+        let opened = folder.opened.metadata().map_err(|err| cannot_open(&err))?;
+        match folder.path == path && file_id(&opened) == id {
+            true => Ok(folder),
+            false => Err(changed()),
+        }
+    }
+}
+
 /// The same codes as for the folder of a project.
 fn cannot_open(err: &io::Error) -> WorkspaceError {
     let (code, message) = match err.raw_os_error() {
@@ -194,4 +220,44 @@ fn cannot_open(err: &io::Error) -> WorkspaceError {
         ),
     };
     WorkspaceError::refused(code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// Whoever has looked at it did that a moment before the start.
+    #[test]
+    fn a_known_folder_is_that_one() {
+        let dir = tempfile::Builder::new().prefix("gb-").tempdir_in("/tmp");
+        let dir = dir.expect("a directory");
+        let real = dir.path().canonicalize().expect("is there");
+        let [shop, away, other] = ["shop", "away", "other"].map(|name| real.join(name));
+        fs::create_dir(&shop).expect("creates");
+        fs::create_dir(&other).expect("creates");
+        let path = shop.to_str().expect("text").to_owned();
+        let id = file_id(&fs::metadata(&shop).expect("is there"));
+        let code = || match Folder::open_known(&path, id) {
+            Ok(_) => "is that one".to_owned(),
+            Err(err) => err.code().to_owned(),
+        };
+        assert_eq!(code(), "is that one");
+
+        fs::rename(&shop, &away).expect("renames");
+        assert_eq!(code(), "folder_not_found");
+        // Also a link to the very same one: its path is another by now.
+        for to in [&other, &away] {
+            symlink(to, &shop).expect("links");
+            assert_eq!(code(), "folder_changed");
+            fs::remove_file(&shop).expect("removes");
+        }
+        fs::rename(&other, &shop).expect("renames");
+        assert_eq!(code(), "folder_changed");
+        fs::rename(&shop, &other).expect("renames");
+        fs::rename(&away, &shop).expect("renames");
+        assert_eq!(code(), "is that one");
+    }
 }

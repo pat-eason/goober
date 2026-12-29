@@ -1,8 +1,33 @@
 // What was on the screen, and the way to what was not. The bar is over the end of
 // the page, so nothing behind it counts.
 
+import { type RefObject, useEffect, useRef } from "react";
+
 /** At the end of something that has to be read, for as long as it was not. */
 const UNREAD = "[data-unread]";
+
+/**
+ * For what has such ends in it, each with a name in `data-end`. `seen` gets the names
+ * of those that were in view. With another `of` there are other ends.
+ */
+export function useSeen<T extends HTMLElement>(
+  of: unknown,
+  seen: (ends: string[]) => void,
+): RefObject<T | null> {
+  const box = useRef<T>(null);
+  const tell = useRef(seen);
+  tell.current = seen;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it has other ends then.
+  useEffect(() => {
+    const ends = [
+      ...(box.current?.querySelectorAll<HTMLElement>(UNREAD) ?? []),
+    ];
+    return whenSeen(ends, (all) =>
+      tell.current(all.map(({ dataset }) => dataset.end ?? "")),
+    );
+  }, [of]);
+  return box;
+}
 
 /**
  * Says which of these were in view, above the bar, in a window that somebody can

@@ -1,6 +1,10 @@
 //! Comments on a folder in which a stand-in for a coding tool works.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+
 use goober_agents::registry;
 use serde_json::{Value, json};
 
@@ -192,17 +196,82 @@ impl Bench {
         params: Value,
         meanwhile: impl FnOnce(&mut Self),
     ) -> u64 {
+        self.while_it_looks_for_the_tool(|it| it.desk.app().send(method, params), meanwhile)
+    }
+
+    /// The same for something else that makes the engine look for the tool.
+    pub fn while_it_looks_for_the_tool<T>(
+        &mut self,
+        begin: impl FnOnce(&mut Self) -> T,
+        meanwhile: impl FnOnce(&mut Self),
+    ) -> T {
         let version = self.desk.yard.home().join("version");
         nix::unistd::mkfifo(&version, nix::sys::stat::Mode::S_IRWXU).expect("a pipe");
         let asked = self.desk.yard.asked();
-        let click = self.desk.app().send(method, params);
+        let begun = begin(self);
         wait_for("it is asked for its version", || {
             (self.desk.yard.asked() > asked).then_some(())
         });
         meanwhile(self);
         std::fs::write(&version, "2.1.348 (Claude Code)\n").expect("writes");
         std::fs::remove_file(&version).expect("removes");
-        click
+        begun
+    }
+
+    /// Put another folder where that of the project is, or a link to one. Gives what puts
+    /// the first one back.
+    pub fn replace_folder(&mut self, is_link: bool) -> impl FnOnce() + use<> {
+        let (moves, put_back) = self.other_folder(is_link);
+        for [from, to] in moves {
+            fs::rename(from, to).expect("renames");
+        }
+        put_back
+    }
+
+    /// The same, done by the program of this tool while it ends. So it comes after
+    /// everything that is looked at before a program is ended.
+    pub fn replace_folder_at_its_end(
+        &mut self,
+        tool: &mut Tool,
+        is_link: bool,
+    ) -> impl FnOnce() + use<> {
+        let (moves, put_back) = self.other_folder(is_link);
+        tool.order(json!({"moves_at_end": moves}));
+        put_back
+    }
+
+    /// Another folder beside that of the project, or a link to one. Gives what has to be
+    /// moved where, and what puts the first one back after that.
+    fn other_folder(&self, is_link: bool) -> ([[PathBuf; 2]; 2], impl FnOnce() + use<>) {
+        let folder = self.desk.folder.clone();
+        let beside = |name: &str| folder.with_file_name(name);
+        let (away, other) = (beside("away"), beside("other"));
+        match is_link {
+            true => {
+                fs::create_dir(beside("elsewhere")).expect("creates");
+                symlink(beside("elsewhere"), &other).expect("links");
+            }
+            false => fs::create_dir(&other).expect("creates"),
+        }
+        let moves = [
+            [folder.clone(), away.clone()],
+            [other.clone(), folder.clone()],
+        ];
+        let put_back = move || {
+            fs::rename(&folder, &other).expect("renames");
+            fs::rename(&away, &folder).expect("renames");
+        };
+        (moves, put_back)
+    }
+
+    /// The run has finished, and this waits because its folder is another one. The tool
+    /// that was there is still there and has got nothing, and a click changes nothing.
+    pub fn is_not_for_that_folder(&mut self, send: &str, run: &str) {
+        self.until_reason(send, "folder_changed");
+        assert_eq!(self.go_refused(send), "folder_changed");
+        self.until_reason(send, "folder_changed");
+        assert_eq!(self.desk.yard.get(run)["state"], "done");
+        assert_eq!(self.started(), 1);
     }
 
     // The tool ------------------------------------------------------------------

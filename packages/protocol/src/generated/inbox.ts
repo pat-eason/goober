@@ -18,6 +18,11 @@ export type AnswerInboxItem = {
    * One of its `answers`.
    */
   answer: InboxAnswer;
+  /**
+   * The agent that is to reply to a chosen answer, as for `decisions.answer`.
+   * No other answer takes one.
+   */
+  go_on_with?: string;
 };
 
 /**

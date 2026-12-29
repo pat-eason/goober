@@ -81,7 +81,7 @@ const TOLD_TO_WHO_ASKED = new Set<string>([
  *   the user's own sign-in there. To end that again takes no click, and whatever is
  *   not plainly an end does.
  * - `handoff.confirm` starts a coding tool with a text that anybody can have
- *   written some of.
+ *   written some of, or gives it to the one that is open.
  * - `review.send` and `review.send_now` give one a text, with lines of files in it.
  * - `handoff.draft` spends the user's money, or their plan, on that text.
  * - `editors.open` starts another app, and that one can run what is set up in the

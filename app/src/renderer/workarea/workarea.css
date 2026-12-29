@@ -83,8 +83,24 @@
   box-shadow: inset 0 -2px var(--color-card-edge-strong);
 }
 
-[data-in-use] .tab[data-front] {
-  box-shadow: inset 0 -2px var(--color-track);
+.tab::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--color-track);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--time-hover) var(--ease-respond);
+}
+
+[data-in-use] .tab[data-front]::after {
+  opacity: 1;
+}
+
+.tab-bar[data-held] .tab::after {
+  transition: none;
 }
 
 .tab-open {

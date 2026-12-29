@@ -25,7 +25,10 @@
   font-size: var(--text-small);
 }
 
+/* What goes on is at the end of the row, in one column with all others and with
+   those of the projects. */
 .running .running-row {
+  position: relative;
   gap: 12px;
   width: 100%;
   padding-inline-start: 33px;

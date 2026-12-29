@@ -167,7 +167,7 @@ test("navigation: a page cannot pretend to be the user", async ({ goober }) => {
   const opened = await catchOpened(goober);
   await addLinks(page, { bait: "https://example.com/?secret" });
   // Until Home knows what to begin with it has another heading.
-  await expect(page.locator("h1")).toContainText("Four steps");
+  await expect(page.locator("h1")).toHaveText("What are you working on?");
   // Its best chance is right after the user has really clicked something. Then
   // it does all it can think of.
   await page.evaluate(() => {
@@ -1097,7 +1097,7 @@ test("keyboard: Tab follows what is seen, and the focus can be seen", async ({
 }) => {
   const page = await goober.launch();
   // By then the stored look is there, and won't undo what is set below.
-  await expect(page.locator(".setup-steps")).toBeVisible();
+  await expect(page.locator(".first-steps")).toBeVisible();
   await page.evaluate(() => {
     for (const place of [".sidebar-inside", ".screen"]) {
       const link = document.createElement("a");

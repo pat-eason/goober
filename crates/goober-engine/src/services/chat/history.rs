@@ -13,7 +13,7 @@ use goober_store::{ContentId, Id, StoreError};
 use super::merges::{self, Kinds};
 use super::names::Names;
 use super::reading::access::{Access, Given};
-use super::told;
+use super::{skills, told};
 use crate::services::workspace::{Participant, Participants, Rows, participants};
 use crate::services::{decisions, tasks};
 
@@ -172,12 +172,32 @@ pub(in crate::services) fn changed_since(
     Ok(changed.unwrap_or(true))
 }
 
+/// The event with which something of this session was deleted for good, the last one of
+/// them. None when nothing was.
+pub(in crate::services) fn last_deletion(
+    db: &impl Rows,
+    session: &Id,
+) -> Result<Option<i64>, StoreError> {
+    let last = db.one(
+        "SELECT max(e.seq) FROM events AS e
+         WHERE (e.entity_type = 'session' AND e.entity_id = ?1 AND e.kind = 'session.purged')
+           OR (e.entity_type = 'message' AND e.kind = 'message.purged' AND e.entity_id IN
+             (SELECT id FROM message WHERE session_id = ?1 AND purged = 1))",
+        [session.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(last.flatten())
+}
+
 /// Everything that a request to one agent needs.
 pub(super) struct View {
     pub provider: ProviderId,
     pub model: String,
     pub render: Render,
     pub counts: Counts,
+    /// The user sent a skill in here. Also when that was deleted since: what was
+    /// written with it is still there.
+    pub has_skill: bool,
     /// The ids of all messages in it, also of those in threads that came back.
     pub made_from: Vec<String>,
     /// None before the first one that the provider took on.
@@ -337,6 +357,7 @@ impl Conversation {
             given,
             render,
             counts: self.said.counts,
+            has_skill: self.said.has_skill,
             made_from: self.said.made_from.clone(),
             last_reply: last.map(|reply| LastReply {
                 at: reply.at,
@@ -474,10 +495,12 @@ fn said(
     let sql = format!(
         "{CONVERSATION}
          SELECT m.author, m.agent_id, m.note, c.body, m.created_seq, m.thread_id IS ?2, m.id,
-           m.kind, m.placed_seq
+           m.kind, m.placed_seq, {skill}, {had_skill}
          FROM m LEFT JOIN content AS c ON c.id = m.body_content_id
          WHERE m.state <> 'streaming' AND m.body_content_id IS NOT NULL
-         ORDER BY m.placed_seq, m.created_seq"
+         ORDER BY m.placed_seq, m.created_seq",
+        skill = skills::TEXT,
+        had_skill = skills::HAD_ONE
     );
     let mut rows = db.rows(&sql, of(place), |row| {
         Ok((
@@ -490,6 +513,8 @@ fn said(
             row.get::<_, String>(6)?,
             row.get::<_, String>(7)?,
             row.get::<_, i64>(8)?,
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, bool>(10)?,
         ))
     })?;
     let mut said = Said::default();
@@ -507,8 +532,9 @@ fn said(
     let ids = rows.iter().filter(|row| row.7 == told::KIND);
     let ids: Vec<_> = ids.map(|row| row.6.clone()).collect();
     let mut decided = told::read(db, &ids)?;
-    for (author, agent, note, body, seq, own, id, kind, placed) in rows {
+    for (author, agent, note, body, seq, own, id, kind, placed, skill, had_skill) in rows {
         said.placed.push(placed);
+        said.has_skill |= had_skill;
         let is_said = author != "system" || merges::may_be_merge(&kind);
         said.counts.messages += usize::from(is_said && body.is_some());
         let body = body.map_or(Body::Purged, Body::Text);
@@ -524,10 +550,13 @@ fn said(
                     body => body,
                 },
             },
-            (None, _) => Entry::Message {
-                speaker: speaker(names, &author, agent.as_deref(), seq)?,
-                body,
-            },
+            (None, _) => {
+                let speaker = speaker(names, &author, agent.as_deref(), seq)?;
+                match (speaker, skill.and_then(|it| skills::kept(&it))) {
+                    (Speaker::User(user), Some(skill)) => Entry::WithSkill { user, body, skill },
+                    (speaker, _) => Entry::Message { speaker, body },
+                }
+            }
         };
         match own {
             true => said.own.push(entry),
@@ -566,6 +595,7 @@ struct Said {
     /// The places of all of them.
     placed: Vec<i64>,
     counts: Counts,
+    has_skill: bool,
     made_from: Vec<String>,
 }
 

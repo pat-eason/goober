@@ -5,6 +5,7 @@
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FROM_TERMINAL } from "../../preload/address.ts";
+import { FindHere } from "../find/here.tsx";
 import { toast } from "../settings/parts/messages.ts";
 import { OpenLinks } from "../settings/parts/open-links.tsx";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
@@ -160,6 +161,7 @@ export function TerminalPane({
         </Button>
       </div>
       <div className="terminal-well">
+        {view && <FindHere finder={view.finder} />}
         <div className="terminal-place" ref={place} />
       </div>
       <p className="unseen" id={help}>

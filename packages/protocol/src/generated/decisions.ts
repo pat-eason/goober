@@ -234,6 +234,11 @@ export type DecisionNotice = {
    */
   answer: StoredText | null;
   answer_by: DecisionWriter | null;
+  /**
+   * The agent that the user has asked to go on with it. Null when they have
+   * only told the agents.
+   */
+  goes_on_with: string | null;
 };
 
 export type DecisionOpinion = {
@@ -504,6 +509,20 @@ export type RunDecisions = {
    * `unknown` nobody knows. Null for a run that was given none.
    */
   start: KickoffStart | null;
+  decisions: Array<RunDecision>;
+  /**
+   * Those of the plans that it got after its start, the last one first. One without
+   * decisions is not in it.
+   */
+  sent: Array<SentDecisions>;
+};
+
+/**
+ * What stood in a plan that a run got when it was open already.
+ */
+export type SentDecisions = {
+  send_id: string;
+  start: KickoffStart;
   decisions: Array<RunDecision>;
 };
 

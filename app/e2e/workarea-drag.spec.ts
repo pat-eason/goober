@@ -1038,7 +1038,7 @@ test("drag_a11y_tokens: it is said in words, stands still if wanted, and can be 
   // The place has a border and says so in words, whatever the colors are.
   for (const [key, value] of [
     ["look.palette", "paper"],
-    ["look.size", 18],
+    ["look.size", 22],
     ["look.palette", "high_contrast"],
   ] as const) {
     await ws.call("settings.set", { key, value });

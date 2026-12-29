@@ -371,7 +371,8 @@ fn tasks_confirm_migration() {
     // A run has one kickoff, and that has a confirmation that is used, or none.
     let kickoff = |run: &str, confirmation: &str, skipped: u8| {
         format!(
-            "INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, 0, 0, NULL, 1)"
+            "INSERT INTO task_kickoff VALUES ({run}, {confirmation}, {skipped}, 1, 0, 0, NULL, 1,
+               NULL, NULL, NULL)"
         )
     };
     let another = format!(
@@ -410,6 +411,151 @@ fn tasks_confirm_migration() {
         let again = format!("state = {again}, void_code = NULL");
         refused(&db, "a confirmation is used once", &set("c", &again));
     }
+}
+
+/// A run can have been given a plan document of its project, in a version that there
+/// is, and that never changes afterwards.
+#[test]
+fn kickoff_document_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let document = id("document");
+    for (run, project) in [("r", id("project")), ("o", id("folder project"))] {
+        let run = format!(
+            "INSERT INTO coding_run (id, project_id, tool, cwd_content_id, state, created_seq,
+               updated_seq) VALUES ('{run}', {project}, 'x', 'text', 'starting', 1, 1)"
+        );
+        accepted(&db, &run);
+    }
+    let kickoff = |run: &str, of: &str| {
+        format!("INSERT INTO task_kickoff VALUES ('{run}', NULL, 1, 5, 0, 0, NULL, 1, {of}, NULL)")
+    };
+    let why = "a run is given a version of a document of its project";
+    refused(&db, why, &kickoff("o", &format!("{document}, 3")));
+    refused(&db, why, &kickoff("r", &format!("{document}, 4")));
+    refused(&db, why, &kickoff("r", &format!("{document}, NULL")));
+    refused(&db, why, &kickoff("r", "'nothing', 1"));
+    refused(&db, "CHECK", &kickoff("r", "NULL, 3"));
+    accepted(&db, &kickoff("r", &format!("{document}, 3")));
+    accepted(&db, &kickoff("o", "NULL, NULL"));
+    let given = format!("document_id = {document}, document_version = 1");
+    for (run, set) in [
+        ("r", "document_version = 2"),
+        ("r", "document_id = NULL, document_version = NULL"),
+        ("o", given.as_str()),
+    ] {
+        let sql = format!("UPDATE task_kickoff SET {set} WHERE coding_run_id = '{run}'");
+        refused(&db, "what a run was given never changes", &sql);
+    }
+    accepted(
+        &db,
+        "UPDATE task_kickoff SET started_seq = 5 WHERE coding_run_id = 'r'",
+    );
+}
+
+/// A run can be given plans after its start, each with a send of its own. Whose plan it
+/// is and who gets it never change, and what is in it goes with it.
+#[test]
+fn handoff_send_schema() {
+    let (_dir, _store, world, db) = seeded();
+    let id = |name: &str| format!("'{}'", world.id(name));
+    let (project, other, session) = (id("project"), id("folder project"), id("session"));
+    for sql in [
+        format!(
+            "INSERT INTO session (id, project_id, kind, created_seq, updated_seq)
+             VALUES ('second', {project}, 'chat', 1, 1), ('foreign', {other}, 'chat', 1, 1)"
+        ),
+        // One that no session has, and one of the other project.
+        format!(
+            "INSERT INTO coding_run (id, project_id, tool, cwd_content_id, state, created_seq,
+               updated_seq) VALUES ('r', {project}, 'x', 'text', 'idle', 1, 1),
+               ('o', {other}, 'x', 'text', 'idle', 1, 1)"
+        ),
+        format!(
+            "INSERT INTO task_confirmation VALUES
+               ('c', {project}, 'confirmed', NULL, 1, 1, {session}),
+               ('d', {project}, 'confirmed', NULL, 1, 1, {session})"
+        ),
+        "UPDATE task_confirmation SET state = 'used' WHERE id IN ('c', 'd')".to_owned(),
+    ] {
+        accepted(&db, &sql);
+    }
+
+    let send = |id: &str, run: &str, session: &str, thread: &str| {
+        format!(
+            "INSERT INTO review_send (id, source, target_kind, sent_via, run_id, state,
+               rendered_content_id, created_seq, plan_session_id, plan_thread_id)
+             VALUES ('{id}', 'handoff', 'coding', 'argv', {run}, 'queued', 'text', 1, {session},
+               {thread})"
+        )
+    };
+    let why = "a plan goes to a run of its project";
+    let thread = id("thread");
+    refused(&db, why, &send("s", "'o'", &session, "NULL"));
+    refused(&db, why, &send("s", "'r'", "'foreign'", "NULL"));
+    refused(&db, why, &send("s", "'r'", "'second'", &thread));
+    refused(&db, why, &send("s", "NULL", &session, "NULL"));
+    accepted(&db, &send("s", "'r'", &session, &thread));
+    accepted(&db, &send("t", "'r'", &session, "NULL"));
+    // Comments are of no plan.
+    let of_comments = send("u", "'r'", &session, "NULL").replace("'handoff'", "'comments'");
+    refused(&db, "CHECK", &of_comments);
+    for set in [
+        "run_id = NULL",
+        "run_id = 'o'",
+        "plan_session_id = 'second'",
+        "plan_thread_id = NULL",
+        "source = 'note'",
+    ] {
+        let sql = format!("UPDATE review_send SET {set} WHERE id = 's'");
+        refused(&db, "a plan is sent to one run", &sql);
+    }
+
+    let kickoff = |run: &str, confirmation: &str, send: &str| {
+        let skipped = i32::from(confirmation == "NULL");
+        format!(
+            "INSERT INTO task_kickoff VALUES ('{run}', {confirmation}, {skipped}, 5, 0, 1, NULL, 1,
+               NULL, NULL, {send})"
+        )
+    };
+    let task = |send: &str| {
+        let task = id("task");
+        format!("INSERT INTO task_asked VALUES ('r', {task}, 1, 1, NULL, {send})")
+    };
+    let decision = |send: &str| {
+        let decision = id("decision");
+        format!(
+            "INSERT INTO decision_asked VALUES ('r', {decision}, 1, 'open', NULL, 1, 1, {send})"
+        )
+    };
+    let why = "a plan is sent to the run that gets it";
+    refused(&db, why, &kickoff("o", "NULL", "'s'"));
+    refused(&db, why, &kickoff("r", "NULL", &id("send")));
+    refused(&db, why, &task("'s'"));
+    refused(&db, why, &decision("'s'"));
+    // The session of the plan counts here, and not that of the run, which has none.
+    let of_session = "a run starts with a confirmation of its session";
+    refused(&db, of_session, &kickoff("r", "'c'", "NULL"));
+    accepted(&db, &kickoff("r", "'c'", "'s'"));
+    refused(&db, "UNIQUE", &kickoff("r", "NULL", "'s'"));
+    refused(&db, "UNIQUE", &kickoff("r", "'c'", "'t'"));
+    accepted(&db, &kickoff("r", "'d'", "'t'"));
+    // And what it was started with, once.
+    accepted(&db, &kickoff("r", "NULL", "NULL"));
+    refused(&db, "UNIQUE", &kickoff("r", "NULL", "NULL"));
+    refused(
+        &db,
+        "a run is started once",
+        "UPDATE task_kickoff SET send_id = NULL WHERE send_id = 't'",
+    );
+    // The same task and the same decision in each of the three.
+    for send in ["NULL", "'s'", "'t'"] {
+        for given in [task(send), decision(send)] {
+            accepted(&db, &given);
+            refused(&db, "UNIQUE", &given);
+        }
+    }
+    refused(&db, "FOREIGN KEY", "DELETE FROM review_send WHERE id = 's'");
 }
 
 /// Whose plan a task is in can change, and only within its project. Whose plan
@@ -487,8 +633,11 @@ fn plan_session_schema() {
     accepted(&db, &run("of-none", "NULL"));
     accepted(&db, &run("of-it", &session));
     accepted(&db, &change("state = 'used'"));
-    let kickoff =
-        |run: &str| format!("INSERT INTO task_kickoff VALUES ('{run}', 'c', 0, 1, 0, 0, NULL, 1)");
+    let kickoff = |run: &str| {
+        format!(
+            "INSERT INTO task_kickoff VALUES ('{run}', 'c', 0, 1, 0, 0, NULL, 1, NULL, NULL, NULL)"
+        )
+    };
     let why = "a run starts with a confirmation of its session";
     refused(&db, why, &kickoff("of-second"));
     refused(&db, why, &kickoff("of-none"));
@@ -643,7 +792,7 @@ fn tasks_schema() {
 
     let asked = |task: &str, revision: u32| {
         format!(
-            "INSERT INTO task_asked VALUES ({}, {task}, {revision}, 1, NULL)",
+            "INSERT INTO task_asked VALUES ({}, {task}, {revision}, 1, NULL, NULL)",
             id("run")
         )
     };
@@ -908,9 +1057,10 @@ fn decisions_schema() {
     );
 
     let asked = format!(
-        "INSERT INTO decision_asked VALUES ({}, 'n', 1, 'open', NULL, 1)",
+        "INSERT INTO decision_asked VALUES ({}, 'n', 1, 'open', NULL, 1, 3, NULL)",
         id("run")
     );
+    refused("CHECK", &with(&asked, "1, 3,", "1, 0,"));
     refused("CHECK", &with(&asked, "'open'", "'decided'"));
     refused("CHECK", &with(&asked, "'open'", "'dropped'"));
     refused("CHECK", &with(&asked, "NULL", "1"));

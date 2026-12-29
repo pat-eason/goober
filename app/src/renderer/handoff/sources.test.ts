@@ -69,6 +69,58 @@ test("one place starts a handoff, and it is behind the button", () => {
   expect(bar).toMatch(/press=\{\(\) => void run\(\(\) => startShown\(/);
 });
 
+test("one place sends to a tool that is open, and it is behind a button of its own", () => {
+  // To the one that the page shows. Nothing else can name another.
+  expect(using(/\bsend_to\b/)).toEqual(["renderer/handoff/data/handoff.ts"]);
+  expect(codeOf(sources.get("renderer/handoff/data/handoff.ts") ?? "")).toMatch(
+    /send_to: open\.run\.id\b/,
+  );
+  expect(using(/handoffOf\([^)]*\)\s*\.send\(|\bhandoff\.send\(/)).toEqual([
+    "renderer/handoff/start.ts",
+  ]);
+  const bar = codeOf(sources.get("renderer/handoff/bar.tsx") ?? "");
+  expect(bar.match(/\bsendToOpen\(/g)).toHaveLength(1);
+  expect(bar).toMatch(/press=\{\(\) => void run\(\(\) => sendToOpen\(/);
+  // Nothing is typed into a terminal for it.
+  for (const [path, source] of here)
+    expect(codeOf(source), path).not.toMatch(/terminal\.input|\.paste\(/);
+});
+
+test("source_chosen_by_the_user_only: a plan document goes along after a click on it", () => {
+  // One place asks for one, and it is what the user has chosen.
+  expect(using(/kind: "document"/)).toEqual([
+    "renderer/handoff/data/handoff.ts",
+  ]);
+  // One writes down which, and the other forgets one that was deleted.
+  expect(using(/\bchange\([^)]*\{ document\b/)).toEqual([
+    "renderer/handoff/data/briefs.ts",
+    "renderer/handoff/data/handoffs.ts",
+  ]);
+  expect(using(/\btakeDocument\b/)).toEqual([
+    "renderer/handoff/data/handoffs.ts",
+    "renderer/handoff/document.tsx",
+    "renderer/handoff/ways.tsx",
+  ]);
+  for (const path of ["document.tsx", "ways.tsx"]) {
+    const code = codeOf(sources.get(`renderer/handoff/${path}`) ?? "");
+    expect(code.match(/\btakeDocument\(/g), path).toHaveLength(1);
+  }
+  // At the document it is in the click itself.
+  expect(codeOf(sources.get("renderer/handoff/ways.tsx") ?? "")).toMatch(
+    /onClick=\{\(\) => \{\s*begin\(id\);\s*takeDocument\(id, document\.id\);/,
+  );
+  // On the page it is a button, or a line of its menu.
+  const page = codeOf(sources.get("renderer/handoff/document.tsx") ?? "");
+  expect(page).toMatch(
+    /const use = \(id: string\) => takeDocument\(session, id\);/,
+  );
+  expect(page.match(/\buse\(/g)).toHaveLength(2);
+  expect(page).toMatch(
+    /onClick=\{\(\{ currentTarget \}\) => \{\s*use\(only\.id\);/,
+  );
+  expect(page).toMatch(/run: \(\) => \{\s*use\(id\);/);
+});
+
 test("nothing that the page shows is taken for markup", () => {
   for (const [path, source] of here)
     expect(codeOf(source), path).not.toMatch(

@@ -92,6 +92,7 @@ mod names;
 pub mod prices;
 pub mod provider;
 pub mod rounds;
+pub mod skills;
 pub mod speaker;
 pub mod spend;
 pub mod tasks_prompt;

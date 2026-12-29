@@ -11,11 +11,17 @@ export function readLook(size?: number, readAloud = false): Look {
   return {
     fontFamily: value("--font-code"),
     fontSize: size ?? Number(value("--code-size")),
+    lineHeight: Number(value("--line-terminal")) || 1,
     theme: terminalTheme(
       style.colorScheme === "light" ? "light" : "dark",
       (token) => value(`--color-${token}`),
     ),
     minimumContrastRatio: Number(value("--least-contrast")) || 1,
+    found: {
+      others: value("--color-activity-2"),
+      front: value("--color-focus"),
+      inFront: value("--color-panel"),
+    },
     readAloud,
   };
 }

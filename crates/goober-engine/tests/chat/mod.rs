@@ -12,6 +12,7 @@ use goober_engine::chat::{Draft, DraftPurpose, NewMessage, Place, Shown, store_m
 use goober_engine::threads::{BranchPoint, NewThread, fork_thread};
 use goober_engine::workspace::WorkspaceError;
 use goober_engine::{AppOrigin, Context, Registry, models};
+use goober_protocol::chat::SendMessage;
 use goober_protocol::message::ErrorBody;
 use goober_protocol::models::ListModels;
 use goober_protocol::threads::ThreadStatus;
@@ -85,6 +86,12 @@ struct SendAs {
     session: String,
     text: String,
     to: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SendWho {
+    who: String,
+    message: SendMessage,
 }
 
 #[derive(Deserialize)]
@@ -204,6 +211,21 @@ pub fn add_methods(context: &Context, registry: &mut Registry) {
                 to: Some(it.to.iter().map(|id| parse(id)).collect()),
             };
             let sent = chat.send_message(Actor::Assistant, message).await;
+            sent.map_err(ErrorBody::from)
+        }
+    });
+    // What the app sends for the user, if somebody else could send it.
+    let chat = context.chat.clone();
+    registry.method("test.send_as", move |_: AppOrigin, it: SendWho| {
+        let chat = chat.clone();
+        async move {
+            let who = match it.who.as_str() {
+                "assistant" => Actor::Assistant,
+                "mcp" => Actor::Mcp,
+                "system" => Actor::System,
+                _ => Actor::User,
+            };
+            let sent = chat.send_from_user(who, it.message).await;
             sent.map_err(ErrorBody::from)
         }
     });

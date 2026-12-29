@@ -2,24 +2,17 @@
 // not be. It says why, and has the way on from there.
 
 import type { ReviewList, ReviewSend } from "@goober/protocol";
+import { HANDED_OFF } from "../../handoff/words.ts";
 import { explain } from "../../nav/data/problems.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { Button } from "../../settings/parts/parts.tsx";
-import { SOME_TOOL } from "../words.ts";
+import { NEEDS_A_WORD, SOME_TOOL } from "../words.ts";
 import { askToSend, askToSendText, type Where } from "./asking.ts";
 import { cancelSend, sendNow, showTerminal } from "./send.ts";
 import { backWords, LOOK, unheardWords, WAITS, waitingWords } from "./words.ts";
 import "./send.css";
 
 const say = (error: unknown) => toast({ text: explain(error) });
-
-/** After these it goes only when the user says so again. */
-const NEEDS_A_WORD: readonly unknown[] = [
-  "interrupted",
-  "run_ended",
-  "reopened",
-  "not_taken",
-];
 
 /** Only the user can end these, and only where the tool runs. */
 const NEEDS_A_LOOK: readonly unknown[] = [
@@ -31,6 +24,10 @@ const NEEDS_A_LOOK: readonly unknown[] = [
 
 const isUnheard = ({ state, reason }: ReviewSend): boolean =>
   state === "sent" && reason === "run_ended";
+
+/** What it is called when it has no comments. */
+const textOf = ({ source }: ReviewSend): string | undefined =>
+  source === "handoff" ? HANDED_OFF : undefined;
 
 /** The comments that are still as the send has left them. */
 const inIt = ({ comments }: ReviewList, { id }: ReviewSend): number =>
@@ -109,7 +106,7 @@ export function Waits({
       </Box>
     );
   return (
-    <Box words={waitingWords(count, send.reason, who)}>
+    <Box words={waitingWords(count, send.reason, who, textOf(send))}>
       {NEEDS_A_WORD.includes(send.reason) && (
         <Button onClick={() => void sendNow(send).catch(say)}>
           {WAITS.now}

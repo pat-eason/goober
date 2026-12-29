@@ -13,6 +13,21 @@ export const isTextField = (target: EventTarget | null): boolean =>
 const isAsking = (): boolean =>
   document.querySelector("dialog[open], .work-popover:popover-open") !== null;
 
+/** Everybody who listens for a key now. */
+const listening = new Set<(action: Action) => (() => void) | undefined>();
+
+/**
+ * What a key does on this screen, for a way there that isn't a key: see
+ * chat/skills/commands.tsx. Undefined while nobody listens for it.
+ */
+export function wayTo(action: Action): (() => void) | undefined {
+  for (const find of listening) {
+    const run = find(action);
+    if (run) return run;
+  }
+  return undefined;
+}
+
 /**
  * They work wherever the keyboard is, and not while something else is asked.
  * Several can listen, each for keys of its own.
@@ -33,6 +48,11 @@ export function useKeys(
       }),
     [],
   );
+  useEffect(() => {
+    const find = (action: Action) => now.current.act[action];
+    listening.add(find);
+    return () => void listening.delete(find);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const action = actionOf(event);

@@ -1,7 +1,8 @@
 // Making a project: in a workspace of its own from a repository, or in a folder
 // that is there already. Beside the form is what Goober will make, and it
-// follows what is typed. The name comes from the repository or the folder, and
-// nothing else does: a setup is only ever what the user has written.
+// follows what is typed. The name comes from what the user wants to do, if they have
+// said that already, and else from the repository or the folder. Nothing else comes
+// from there: a setup is only ever what the user has written.
 
 import type {
   ChatChannel,
@@ -10,7 +11,9 @@ import type {
   Setup,
 } from "@goober/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { outbox } from "../chat/data/talk.ts";
+import { outbox, useDraft } from "../chat/data/talk.ts";
+import { WhatIs } from "../guide/link.tsx";
+import { NEW } from "../home/new-session.ts";
 import {
   FolderPath,
   marked,
@@ -31,7 +34,7 @@ import {
   useAll,
 } from "../nav/data/workspace.ts";
 import { FolderIcon } from "../nav/icons.tsx";
-import { goTo, placeOf } from "../nav/places.ts";
+import { goTo, HOME, placeOf } from "../nav/places.ts";
 import { Trail } from "../nav/trail.tsx";
 import { BackLink, useWayBack } from "../nav/way-back.tsx";
 import { ReadingChoice } from "../reading/ask.tsx";
@@ -51,6 +54,7 @@ import {
   TextField,
   useAction,
 } from "../settings/parts/parts.tsx";
+import { ForWork } from "../setup/for-work.tsx";
 import { areaOf } from "../workarea/data/areas.ts";
 import { AddRepository } from "./add-repository.tsx";
 import { useRefs } from "./base-field.tsx";
@@ -100,6 +104,7 @@ import { nameFromLink, pasteTicket } from "./ticket.ts";
 import { BranchTrack } from "./track.tsx";
 import { forgetWork } from "./when-ready.ts";
 import { NOT_A_SANDBOX, NOT_ISOLATED, shortRef } from "./words.ts";
+import { nameFromWork } from "./work-name.ts";
 import "./workspaces.css";
 
 const TITLE = "New project";
@@ -124,15 +129,31 @@ export function NewProject({
   from?: readonly string[];
 } & Wish) {
   const way = useWayBack(from);
+  const written = useDraft(NEW);
+  // They have said what they want in the box on Home, and this is for that.
+  const isForWork =
+    withTool === true || from[0] === HOME || from[1] === "new-session";
   return (
     <>
       <Trail parts={[{ name: TITLE }]} />
       <Page
         title={TITLE}
-        lead="A piece of work with its own branch."
-        before={<BackLink way={way} />}
+        // Whoever comes with their work reads what a project is beside its name.
+        lead={isForWork ? undefined : "A piece of work with its own branch."}
+        before={
+          way ? (
+            <BackLink way={way} />
+          ) : (
+            isForWork && (
+              <p className="way-back-line">
+                <ForWork />
+              </p>
+            )
+          )
+        }
       >
         <ProjectForm
+          work={isForWork ? nameFromWork(written) : undefined}
           channel={wanted}
           repository={repository}
           withTool={withTool}
@@ -165,7 +186,7 @@ const KINDS = [
   ["folder", "A folder", "Works in the folder you pick"],
 ] as const;
 
-/** For the first channel of somebody who has none. They can change it. */
+/** The first channel of somebody who has none. It comes without a question. */
 const FIRST_CHANNEL = "Work";
 
 /** What a project works on, when that isn't a new branch. */
@@ -191,6 +212,7 @@ interface Made {
 
 /** The form without a page around it. */
 export function ProjectForm({
+  work,
   channel: wanted,
   repository: wantedRepository,
   withTool = false,
@@ -198,6 +220,8 @@ export function ProjectForm({
   isSent = false,
   done,
 }: {
+  /** What it is called after what the user has written about it already. */
+  work?: string | undefined;
   /** The channel that is chosen at first, if it is there. */
   channel?: string | undefined;
   /** The way out that makes nothing. */
@@ -222,7 +246,6 @@ export function ProjectForm({
     draft?.repository ?? wantedRepository,
   );
   const [name, setName] = useState(draft?.name);
-  const [newChannel, setNewChannel] = useState(FIRST_CHANNEL);
   const [reads, setReads] = useState(draft?.reads ?? true);
   const channel =
     channels.find(({ id }) => id === chosenChannel) ?? channels[0];
@@ -263,11 +286,10 @@ export function ProjectForm({
   const common: Common = {
     name,
     setName,
+    work,
     channel: channel?.id,
     channels,
     setChannel,
-    newChannel,
-    setNewChannel,
     reads,
     setReads,
     async channelId() {
@@ -276,10 +298,17 @@ export function ProjectForm({
       // after this, the channel is there and is the one that is chosen.
       const everybody = [...agents.values()].filter((it) => !it.archived);
       return createChannel({
-        name: newChannel,
+        name: FIRST_CHANNEL,
         purpose: "",
         agents: everybody.map(({ id }) => id),
       });
+    },
+    keep() {
+      if (name === undefined) return;
+      const rest = { base: undefined, branch: undefined, opens: undefined };
+      const kept = { ...rest, name, reads, existing: undefined, message: "" };
+      const at = { channel: channel?.id, repository: repository?.id ?? "" };
+      keepUnmade({ ...kept, ...at }, undefined);
     },
     withTool,
     cancel,
@@ -310,11 +339,12 @@ export function ProjectForm({
       ) : repository === undefined ? (
         <First>
           <p>
-            Goober makes a separate copy from a git repository on this Mac, and
-            your own checkout stays as it is. Choose the folder of the
-            repository. If yours isn't in git, choose "A folder" above.
+            Which code is this about? Choose the folder of its git repository on
+            this Mac. Goober makes a separate copy, and your own checkout stays
+            as it is. If yours isn't in git, choose "A folder" above.
           </p>
           <AddRepository weight="main" done={setRepository} />
+          <WhatIs idea="project" />
         </First>
       ) : (
         // Another repository has other branches and another setup.
@@ -364,17 +394,19 @@ interface Common {
   /** Undefined until the user has typed one. */
   name: string | undefined;
   setName: (name: string) => void;
+  /** Before that, if they have said what it is for. */
+  work: string | undefined;
   /** Undefined when there is none yet. */
   channel: string | undefined;
   channels: readonly ChatChannel[];
   setChannel: (id: string) => void;
-  newChannel: string;
-  setNewChannel: (name: string) => void;
   /** Whether its agents may read its files. */
   reads: boolean;
   setReads: (on: boolean) => void;
   /** The one that is chosen, or a new one. */
   channelId: () => Promise<string>;
+  /** Whoever looks something up and comes back finds the name still there. */
+  keep: () => void;
   withTool: boolean;
   cancel: string;
   isSent: boolean;
@@ -383,7 +415,14 @@ interface Common {
 
 type ProblemOf = (field: string) => string | undefined;
 
+const NAME_IT =
+  "A project is one piece of work, with one plan. Name it after what should come out.";
 const OR_A_LINK = "Or paste the link of a ticket or a pull request.";
+const WHERE =
+  "Goober makes a folder and a branch for this project. Your own checkout stays as it is.";
+/** The same where the branch is there already. */
+const WHERE_IT_IS =
+  "Goober makes a folder for this project and opens the branch in it. Your own checkout stays as it is.";
 
 function tooLong(name: string): string | undefined {
   const { length } = [...name.trim()];
@@ -392,15 +431,10 @@ function tooLong(name: string): string | undefined {
     : undefined;
 }
 
-/** What both forms can say about their name and channel by themselves. */
-const checkBoth = (
-  { channel, newChannel }: Common,
-  name: string,
-): Problems => ({
+/** What both forms can say about their name by themselves. */
+const checkName = (name: string): Problems => ({
   ...(name.trim() === "" && { name: explainCode("name_empty") }),
   ...(tooLong(name) && { name: tooLong(name) }),
-  ...(channel === undefined &&
-    newChannel.trim() === "" && { channel: explainCode("name_empty") }),
 });
 
 // This is called and not drawn as a component: the form has to hear about every
@@ -409,7 +443,8 @@ function nameAndChannel(
   common: Common,
   name: string,
   problem: ProblemOf,
-  note?: string,
+  /** After what a project is. */
+  note: string,
   /** What is wrong with the name, before anything is sent. */
   wrong?: string,
   /** The project that has it. */
@@ -418,32 +453,29 @@ function nameAndChannel(
   onLink?: (link: string) => void,
 ) {
   const refused = problem("name");
-  const about = problem("channel_id") ?? problem("channel");
+  const { channel, work } = common;
+  // Without a channel there is no field for one, and the form says it at its end.
+  const about = channel === undefined ? undefined : problem("channel_id");
+  // Whoever has made one knows what it is, and has their own way to name it.
+  const isTold = channel === undefined || work !== undefined;
   return (
-    <div className="two">
+    <div className={channel === undefined ? undefined : "two"}>
       <div className="code-field">
         <TextField
           label="Project name"
           value={name}
           onText={common.setName}
           onPaste={(event) => pasteTicket(event, onLink)}
-          note={note}
+          note={isTold ? `${NAME_IT} ${note}` : note}
           problem={wrong ?? tooLong(name) ?? refused}
         />
         {taken && <GoToProject project={taken} />}
+        <WhatIs idea="project" leave={common.keep} />
       </div>
-      {common.channel === undefined ? (
-        <TextField
-          label="Channel"
-          value={common.newChannel}
-          onText={common.setNewChannel}
-          note="A group for projects. Goober makes it too."
-          problem={about}
-        />
-      ) : (
+      {channel !== undefined && (
         <Choice
           label="Channel"
-          value={common.channel}
+          value={channel}
           options={common.channels.map(({ id, name }) => [id, plainName(name)])}
           onChoose={common.setChannel}
           problem={about}
@@ -453,12 +485,24 @@ function nameAndChannel(
   );
 }
 
+/** Among what is made. A group for projects needs no question of its own. */
+const FirstChannel = ({ channel }: Common) =>
+  channel === undefined && (
+    <>
+      <dt>Channel</dt>
+      <dd>{FIRST_CHANNEL}, a group for your projects</dd>
+    </>
+  );
+
 const nameOfFolder = (path: string): string =>
   path.split("/").findLast((part) => part !== "") ?? "";
 
 function InFolder(common: Common) {
   const [path, setPath] = useState<string>();
-  const name = common.name ?? (path === undefined ? "" : nameOfFolder(path));
+  const name =
+    common.name ??
+    common.work ??
+    (path === undefined ? "" : nameOfFolder(path));
   const { offered, usual } = useThen(undefined, common.withTool);
   const [chosen, setThen] = useState<Then>();
   const then = chosen ?? usual;
@@ -472,7 +516,7 @@ function InFolder(common: Common) {
       setPath(path);
       // What comes next.
       requestAnimationFrame(() =>
-        place.current?.querySelector<HTMLElement>(".two input")?.focus(),
+        place.current?.querySelector<HTMLElement>(".code-field input")?.focus(),
       );
     });
   const create = async () => {
@@ -493,13 +537,12 @@ function InFolder(common: Common) {
         action="Create project"
         create={create}
         check={() => {
-          const both = checkBoth(common, name);
-          if (path !== undefined) return both;
+          if (path !== undefined) return checkName(name);
           const first = { path: "Choose a folder first." };
           // The name comes with it, unless the user has typed one.
           return common.name === undefined
-            ? { ...first, ...(both.channel && { channel: both.channel }) }
-            : { ...first, ...both };
+            ? first
+            : { ...first, ...checkName(name) };
         }}
         cancel={{ href: common.cancel }}
         fields={(problem) => {
@@ -554,6 +597,7 @@ function InFolder(common: Common) {
             <dd>
               <FolderPath of={{ text: path }} />
             </dd>
+            <FirstChannel {...common} />
           </dl>
         )}
         <p className="note">{NOT_ISOLATED}</p>
@@ -658,6 +702,7 @@ function FromRepository({
     way === "existing" && existing.ref !== undefined
       ? existing.name.slice(existing.name.lastIndexOf("/") + 1)
       : (way === "existing" && nameFromLink(typedExisting)) ||
+        common.work ||
         written(repository.name);
   const name =
     common.name ??
@@ -701,7 +746,7 @@ function FromRepository({
     };
   };
   const check = (): Problems => ({
-    ...checkBoth(common, name),
+    ...checkName(name),
     ...(wrong !== undefined && { name: wrong }),
     // The name says it already, and the branch follows that.
     ...(name.trim() !== "" &&
@@ -932,6 +977,7 @@ function FromRepository({
       />
       <aside className="made" aria-label="What Goober will make">
         <h2>What Goober will make</h2>
+        <p>{way === "new" ? WHERE : WHERE_IT_IS}</p>
         {getting !== undefined && (
           <p role="status">
             Goober is getting the branch of {getting.name}. You can leave this
@@ -979,8 +1025,9 @@ function FromRepository({
           </dd>
           <dt>Yours</dt>
           <dd>
-            <FolderPath of={repository.main_path} /> stays exactly as it is
+            <FolderPath of={repository.main_path} />
           </dd>
+          <FirstChannel {...common} />
         </dl>
         <p className="note">{NOT_A_SANDBOX}</p>
       </aside>

@@ -4,6 +4,7 @@ use super::*;
 use crate::context::{Body, Entry, Render, Speaker, Viewer, render};
 use crate::decision::{Decision, Said, Writer};
 use crate::rounds::{Answer, Asked};
+use crate::skills::Skill;
 use crate::testing::{AGENTS, Numbers, agent, conversation, handle, says, user, viewer};
 use crate::thread_merge::{Content, Line, Merge};
 use crate::tokens::KnownPrefixes;
@@ -52,6 +53,14 @@ fn everything() -> Vec<Entry> {
             said: Said::Decided(Writer::User, text("The one in the south.")),
         }),
         says(agent("ben"), "The wall faces north."),
+        Entry::WithSkill {
+            user: handle("pat"),
+            body: text("/water the beans"),
+            skill: Skill {
+                name: "water".to_owned(),
+                text: "Look at the soil first.".to_owned(),
+            },
+        },
     ]
 }
 
@@ -94,7 +103,7 @@ fn each_part_is_what_the_render_writes_for_it() {
         }
         entries.retain(|entry| {
             part != match entry {
-                Entry::Message { .. } => Part::Conversation,
+                Entry::Message { .. } | Entry::WithSkill { .. } => Part::Conversation,
                 Entry::ProfileEdit { .. } => Part::Profile,
                 Entry::Merge(_) => Part::Threads,
                 Entry::Decision(_) => Part::Plan,

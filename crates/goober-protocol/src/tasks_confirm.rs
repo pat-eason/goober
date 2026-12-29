@@ -193,6 +193,21 @@ pub struct RunTasks {
     pub run_id: String,
     /// Null for a run that was not started by a handoff.
     pub kickoff: Option<RunKickoff>,
+    /// The plans that it got after its start, the last one first. Not those that wait,
+    /// which are in `handoff.sends`.
+    pub sent: Vec<SentKickoff>,
+}
+
+/// A plan that a run got when it was open already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
+pub struct SentKickoff {
+    pub send_id: String,
+    /// The session whose plan it was. The run can be of another one.
+    pub session_id: String,
+    /// Milliseconds since 1970, UTC.
+    pub sent_at: i64,
+    pub kickoff: RunKickoff,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,16 +218,30 @@ pub struct RunKickoff {
     pub skipped: bool,
     /// How many open tasks of the plan the user left out of it. They stayed open.
     pub left_out: u32,
-    /// What it was given, to the letter, with a placeholder for what was deleted
-    /// since. Only the fixed first line is missing that stands before every text
-    /// of Goober's. Null when it cannot be told to the letter: a later Goober has
-    /// written it, or there were `decisions` in it.
+    /// All that it was given, to the letter, with a placeholder for what was deleted
+    /// since. Null when it cannot be told to the letter: a later Goober has written
+    /// it, or an earlier one that did not write down in which order the `decisions`
+    /// stood.
     pub text: Option<String>,
+    /// The plan document that was the brief. Null for a run with another brief or
+    /// with none.
+    pub document: Option<RunDocument>,
     /// How many decisions it was given beside the tasks.
     pub decisions: u32,
     /// Some of it was deleted.
     pub purged: bool,
     pub tasks: Vec<AskedTask>,
+}
+
+/// The version of a plan document that a run was given. The document can have a newer
+/// one by now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "tasks_confirm.ts"))]
+pub struct RunDocument {
+    pub id: String,
+    pub version: u32,
+    /// What it was called then.
+    pub title: StoredText,
 }
 
 /// Whether the coding tool has begun.

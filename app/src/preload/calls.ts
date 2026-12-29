@@ -77,6 +77,7 @@ import type {
   HandoffDrafted,
   HandoffDraftPrice,
   HandoffPreviewed,
+  HandoffSends,
   Inbox,
   InboxNewsList,
   InPlace,
@@ -101,6 +102,7 @@ import type {
   ListRecent,
   ListReview,
   ListSessions,
+  ListSkills,
   ListTaskBlocks,
   ListTasks,
   ListTaskVersions,
@@ -112,6 +114,7 @@ import type {
   LiteLlmSetup,
   MarkReviewDone,
   MarkViewed,
+  MeasureSkill,
   MergeDraft,
   Merged,
   MergePreview,
@@ -241,6 +244,9 @@ import type {
   SignInCancelled,
   SignInNotice,
   SignInState,
+  SkillList,
+  SkillSize,
+  SkillText,
   SpawnTerminal,
   SpendLimits,
   StartCodingRun,
@@ -364,6 +370,9 @@ export interface Calls {
   "message.list": Call<ListMessages, MessagePage>;
   "message.get": Call<ById, Versioned<Message>>;
   "message.purge": Call<PurgeText, Versioned<ChatPurge>>;
+  "message.skill": Call<ById, SkillText>;
+  "skill.list": Call<ListSkills, SkillList>;
+  "skill.measure": Call<MeasureSkill, SkillSize>;
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;
@@ -413,6 +422,7 @@ export interface Calls {
   "handoff.preview": Call<PreviewHandoff, Versioned<HandoffPreviewed>>;
   // Only for a button that the user pressed below that preview.
   "handoff.confirm": Call<StartHandoff, Versioned<HandoffConfirmed>>;
+  "handoff.sends": Call<ById, Versioned<HandoffSends>>;
   "decisions.list": Call<ListDecisions, Versioned<DecisionList>>;
   "decisions.blocks": Call<ListDecisionBlocks, Page<DecisionBlock>>;
   "decisions.get": Call<ById, Versioned<Decision>>;

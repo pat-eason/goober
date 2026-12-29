@@ -10,6 +10,8 @@ use goober_store::{
 };
 
 use crate::services::agents::TURNS;
+use crate::services::decisions;
+use crate::services::tasks::Kickoffs;
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::refused;
@@ -24,14 +26,17 @@ pub(super) struct NewSend<'a> {
     pub(super) run: Option<&'a Id>,
     /// The session that a new one is started from, or whose agents get it.
     pub(super) session: Option<&'a Id>,
+    /// The session whose plan it is, and the thread that it came from. Only for a
+    /// handoff.
+    pub(super) plan: Option<(&'a Id, Option<&'a Id>)>,
     /// The thread that begins with it. None for a coding tool.
     pub(super) thread: Option<&'a Id>,
     /// What the tool gets, to the letter. For agents it is the text of the message
     /// itself and not a copy.
     pub(super) text: ContentId,
     pub(super) source: ReviewSource,
-    /// What the user has written, for a note that can wait. So they have it again
-    /// when it does not go.
+    /// What the user has written. For a note that can wait, so that they have it again
+    /// when it does not go. For a plan, as what the run was given of theirs.
     pub(super) note: Option<String>,
     pub(super) comments: &'a [Id],
 }
@@ -49,7 +54,9 @@ pub(super) fn add(tx: &mut WriteTx<'_>, new: NewSend<'_>) -> Result<Id, Workspac
     let source = match new.source {
         ReviewSource::Comments => "comments",
         ReviewSource::Note => "note",
+        ReviewSource::Handoff => "handoff",
     };
+    let (plan, thread) = new.plan.unzip();
     let via = match new.via {
         ReviewVia::Argv => "argv",
         ReviewVia::Chat => "chat",
@@ -71,6 +78,8 @@ pub(super) fn add(tx: &mut WriteTx<'_>, new: NewSend<'_>) -> Result<Id, Workspac
             ("rendered_content_id", text.into()),
             ("message_content_id", message.into()),
             ("brief_content_id", note.as_ref().into()),
+            ("plan_session_id", plan.into()),
+            ("plan_thread_id", thread.flatten().into()),
             ("created_seq", Value::SEQ),
             ("updated_seq", Value::SEQ),
         ],
@@ -105,8 +114,18 @@ pub(super) fn waits(db: &impl Rows, id: &Id) -> Result<bool, StoreError> {
     Ok(state.as_deref() == Some("queued"))
 }
 
+/// The run that gets a plan. None for everything else that is sent.
+fn run_of_plan(db: &impl Rows, id: &Id) -> Result<Option<Id>, StoreError> {
+    let run = db.one(
+        "SELECT run_id FROM review_send WHERE id = ?1 AND source = 'handoff'",
+        [id.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    run.map(|run| Id::parse(&run)).transpose()
+}
+
 /// What the tool gets, as it was stored when the user sent it.
-fn text(db: &impl Rows, id: &Id) -> Result<Option<String>, StoreError> {
+pub(super) fn text(db: &impl Rows, id: &Id) -> Result<Option<String>, StoreError> {
     let text = db.one(
         "SELECT t.body FROM review_send AS s JOIN content AS t ON t.id = s.rendered_content_id
          WHERE s.id = ?1",
@@ -169,6 +188,15 @@ fn update(
     Ok(())
 }
 
+/// That it waits, and that nothing in it was deleted: whoever looks for that among all
+/// that wait does so a moment after the deletion.
+pub(super) fn check(db: &impl Rows, id: &Id) -> Result<(), WorkspaceError> {
+    match waits(db, id)? && !is_deleted(db, id)? {
+        true => Ok(()),
+        false => Err(over()),
+    }
+}
+
 /// This run gets it, in the transaction in which the run begins with it. `argument`
 /// is what its program is started with. None that has gone, or that was taken back,
 /// goes, and none that says something else than what is stored.
@@ -181,9 +209,7 @@ pub(super) fn sent(
     argument: &str,
     brief: Option<&ContentId>,
 ) -> Result<(), WorkspaceError> {
-    if !waits(tx, id)? {
-        return Err(over());
-    }
+    check(tx, id)?;
     if text(tx, id)?.as_deref() != Some(argument) {
         let differs = "a send has another text than the one that was shown";
         return Err(StoreError::Invalid(differs.to_owned()).into());
@@ -200,6 +226,16 @@ pub(super) fn sent(
     let gone = comments(tx, id, "queued")?;
     update(tx, Actor::User, id, "review_send.sent", set)?;
     Ok(turn(tx, Actor::User, &gone, "sent")?)
+}
+
+/// The program runs with it. Of a plan the tasks are asked for from now on, and what the
+/// run has got can be put together again from them. So the copy goes.
+pub(super) fn started(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    let Some(run) = run_of_plan(tx, id)? else {
+        return Ok(());
+    };
+    Kickoffs::begun(tx, &run, Some(id))?;
+    delete_copy(tx, id)
 }
 
 pub(super) fn over() -> WorkspaceError {
@@ -281,7 +317,21 @@ pub(super) fn give_back(
         ("reason", word(reason).into()),
     ];
     end(tx, Actor::System, id, "review_send.returned", set)?;
-    purge(tx, Actor::System, id, &["rendered_content_id"])
+    // The app has kept what the user wrote for a plan until it has gone.
+    let texts = match run_of_plan(tx, id)? {
+        Some(_) => &["rendered_content_id", "brief_content_id"][..],
+        None => &["rendered_content_id"],
+    };
+    purge(tx, Actor::System, id, texts)
+}
+
+/// Something in it was deleted for good, so it does not go. Its comments went with the
+/// same purge. Of a plan the rest is still there, so the user has to hear of it.
+pub(super) fn gone(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    match run_of_plan(tx, id)? {
+        Some(_) => give_back(tx, id, ReviewReason::ContentPurged),
+        None => cancel(tx, id),
+    }
 }
 
 /// The user does not want it to go, or it could not. Its comments are drafts again,
@@ -302,8 +352,16 @@ fn end(
 ) -> Result<(), WorkspaceError> {
     let mut drafts = comments(tx, id, "queued")?;
     drafts.extend(comments(tx, id, "sent")?);
-    // The run can be one that never was.
-    set.extend([("run_id", Value::NULL), ("sent_seq", Value::NULL)]);
+    set.push(("sent_seq", Value::NULL));
+    match run_of_plan(tx, id)? {
+        // The run was there before, and was given nothing of the plan.
+        Some(run) => {
+            decisions::not_started(tx, &run, Some(id))?;
+            Kickoffs::not_started(tx, &run, Some(id))?;
+        }
+        // The run can be one that never was.
+        None => set.push(("run_id", Value::NULL)),
+    }
     update(tx, actor, id, kind, set)?;
     Ok(turn(tx, actor, &drafts, "draft")?)
 }
@@ -361,6 +419,23 @@ pub(super) fn never_got(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
     )
 }
 
+/// The plans that the last engine has started a program with, and could not say so any
+/// more. What [`started`] deletes is still there then. What was sent of comments is no
+/// second copy: it stays until they are deleted.
+pub(super) fn copies_left(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
+    ids(
+        db,
+        "SELECT s.id FROM review_send AS s JOIN content AS t ON t.id = s.rendered_content_id
+         WHERE s.source = 'handoff' AND s.state = 'sent' ORDER BY s.created_seq",
+    )
+}
+
+/// Delete the copy. That a program has begun with it stays unsaid, because nobody is
+/// certain of that.
+pub(super) fn delete_copy(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    purge(tx, Actor::System, id, &["rendered_content_id"])
+}
+
 /// What has stopped this run after this event, if anything has: its turn was broken
 /// off, or its program has ended. The last of it counts. That Goober itself has ended
 /// it, to give it the text before this one, does not.
@@ -394,6 +469,15 @@ pub(super) fn stopped(
         "coding_run.idle" => ReviewReason::Interrupted,
         _ => ReviewReason::RunEnded,
     }))
+}
+
+/// Whether a purge has deleted the text of this one, or something that the text of a plan
+/// is a copy of. Then it does not go, whoever asks for that.
+pub(super) fn is_deleted(db: &impl Rows, id: &Id) -> Result<bool, WorkspaceError> {
+    if text(db, id)?.is_none() {
+        return Ok(true);
+    }
+    Ok(run_of_plan(db, id)?.is_some() && Kickoffs::is_purged(db, id)?)
 }
 
 /// Those that wait and whose text a purge has deleted.
@@ -479,8 +563,10 @@ pub(super) fn word(reason: ReviewReason) -> &'static str {
         ReviewReason::RunEnded => "run_ended",
         ReviewReason::Reopened => "reopened",
         ReviewReason::NotTaken => "not_taken",
+        ReviewReason::FolderChanged => "folder_changed",
         ReviewReason::EngineRestarted => "engine_restarted",
         ReviewReason::ConversationChanged => "conversation_changed",
+        ReviewReason::ContentPurged => "content_purged",
     }
 }
 
@@ -496,6 +582,7 @@ mod tests {
     use crate::database::Database;
     use crate::services::Context;
 
+    use super::super::handing::plans_that_wait;
     use super::super::rows::folder;
     use super::*;
 
@@ -578,6 +665,7 @@ mod tests {
                     via: ReviewVia::Argv,
                     run: Some(&run),
                     session: None,
+                    plan: None,
                     thread: None,
                     text: tx.text(ContentKind::RENDERED_SEND, SHOWN),
                     source: ReviewSource::Comments,
@@ -585,6 +673,50 @@ mod tests {
                     comments: &[],
                 };
                 add(tx, new)
+            });
+            added.await.expect("it waits")
+        }
+
+        /// A plan for the run, with a background that the user has written.
+        async fn plan_waiting(&self) -> Id {
+            let run = self.run.clone();
+            let of = "SELECT project_id FROM coding_run WHERE id = ?1";
+            let project = self
+                .write(move |tx| Ok(tx.one(of, [run.as_str()], |row| row.get::<_, String>(0))?));
+            let project = project.await.expect("reads").expect("a project");
+            let new = params(json!({"project_id": project, "agents": []}));
+            let session = self.context.workspace.create_session(Actor::User, new);
+            let session = Id::parse(&session.await.expect("made").value.id).expect("an id");
+            let (folder, run) = (self.folder.clone(), self.run.clone());
+            let added = self.write(move |tx| {
+                let new = NewSend {
+                    folder: &folder,
+                    via: ReviewVia::Argv,
+                    run: Some(&run),
+                    session: None,
+                    plan: Some((&session, None)),
+                    thread: None,
+                    text: tx.text(ContentKind::RENDERED_SEND, SHOWN),
+                    source: ReviewSource::Handoff,
+                    note: Some("Do it.".to_owned()),
+                    comments: &[],
+                };
+                let send = add(tx, new)?;
+                let row = RowChange::insert(
+                    "task_kickoff",
+                    [
+                        ("coding_run_id", (&run).into()),
+                        ("send_id", (&send).into()),
+                    ],
+                    [
+                        ("skipped", true.into()),
+                        ("template", 1.into()),
+                        ("mentions_written_out", false.into()),
+                        ("created_seq", Value::SEQ),
+                    ],
+                );
+                tx.append(NewEvent::new(Actor::User, "test.kickoff", SEND, &send).row(row))?;
+                Ok(send)
             });
             added.await.expect("it waits")
         }
@@ -638,6 +770,43 @@ mod tests {
         assert_eq!(ground.goes(&returned, SHOWN).await, over());
     }
 
+    /// The deletion is over, and nobody has looked at what waits since. The text of the
+    /// send is still there then, and it says what was deleted.
+    #[tokio::test]
+    async fn no_plan_goes_with_something_that_was_deleted() {
+        let ground = Ground::new().await;
+        let send = ground.plan_waiting().await;
+        assert_eq!(ground.goes(&send, SHOWN).await, Ok(()));
+
+        for text in ["brief_content_id", "rendered_content_id"] {
+            let send = ground.plan_waiting().await;
+            let id = send.clone();
+            let gone = ground.write(move |tx| purge(tx, Actor::User, &id, &[text]));
+            gone.await.expect("deletes");
+            let over = Err("send_is_over".to_owned());
+            assert_eq!(ground.goes(&send, SHOWN).await, over, "{text}");
+        }
+    }
+
+    /// While its program is being started, the text can still come back.
+    #[tokio::test]
+    async fn a_plan_is_deleted_until_a_tool_has_it() {
+        let ground = Ground::new().await;
+        let send = ground.plan_waiting().await;
+        let texts = async || {
+            let of = [send.to_string()];
+            let found = ground.write(move |tx| Ok(plans_that_wait(tx, None, &of)?));
+            found.await.expect("reads").len()
+        };
+        assert_eq!(texts().await, 2, "the whole, and the user's own words");
+        assert_eq!(ground.goes(&send, SHOWN).await, Ok(()));
+        assert_eq!(texts().await, 2);
+        let id = send.clone();
+        let begun = ground.write(move |tx| started(tx, &id));
+        begun.await.expect("begins");
+        assert_eq!(texts().await, 0);
+    }
+
     #[test]
     fn a_reason_is_one_word_everywhere() {
         for reason in [
@@ -649,8 +818,10 @@ mod tests {
             ReviewReason::RunEnded,
             ReviewReason::Reopened,
             ReviewReason::NotTaken,
+            ReviewReason::FolderChanged,
             ReviewReason::EngineRestarted,
             ReviewReason::ConversationChanged,
+            ReviewReason::ContentPurged,
         ] {
             assert_eq!(serde_json::json!(reason), word(reason));
         }

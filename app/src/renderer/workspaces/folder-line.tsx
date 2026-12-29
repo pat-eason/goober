@@ -23,6 +23,19 @@ const LINES: Partial<Record<WorkspaceState, string>> = {
   forgotten: "Goober doesn't know this project's folder any more.",
 };
 
+/** While its setup runs, and after that failed, the files are there already. */
+const HAS_FILES: readonly WorkspaceState[] = [
+  "ready",
+  "setup_running",
+  "setup_failed",
+];
+
+/** Why nothing in the folder can be named or used. Undefined where it can. */
+export const filesMissing = (state: WorkspaceState): string | undefined =>
+  HAS_FILES.includes(state)
+    ? undefined
+    : `${LINES[state]} Until it is there, its files and skills can't be used here.`;
+
 /** The same for one that git could never make, or never finished. */
 const UNMADE_LINES: typeof LINES = {
   missing: "Goober couldn't make this project's folder.",

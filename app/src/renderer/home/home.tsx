@@ -1,8 +1,8 @@
 // Where the app opens, and where "New session" leads. If something waits for the
 // user, Home begins with that. Otherwise it is a picture and a greeting for this
-// time of day, and the picture stays away while something runs. The message box that
-// begins a session is always in view. Below it is the work in every project, and
-// then what asks for nothing now.
+// time of day, and the picture stays away while something runs. To somebody new it
+// asks what they are working on. The message box that begins a session is always in
+// view. Below it is the work in every project, and then what asks for nothing now.
 
 import { type ReactNode, useEffect, useState } from "react";
 import { useLook } from "../appearance/look.tsx";
@@ -11,12 +11,11 @@ import { written } from "../identifiers/names.tsx";
 import { NotCounted } from "../inbox/below.tsx";
 import { Waiting } from "../inbox/list.tsx";
 import { useList } from "../inbox/view.ts";
-import { useAll, usePhase, useProfile } from "../nav/data/workspace.ts";
+import { usePhase, useProfile } from "../nav/data/workspace.ts";
 import { Ready } from "../nav/ready.tsx";
 import { Trail } from "../nav/trail.tsx";
 import { useSetup } from "../setup/data.ts";
 import { GoOn } from "../setup/go-on.tsx";
-import { SetupLeft, SetupNote } from "../setup/left.tsx";
 import { FirstLimits } from "../setup/limits.tsx";
 import { FirstModels } from "../setup/models.tsx";
 import { HomeIcon } from "../shell/icons.tsx";
@@ -27,7 +26,6 @@ import "./home.css";
 import { NEW } from "./new-session.ts";
 import { HomePicture } from "./picture.tsx";
 import { Start } from "./start.tsx";
-import { WithTool } from "./with-tool.tsx";
 
 export function StartScreen({
   name,
@@ -43,6 +41,7 @@ export function StartScreen({
   const { "look.home_scene": scene, "look.home_animate": animate } = useLook();
   const picture = pictureFor(opened, scene);
   const isQuiet = useIsQuiet();
+  const isWriting = useDraft(NEW) !== "";
   const { call_me, name: full } = useProfile();
   const who = written(call_me) || written(full);
   const [before, after] = greetingFor(opened);
@@ -63,7 +62,11 @@ export function StartScreen({
       <div className="home">
         {/* Not to be seen beside a list of what waits, or of what runs. */}
         {isQuiet && picture && (
-          <HomePicture picture={picture} animate={animate} />
+          <HomePicture
+            picture={picture}
+            animate={animate}
+            isStill={isWriting}
+          />
         )}
         {usePhase() !== "ready" ? (
           // The app opens here, also when its engine doesn't.
@@ -74,12 +77,9 @@ export function StartScreen({
         ) : isQuiet === undefined ? (
           <Coming greeting={greeting} />
         ) : name === "Home" ? (
-          <Begin who={who} greeting={greeting} />
+          <Begin greeting={greeting} />
         ) : (
-          <>
-            <Start wanted={project} greeting={greeting} />
-            <Below />
-          </>
+          <Start wanted={project} greeting={greeting} below={<Below />} />
         )}
       </div>
     </>
@@ -115,52 +115,33 @@ const Coming = ({ greeting }: { greeting: ReactNode }) => (
 );
 
 /**
- * Until an agent has answered for the first time, Home shows what is left before
- * that. The message box comes once nothing is.
+ * To whoever is new here the box asks what they are working on, and what is still
+ * missing for an answer stands small below it. See setup/first.tsx.
  */
-function Begin({ who, greeting }: { who: string; greeting: ReactNode }) {
+function Begin({ greeting }: { greeting: ReactNode }) {
   const setup = useSetup();
   const list = useList(useDraft(NEW) !== "");
-  const hasWork = [...useAll("projects").values()].some(
-    ({ state }) => state === "open",
-  );
   if (setup.state === "asking" || !list.isKnown)
     return <Coming greeting={greeting} />;
   const { isShown, turn } = list;
-  // The keyboard is in what waits, and nothing below takes it from there.
-  const isAside = turn > 0;
-  const isLeft =
-    setup.state !== "over" && setup.steps.some(({ state }) => state !== "done");
   return (
     <>
-      {isShown && !isLeft && <h1 className="unseen">Home</h1>}
+      {isShown && <h1 className="unseen">Home</h1>}
       <Waiting list={list} />
-      {isLeft ? (
-        <SetupLeft
-          setup={setup}
-          isAside={isAside}
-          who={
-            who !== "" && (
-              <>
-                , <bdi>{who}</bdi>
-              </>
-            )
-          }
-        />
-      ) : (
-        <Start
-          wanted={undefined}
-          greeting={greeting}
-          isBelow={isShown}
-          isAside={isAside}
-        />
-      )}
-      {/* Whoever has some begins the next beside the list of it, below. */}
-      {isLeft && !hasWork && <WithTool />}
-      {setup.state !== "over" && <SetupNote setup={setup} />}
-      <Below>
-        <NotCounted />
-      </Below>
+      <Start
+        wanted={undefined}
+        greeting={greeting}
+        setup={setup.state === "open" ? setup : undefined}
+        isFirst={setup.state === "open" && setup.isNew && !isShown}
+        isBelow={isShown}
+        // The keyboard is in what waits, and nothing below takes it from there.
+        isAside={turn > 0}
+        below={
+          <Below>
+            <NotCounted />
+          </Below>
+        }
+      />
     </>
   );
 }

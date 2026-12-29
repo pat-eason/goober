@@ -119,6 +119,13 @@ export const FILE_LIMITS = {
   found: 300,
 } as const;
 
+/** The longest file of a skill, the longest text that it can become with what the user wrote, and how many files one list looks into. */
+export const SKILL_LIMITS = {
+  bytes: 65536,
+  filled: 262144,
+  listed: 300,
+} as const;
+
 /** The same for what has changed. `lines` and `bytes` are what a diff has before somebody has to ask twice. */
 export const CHANGE_LIMITS = {
   files: 5000,

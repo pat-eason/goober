@@ -27,6 +27,8 @@
 
 /* As high as the screen. What does not fit goes over its end and scrolls. */
 .home {
+  --home-width: 760px;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -52,18 +54,38 @@
   image-rendering: pixelated;
 }
 
+/* Its lists have a name, what goes on and how much of it on one line. A box for a
+   message that stands alone would only be long. */
+.home:has(.home-work, .home-waiting) {
+  --home-width: 960px;
+}
+
 :is(.home-card, .home-work, .home-kept) {
-  width: min(760px, 100% - 2 * var(--space-4));
+  width: min(var(--home-width), 100% - 2 * var(--space-4));
   margin-inline: auto;
 }
 
 .home-card {
   position: relative;
+  isolation: isolate;
   flex: none;
   padding: var(--space-4) var(--space-4) 12px;
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge-strong);
   border-radius: var(--radius-panel);
+}
+
+/* "New session" can lead to the screen that the user is looking at. A light on the
+   ground of the box says that this is where it begins. */
+.home-card[data-asked]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--color-activity-2);
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  animation: settles var(--time-arrive) var(--ease-arrive);
 }
 
 /* Without a picture there is only some air above it. The line about what came in
@@ -129,22 +151,22 @@
   .home:has(.waiting-item:focus-within) > .home-card[data-below] {
     position: static;
   }
+
+  /* So nothing in it has to be moved away from below that box. */
+  .waiting-item:focus-within :is(a, button, input) {
+    scroll-margin-block-end: calc(var(--space-4) - var(--under-message-box));
+  }
 }
 
 /* What has the keyboard is not to be under the message box. */
 .screen:has(.home-card[data-below]) {
-  scroll-padding-block: var(--space-4)
-    calc(var(--size-control) + 8 * var(--text-reading));
+  --under-message-box: calc(var(--size-control) + 8 * var(--text-reading));
+  scroll-padding-block: var(--space-4) var(--under-message-box);
 }
 
 /* It is higher while it says what is missing. */
 .screen:has(.home-card[data-below] .home-need) {
-  scroll-padding-block-end: calc(
-    2 *
-    var(--size-control) +
-    12 *
-    var(--text-reading)
-  );
+  --under-message-box: calc(2 * var(--size-control) + 12 * var(--text-reading));
 }
 
 /* The field has no frame of its own, so the card shows that it has the keys. */
@@ -364,6 +386,38 @@
   width: calc(22px * var(--text-scale));
   height: calc(22px * var(--text-scale));
   font-size: var(--text-small);
+}
+
+/* On its corner, so that nothing beside it moves when it comes. */
+.agent-on {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.agent-on > .icon {
+  position: absolute;
+  inset-block-end: -4px;
+  inset-inline-end: -5px;
+  width: calc(12px * var(--text-scale));
+  height: calc(12px * var(--text-scale));
+  padding: 1.5px;
+  background: var(--color-action);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--color-raised);
+  color: var(--color-action-ink);
+  stroke-width: 2.4;
+}
+
+.agent-choice[data-new] .agent-on > .icon {
+  animation: is-chosen var(--time-hover) var(--ease-respond);
+}
+
+@keyframes is-chosen {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
 }
 
 /* Somebody who could join. The plus says so without a colour. */

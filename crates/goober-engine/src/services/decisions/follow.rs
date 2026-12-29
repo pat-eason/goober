@@ -17,6 +17,7 @@ use serde_json::json;
 use super::DecisionError;
 use super::answer::{change, event, moved};
 use crate::services::chat::purge_told;
+use crate::services::review::briefs;
 use crate::services::workspace::Rows;
 
 /// Where decisions came from.
@@ -188,10 +189,9 @@ pub(in crate::services) fn forget(
     Ok(())
 }
 
-/// What still repeats something of these decisions: those that are still there,
-/// the messages that told the agents, and the instructions of the runs that were
-/// given one. `but` is a session that is being deleted: what is in it goes with
-/// it.
+/// What still repeats something of these decisions: those that are still there, and
+/// the messages that told the agents. `but` is a session that is being deleted: what
+/// is in it goes with it. For the instructions of runs see [`briefs`].
 pub(in crate::services) fn copies(
     db: &impl Rows,
     of: &Concerned,
@@ -225,15 +225,34 @@ pub(in crate::services) fn copies(
         (list(&of.all()), but.map(Id::as_str)),
         copy,
     )?);
-    copies.extend(db.rows(
-        "SELECT DISTINCT 'brief', r.id, r.session_id FROM decision_asked AS g
-           JOIN coding_run AS r ON r.id = g.coding_run_id
-           JOIN content AS c ON c.id = r.brief_content_id
-         WHERE g.decision_id IN (SELECT value FROM json_each(?1)) ORDER BY r.created_seq",
-        [list(&of.all())],
-        copy,
-    )?);
     Ok(copies)
+}
+
+/// The instructions of the runs that were given one of these decisions, or that wait
+/// for one, each with the send that it is in.
+pub(in crate::services) fn briefs(
+    db: &impl Rows,
+    of: &Concerned,
+) -> Result<Vec<(TextCopy, Option<String>)>, StoreError> {
+    db.rows(
+        concat!(
+            "SELECT DISTINCT b.run_id, b.session_id, b.send_id FROM decision_asked AS g
+               JOIN ",
+            briefs!(),
+            " AS b ON b.run_id = g.coding_run_id AND b.send_id IS g.send_id
+               JOIN content AS c ON c.id = b.brief_content_id
+             WHERE g.decision_id IN (SELECT value FROM json_each(?1)) ORDER BY b.created_seq"
+        ),
+        [list(&of.all())],
+        |row| {
+            let copy = TextCopy {
+                kind: "brief".to_owned(),
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+            };
+            Ok((copy, row.get(2)?))
+        },
+    )
 }
 
 /// What was said in a session is deleted, and its plan is over: whatever is still

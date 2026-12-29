@@ -105,15 +105,19 @@ export function useTimeToLook(
     size.observe(element);
     const events = ["focus", "blur", "resize"];
     for (const event of events) window.addEventListener(event, begin);
-    // It doesn't bubble, and any of the things around this one can scroll.
-    document.addEventListener("scroll", begin, true);
+    // It doesn't bubble, and any of the things around this one can scroll. What is
+    // beside it doesn't move it.
+    const scrolls = ({ target }: Event) => {
+      if (target instanceof Node && target.contains(element)) begin();
+    };
+    document.addEventListener("scroll", scrolls, true);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
       size.disconnect();
       look.ends();
       for (const event of events) window.removeEventListener(event, begin);
-      document.removeEventListener("scroll", begin, true);
+      document.removeEventListener("scroll", scrolls, true);
     };
   }, [ref, what, ms, look]);
 

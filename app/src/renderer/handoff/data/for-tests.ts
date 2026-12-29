@@ -4,7 +4,10 @@ import type {
   CodingRun,
   HandoffOpen,
   HandoffPreview,
+  HandoffSend,
   HandoffTask,
+  OpenTool,
+  ReviewSend,
 } from "@goober/protocol";
 import type { Shelf } from "./briefs.ts";
 
@@ -19,6 +22,7 @@ export const preview = (change: Partial<HandoffPreview> = {}) =>
     size: 9,
     limit: 65_536,
     written_out: [],
+    document: null,
     tool: { id: "claude", title: "claude", version: "2.1.0" },
     folder: {
       id: "w",
@@ -30,6 +34,7 @@ export const preview = (change: Partial<HandoffPreview> = {}) =>
     placement: "project",
     separate: null,
     running: null,
+    open: null,
     tasks: [],
     tasks_left_out: [],
     outside_scope: { other_sessions: 0, no_session: 0 },
@@ -49,6 +54,41 @@ export const build = (id: string, change: Partial<CodingRun> = {}): CodingRun =>
     created_at: 1,
     ...change,
   }) as CodingRun;
+
+/** One that is open in the folder. */
+export const openTool = (
+  id: string,
+  change: Partial<OpenTool> = {},
+): OpenTool => ({
+  run: build(id),
+  can_send: true,
+  how: "now",
+  reason: null,
+  by_hand: null,
+  begins: false,
+  is_one_of_several: false,
+  ...change,
+});
+
+/** What was sent to it. */
+export const sent = (
+  id: string,
+  state: ReviewSend["state"] = "sent",
+  change: Partial<ReviewSend> = {},
+): HandoffSend => ({
+  send: {
+    id,
+    source: "handoff",
+    state,
+    reason: null,
+    created_at: 5,
+    sent_at: state === "sent" ? 7 : null,
+    ...change,
+  } as ReviewSend,
+  run: build("r"),
+  text: state === "queued" ? "Build it." : null,
+  plan_changed: false,
+});
 
 export const task = (
   number: number,

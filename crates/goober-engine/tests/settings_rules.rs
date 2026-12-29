@@ -15,14 +15,18 @@ use workspace::{App, start};
 
 /// Everything the assistant may change without a click. Written out, so that
 /// nobody makes this longer without changing a test that says so.
-const RIGHT_AWAY: [&str; 16] = [
+const RIGHT_AWAY: [&str; 20] = [
     "look.palette",
     "look.own_base",
     "look.own_track",
     "look.font",
+    "look.reading_font",
     "look.mono",
     "look.size",
+    "look.reading_size",
     "look.mono_size",
+    "look.reading_lines",
+    "look.mono_lines",
     "look.space",
     "look.strip",
     "look.names",
@@ -97,7 +101,9 @@ fn another(key: &str) -> Value {
         "look.own_track" => json!("#f0f0f0"),
         "look.font" => json!("inter"),
         "look.mono" => json!("menlo"),
-        "look.size" | "look.mono_size" => json!(16),
+        "look.reading_font" => json!("mac:Charter"),
+        "look.size" | "look.reading_size" | "look.mono_size" => json!(16),
+        "look.reading_lines" | "look.mono_lines" => json!("loose"),
         "look.space" => json!("roomy"),
         "look.strip" => json!("top"),
         "look.names" => json!("icons_and_names"),
@@ -173,9 +179,31 @@ fn registry_validation() {
         ("look.size", json!(16.5), "setting_wrong_type"),
         ("look.size", json!(1e300), "setting_wrong_type"),
         ("look.size", json!(u64::MAX), "setting_wrong_type"),
-        ("look.size", json!(11), "setting_out_of_range"),
-        ("look.size", json!(19), "setting_out_of_range"),
+        ("look.size", json!(10), "setting_out_of_range"),
+        ("look.size", json!(23), "setting_out_of_range"),
         ("look.size", json!(-14), "setting_out_of_range"),
+        ("look.font", json!(1), "setting_wrong_type"),
+        ("look.font", json!("Charter"), "setting_out_of_range"),
+        ("look.font", json!("interface"), "setting_out_of_range"),
+        ("look.font", json!("mac:"), "setting_out_of_range"),
+        ("look.font", json!("mac: Charter"), "setting_out_of_range"),
+        ("look.font", json!("mac:Two\nlines"), "setting_out_of_range"),
+        (
+            "look.font",
+            json!("mac:Zero\u{200b}"),
+            "setting_out_of_range",
+        ),
+        (
+            "look.font",
+            json!("mac:\", serif; background: url(x)"),
+            "setting_out_of_range",
+        ),
+        ("look.font", json!("mac:back\\"), "setting_out_of_range"),
+        (
+            "look.font",
+            json!(format!("mac:{}", "x".repeat(101))),
+            "setting_out_of_range",
+        ),
         ("look.home_animate", json!(0), "setting_wrong_type"),
         ("look.home_animate", json!("false"), "setting_wrong_type"),
         ("look.own_base", json!(1), "setting_wrong_type"),
@@ -248,6 +276,7 @@ fn registry_validation() {
     let written = [
         ["assistant.manner", "1", "Long.\n\nAnd winding."],
         ["assistant.name", "1", "Engine 9"],
+        ["look.reading_font", "1", "mac:Charter"],
         ["ui.folded", "1", r#"["01J0000000000000000000000A"]"#],
         [
             "workspaces.last_choices",
@@ -537,7 +566,12 @@ fn assistant_settable_exact() {
         let key = spec.key;
         let said = json!({"author": "user", "to": "assistant"});
         let message = app.call("test.said", said);
-        let set = [json!({"key": key, "value": another(key)})];
+        // One of the Mac's needs a card: see settings_font_of_mac.
+        let value = match key {
+            "look.reading_font" => json!("system"),
+            _ => another(key),
+        };
+        let set = [json!({"key": key, "value": value})];
         let mut ask = |actor: &str, message: Option<&Value>| {
             let tool = json!({"actor": actor, "message": message, "set": set});
             let answer = app.ask("test.tool", tool);
@@ -546,7 +580,7 @@ fn assistant_settable_exact() {
                 None => answer["result"]["values"][key].to_string(),
             }
         };
-        let done = another(key).to_string();
+        let done = value.to_string();
         let (at_once, by_card, outside) = if RIGHT_AWAY.contains(&key) {
             (done.as_str(), done.as_str(), done.as_str())
         } else if CARD.contains(&key) {

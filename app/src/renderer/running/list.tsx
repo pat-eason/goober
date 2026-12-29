@@ -199,7 +199,11 @@ function Row({
       name={fullName(facts)}
       words={run && withTool(runWords(run, mark, now), facts.given?.by)}
       asks={asks}
-      mark={<StateMark mark={mark} works={facts.works} />}
+      mark={
+        (mark !== undefined || facts.works) && (
+          <StateMark mark={mark} works={facts.works} />
+        )
+      }
       go={() => wayToProgram(kind, id, project)}
     />
   );
@@ -267,7 +271,6 @@ function Line({
       >
         <span className="running-icon">
           <KindIcon kind={kind} />
-          {mark}
         </span>
         <span className="running-what">
           <bdi className="name">{marked(name)}</bdi>
@@ -281,6 +284,7 @@ function Line({
             </span>
           )}
         </span>
+        {mark && <span className="row-state">{mark}</span>}
       </button>
     </li>
   );

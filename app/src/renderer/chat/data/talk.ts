@@ -68,12 +68,13 @@ export async function isPageThere(page: string): Promise<boolean> {
 }
 
 export const outbox = new Outbox(page, unsent, {
-  send: ({ session, thread }, text, client) =>
+  send: ({ session, thread }, text, client, skill) =>
     call("session.send_message", {
       session_id: session,
       ...threadOf({ session, thread }),
       text,
       client_id: client,
+      ...(skill && { skill }),
     }),
   async recent({ session, thread }) {
     const { messages, waiting } = await call("message.list", {
@@ -300,6 +301,10 @@ export const useAsks = (conversation: Conversation, id: string): boolean =>
 /** Whether the user has said nothing since. */
 export const useIsRecent = (conversation: Conversation, id: string): boolean =>
   useSyncExternalStore(conversation.watch, () => conversation.isRecent(id));
+
+/** Whether nothing comes after it, and nobody is about to write something. */
+export const useIsLast = (conversation: Conversation, id: string): boolean =>
+  useSyncExternalStore(conversation.watch, () => conversation.isLast(id));
 
 export const useDraft = (line: Line): string =>
   useSyncExternalStore(outbox.watch, () => outbox.draft(line));

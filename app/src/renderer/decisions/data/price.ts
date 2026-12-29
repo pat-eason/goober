@@ -40,7 +40,7 @@ export function usePrice(
       agent === undefined ? nothing() : priceOf(decision, agent).watch(changed),
     [decision, agent],
   );
-  return useSyncExternalStore(watch, () =>
-    agent === undefined ? undefined : priceOf(decision, agent).now(),
-  );
+  const now = () =>
+    agent === undefined ? undefined : priceOf(decision, agent).now();
+  return useSyncExternalStore(watch, now, now);
 }

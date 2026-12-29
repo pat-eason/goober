@@ -205,7 +205,9 @@ pub(super) fn read(db: &impl Rows, ids: &[String]) -> Result<HashMap<String, Tol
     let rows = db.rows(
         "SELECT t.message_id, m.created_seq, t.template, d.id, d.number,
            v.question_content_id, q.body, v.written_by, v.agent_id, v.pairing_id,
-           o.text_content_id, a.body, o.written_by, o.agent_id, o.pairing_id, t.said
+           o.text_content_id, a.body, o.written_by, o.agent_id, o.pairing_id, t.said,
+           (SELECT agent_id FROM message_recipient WHERE message_id = t.message_id
+              ORDER BY position LIMIT 1)
          FROM json_each(?1) AS j JOIN decision_told AS t ON t.message_id = j.value
            JOIN message AS m ON m.id = t.message_id
            JOIN content AS own ON own.id = m.body_content_id
@@ -229,6 +231,7 @@ pub(super) fn read(db: &impl Rows, ids: &[String]) -> Result<HashMap<String, Tol
                 asked_by: writer(row, 7)?,
                 answer: has_answer.then(|| some_text(row, 10, 11)).transpose()?,
                 answer_by: has_answer.then(|| writer(row, 12)).transpose()?,
+                goes_on_with: row.get(16)?,
             };
             Ok((row.get::<_, String>(0)?, at, notice))
         },

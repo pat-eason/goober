@@ -10,6 +10,7 @@ use ts_rs::TS;
 use crate::decisions::{DecisionNotice, DecisionsPurged};
 use crate::plan_documents::ReplyDocument;
 use crate::reading::{ReplyReading, ReplySoFar};
+use crate::skills::{MessageSkill, SkillRef};
 use crate::thread_merge::MergeNotice;
 use crate::workspace::{Session, StoredText};
 
@@ -55,6 +56,13 @@ pub struct SendMessage {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub client_id: Option<String>,
+    /// A skill that the user chose. The text has to begin with a slash and its name,
+    /// and what comes after that is what the skill is given. The engine reads it now
+    /// and keeps what it read with the message. Without this a text that begins like
+    /// that is a text and nothing else.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub skill: Option<SkillRef>,
 }
 
 /// One message of a conversation.
@@ -121,6 +129,11 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<ReplyDocument>>", optional))]
     pub documents: Vec<ReplyDocument>,
+    /// The skill that the user sent with it. `message.skill` has its text. Left out
+    /// when there is none, and once the message was deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub skill: Option<MessageSkill>,
     /// While it is streaming: which text of this reply `body` is, as in
     /// `message.delta`. Left out for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]

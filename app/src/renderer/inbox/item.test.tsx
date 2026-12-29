@@ -34,7 +34,7 @@ vi.mock(import("../nav/data/workspace.ts"), async (original) => {
 const { learnRun } = await import("../workarea/data/runs.ts");
 const { OpenItem } = await import("./item.tsx");
 const { gistOf } = await import("./line.tsx");
-const { isQuiet } = await import("./state.tsx");
+const { isQuiet } = await import("./words.ts");
 
 const list = { turn: 0, now: undefined, goOn() {} } as unknown as List;
 const show = (item: InboxItem, isOver = false) =>
@@ -231,7 +231,9 @@ test("a coding tool's question has a way to its terminal and no answer", () => {
   const read = textOf(html);
   expect(read).toContain("Open terminal");
   expect(read).toContain("Goober never answers this for you.");
-  expect(read).toMatch(/wants to run this command:\s+rm -rf build/);
+  expect(read).toMatch(/wants to run this command.*\n+rm -rf build/);
+  // That it waits is said by where it is, and once is enough.
+  expect(read).not.toMatch(/waits for your answer|has stopped/);
 });
 
 test("a tool that is over is told apart from others by what it said last", () => {

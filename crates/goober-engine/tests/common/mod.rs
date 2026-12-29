@@ -11,7 +11,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use goober_engine::{Context, Registry, TrashCan, run_with};
+use goober_engine::{Context, Registry, Secrets, TrashCan, run_with};
 use goober_protocol::frame::{Frame, FrameDecoder, FrameKind, encode};
 use goober_protocol::handshake::PROTOCOL_VERSION;
 use goober_secrets::MemoryStore;
@@ -41,7 +41,7 @@ pub fn is_of_the_chat(method: &str) -> bool {
         _ if is_of_the_reading(method) || is_of_the_plan_documents(method) => false,
         _ if is_of_the_claude_plan(method) => false,
         "burst" | "context" | "fake" | "limits" | "message" => true,
-        "price" | "provider" | "thread" | "usage" => true,
+        "price" | "provider" | "skill" | "thread" | "usage" => true,
         "session" => ["purge", "send_message", "send_waiting"].contains(&verb),
         _ => false,
     }
@@ -177,11 +177,23 @@ pub fn play_the_engine_with(
     trash: impl FnOnce(&Path) -> TrashCan,
     extend: impl FnOnce(&Context, &mut Registry),
 ) {
+    play(Arc::new(MemoryStore::new()), trash, extend);
+}
+
+/// The same with another place for the keys.
+pub fn play_the_engine_with_keys(keys: Secrets, extend: impl FnOnce(&Context, &mut Registry)) {
+    play(keys, trash, extend);
+}
+
+fn play(
+    keys: Secrets,
+    trash: impl FnOnce(&Path) -> TrashCan,
+    extend: impl FnOnce(&Context, &mut Registry),
+) {
     if std::env::var_os(PLAY_THE_ENGINE).is_none() {
         return;
     }
-    let keys = |_: &Path| Ok(Arc::new(MemoryStore::new()) as _);
-    let ended = run_with(false, keys, trash, extend);
+    let ended = run_with(false, |_| Ok(keys), trash, extend);
     if let Err(err) = &ended {
         eprintln!("{err}");
     }

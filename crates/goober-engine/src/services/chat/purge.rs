@@ -12,7 +12,8 @@
 //! so can what was made from them in turn, in another session too. The answer
 //! lists all of them. The user can have the messages among them deleted at the
 //! same time. Instructions of coding runs are only listed: they are the record
-//! of what a program was told to do.
+//! of what a program was told to do. Those that still wait for a run are no such
+//! record, and go: see [`plans_that_wait`].
 //!
 //! So it is with tasks. A suggestion goes with the message that it was made
 //! from. A task that the user accepted is listed, and goes with the copies. With
@@ -56,6 +57,7 @@ use super::messages::{check_session, newest, no_message};
 use super::{Chat, ChatError, lock, send};
 use crate::services::decisions;
 use crate::services::plan_documents::follow::{self, DOCUMENT_COPIES};
+use crate::services::review::{briefs, plans_that_wait};
 use crate::services::tasks::{
     Origin, TASK_BRIEFS, TASK_COPIES, counts_of, forget, never_accepted, plan_is_gone,
 };
@@ -94,13 +96,18 @@ pub(super) const COPIES: &str = "
     WHERE m.id IN (SELECT id FROM reach WHERE what = 'text' AND copy = 1)
     ORDER BY m.created_seq";
 
-/// The instructions of coding runs that started from a conversation with it.
-const BRIEFS: &str = "
-    SELECT DISTINCT 'brief', b.id, b.session_id, b.thread_id FROM reach AS r
-      JOIN coding_run AS b ON b.session_id = r.session_id AND b.thread_id IS r.thread_id
+/// The instructions of coding runs that started from a conversation with it, or that were
+/// given to one later. The last column is the send, as in [`TASK_BRIEFS`].
+const BRIEFS: &str = concat!(
+    "
+    SELECT DISTINCT 'brief', b.run_id, b.session_id, b.send_id FROM reach AS r
+      JOIN ",
+    briefs!(),
+    " AS b ON b.session_id = r.session_id AND b.thread_id IS r.thread_id
         AND b.created_seq > r.place
       JOIN content AS c ON c.id = b.brief_content_id
-    WHERE r.what = 'line' ORDER BY b.created_seq";
+    WHERE r.what = 'line' ORDER BY b.created_seq"
+);
 
 /// The thread that message `?1` stands for, if it still says anything.
 const WHOLE_THREAD: &str = "
@@ -402,6 +409,16 @@ fn purge(
         follow::plan_is_gone(tx, actor, session)?;
         texts.extend(forget_session(tx, actor, session)?);
     }
+    let its_own = match gone {
+        Gone::Session(session) => Some(session),
+        Gone::Message { .. } => None,
+    };
+    // One that no run has got yet is not a record of anything, so it goes too.
+    let mut briefs = briefs(tx, gone, &asked)?;
+    let listed: Vec<_> = briefs.iter().filter_map(|(_, send)| send.clone()).collect();
+    let not_sent = plans_that_wait(tx, its_own, &listed)?;
+    briefs.retain(|(_, send)| !not_sent.iter().any(|(it, _)| Some(it) == send.as_ref()));
+    texts.extend(not_sent.into_iter().map(|(_, text)| text));
     tx.purge(actor, &texts)?;
 
     let left = copies(tx, gone)?.into_iter().map(|(copy, _)| copy);
@@ -415,10 +432,6 @@ fn purge(
     left.extend(kept);
     left.extend(unplaced(tx, &reach(seed, DOCUMENT_COPIES), of)?);
     left.extend(unplaced(tx, COMMENTS, of)?);
-    let its_own = match gone {
-        Gone::Session(session) => Some(session),
-        Gone::Message { .. } => None,
-    };
     let kept = decisions::copies(tx, &asked, its_own)?;
     let decided = kept.iter().filter(|it| it.kind == "decided").count();
     let decisions = DecisionsPurged {
@@ -427,8 +440,7 @@ fn purge(
         left_without_plan: undecided_plan,
     };
     // One run can have been given several of all these.
-    let briefs = unplaced(tx, &reach(seed, BRIEFS), of)?.into_iter();
-    let briefs = briefs.chain(unplaced(tx, &reach(seed, TASK_BRIEFS), of)?);
+    let briefs = briefs.into_iter().map(|(copy, _)| copy);
     for copy in kept.into_iter().chain(briefs) {
         if !left.contains(&copy) {
             left.push(copy);
@@ -519,6 +531,22 @@ fn listed(db: &impl Rows, sql: &str, of: &Id) -> Result<Vec<(TextCopy, Place)>, 
         Ok((copy, line))
     });
     rows.collect()
+}
+
+/// The instructions of coding runs that can repeat it, each with the send that a run has
+/// got them with or is to get them with. None for those that it was started with.
+fn briefs(
+    db: &impl Rows,
+    gone: &Gone,
+    asked: &decisions::Concerned,
+) -> Result<Vec<(TextCopy, Option<String>)>, ChatError> {
+    let (seed, of) = gone.seed();
+    let mut briefs = decisions::briefs(db, asked)?;
+    for query in [BRIEFS, TASK_BRIEFS] {
+        let sql = reach(seed, query);
+        briefs.extend(db.rows(&sql, [of.as_str()], |row| Ok((copy(row)?, row.get(3)?)))?);
+    }
+    Ok(briefs)
 }
 
 /// The same for what is in no line, or where it does not matter in which.

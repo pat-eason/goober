@@ -260,6 +260,31 @@ test("thinking: from the moment an agent is asked something moves where its word
   await expect(talk).not.toContainText("is writing");
 });
 
+test("stop_beside_send: who is writing shows once, and the way to stop is where the user writes", async ({
+  ws,
+}) => {
+  const { session } = await ws.talk();
+  const page = await open(ws, session);
+  await ws.script([{ text: ["The table"], open: true }]);
+  await field(page).fill("What do you say?");
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last()).toContainText("is writing");
+  const stop = page.locator(".composer-row").getByRole("button", {
+    name: "Stop",
+  });
+  await expect(stop).toBeVisible();
+  // A screen reader hears it there too. What can be seen is one of them.
+  const said = page.getByText(/is writing/);
+  const seen = await said.evaluateAll((all) =>
+    all.filter((it) => !it.closest(".unseen")).map((it) => it.className),
+  );
+  expect(seen).toHaveLength(1);
+  expect(await violations(page)).toEqual([]);
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+});
+
 test("end_kept: whoever is at the end stays there in a window of another width", async ({
   ws,
 }) => {
@@ -792,7 +817,7 @@ test("chat_polish: one amount is said once, in one way", async ({ ws }) => {
       );
   await expect.poll(async () => (await sizes()).length).toBe(2);
   const before = await sizes();
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   const scale = () =>
     page.evaluate(() =>
       document.documentElement.style.getPropertyValue("--text-scale"),
@@ -878,7 +903,7 @@ const sideways = (page: Page) =>
 
 async function largeTextInASmallWindow(ws: Workspace): Promise<void> {
   await toSize(ws, 860, 600);
-  await ws.call("settings.set", { key: "look.size", value: 18 });
+  await ws.call("settings.set", { key: "look.size", value: 22 });
   await ws.call("settings.set", { key: "look.space", value: "roomy" });
   await expect(ws.page.locator("html")).toHaveAttribute("data-space", "roomy");
 }

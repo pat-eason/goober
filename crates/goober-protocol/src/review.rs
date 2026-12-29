@@ -221,6 +221,8 @@ pub struct ReviewSend {
     pub note: Option<String>,
     /// Where agents have it, when it went to some. Null for all others.
     pub thread: Option<ReviewInThread>,
+    /// The session whose plan it is, for a handoff. Null for all others.
+    pub plan_session_id: Option<String>,
     /// Milliseconds since 1970, UTC.
     pub created_at: i64,
     pub sent_at: Option<i64>,
@@ -243,6 +245,8 @@ pub enum ReviewSource {
     Comments,
     /// Text of the user's own.
     Note,
+    /// The plan of a session, for a run that was open already. See `handoff.confirm`.
+    Handoff,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,10 +295,15 @@ pub enum ReviewReason {
     Reopened,
     /// It could not be parked or could not go on. Nobody knows more.
     NotTaken,
+    /// The folder that it works in was moved or replaced, so nothing was started there.
+    FolderChanged,
     /// The engine was started again, and that ends every yes.
     EngineRestarted,
     /// The run is in another conversation than the one that it was sent to.
     ConversationChanged,
+    /// Something in it was deleted for good while it waited. Only for a plan: comments
+    /// are gone themselves then.
+    ContentPurged,
 }
 
 /// Parameters of `review.preview`.

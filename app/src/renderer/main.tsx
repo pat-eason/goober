@@ -7,6 +7,8 @@ import { listenForStandard } from "./appearance/change.ts";
 import { Appearance, applyFirstLook } from "./appearance/look.tsx";
 import { SidebarEdge } from "./appearance/sidebar-edge.tsx";
 import { EditorQuestion } from "./editors/question.tsx";
+import { FindKeys } from "./find/keys.tsx";
+import { guide, listenForGuide } from "./guide/guide.tsx";
 import { home } from "./home/home.tsx";
 import { listenForNext, listenForNotified } from "./inbox/next.ts";
 import { beginAtLastPlace } from "./nav/last-place.ts";
@@ -26,6 +28,7 @@ addFonts();
 applyFirstLook();
 listenForStandard();
 listenForSettings();
+listenForGuide();
 listenForSearch();
 listenForNext();
 await beginAtLastPlace();
@@ -35,11 +38,12 @@ createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <Appearance />
     <Shell
-      screens={[home, projects, terminals, agents, settings]}
+      screens={[home, projects, terminals, agents, guide, settings]}
       sidebar={<Sidebar />}
       sidebarEdge={<SidebarEdge />}
     />
     <Search />
+    <FindKeys />
     <Toasts />
     <EditorQuestion />
     <SendDialog />

@@ -236,7 +236,7 @@ Task 2 of 2 (id TVWXYZ02, after 1)
 Without tasks the brief is what there is to do, and the text says that:
 
 ```
-This is what the user wants done. The user has read it and started you with it.
+This is what the user wants done. The user has read it and sent it to you.
 (the brief, in a block)
 
 There is no separate task list.

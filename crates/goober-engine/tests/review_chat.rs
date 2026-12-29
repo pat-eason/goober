@@ -4,6 +4,7 @@
 mod chat;
 mod common;
 mod delivery;
+mod drafts;
 mod projws;
 mod reading;
 mod review;
@@ -475,6 +476,40 @@ fn a_review_counts_as_reading() {
         let merged = app.merge(&thread, how).expect("merges");
         assert_eq!(merged["message"]["after_reading"] == true, has_read);
     }
+}
+
+/// Whoever hands off what came of a review means what they have written on the change.
+/// It has lines of files, so whatever is made from it can repeat those.
+#[test]
+fn a_brief_is_made_from_the_comments_too() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let (room, folder) = begin(&mut app, &["ana"]);
+    app.no_limits();
+    let session = &room.session;
+    let usual = app.talk(session, None, "Hello.", &["Hello."]);
+    let comment = say(&mut app, &folder, "a.ts", "wait(1);", "Wait longer.");
+    let to = chat(session, &[&room.agents[0]]);
+    let shown = preview(&mut app, &folder, &[&comment], &to);
+    app.replies(&["For a minute."]);
+    let thread = send(&mut app, &shown);
+    app.until("burst.finished");
+
+    let read = |done: &Value| done["marks"]["read_files"] == true;
+    let done = drafts::draft(&mut app, &drafts::from(session, Some(&thread)), "Wait.");
+    let seen = blocks(&drafts::last_request(&mut app)).concat();
+    for part in ["wait(1);", "Wait longer.", "For a minute."] {
+        assert!(seen.contains(part), "{part} is not in {seen}");
+    }
+    assert_eq!(done["left_out"], 0);
+    assert!(read(&done), "{done}");
+    // Beside it nobody has seen any of that.
+    let aside = app.fork(session, None, &usual[1]);
+    app.talk(session, Some(&aside), "Aside.", &["Ok."]);
+    let done = drafts::draft(&mut app, &drafts::from(session, Some(&aside)), "Go.");
+    let seen = blocks(&drafts::last_request(&mut app)).concat();
+    assert!(!seen.contains("Wait longer."), "{seen}");
+    assert!(!read(&done), "{done}");
 }
 
 /// The engine ended when an agent had answered, and before that was written down.

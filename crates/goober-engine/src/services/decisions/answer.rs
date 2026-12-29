@@ -59,6 +59,24 @@ pub(in crate::services) fn is_whole(it: &Decision) -> bool {
     there(&it.question) && it.answers.iter().all(|it| there(&it.text)) && why.is_none_or(there)
 }
 
+/// Who is to go on with an answer, as the user has chosen it.
+pub(super) fn who(go_on_with: Option<&str>) -> Result<Option<Id>, DecisionError> {
+    let agent = go_on_with.map(Id::parse).transpose();
+    agent.map_err(|_| nobody_there())
+}
+
+/// Where that agent replies, if it can. None when nobody is to go on.
+pub(super) fn goes_on(
+    db: &impl Rows,
+    it: &Decision,
+    agent: Option<&Id>,
+) -> Result<Option<Place>, DecisionError> {
+    let Some(agent) = agent else { return Ok(None) };
+    let place = open_place(db, it)?.ok_or_else(nobody_there)?;
+    can_go_on(db, &place, agent)?;
+    Ok(Some(place))
+}
+
 impl Decisions {
     /// Decide. The only place where that happens, for the page, the
     /// conversation and the inbox. An answer that the user wrote themselves is
@@ -71,9 +89,7 @@ impl Decisions {
         _origin: &AppOrigin,
         params: AnswerDecision,
     ) -> Result<Versioned<Decision>, DecisionError> {
-        let go_on_with = params.go_on_with.as_deref();
-        let go_on_with = go_on_with.map(Id::parse).transpose();
-        let go_on_with = go_on_with.map_err(|_| nobody_there())?;
+        let agent = who(params.go_on_with.as_deref())?;
         let choice = Choice::new(params.position, params.own_text.as_deref())?;
         let (done, place) = self
             .write(move |tx| {
@@ -103,22 +119,22 @@ impl Decisions {
                 let event = chosen.version.into_iter().fold(event, NewEvent::row);
                 tx.append(event.row(row))?;
 
-                let mut goes_on = None;
-                if let Some(agent) = &go_on_with {
-                    let place = open_place(tx, &now)?.ok_or_else(nobody_there)?;
-                    can_go_on(tx, &place, agent)?;
-                    goes_on = Some(place);
-                }
-                tell_how_it_is(tx, &find(tx, &id)?, go_on_with.as_ref())?;
-                Ok((versioned(tx, find(tx, &id)?)?, goes_on))
+                let place = goes_on(tx, &now, agent.as_ref())?;
+                tell_how_it_is(tx, &find(tx, &id)?, agent.as_ref())?;
+                Ok((versioned(tx, find(tx, &id)?)?, place))
             })
             .await?;
-        // Only then is there anything to reply to. What waits there for a reply
-        // that the user has not asked for now stays where it is otherwise.
+        self.start(place);
+        Ok(done)
+    }
+
+    /// Only once the user has said who goes on is there anything to reply to. What
+    /// waits there for a reply that they have not asked for now stays where it is
+    /// otherwise.
+    pub(super) fn start(&self, place: Option<Place>) {
         if let Some(place) = place {
             self.chat.start(place);
         }
-        Ok(done)
     }
 
     /// Put a decision into the plan of another session, or into none. Changes

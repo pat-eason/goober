@@ -2,6 +2,7 @@
 import type { DecisionNotice, DecisionsPurged } from "./decisions.js";
 import type { ReplyDocument } from "./plan_documents.js";
 import type { ReplyReading, ReplySoFar } from "./reading.js";
+import type { MessageSkill, SkillRef } from "./skills.js";
 import type { MergeNotice } from "./thread_merge.js";
 import type { Session, StoredText } from "./workspace.js";
 
@@ -249,6 +250,11 @@ export type Message = {
    * what the agent says about it. Left out when there are none.
    */
   documents?: Array<ReplyDocument>;
+  /**
+   * The skill that the user sent with it. `message.skill` has its text. Left out
+   * when there is none, and once the message was deleted.
+   */
+  skill?: MessageSkill;
   /**
    * While it is streaming: which text of this reply `body` is, as in
    * `message.delta`. Left out for the first.
@@ -544,6 +550,13 @@ export type SendMessage = {
    * Sent with another text or into another thread it is refused.
    */
   client_id?: string;
+  /**
+   * A skill that the user chose. The text has to begin with a slash and its name,
+   * and what comes after that is what the skill is given. The engine reads it now
+   * and keeps what it read with the message. Without this a text that begins like
+   * that is a text and nothing else.
+   */
+  skill?: SkillRef;
 };
 
 /**

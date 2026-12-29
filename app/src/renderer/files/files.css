@@ -98,7 +98,7 @@
 }
 
 .view-body > .rows-probe {
-  height: calc(var(--text-code) * var(--line-body));
+  height: calc(var(--text-code) * var(--line-code));
 }
 
 .view-body > .drawer-nothing,
@@ -120,8 +120,8 @@
 /* As high as it is counted: see text.tsx. */
 .view-line {
   display: flex;
-  height: var(--view-row, calc(var(--text-code) * var(--line-body)));
-  line-height: var(--line-body);
+  height: var(--view-row, calc(var(--text-code) * var(--line-code)));
+  line-height: var(--line-code);
   white-space: pre;
   tab-size: 4;
 }

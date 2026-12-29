@@ -446,6 +446,116 @@ fn whoever_goes_on_has_the_new_answer() {
     assert!(!app.lines(session).concat().contains("Decision 2"));
 }
 
+/// The user answers two agents one after the other, while a third reply is still
+/// being written. Each of them goes on, with its own answer and once.
+#[test]
+fn two_answers_in_a_row() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana", "ben"]);
+    let session = room.session.as_str();
+    let (ana, ben) = (room.agents[0].as_str(), room.agents[1].as_str());
+    let color = ask(&mut app, session, None, &asking("Color?", &["Red", "Blue"]));
+    let size = ask(
+        &mut app,
+        session,
+        None,
+        &asking("Size?", &["Small", "Large"]),
+    );
+    writes(&mut app, session);
+    let before = replies(&mut app);
+    app.choose_and(&color, 1, Some(ana)).expect("decides");
+    app.choose_and(&size, 2, Some(ben)).expect("decides");
+    app.replies(&["Red.", "Large."]);
+    finishes(&mut app);
+    for _ in 0..2 {
+        app.until("burst.finished");
+    }
+    let lines = app.lines(session);
+    let told = |number, question, answer| {
+        let answer = Some(("ana", answer));
+        format!("system: {}", said(DECIDED, number, question, answer))
+    };
+    let end = [
+        told(1, "Color?", "Red"),
+        "agent: Red.".to_owned(),
+        told(2, "Size?", "Large"),
+        "agent: Large.".to_owned(),
+    ];
+    assert_eq!(lines[lines.len() - 4..], end, "{lines:#?}");
+    let page = app.page(session);
+    let messages = page["messages"].as_array().expect("a list");
+    let who = |at: usize| messages[messages.len() - at]["agent_id"].as_str();
+    assert_eq!((who(3), who(1)), (Some(ana), Some(ben)));
+    assert_eq!(replies(&mut app), (before.0 + 2, before.1 + 2));
+}
+
+/// The user has answered and only told the agents. Later they have one go on, with
+/// the answer that counts or with another one.
+#[test]
+fn somebody_can_go_on_later() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana", "ben"]);
+    let session = room.session.as_str();
+    let ben = room.agents[1].as_str();
+    let reply = asking("Color?", &["Red", "Blue"]);
+    let color = ask(&mut app, session, None, &reply);
+    let color = app.choose_and(&color, 1, None).expect("decides");
+    let before = replies(&mut app);
+    // With nobody to go on, the same answer changes nothing and tells nobody.
+    let told = app.told();
+    assert_eq!(app.change_to(&color, 1), Ok(color.clone()));
+    assert_eq!((app.told(), replies(&mut app)), (told.clone(), before));
+    // Somebody who can't. Not even the answer changes then.
+    for nobody in [session, "ben", ""] {
+        for position in [1, 2] {
+            let how = json!({"position": position, "go_on_with": nobody});
+            let refused = app.change_by(&color, &how);
+            assert_eq!(refused, Err("nobody_to_answer".to_owned()), "{nobody}");
+        }
+    }
+    assert_eq!(app.decision(&id(&color)), color);
+    assert_eq!((app.told(), replies(&mut app)), (told, before));
+
+    let heard = said(DECIDED, 1, "Color?", Some(("ana", "Red")));
+    let goes_on = json!({"position": 1, "go_on_with": ben});
+    app.replies(&["Then I paint it red."]);
+    let same = app.change_by(&color, &goes_on).expect("goes on");
+    app.until("burst.finished");
+    for part in ["state", "revision", "decided"] {
+        assert_eq!(same[part], color[part], "{part}");
+    }
+    let lines = app.lines(session);
+    let end = [
+        format!("system: {heard}"),
+        format!("system: {heard}"),
+        "agent: Then I paint it red.".to_owned(),
+    ];
+    assert_eq!(lines[lines.len() - 3..], end, "{lines:#?}");
+    assert_eq!(replies(&mut app), (before.0 + 1, before.1 + 1));
+    // The app can tell the two apart.
+    let page = app.page(session);
+    let messages = page["messages"].as_array().expect("a list");
+    let who = messages[messages.len() - 3..].iter();
+    let who: Vec<_> = who.map(|it| &it["decision"]["goes_on_with"]).collect();
+    assert_eq!(who, [&Value::Null, &json!(ben), &Value::Null]);
+    assert_eq!(messages[messages.len() - 1]["agent_id"], ben);
+
+    app.replies(&["Blue then."]);
+    let goes_on = json!({"position": 2, "go_on_with": ben});
+    app.change_by(&same, &goes_on).expect("changes");
+    app.until("burst.finished");
+    let lines = app.lines(session);
+    let changed = said(CHANGED, 1, "Color?", Some(("ana", "Blue")));
+    let end = [format!("system: {changed}"), "agent: Blue then.".to_owned()];
+    assert_eq!(lines[lines.len() - 2..], end, "{lines:#?}");
+    // What was on the screen before counts for nothing.
+    let old = json!({"position": 1, "go_on_with": ben});
+    assert_eq!(app.change_by(&color, &old), stale());
+    assert_eq!(replies(&mut app), (before.0 + 2, before.1 + 2));
+}
+
 /// AC3, where nobody can be told: the agents of a closed session hear how it is
 /// when that is opened again, and nothing of what was in between.
 #[test]

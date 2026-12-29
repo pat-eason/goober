@@ -23,7 +23,14 @@ import { JoinForm } from "./join.tsx";
 interface SessionProps
   extends Pick<
     TalkProps,
-    "actions" | "says" | "made" | "below" | "bar" | "buttons" | "turned"
+    | "actions"
+    | "says"
+    | "made"
+    | "below"
+    | "ends"
+    | "bar"
+    | "buttons"
+    | "turned"
   > {
   session: Session;
   project: Project;
@@ -71,6 +78,7 @@ export function SessionScreen({
           <Button
             ref={addButton}
             weight="quiet"
+            data-slash="agent"
             onClick={() => setAdding(id)}
             title="Add agent"
           >
@@ -89,6 +97,7 @@ export function SessionScreen({
           {tools}
           <ButtonLink
             weight="quiet"
+            data-slash="settings"
             href={placeOf.sessionSettings(id)}
             aria-label="Session settings"
             title="Session settings"

@@ -63,8 +63,7 @@ fn handoff_flow() {
         assert_eq!(kickoff["skipped"], true);
         assert_eq!(kickoff["left_out"], 0);
         assert_eq!(kickoff["start"], "started");
-        let begins = format!("{FIRST_LINE}{}", text(&kickoff["text"]));
-        assert_eq!(begins, text(&shown["text"]), "and it can be read later");
+        assert_eq!(kickoff["text"], shown["text"], "and it can be read later");
         desk.quit(&run, &mut at_work);
         assert_eq!(desk.app().call("test.rebuild", json!({})), true);
     }
@@ -357,11 +356,11 @@ fn handoff_decisions_section() {
         };
         assert_eq!(now(&mut desk, &size), builds);
         assert_eq!(now(&mut desk, &color), json!([]));
-        // The tasks' record has no text for a build with decisions, and says why.
+        // The tasks' record has the whole text, also with decisions.
         let kickoff = desk.of_run(&run);
         assert_eq!(
             (&kickoff["text"], &kickoff["decisions"]),
-            (&Value::Null, &json!(1))
+            (&json!(without_them), &json!(1))
         );
         assert_eq!(desk.app().call("test.rebuild", json!({})), true);
     }

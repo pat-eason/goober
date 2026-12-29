@@ -32,6 +32,7 @@ const model = (page: Page, name: string) =>
   page.getByRole("radio", { name: new RegExp(`^${name}( |$)`) });
 const box = (page: Page) => page.locator(".home-card textarea");
 
+const ASKS = "What are you working on?";
 const MODELS = "Where do your agents get their models?";
 const CHOSEN = {
   burst_ask: { micro_usd: 2_000_000 },
@@ -57,6 +58,34 @@ async function addAgent(page: Page, name: string): Promise<void> {
 }
 
 // The model of an agent ------------------------------------------------------------
+
+test("new_agent_button: it is in view, however many models there are", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  for (const provider of ["anthropic", "openai", "fireworks"] as const)
+    await addKey(ws, provider);
+  await ws.open("agents", "new");
+  const add = button(page, /^Add (?!a )/);
+  for (const [width, height] of [
+    [1440, 900],
+    [1024, 700],
+  ] as const) {
+    await toSize(ws, width, height);
+    await expect(add).toBeInViewport({ ratio: 1 });
+    // Whatever has the keyboard isn't behind it.
+    const last = page.getByRole("textbox", { name: /^Personality/ });
+    await model(page, "Another model").focus();
+    await last.focus();
+    const [field, foot] = await Promise.all([
+      last.boundingBox(),
+      add.boundingBox(),
+    ]);
+    expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThanOrEqual(
+      foot?.y ?? 0,
+    );
+  }
+});
 
 test("model_list: each company's models by name, and any other one by its id", async ({
   ws,
@@ -260,7 +289,8 @@ test("who_takes_part: the same where a session begins", async ({ ws }) => {
   await ws.open("projects", "new-session");
   await expect(who).toHaveCount(0);
   await box(page).fill("Where do we start?");
-  await link(page, "New agent").click();
+  // One is offered there, and the user can make another one.
+  await link(page, /^Change \S?Planner/).click();
   await expect(main(page)).toContainText(/joins \S?Growth/);
   await addAgent(page, "Finch");
   await expect(who.getByRole("button", { name: "Finch" })).toBeVisible();
@@ -334,39 +364,50 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
 }) => {
   const { page } = ws;
   await ws.folderDialog(await ws.folder("shop"));
-  const left = async (done: number, next: string, action: string) => {
-    await expect(main(page)).toContainText(`${done} of 4 done`);
+  const left = async (done: number, next: string) => {
     await expect(page.locator('[data-state="done"]')).toHaveCount(done);
     await expect(page.locator('[data-state="next"]')).toHaveCount(1);
     await expect(step(page, next)).toHaveAttribute("data-state", "next");
     // The one button that stands out leads to the one thing to do.
-    const buttons = page.locator(".setup .button-main");
-    await expect(buttons).toHaveText([action]);
+    const buttons = main(page).locator(".button-main");
+    await expect(buttons).toHaveText(["Plan this"]);
     return buttons;
   };
-  await expect(heading(page)).toContainText("Four steps");
+  await expect(heading(page)).toHaveText(ASKS);
   await expect(main(page)).not.toContainText("is ready");
   await expect(main(page)).not.toContainText(/\d\.\d+\.\d/);
   expect(await violations(page)).toEqual([]);
 
-  await (await left(0, "model", "Choose models")).click();
+  await box(page).fill("Where do we start?");
+  await (await left(0, "project")).click();
+  await expect(heading(page)).toHaveText("New project");
+  await expect(main(page)).toContainText("1 of 3");
+  await page.getByRole("radio", { name: /^A folder/ }).check();
+  await button(page, "Choose folder").click();
+  await expect(field(page, "Project name")).toHaveValue("Where do we start");
+  await button(page, "Create project").click();
+
+  // Straight on to the next one, and "Not now" leads to what is left.
   await expect(heading(page)).toHaveText(MODELS);
-  await expect(main(page)).toContainText("1 of 4");
+  await expect(main(page)).toContainText("2 of 3");
+  await link(page, "Not now").click();
+  await (await left(1, "model")).click();
   await button(page, "Add a key").click();
   await page.keyboard.type("x");
   await page.keyboard.press("Enter");
-
-  // Straight on to the next one, and "Not now" leads to what is left.
   await expect(heading(page)).toHaveText("Limits");
-  await expect(main(page)).toContainText("2 of 4");
+  await expect(main(page)).toContainText("3 of 3");
   await link(page, "Not now").click();
-  const limits = await left(1, "limits", "Choose limits");
-  // Whoever comes back goes on with Return.
-  await expect(limits).toBeFocused();
-  await expect(step(page, "model")).toContainText("Done");
-  await expect(step(page, "model")).toContainText("Your Anthropic key.");
+  await left(2, "limits");
+  await expect(step(page, "model")).toContainText("Models, done");
   await expect(step(page, "model").locator("svg")).toBeVisible();
-  await limits.click();
+  await expect(link(page, "Change models")).toHaveAttribute(
+    "title",
+    "Your Anthropic key.",
+  );
+  // Whoever comes back goes on with Return.
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Enter");
   // The button says what it does, also when there would be no limit at all.
   const each = page.getByRole("checkbox", { name: /^(Ask|Stop)/ });
   await expect(each).toHaveCount(2);
@@ -375,52 +416,40 @@ test("setup_left: one thing at a time, and it is gone with the first answer", as
   await expect(main(page)).toContainText("nothing stops spending");
   for (const limit of await each.all()) await limit.check();
   await button(page, "Use these limits").click();
-
-  await expect(heading(page)).toHaveText("New project");
-  await expect(main(page)).toContainText("3 of 4");
-  await link(page, "Back to Home").click();
-  const project = await left(2, "project", "New project");
-  await expect(step(page, "limits")).toContainText(
+  await expect(box(page)).toBeFocused();
+  await expect(main(page)).toContainText("That's all Goober needs.");
+  await expect(link(page, "Change limits")).toHaveAttribute(
+    "title",
     "Ask after $2 for one message, stop after $10 a day.",
   );
-  await project.click();
-  await page.getByRole("radio", { name: /^A folder/ }).check();
-  await button(page, "Choose folder").click();
-  await expect(field(page, "Project name")).toHaveValue("shop");
-  await button(page, "Create project").click();
-
-  await expect(heading(page)).toHaveText("New agent");
-  await expect(main(page)).toContainText("4 of 4");
-  await link(page, "Back to Home").click();
-  await (await left(3, "agent", "New agent")).click();
-  await addAgent(page, "Margo");
-  await expect(box(page)).toBeFocused();
-  await expect(main(page)).toContainText("Everything is there.");
-  await expect(page.locator('[data-state="done"]')).toHaveCount(4);
+  await expect(page.locator('[data-state="done"]')).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "Your work" })).toHaveCount(0);
   expect(await violations(page)).toEqual([]);
 
   await ws.script([{ text: ["With the prices."] }]);
-  const session = await ws.begin();
-  await ws.quiet(session);
+  await page.keyboard.press("Enter");
+  await ws.quiet(await ws.begun());
   await ws.open("home");
   await expect(box(page)).toBeVisible();
   await expect(page.getByRole("region", { name: "Your work" })).toBeVisible();
   await expect(page.locator("[data-step]")).toHaveCount(0);
 });
 
-test("first_run_coding_tool: a coding tool runs without an agent, a key or a limit", async ({
+test("tool_without_agents: a coding tool runs without an agent, a key or a limit", async ({
   ws,
 }) => {
   await new Installed(ws).install("claude");
   const { page } = ws;
   await ws.folderDialog(await checkout(ws, "shop"));
-  await expect(heading(page)).toContainText("Four steps");
-  const other = page.getByRole("region", { name: `Work with ${TOOL}` });
+  await expect(heading(page)).toHaveText(ASKS);
+  const other = link(page, "Open a coding tool");
   await expect(other).toBeInViewport({ ratio: 1 });
   expect(await violations(page)).toEqual([]);
 
-  await other.getByRole("link", { name: "Choose a repository" }).click();
+  await other.click();
   await expect(heading(page)).toHaveText("New project");
+  // Nothing was asked for on the way, and nothing says that something is missing.
+  await expect(page.locator(".step-where")).toHaveCount(0);
   await button(page, "Add a repository").click();
   await expect(page.getByRole("radio", { name: TOOL })).toBeChecked();
   await expect(field(page, "Project name")).toHaveValue("shop");
@@ -456,15 +485,12 @@ test("first_run_coding_tool: a coding tool runs without an agent, a key or a lim
   }
 });
 
-test("first_run_coding_tool: without one the form says so, and leads to them", async ({
+test("tool_without_agents: without one the form says so, and leads to them", async ({
   ws,
 }) => {
   const { page } = ws;
   await ws.folderDialog(await checkout(ws, "shop"));
-  await page
-    .getByRole("region", { name: "Work with Claude Code or Codex" })
-    .getByRole("link", { name: "Choose a repository" })
-    .click();
+  await link(page, "Open a coding tool").click();
   await button(page, "Add a repository").click();
   const then = page.getByRole("group", { name: "Then open" });
   await expect(then).toContainText("No coding tool was found on this Mac.");
@@ -631,7 +657,8 @@ test("new_project: named after the repository, folded, and the button in view", 
     // The repository is there the second time.
     if (width === 1440) await button(page, "Add a repository").click();
     await expect(field(page, "Project name")).toHaveValue("shop");
-    await expect(field(page, "Channel")).toHaveValue("Work");
+    // The first channel is made with it, and isn't asked about.
+    await expect(field(page, "Channel")).toHaveCount(0);
     const setup = page.locator("details.setup-box");
     await expect(setup.locator("summary")).toContainText("Setup (optional)");
     await expect(setup).not.toHaveAttribute("open");
@@ -647,7 +674,9 @@ test("new_project: named after the repository, folded, and the button in view", 
   }
   await button(page, "Create project").click();
   // It didn't come from a step before, so this is where what is left is said.
-  await expect(heading(page)).toContainText("Three more steps");
+  await expect(heading(page)).toHaveText(ASKS);
+  await expect(step(page, "project")).toHaveAttribute("data-state", "done");
+  await expect(step(page, "model")).toHaveAttribute("data-state", "next");
   const [project] = (await ws.call("project.list", {})).items;
   const [channel] = (await ws.call("channel.list", {})).items;
   expect(channel?.name).toEqual({ text: "Work" });
@@ -1059,8 +1088,19 @@ test("polish: one way to a session, and nothing about what there is not", async 
  * What it took with a key when this was written. Raise neither without a reason.
  * With a plan it is less: see models-place.spec.ts.
  */
-const MOST_SCREENS = 6;
-const MOST_ACTIONS = 12;
+const MOST_SCREENS = 5;
+const MOST_ACTIONS = 9;
+/** It looks like one, and nobody has it. */
+const KEY = ["sk", "ant", "api03", "x".repeat(40)].join("-");
+
+/** What the browser does with Command and V, without the clipboard of this Mac. */
+const paste = (field: Locator, text: string) =>
+  field.evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    const event = { clipboardData, bubbles: true, cancelable: true };
+    field.dispatchEvent(new ClipboardEvent("paste", event));
+  }, text);
 
 test("first_answer_path: how far it is from nothing to an answer", async ({
   ws,
@@ -1080,27 +1120,28 @@ test("first_answer_path: how far it is from nothing to an answer", async ({
     expect(await title()).not.toBe("");
     screens.add(name);
   };
-  await on("Home", /Four steps/);
-  await act(link(page, "Choose models").click());
-  await on("Models", MODELS);
-  await act(button(page, "Add a key").click());
-  await expect(page.getByLabel("Anthropic key", { exact: true })).toBeFocused();
-  await act(page.keyboard.type("x"));
-  await act(button(page, /^Save/).click());
-  await on("Limits", "Limits");
-  await act(button(page, "Use these limits").click());
+  await on("Home", ASKS);
+  await expect(box(page)).toBeFocused();
+  await act(page.keyboard.type("Where do we start?"));
+  await act(button(page, "Plan this").click());
   await on("New project", "New project");
   // The button, and the folder in the dialog of the system.
   await act(button(page, "Add a repository").click());
-  await act(expect(field(page, "Project name")).toHaveValue("shop"));
+  const work = "Where do we start";
+  await act(expect(field(page, "Project name")).toHaveValue(work));
   await act(button(page, "Create project").click());
-  await on("New agent", "New agent");
-  // A name and a model are there.
-  await act(button(page, /^Add /).click());
-  await expect(box(page)).toBeFocused();
+  await on("Models", MODELS);
+  await act(button(page, "Add a key").click());
+  const key = page.getByLabel("Anthropic key", { exact: true });
+  await expect(key).toBeFocused();
+  // A key that is pasted is saved, so there is no button to press after it.
+  await act(paste(key, KEY));
+  await on("Limits", "Limits");
+  await act(button(page, "Use these limits").click());
+  // What was written is there, with an agent to answer it.
+  await on("Home", ASKS);
   await ws.script([{ text: ["With the prices."] }]);
-  await act(page.keyboard.type("Where do we start?"));
-  await act(page.keyboard.press("Enter"));
+  await act(button(page, "Start").click());
   await ws.begun();
   screens.add("Session");
   await expect(main(page)).toContainText("With the prices.");
@@ -1111,7 +1152,8 @@ test("first_answer_path: how far it is from nothing to an answer", async ({
 test("first_answer_keys: the same with the keyboard only", async ({ ws }) => {
   const { page } = ws;
   await ws.folderDialog(await checkout(ws, "shop"));
-  await expect(heading(page)).toHaveText(/Four steps/);
+  await expect(heading(page)).toHaveText(ASKS);
+  await expect(box(page)).toBeFocused();
   /** Tab until this has the focus, as somebody does who sees where it is. */
   const to = async (what: Locator) => {
     for (let presses = 0; presses < 40; presses++) {
@@ -1124,24 +1166,22 @@ test("first_answer_keys: the same with the keyboard only", async ({ ws }) => {
     await to(what);
     await page.keyboard.press("Enter");
   };
-  await press(link(page, "Choose models"));
-  await press(button(page, "Add a key"));
-  await expect(page.getByLabel("Anthropic key", { exact: true })).toBeFocused();
-  await page.keyboard.type("x");
+  await page.keyboard.type("Where do we start?");
   await page.keyboard.press("Enter");
-  await press(button(page, "Use these limits"));
   await expect(button(page, "Add a repository")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(field(page, "Project name")).toBeFocused();
   // Return in a field is the button of the form.
   await page.keyboard.press("Enter");
-  // The name that is there is selected, so typing replaces it.
-  await expect(field(page, "Name")).toBeFocused();
-  await page.keyboard.type("Margo");
+  await expect(heading(page)).toHaveText(MODELS);
+  await press(button(page, "Add a key"));
+  await expect(page.getByLabel("Anthropic key", { exact: true })).toBeFocused();
+  await page.keyboard.type("x");
   await page.keyboard.press("Enter");
+  await press(button(page, "Use these limits"));
   await expect(box(page)).toBeFocused();
+  await expect(button(page, "Start")).toBeEnabled();
   await ws.script([{ text: ["With the prices."] }]);
-  await page.keyboard.type("Where do we start?");
   await page.keyboard.press("Enter");
   await ws.begun();
   await expect(main(page)).toContainText("With the prices.");
@@ -1164,7 +1204,7 @@ test("first_screens: small windows, large text and other looks", async ({
   for (const look of [
     { "look.palette": "paper" },
     { "look.palette": "high_contrast" },
-    { "look.palette": "charcoal", "look.size": 18, "look.space": "roomy" },
+    { "look.palette": "charcoal", "look.size": 22, "look.space": "roomy" },
   ] as const) {
     for (const [key, value] of Object.entries(look))
       await ws.call("settings.set", { key, value } as never);
@@ -1173,7 +1213,7 @@ test("first_screens: small windows, large text and other looks", async ({
     if ("look.size" in look)
       await expect
         .poll(() => root.evaluate((it) => it.style.cssText))
-        .toContain(`--text-scale: ${18 / 14}`);
+        .toContain(`--text-scale: ${22 / 14}`);
     for (const [width, height] of [
       [1024, 700],
       [860, 600],

@@ -176,6 +176,14 @@ impl Context {
             pr_statuses.clone(),
         );
         let tasks = Tasks::new(database.clone(), chat.clone(), previews.clone());
+        let reviews = Reviews::new(
+            database.clone(),
+            files.clone(),
+            changes.clone(),
+            previews.clone(),
+            agents.clone(),
+            chat.clone(),
+        );
         let handoffs = Handoffs::new(
             database.clone(),
             previews.clone(),
@@ -185,14 +193,7 @@ impl Context {
             project_workspaces.clone(),
             chat.clone(),
             subscriptions.clone(),
-        );
-        let reviews = Reviews::new(
-            database.clone(),
-            files.clone(),
-            changes.clone(),
-            previews.clone(),
-            agents.clone(),
-            chat.clone(),
+            reviews.clone(),
         );
         Self {
             reviews,

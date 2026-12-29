@@ -36,6 +36,22 @@ test("code is text, whatever is in it and whatever its language is called", () =
   }
 });
 
+test("a word at the beginning is shown in another way, and all else stays", () => {
+  const first = { word: "/plan", shown: <b>chip</b> };
+  const withFirst = (text: string) =>
+    renderToStaticMarkup(
+      <Text blocks={new Markdown().append(text).end().blocks} first={first} />,
+    );
+  expect(withFirst("/plan the *garden*\n\n- beans")).toMatch(
+    /^<div class="text"><p dir="auto"><b>chip<\/b> the <em>garden<\/em><\/p><ul>/,
+  );
+  expect(withFirst("/plan")).toBe(
+    '<div class="text"><p dir="auto"><b>chip</b></p></div>',
+  );
+  // Where the text turned out to begin with something else, nothing is lost.
+  expect(withFirst("> /plan")).toMatch(/<b>chip<\/b><\/p><blockquote>.*\/plan/);
+});
+
 test("hidden_characters: in code with colours they are named as well", () => {
   const page = drawn(fence("ts", 'const a = "\u202eb";'));
   expect(page).not.toContain("\u202e");

@@ -12,6 +12,7 @@ import {
   come,
   countOn,
   failSetup,
+  goesOnIn,
   goHome,
   headingOn,
   inboxOf,
@@ -94,6 +95,8 @@ test("inbox_later_keys: with the keyboard alone, and no key of the menu is an an
   await come(page);
   // The number keys work by now, so only the menu can keep one from it.
   await answerOn(page, "Choose answer 1");
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
   await page.keyboard.press("l");
   await expect(choices(page).first()).toBeFocused();
@@ -126,6 +129,8 @@ test("inbox_later_again: a menu that is opened again right away has the keyboard
   const { session } = await talkAway(ws);
   const item = await askDecision(ws, session, "Which color?");
   await come(page);
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
   await page.keyboard.press("l");
   await expect(choices(page).first()).toBeFocused();
@@ -160,11 +165,14 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   await failSetup(ws, channel_id);
   await askToSpend(ws, desk.session);
   await come(page);
+  // All of them are on the list before one is looked for in it.
+  await expect(countOn(page)).toHaveText("3 waiting");
 
   // Each kind says how it can wait, and the menu offers no more than that.
   const last = /When it changes/;
   for (const [title, count] of [
-    ["Claude Code waits for your answer", 4],
+    // The one that is open says what it wants.
+    [/Claude Code (waits for your answer|wants to run)/, 4],
     ["Agents wait for your yes to go on", 3],
     ["The setup of a workspace failed", 3],
   ] as const) {

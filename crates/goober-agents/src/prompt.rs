@@ -15,7 +15,7 @@ use std::fmt::{self, Write};
 pub const BYTES: usize = 64 * 1024;
 
 /// What every argument begins with.
-pub const FIRST_LINE: &str = "The user sent the text below from Goober.";
+pub use goober_text::FIRST_LINE;
 
 /// Instructions that were checked. Prints without them.
 #[derive(Clone, PartialEq, Eq)]

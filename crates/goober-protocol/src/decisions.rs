@@ -462,6 +462,18 @@ pub struct RunDecisions {
     /// `unknown` nobody knows. Null for a run that was given none.
     pub start: Option<KickoffStart>,
     pub decisions: Vec<RunDecision>,
+    /// Those of the plans that it got after its start, the last one first. One without
+    /// decisions is not in it.
+    pub sent: Vec<SentDecisions>,
+}
+
+/// What stood in a plan that a run got when it was open already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "decisions.ts"))]
+pub struct SentDecisions {
+    pub send_id: String,
+    pub start: KickoffStart,
+    pub decisions: Vec<RunDecision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +530,9 @@ pub struct DecisionNotice {
     /// The one that the user chose. Null when no answer counts any more.
     pub answer: Option<StoredText>,
     pub answer_by: Option<DecisionWriter>,
+    /// The agent that the user has asked to go on with it. Null when they have
+    /// only told the agents.
+    pub goes_on_with: Option<String>,
 }
 
 /// What a message tells the agents about a decision.

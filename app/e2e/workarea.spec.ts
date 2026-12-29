@@ -1095,7 +1095,7 @@ test("workarea_a11y_tokens: Tab goes from each row to what is below it, and then
   expect(await violations(desk.page)).toEqual([]);
   for (const [key, value] of [
     ["look.palette", "paper"],
-    ["look.size", 18],
+    ["look.size", 22],
     ["look.space", "roomy"],
     ["look.palette", "high_contrast"],
   ] as const) {

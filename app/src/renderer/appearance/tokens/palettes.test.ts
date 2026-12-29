@@ -101,6 +101,10 @@ describe.each(Object.entries(ALL))("%s", (_name, { colors }) => {
     expectAll(at(["action-ink"], ["action"]), TEXT);
   });
 
+  test("palette_contrast: what was found can be read where it is marked", () => {
+    expectAll(at(["panel"], ["focus"]), SHAPE);
+  });
+
   test("palette_contrast: tracks and what waits can be seen", () => {
     expectAll(at(["track", "waiting"], ["panel"]), SHAPE);
     expectAll(at(["focus"], GROUNDS), SHAPE);

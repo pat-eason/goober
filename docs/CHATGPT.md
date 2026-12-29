@@ -252,7 +252,7 @@ What Goober does with this:
 | Moment | Goober |
 |---|---|
 | What is sent | `model`, `store: false`, `stream: true`, `instructions` and `input`, and for an agent that has some [its tools](#tools-read-on-2026-12-28). Nothing else. No longest reply, so Goober ends a reply itself that gets too long |
-| Before anything is sent | The user has chosen both limits for plans, the plan is switched on, somebody is signed in, and the request is in the books. The list of models costs nothing and is in no book, and still isn't asked for before the limits are chosen, and only when the user wants to see it |
+| Before anything is sent | The user has chosen both limits for plans, the plan is switched on, somebody is signed in, and the request is in the books. The list of models costs nothing and is in no book, and still isn't asked for before the limits are chosen, and only when the user wants to see it or starts a session that needs it |
 | Who paid | It is told as "plan or credits" (`plan_or_credits`), because it was one of them and OpenAI doesn't say which. It counts for the limits, and has no amount. Only a request that OpenAI turned away because nothing is left, before there was any sign of the model, is told as the plan's |
 | Nothing left | `plan_used_up`. Nothing is sent again by itself, no time is told, and nothing is remembered: the user's next try is a request. What was written until then stays |
 | A 401 | One more try with a renewed token, and never a third |
@@ -262,7 +262,7 @@ What Goober does with this:
 | The user signs out, or somebody else signs in | A reply that is being written ends at once, and nothing that was meant for the first sign-in goes out with the next |
 | The user switches the plan off | A reply that is being written goes on to its end, and nothing new begins |
 | Another way to pay | Never. Agents on the plan wait for the user, also when there is a key for OpenAI |
-| The list of models | In OpenAI's order, only those with `visibility: "list"`. One without a `slug`, or with a `slug` that is no good as an id, is left out. One without a good `display_name` is shown by its id. None is the usual one. Goober asks for it only when the user opens the list in the app. Then it is kept in memory for the sign-in that it came with, given at once, and renewed in the background when the user opens it and it is over an hour old |
+| The list of models | In OpenAI's order, only those with `visibility: "list"`. One without a `slug`, or with a `slug` that is no good as an id, is left out. One without a good `display_name` is shown by its id. None is the usual one. Goober asks for it only when the user opens the list in the app, or starts a session with the agent that Goober offers to somebody who has none. That one gets the first of the list. Then it is kept in memory for the sign-in that it came with, given at once, and renewed in the background when the user opens it and it is over an hour old |
 
 **Goober can't ask before credits are used.** With the Claude plan it can, because the
 program says when they begin to pay. OpenAI says it nowhere, neither before a request

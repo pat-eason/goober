@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import { useSize } from "../drawer/rows.tsx";
+import { FindHere } from "../find/here.tsx";
 import type { Span } from "../highlight/highlight.ts";
 import { announce } from "../settings/parts/messages.ts";
 import { unhidden } from "../shell/hidden.ts";
@@ -49,6 +50,7 @@ import {
   spotAt,
   topOf,
 } from "./data/spot.ts";
+import { RowsFinder } from "./finder.ts";
 import { isPlain } from "./review.tsx";
 import { COMMENT_HINT, leftOut, wordsOfRow } from "./words.ts";
 
@@ -77,6 +79,7 @@ interface Cursor {
 }
 
 const Line = memo(function Line({
+  row,
   kind,
   number,
   text,
@@ -88,6 +91,8 @@ const Line = memo(function Line({
   isNoted,
   hasSign,
 }: {
+  /** Which one of all it is. */
+  row: number;
   kind: Row["kind"];
   number: number;
   text: string;
@@ -118,6 +123,7 @@ const Line = memo(function Line({
   return (
     <div
       className="view-line code"
+      data-row={row}
       data-kind={kind}
       data-wanted={isWanted || undefined}
       data-picked={isPicked || undefined}
@@ -251,6 +257,13 @@ export function Text({
     },
     [room],
   );
+  const [finder] = useState(() => new RowsFinder());
+  useLayoutEffect(() => {
+    const it = body.current;
+    if (!it) return;
+    const first = () => now.current.places.firstBelow(it.scrollTop);
+    finder.draw({ body: it, rows, goTo, first });
+  });
   // It stays marked for as long as the text is there, or until the next one.
   const [marked, setMarked] = useState<number>();
   const [cursor, setCursor] = useState<Cursor>();
@@ -484,6 +497,7 @@ export function Text({
       lines.push(
         <Line
           key={at}
+          row={at}
           kind={it.kind}
           number={it.number}
           text={it.text}
@@ -510,50 +524,54 @@ export function Text({
     </Between>
   ));
   return (
-    <section
-      ref={body}
-      className="view-body"
-      aria-label={label}
-      aria-description={comments && isThere ? COMMENT_HINT : undefined}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard has to scroll it.
-      tabIndex={0}
-      onScroll={({ currentTarget: { scrollTop } }) => {
-        setTop(scrollTop);
-        const spot = isThere && spotAt(rows, places, { top: scrollTop, room });
-        if (spot) read.set(place, spot);
-      }}
-      onKeyDown={press}
-      onBlur={({ target, currentTarget }) => {
-        if (target === currentTarget) written.current = undefined;
-      }}
-    >
-      <div className="rows-probe" />
-      {children}
-      {/* The same place in the page in both cases, so a field in it stays. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: C does the same. */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrows do the same. */}
-      <div
-        className={isThere ? "view-rows" : "view-no-rows"}
-        data-soon={isSoon || undefined}
-        data-writes={comments !== undefined || undefined}
-        style={
-          isThere
-            ? ({
-                height: places.height,
-                "--view-row": `${row}px`,
-                "--view-digits": String(rows.at(-1)?.number ?? 0).length,
-                "--view-width": width,
-              } as CSSProperties)
-            : undefined
-        }
-        {...mouse}
-        onClick={comments && onClick}
+    <>
+      <FindHere finder={finder} />
+      <section
+        ref={body}
+        className="view-body"
+        aria-label={label}
+        aria-description={comments && isThere ? COMMENT_HINT : undefined}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard has to scroll it.
+        tabIndex={0}
+        onScroll={({ currentTarget: { scrollTop } }) => {
+          setTop(scrollTop);
+          const spot =
+            isThere && spotAt(rows, places, { top: scrollTop, room });
+          if (spot) read.set(place, spot);
+        }}
+        onKeyDown={press}
+        onBlur={({ target, currentTarget }) => {
+          if (target === currentTarget) written.current = undefined;
+        }}
       >
-        <div style={{ transform: `translateY(${places.topOf(from)}px)` }}>
-          {lines}
+        <div className="rows-probe" />
+        {children}
+        {/* The same place in the page in both cases, so a field in it stays. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: C does the same. */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrows do the same. */}
+        <div
+          className={isThere ? "view-rows" : "view-no-rows"}
+          data-soon={isSoon || undefined}
+          data-writes={comments !== undefined || undefined}
+          style={
+            isThere
+              ? ({
+                  height: places.height,
+                  "--view-row": `${row}px`,
+                  "--view-digits": String(rows.at(-1)?.number ?? 0).length,
+                  "--view-width": width,
+                } as CSSProperties)
+              : undefined
+          }
+          {...mouse}
+          onClick={comments && onClick}
+        >
+          <div style={{ transform: `translateY(${places.topOf(from)}px)` }}>
+            {lines}
+          </div>
+          {between}
         </div>
-        {between}
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

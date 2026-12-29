@@ -81,12 +81,27 @@ test("the standard ground is that of the standard palette", () => {
   expect(STANDARD_GROUND).toBe(charcoal.colors.ground);
 });
 
+test("a font of this Mac gets through by its name", () => {
+  const settings = {
+    "look.font": "inter",
+    "look.reading_font": "mac:Avenir Next",
+    "look.mono": "mac:PT Mono",
+  };
+  expect(readLook({ ...LOOK, settings })?.settings).toEqual(settings);
+  for (const name of ["a\\", "two\nlines", "zero\u200b", "x".repeat(101)])
+    expect(
+      readLook({ ...LOOK, settings: { "look.font": `mac:${name}` } })?.settings,
+    ).toEqual({});
+});
+
 test("only names, numbers and colours that a setting can have get through", () => {
   const settings = {
     "look.palette": "url(https://example.com)",
     "look.own_base": "red",
     "look.own_track": "#5B9CFF",
     "look.font": "Figtree",
+    "look.reading_font": 'mac:", serif; x: "',
+    "look.mono": "mac:",
     "look.size": 99,
     "look.mono_size": 12.5,
     "look.strip": "bottom",

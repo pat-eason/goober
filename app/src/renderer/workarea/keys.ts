@@ -31,12 +31,21 @@ export type Action =
   | "tab_row"
   | "list"
   | "drawer"
-  | "find_in_files";
+  | "find_in_files"
+  | "find"
+  | "find_next"
+  | "find_before";
 
 /** Those that the area itself does. What is beside it hears of its own keys. */
 export type AreaAction = Exclude<
   Action,
-  "drawer" | "find_in_files" | "next_session" | "previous_session"
+  | "drawer"
+  | "find_in_files"
+  | "find"
+  | "find_next"
+  | "find_before"
+  | "next_session"
+  | "previous_session"
 >;
 
 export interface Key {
@@ -116,6 +125,16 @@ export const KEYS: Readonly<Record<Action, Key>> = {
   // Where other editors have what is at that side of the window.
   drawer: { key: "b", code: "KeyB", option: true },
   find_in_files: { key: "f", code: "KeyF", shift: true },
+  // As everywhere on a Mac: in what is in front, and on from one to the next.
+  find: { key: "f", code: "KeyF", inMenu: true },
+  find_next: { key: "g", code: "KeyG", inMenu: true, repeats: true },
+  find_before: {
+    key: "g",
+    code: "KeyG",
+    shift: true,
+    inMenu: true,
+    repeats: true,
+  },
 };
 
 const NUMBERED = [

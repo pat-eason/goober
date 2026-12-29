@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
   useEffect,
   useRef,
   useState,
@@ -53,6 +54,7 @@ const LONGEST_TITLE = 200;
 export interface RowMenu {
   /** For the element around the whole row. */
   on: {
+    ref: Ref<HTMLDivElement>;
     onContextMenu: (event: MouseEvent<HTMLElement>) => void;
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
     /** Whoever is on a row may open its menu next. */
@@ -82,15 +84,27 @@ interface Rename {
   most: number;
 }
 
+/** What puts the field for a name into a row, by the session that has the name. */
+const naming = new Map<string, { row: () => HTMLElement | null; go(): void }>();
+
+/** To give this session a name in its row, while that is on the screen. */
+export function renameInRow(session: string): (() => void) | undefined {
+  const it = naming.get(session);
+  return it?.row()?.checkVisibility() ? it.go : undefined;
+}
+
 function useRow({
   name,
   title,
   groups,
   rename,
   folding,
+  session,
 }: {
   name: string;
   title: ReactNode;
+  /** The one that is called by this name. */
+  session: string | undefined;
   folding?: Foldable | undefined;
   /** Asked for each time that it opens. */
   groups: (edit: () => void) => MenuGroup[];
@@ -107,18 +121,38 @@ function useRow({
     // For the next time.
     for (const tool of RUNNABLE) lookIfOld(tool);
   };
+  const whole = useRef<HTMLDivElement>(null);
+  /** Where the keyboard was, if that wasn't in this row. */
+  const from = useRef<HTMLElement>(undefined);
   useEffect(() => {
-    // The field had the keyboard, and it goes on at the row.
+    if (session === undefined) return;
+    const it = {
+      row: () => whole.current,
+      go() {
+        const { activeElement } = document;
+        if (activeElement instanceof HTMLElement) from.current = activeElement;
+        setNaming(true);
+      },
+    };
+    naming.set(session, it);
+    return () => {
+      if (naming.get(session) === it) naming.delete(session);
+    };
+  }, [session]);
+  useEffect(() => {
+    // The field had the keyboard, and it goes on at the row, or where it was.
     if (
       wasNaming.current &&
       !isNaming &&
       document.activeElement === document.body
     )
-      row.current?.querySelector<HTMLElement>("a")?.focus();
+      (from.current ?? row.current?.querySelector<HTMLElement>("a"))?.focus();
+    if (!isNaming) from.current = undefined;
     wasNaming.current = isNaming;
   }, [isNaming]);
   return {
     on: {
+      ref: whole,
       onContextMenu: (event) => {
         // In the field it is about its text.
         if (isNaming) return;
@@ -277,6 +311,7 @@ export function useProjectMenu(
   const menu = useRow({
     name,
     folding,
+    session: both?.id,
     title: <Name of={project.name} />,
     rename: {
       start: written(project.name),
@@ -342,6 +377,7 @@ export function useSessionMenu(session: Session): RowMenu {
   const name = plainSession(session);
   return useRow({
     name,
+    session: id,
     title: <SessionName of={session} />,
     rename: {
       start: written(title),

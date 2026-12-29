@@ -10,7 +10,7 @@ import { call } from "../../shell/engine.ts";
 import { parts } from "../../shell/hidden.ts";
 
 /** What there is room for beside those who can be asked. */
-const MOST = 6;
+export const MOST_FILES = 6;
 
 export interface FileNamed {
   id: string;
@@ -25,19 +25,26 @@ const isPlain = (path: string): boolean =>
   !/[`\p{Cc}]/u.test(path) &&
   parts(path).every((part) => typeof part === "string");
 
+/** Undefined for one that can't be written into a message. */
+export function fileNamed(top: string, path: string): FileNamed | undefined {
+  if (!isPlain(path)) return undefined;
+  const at = path.lastIndexOf("/");
+  return {
+    id: `${top}/${path}`,
+    name: path.slice(at + 1),
+    folder: path.slice(0, Math.max(0, at)),
+    path,
+  };
+}
+
 export function filesFrom({ groups }: SearchResults): FileNamed[] {
   return groups
     .filter(({ kind }) => kind === "file")
     .flatMap(({ hits }) => hits)
     .flatMap(({ id }) => {
       // The id of a file is that of its folder, and then its path.
-      const path = id.slice(id.indexOf("/") + 1);
-      const at = path.lastIndexOf("/");
-      const [name, folder] = [
-        path.slice(at + 1),
-        path.slice(0, Math.max(0, at)),
-      ];
-      return isPlain(path) ? { id, name, folder, path } : [];
+      const at = id.indexOf("/");
+      return fileNamed(id.slice(0, at), id.slice(at + 1)) ?? [];
     });
 }
 
@@ -52,49 +59,65 @@ export const endsLike = (
     .map(({ path }) => path)
     .filter((path) => path === end || path.endsWith(`/${end}`));
 
-const NONE: readonly FileNamed[] = [];
+interface Question {
+  text: string;
+  project: string;
+  /** How often there can have been more to find than before. */
+  round: number;
+}
 
-/** `part` is undefined while nobody writes a name. */
+const NONE: readonly FileNamed[] = [];
+const NOTHING = { files: NONE, text: "", round: 0 };
+
+/**
+ * `part` is undefined while nobody writes a name. `isKnown` once all files of the
+ * project were looked through for just that.
+ */
 export function useFilesNamed(
   project: Project | undefined,
   part: string | undefined,
-): readonly FileNamed[] {
+): { files: readonly FileNamed[]; isKnown: boolean } {
   const id = project?.id;
   const workspace = project?.workspace.id;
-  const [found, setFound] = useState(NONE);
+  const [found, setFound] = useState(NOTHING);
   const [latest] = useState(
     () =>
       new Latest(
-        ({ text, project }: { text: string; project: string }) =>
+        ({ text, project }: Question) =>
           call("search.query", {
             text,
             kinds: ["file"],
             scope: { project },
-            limit: MOST,
+            limit: MOST_FILES,
           }),
-        (_, outcome) =>
-          setFound("answer" in outcome ? filesFrom(outcome.answer) : NONE),
+        ({ text, round }, outcome) =>
+          setFound(
+            "answer" in outcome
+              ? { files: filesFrom(outcome.answer), text, round }
+              : NOTHING,
+          ),
       ),
   );
   const text = part !== undefined && typedWords(part).length > 0 ? part : "";
   const isAsked = text !== "" && id !== undefined;
-  /** How often there can have been more to find than before. */
-  const [known, setKnown] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: there can be more now.
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    if (id !== undefined && text !== "") latest.ask({ text, project: id });
+    if (id !== undefined && text !== "")
+      latest.ask({ text, project: id, round });
     else {
       latest.forget();
-      setFound(NONE);
+      setFound(NOTHING);
     }
-  }, [latest, id, text, known]);
+  }, [latest, id, text, round]);
   // Nobody may have looked at this project at all, and then none is known yet.
   useEffect(() => {
     if (!isAsked || workspace === undefined) return;
     call("search.add_files", { workspace_id: workspace }).then(
-      () => setKnown((times) => times + 1),
+      () => setRound((rounds) => rounds + 1),
       () => {},
     );
   }, [isAsked, workspace]);
-  return isAsked ? found : NONE;
+  if (!isAsked) return { files: NONE, isKnown: false };
+  const isKnown = found.round > 0 && found.text === text;
+  return { files: found.files, isKnown };
 }

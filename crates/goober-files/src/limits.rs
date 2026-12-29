@@ -37,3 +37,24 @@ pub const QUERY: usize = 200;
 /// Directories that are remembered as changed until somebody asks. With more,
 /// the answer is to look at everything again.
 pub const CHANGED: usize = 1_000;
+
+/// The longest skill that is used, in bytes.
+pub const SKILL_BYTES: u64 = 64 * 1024;
+
+/// The longest text that one can become with what the user wrote in it, in bytes.
+pub const SKILL_FILLED: usize = 256 * 1024;
+
+/// Files that one list of skills opens.
+pub const SKILLS: usize = 300;
+
+/// This much of the start of a skill is read for a list, in bytes.
+pub const SKILL_HEAD: usize = 16 * 1024;
+
+/// The longest name that a skill or a folder of commands can have, in characters.
+pub const SKILL_NAME: usize = 64;
+
+/// How many parts the name of a command can have: its folders and itself.
+pub const SKILL_DEPTH: usize = 4;
+
+/// Folders that one list of skills looks into, for a project or for the user.
+pub const SKILL_FOLDERS: usize = 100;

@@ -18,14 +18,14 @@ use workspace::{App, id};
 
 const KIB: usize = 1024;
 
-/// A brief can come from one place today. A later one is another kind, and an
+/// A brief can come from two places today. A later one is another kind, and an
 /// engine that does not know it starts nothing.
 #[test]
 fn a_brief_from_somewhere_else() {
     let mut desk = Desk::new("claude");
     for source in [
-        json!({"kind": "document", "id": desk.project, "version": 3}),
-        json!({"kind": "document", "text": "Do it."}),
+        json!({"kind": "ticket", "id": desk.project, "version": 3}),
+        json!({"kind": "ticket", "text": "Do it."}),
         json!({"kind": ""}),
     ] {
         let params = with(desk.params("Do it."), json!({ "brief_source": source }));
@@ -34,6 +34,7 @@ fn a_brief_from_somewhere_else() {
     for wrong in [
         json!({"brief_source": "Do it."}),
         json!({"brief_source": {"text": "Do it."}}),
+        json!({"brief_source": {"kind": "document", "text": "Do it."}}),
         json!({"brief": "Do it."}),
         json!({"tasks": null}),
         json!({"tasks": {"kind": "all"}}),
@@ -270,7 +271,7 @@ fn hostile_briefs() {
             // What is kept of it can be read, and is the same.
             let run = id(&begun["run"]);
             let kickoff = desk.of_run(&run);
-            assert_eq!(whole, format!("{FIRST_LINE}{}", text(&kickoff["text"])));
+            assert_eq!(whole, text(&kickoff["text"]));
             desk.quit(&run, &mut at_work);
         }
     }

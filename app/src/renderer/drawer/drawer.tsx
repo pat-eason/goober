@@ -52,7 +52,7 @@ import {
 } from "./parts.ts";
 import { PullRequestButton } from "./pull-request/button.tsx";
 import { FolderState } from "./state.tsx";
-import { takeWanted } from "./wanted.ts";
+import { drawerIsReady, takeWanted } from "./wanted.ts";
 import { DRAWER } from "./words.ts";
 import "./all.ts";
 import "./drawer.css";
@@ -189,12 +189,14 @@ export function WithDrawer({
       }),
     });
   };
-  const showWanted = useEffectEvent(() => {
-    const part = takeWanted(id);
-    if (part === undefined) return;
-    showPart(part, true);
+  const showWithKeys = (part: PartId, fromOutside = false) => {
+    showPart(part, fromOutside);
     // It was open here already, and the user has just come to it.
     if (isOpen) document.getElementById(`${uid}${part}`)?.focus();
+  };
+  const showWanted = useEffectEvent(() => {
+    const part = takeWanted(id);
+    if (part !== undefined) showWithKeys(part, true);
   });
   useEffect(() => showWanted(), []);
   const instead = (part: PartId) => {
@@ -225,12 +227,24 @@ export function WithDrawer({
     if (ready !== undefined) showFind();
     return onFind(() => showFind());
   }, [ready]);
+  const showBeside = useEffectEvent((part: PartId) => showWithKeys(part));
+  useEffect(
+    () =>
+      ready === undefined
+        ? undefined
+        : drawerIsReady(id, (part) => showBeside(part)),
+    [id, ready],
+  );
   useKeys({ drawer: toggle, find_in_files: find }, false);
   const isOnPullRequest = isOpen && drawer?.part === "pull_request";
 
-  /** Whoever goes on beside one that lies over it wants to see it all. */
+  /**
+   * Whoever goes on beside one that lies over it wants to see it all. React tells of
+   * the buttons in the top bar as well, and those open and close it themselves.
+   */
   const leave = ({ target }: { target: EventTarget }) => {
-    if (isOver && isOpen && !panel.current?.contains(target as Node))
+    const isAt = (it: HTMLElement | null) => it?.contains(target as Node);
+    if (isOver && isOpen && isAt(row.current) && !isAt(panel.current))
       setOpenOver(false);
   };
 
@@ -422,6 +436,7 @@ function Inside({
                   role="tab"
                   id={tabOf(id)}
                   className="drawer-tab"
+                  title={label}
                   aria-selected={id === part.id}
                   aria-controls={id === part.id ? `${uid}part` : undefined}
                   tabIndex={id === part.id ? 0 : -1}

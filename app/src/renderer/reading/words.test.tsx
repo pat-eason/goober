@@ -28,7 +28,7 @@ test("true_sentences: who gets it is said by name, and a proxy by its address", 
   );
   // The words that the review of its safety asked for, without a promise.
   expect(whatItMeans([at("openai")])).toBe(
-    "Agents in this project can read its files, but not change them. What they read is sent to OpenAI. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.",
+    "They can't change anything. What they read is sent to OpenAI. Goober leaves out files that git ignores and hides most secrets, but it can't find every one.",
   );
 });
 
@@ -42,6 +42,10 @@ test("somebody new is named with the projects and the company, but not more than
   const five = ["Pond", "Harbor", "Mill", "Shop", "Yard"];
   expect(canAlsoRead(["Sol"], five, at("claude_plan"))).toBe(
     "Sol can also read the files of Pond, Harbor, and 3 more. What it reads goes to Anthropic.",
+  );
+  // A project that is called after the work.
+  expect(canAlsoRead(["Sol"], ["Carts are a cent out"], at("openai"))).toBe(
+    'Sol can also read the files of "Carts are a cent out". What it reads goes to OpenAI.',
   );
 });
 

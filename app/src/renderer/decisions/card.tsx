@@ -5,7 +5,7 @@
 // It is the same card in every place, so nobody has to find out twice what a
 // button does. Nothing here has the keyboard by itself.
 
-import { DECISION_LIMITS, type Decision, type Session } from "@goober/protocol";
+import { DECISION_LIMITS, type Decision } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -23,7 +23,7 @@ import { backAt, untilAt } from "../inbox/later.ts";
 import { LATER_KEY, LaterButton } from "../inbox/later-button.tsx";
 import { Said } from "../inbox/quote.tsx";
 import { CHANGED, TOO_EARLY, UNDER_LATER } from "../inbox/words.ts";
-import { type AgentEntry, useAll, useOne } from "../nav/data/workspace.ts";
+import { useAll, useOne } from "../nav/data/workspace.ts";
 import { AfterReading } from "../reading/ask.tsx";
 import { announce, dismiss, toast } from "../settings/parts/messages.ts";
 import {
@@ -50,18 +50,16 @@ import {
   reopen,
 } from "./data/decisions.ts";
 import { useOwnText, write } from "./data/own.ts";
-import { usePrice } from "./data/price.ts";
+import { GoesOnBox, useGoesOn } from "./goes-on.tsx";
 import { nameIn } from "./way.ts";
 import {
   AGAIN,
   CARD,
   DONE,
-  goesOn,
   LINE,
   NOW,
   nameOf,
   OWN,
-  priceOf,
   STALE,
   WAYS,
 } from "./words.ts";
@@ -284,8 +282,7 @@ function Opened({
   const heading = useId();
   const block = useRef<HTMLDivElement>(null);
   const own = useOwnText(id);
-  const helper = useGoesOn(decision);
-  const [lets, setLets] = useState(false);
+  const going = useGoesOn(decision);
   const [isEarly, setEarly] = useState(false);
   const { busy, problem, run } = useAction("Not changed.");
   /** What the user has begun to read can be another question by now. */
@@ -295,13 +292,13 @@ function Opened({
     if (isOther) announce(CHANGED.read);
   }, [isOther]);
   const isAgain = state === "decided";
-  const lead = lets && !isAgain ? helper?.agent.id : undefined;
+  const lead = going?.agent;
 
   const choose = (choice: Choice) => {
     setEarly(false);
     void run(async () => {
       const isDone = isAgain
-        ? await answerAnew(decision, choice)
+        ? await answerAnew(decision, choice, lead)
         : await answer(decision, choice, lead);
       if (!isDone) return settle(CHANGED.tried);
       write(id, undefined);
@@ -327,7 +324,8 @@ function Opened({
   // A key that decides never spends, and it never changes what is decided.
   const numbers = useNumbers(block, {
     what,
-    offered: isAgain || lead !== undefined ? 0 : answers.length,
+    offered: isAgain ? 0 : answers.length,
+    goesOn: lead === undefined ? undefined : going?.name,
     decision,
     busy,
     choose: (position) => choose({ position }),
@@ -409,21 +407,7 @@ function Opened({
           }}
         />
       )}
-      {!isAgain && helper && (
-        <label className="decision-lets">
-          <input
-            type="checkbox"
-            checked={lets}
-            onChange={({ target }) => setLets(target.checked)}
-          />
-          <span>
-            {goesOn(plainName(helper.agent.name))}
-            {helper.price && (
-              <span className="note">{priceOf(helper.price)}</span>
-            )}
-          </span>
-        </label>
-      )}
+      {going && <GoesOnBox of={going} />}
       <div className="buttons decision-buttons">
         {own === undefined && (
           <Button weight="quiet" onClick={() => write(id, "")}>
@@ -469,31 +453,6 @@ function Opened({
       {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
-}
-
-/** Who can reply to it, and what that costs at most. */
-function useGoesOn(decision: Decision) {
-  const { session_id, thread_id, asked_by, thread_status } = decision;
-  const session = useOne("sessions", session_id ?? "");
-  const agents = useAll("agents");
-  const isThere =
-    session?.state === "open" &&
-    (thread_id === null || thread_status === "open");
-  const id = isThere ? replier(session, asked_by.agent_id, agents) : undefined;
-  const agent = agents.get(id ?? "");
-  const price = usePrice(decision.id, agent?.id);
-  return agent && { agent, price };
-}
-
-/** Whoever asked, or whoever answers there when nobody is named. */
-function replier(
-  { agents: here, lead }: Session,
-  asked: string | null,
-  agents: ReadonlyMap<string, AgentEntry>,
-): string | undefined {
-  const canReply = (id: string | null) =>
-    id !== null && here.includes(id) && agents.get(id)?.archived === false;
-  return [asked, lead, ...here].find(canReply) ?? undefined;
 }
 
 /** Who hears of it. Nothing that isn't certain is said. */

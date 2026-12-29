@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { Look, Turns } from "./look.ts";
+import { BACK, Look, Turns } from "./look.ts";
 
 /** Milliseconds that an answer takes. */
 let takes = 0;
@@ -211,6 +211,22 @@ describe("making sure that no change got lost", () => {
     expect(asked).toBe(1);
     await pass(1_000);
     look.makeSure(OLD);
+    await pass(3_000);
+    expect(look.seen().answer).toBe(2);
+  });
+
+  test("sooner for somebody who comes back, but not all the time", async () => {
+    takes = 3_000;
+    const look = new Look(ask);
+    look.watch(() => {});
+    await pass(3_000);
+    await pass(5_900);
+    look.makeSure(1_000, BACK);
+    await pass(50);
+    expect(look.seen().answer).toBe(1);
+    expect(asked).toBe(1);
+    await pass(100);
+    look.makeSure(1_000, BACK);
     await pass(3_000);
     expect(look.seen().answer).toBe(2);
   });

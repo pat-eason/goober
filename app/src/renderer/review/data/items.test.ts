@@ -173,6 +173,7 @@ test("what was sent, cancelled or given back says so at once", () => {
     state,
     via: "argv",
     run_id: null,
+    plan_session_id: null,
     reason: null,
     note: null,
     thread: null,

@@ -1,7 +1,8 @@
 // One message in a conversation, and those that are not in it yet.
 
-import type { DecisionNotice, Message } from "@goober/protocol";
+import type { DecisionNotice, Message, SkillRef } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
+import { GoOnNow } from "../decisions/goes-on.tsx";
 import { Notice, useIsAbove } from "../decisions/notice.tsx";
 import { TOLD_ABOVE } from "../decisions/words.ts";
 import { AppAvatar, Avatar, OwnAvatar } from "../identifiers/marks.tsx";
@@ -22,6 +23,7 @@ import {
   useAsks,
   useDayBefore,
   useIdBefore,
+  useIsLast,
   useIsRecent,
   useMessage,
   useWaits,
@@ -32,9 +34,11 @@ import { MergeText } from "./merge.tsx";
 import { PurgeMessage } from "./purge.tsx";
 import { ReadLine } from "./read-line.tsx";
 import { ReviewText } from "./review.tsx";
+import { AsWritten, SkillChip, SkillName } from "./skills/chip.tsx";
+import { choose } from "./skills/data.ts";
 import { copiedPlain, copiedText } from "./text/copied.ts";
 import { AlwaysAsk } from "./text/link.tsx";
-import { Plain, Text } from "./text/text.tsx";
+import { Text } from "./text/text.tsx";
 import { Skeleton, Thinking } from "./thinking.tsx";
 
 const time = new Intl.DateTimeFormat("en", { timeStyle: "short" });
@@ -109,7 +113,8 @@ function Told({
   here?: ReactNode;
 }) {
   const before = useIdBefore(conversation, id);
-  return useIsAbove(of, session_id, before) ? above : here;
+  const told = useMessage(conversation, before ?? "")?.message.decision;
+  return useIsAbove(of, session_id, before, told) ? above : here;
 }
 
 function Shown({ view, ...props }: MessageProps & { view: View }) {
@@ -127,6 +132,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const agent = agents.get(agent_id ?? "");
   const waits = useWaits(props.conversation, agent_id);
   const asks = useAsks(props.conversation, id);
+  const isLast = useIsLast(props.conversation, id);
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -137,7 +143,18 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const whole = isReview ? (
     <ReviewText text={written(body)} />
   ) : (
-    blocks && blocks.length > 0 && <Text blocks={blocks} />
+    blocks &&
+    blocks.length > 0 && (
+      <Text
+        blocks={blocks}
+        first={
+          message.skill && {
+            word: `/${message.skill.skill.name}`,
+            shown: <SkillChip message={id} of={message.skill} />,
+          }
+        }
+      />
+    )
   );
   /** Then what it has made is among what it says. */
   const isPutIn =
@@ -189,7 +206,18 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           {time.format(message.created_at)}
         </span>
         {told && (
-          <Told {...told} above={<span className="note">{TOLD_ABOVE}</span>} />
+          <Told
+            {...told}
+            above={
+              <span className="note">
+                {told.of.goes_on_with === null
+                  ? TOLD_ABOVE.only
+                  : TOLD_ABOVE.goesOn(
+                      plainName(agents.get(told.of.goes_on_with)?.name),
+                    )}
+              </span>
+            }
+          />
         )}
         {isStreaming &&
           (some ? (
@@ -273,6 +301,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           name={plainName(agent?.name)}
         />
       )}
+      {told && isLast && <GoOnNow of={told.of} message={id} />}
       {below?.(message)}
       {asking && (
         <PurgeMessage
@@ -408,7 +437,7 @@ export function Waiting({
   /** 1 for the next one. */
   number: number;
 }) {
-  const { id, body } = message;
+  const { id, body, skill } = message;
   const { busy, problem, run } = useAction();
   const text = written(body);
   const takeBack = async () => {
@@ -418,7 +447,7 @@ export function Waiting({
       if (!hasCode(error, "session_busy")) throw error;
       throw new Refusal("Its turn has come, so it can't be taken back now.");
     }
-    outbox.addToDraft(line, text);
+    backToField(line, text, skill?.skill);
     announce("The message is back in the field.");
   };
   return (
@@ -436,16 +465,25 @@ export function Waiting({
         </div>
       </header>
       <p className="as-written" dir="auto">
-        <Plain>{text}</Plain>
+        <AsWritten
+          text={text}
+          chip={skill && <SkillChip message={id} of={skill} />}
+        />
       </p>
       {problem !== undefined && <Problem>{problem}</Problem>}
     </div>
   );
 }
 
+/** With the skill that went along, if several have the name that is in it. */
+function backToField(line: Line, text: string, skill: SkillRef | undefined) {
+  if (skill && !outbox.hasWritten(line)) choose(line, skill);
+  outbox.addToDraft(line, text);
+}
+
 /** Not confirmed by the engine. See data/outbox.ts. */
 export function UnsentItem({ line, unsent }: { line: Line; unsent: Unsent }) {
-  const { key, text, state, code } = unsent;
+  const { key, text, state, code, skill } = unsent;
   const { busy, run } = useAction();
   return (
     <div className="message message-unsent" data-unsent={state}>
@@ -457,7 +495,10 @@ export function UnsentItem({ line, unsent }: { line: Line; unsent: Unsent }) {
         </span>
       </header>
       <p className="as-written" dir="auto">
-        <Plain>{text}</Plain>
+        <AsWritten
+          text={text}
+          chip={skill && <SkillName name={skill.name} />}
+        />
       </p>
       {state === "unsure" && (
         <p className="soft" role="status">
@@ -482,7 +523,7 @@ export function UnsentItem({ line, unsent }: { line: Line; unsent: Unsent }) {
             <Button
               weight="quiet"
               onClick={() => {
-                outbox.addToDraft(line, text);
+                backToField(line, text, skill);
                 outbox.discard(line, key);
               }}
             >

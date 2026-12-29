@@ -61,10 +61,11 @@ export async function sendShown(
  * A text that waits, although the tool didn't finish by itself. `reason` is what the
  * user has read of it, so nothing is ended that was opened since then.
  */
-export async function sendNow({ id, reason }: ReviewSend): Promise<void> {
+export async function sendNow({ id, reason }: ReviewSend): Promise<ReviewSend> {
   const params = { id, reason, ...usualSize };
   const { value } = await call("review.send_now", params);
   putSend(value.send);
+  return value.send;
 }
 
 /** Before it goes, when it didn't go, or when nobody knows that it was read. */

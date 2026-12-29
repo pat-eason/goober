@@ -186,7 +186,9 @@ pub fn seed(store: &Store) -> World {
     let world = seed_documents(store, world);
     let world = seed_plan_use(store, world);
     let world = seed_reading(store, world);
-    seed_document_replies(store, world)
+    let world = seed_document_replies(store, world);
+    let world = seed_handed_documents(store, world);
+    seed_sent_plans(store, world)
 }
 
 /// The part that a database of version 1 can hold.
@@ -374,6 +376,114 @@ pub fn seed_document_replies(store: &Store, world: World) -> World {
         let read = NewEvent::new(Actor::Agent, "agent.read", "message", s.world.id("reply"));
         let read = read.row(RowChange::insert("message_read_document", key, of));
         s.tx.append(read).expect("appends");
+    })
+}
+
+/// A run that was started with a version of a document, and with a decision whose
+/// place in the text is known.
+pub fn seed_handed_documents(store: &Store, world: World) -> World {
+    play(store, 1, world, |s| {
+        let run = vec![
+            ("project_id", s.id("project")),
+            ("session_id", s.id("session")),
+            ("tool", "claude".into()),
+            ("cwd_content_id", s.text("handed folder", ContentKind::PATH)),
+            ("state", "ended".into()),
+            CREATED,
+            UPDATED,
+        ];
+        s.add("handed run", "coding_run", run);
+        let kickoff = vec![
+            ("coding_run_id", s.id("handed run")),
+            ("skipped", true.into()),
+            ("template", 5i64.into()),
+            ("mentions_written_out", true.into()),
+            ("decisions", 1i64.into()),
+            ("document_id", s.id("document")),
+            ("document_version", 2i64.into()),
+            CREATED,
+        ];
+        s.link("task_kickoff", kickoff);
+        let asked = vec![
+            ("coding_run_id", s.id("handed run")),
+            ("decision_id", s.id("decision")),
+            ("revision", 2i64.into()),
+            ("position", 1i64.into()),
+            ("state_then", "decided".into()),
+            ("place", 1i64.into()),
+            CREATED,
+        ];
+        s.link("decision_asked", asked);
+    })
+}
+
+/// A run that no session has, and that was given the plan of one later. Another plan was
+/// taken back before the run had it.
+pub fn seed_sent_plans(store: &Store, world: World) -> World {
+    play(store, 4, world, |s| {
+        let folder = s.text("open folder", ContentKind::PATH);
+        let run = vec![
+            ("project_id", s.id("project")),
+            ("tool", "claude".into()),
+            ("cwd_content_id", folder),
+            ("state", "ended".into()),
+            CREATED,
+            UPDATED,
+        ];
+        s.add("open run", "coding_run", run);
+        let send = |s: &Scene<'_, '_>, state: &'static str, sent, text| {
+            vec![
+                ("source", "handoff".into()),
+                ("target_kind", "coding".into()),
+                ("sent_via", "argv".into()),
+                ("run_id", s.id("open run")),
+                ("state", state.into()),
+                ("sent_seq", sent),
+                ("rendered_content_id", text),
+                ("plan_session_id", s.id("session")),
+                ("plan_thread_id", s.id("thread")),
+                CREATED,
+                UPDATED,
+            ]
+        };
+        let text = s.text("rendered plan", ContentKind::RENDERED_SEND);
+        let brief = s.text("brief of a plan", ContentKind::BRIEF);
+        let mut sent = send(s, "sent", Value::SEQ, text);
+        sent.push(("brief_content_id", brief));
+        s.add("sent plan", "review_send", sent);
+        let text = s.text("plan taken back", ContentKind::RENDERED_SEND);
+        let back = send(s, "cancelled", Value::NULL, text);
+        s.add("returned plan", "review_send", back);
+
+        let kickoff = vec![
+            ("coding_run_id", s.id("open run")),
+            ("skipped", true.into()),
+            ("template", 5i64.into()),
+            ("mentions_written_out", true.into()),
+            ("decisions", 1i64.into()),
+            ("started_seq", Value::SEQ),
+            ("send_id", s.id("sent plan")),
+            CREATED,
+        ];
+        s.link("task_kickoff", kickoff);
+        let task = vec![
+            ("coding_run_id", s.id("open run")),
+            ("task_id", s.id("task")),
+            ("send_id", s.id("sent plan")),
+            ("revision", 1i64.into()),
+            CREATED,
+        ];
+        s.link("task_asked", task);
+        let decision = vec![
+            ("coding_run_id", s.id("open run")),
+            ("decision_id", s.id("decision")),
+            ("send_id", s.id("sent plan")),
+            ("revision", 1i64.into()),
+            ("state_then", "open".into()),
+            ("place", 1i64.into()),
+            CREATED,
+        ];
+        s.link("decision_asked", decision);
     })
 }
 

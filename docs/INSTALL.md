@@ -22,7 +22,11 @@ inside and needs nothing else from the repository.
 
 ## The first start
 
-Open Goober with a double click.
+Open Goober with a double click. It asks what you are working on. Before an agent
+can answer, it asks for three things, one after the other: your code, where your
+agents get their models, and the limits for what they may cost. What you wrote
+stays until you start, and no model gets a word of it before you have chosen the
+limits. To run a coding tool in a project you need none of the last two.
 
 The app is signed, as macOS asks of every program, but not with a certificate
 from Apple: it says that nothing was changed since you built it, and not who you
@@ -36,8 +40,9 @@ are. What follows from that:
 - **Keychain.** Your API keys are in your login keychain, and macOS lets only the
   program in that wrote them. After an update that changes the engine it is
   another program, so macOS asks whether `goober-engine` may use "app.goober.secrets".
-  Type the password of your Mac and choose Always Allow. It asks once for each
-  key. The question is from macOS. Goober itself never asks for this password.
+  Type the password of your Mac and choose **Always Allow**, once for each key.
+  "Allow", which is chosen at first, holds only until the engine starts again. The
+  question is from macOS. Goober itself never asks for this password.
 - **Folders and notifications.** macOS can ask again after an update whether
   Goober may look into Documents or Desktop, or show notifications.
 

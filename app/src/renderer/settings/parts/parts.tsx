@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { explainUndone } from "../../nav/data/problems.ts";
-import { Icon, StoppedIcon } from "../../shell/icons.tsx";
+import { CheckIcon, Icon, StoppedIcon } from "../../shell/icons.tsx";
 import { focusAfterOpening, toast } from "./messages.ts";
 import "./parts.css";
 
@@ -149,6 +149,7 @@ export function Field({
   note,
   problem,
   aside = false,
+  isSaved = false,
   children,
 }: {
   label: ReactNode;
@@ -156,6 +157,8 @@ export function Field({
   problem?: string | undefined;
   /** The control is short and goes to the end of the row. */
   aside?: boolean | undefined;
+  /** It has been, just now. Said to a screen reader by whoever saved it. */
+  isSaved?: boolean | undefined;
   children: (wiring: Wiring) => ReactNode;
 }) {
   const id = useId();
@@ -169,6 +172,12 @@ export function Field({
       <label className="label" htmlFor={id}>
         {label}
       </label>
+      {isSaved && (
+        <span className="field-saved" aria-hidden="true">
+          <CheckIcon />
+          Saved
+        </span>
+      )}
       {children(wiring)}
       {problem !== undefined ? (
         <Problem id={below}>{problem}</Problem>
@@ -197,6 +206,7 @@ export interface TextProps extends Typed {
   /** More than one makes it an area. */
   lines?: number;
   aside?: boolean | undefined;
+  isSaved?: boolean | undefined;
   onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void;
   inputRef?: React.Ref<HTMLInputElement & HTMLTextAreaElement>;
 }
@@ -210,11 +220,18 @@ export function TextField({
   onText,
   lines = 1,
   aside,
+  isSaved,
   inputRef,
   ...rest
 }: TextProps) {
   return (
-    <Field label={label} note={note} problem={problem} aside={aside}>
+    <Field
+      label={label}
+      note={note}
+      problem={problem}
+      aside={aside}
+      isSaved={isSaved}
+    >
       {(wiring) => {
         const common = {
           ...rest,

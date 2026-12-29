@@ -12,15 +12,20 @@ import type {
   HandoffPreview,
   NotInBuild,
   OutsideScope,
+  ReviewReason,
   RunKickoff,
   WhyNotInBuild,
+  WorkNumbers,
   WrittenOut,
 } from "@goober/protocol";
+import { atWords } from "../home/when.ts";
 import { marked, written } from "../identifiers/names.tsx";
+import type { doing } from "../running/words.ts";
 import { roundDollars, spentDollars } from "../settings/money.ts";
 import { momentOf } from "../tasks/when.ts";
 import { numberOf, suggestionsOf, tasksOf } from "../tasks/words.ts";
 import { nameOf } from "../tools/names.ts";
+import { files } from "../work/words.ts";
 
 const and = new Intl.ListFormat("en");
 
@@ -61,6 +66,103 @@ export const PAGE = {
   field: "What should be done",
   empty: "Say what should be done, as you would to a colleague.",
   undo: "Undo my changes",
+} as const;
+
+// A plan document in it ------------------------------------------------------------
+
+/** On the button beside "Edit" of a plan document, in parts for a narrow one. */
+export const HAND_OFF_THIS = "this plan";
+/** In place of all that, while a tool is at work on it. */
+export const HAND_OFF_AGAIN = "Hand off again";
+
+/** What a tool does with a plan that it was handed, at the top of that plan. */
+export function atWork({
+  tool,
+  does,
+  tasks,
+  hasDocument,
+  since,
+  now,
+  changed,
+}: {
+  tool: string;
+  does: ReturnType<typeof doing>;
+  /** So many it was asked for. */
+  tasks: number;
+  hasDocument: boolean;
+  /** When it was started, and what time it is. */
+  since: number;
+  now: number;
+  /** In its folder. Undefined when nobody knows. */
+  changed: Pick<WorkNumbers, "files" | "is_all"> | undefined;
+}): string {
+  const name = nameOf(tool);
+  const at = atWords(since, now);
+  const what =
+    tasks > 0 ? tasksOf(tasks) : hasDocument ? HAND_OFF_THIS : undefined;
+  switch (does) {
+    case "starting":
+      return `${name} is starting${what === undefined ? "" : ` with ${what}`}.`;
+    case "working":
+    case "working_background":
+      return `${name} is ${what === undefined ? "at work" : `working on ${what}`}, since ${at.replace(/^at /, "")}.`;
+    case "needs_you":
+      return `${name} is asking you something.`;
+    case "may_wait":
+      return `${name} may be waiting for you.`;
+    case "done": {
+      // It has said so. Whether that is so is for the user to see.
+      const said = `${name} says that it is done`;
+      if (changed === undefined) return `${said}.`;
+      return changed.files === 0
+        ? `${said}. No file has changed.`
+        : `${said}: ${files(changed.files, changed.is_all)} changed.`;
+    }
+    case "errored":
+      return `${name} was stopped by an error.`;
+    case "idle":
+      return `${name} is ready for you.`;
+    default:
+      return `${name} was started ${what === undefined ? "" : `with ${what} `}${at}.`;
+  }
+}
+
+const linesWords = (added: number, gone: number): string => {
+  const of = (count: number, noun: string) =>
+    `${count.toLocaleString("en")}${noun} ${be(count)}`;
+  if (gone === 0) return `${of(added, added === 1 ? " line" : " lines")} new`;
+  if (added === 0) return `${of(gone, gone === 1 ? " line" : " lines")} gone`;
+  return `${of(added, added === 1 ? " line" : " lines")} new and ${of(gone, "")} gone`;
+};
+
+export const DOCUMENT = {
+  use: "Use the plan document",
+  /** With several it leads to their names. */
+  useOne: "Use a plan document",
+  version: (version: number) => `version ${version.toLocaleString("en")}`,
+  edit: "Edit the document",
+  without: "Go on without it",
+
+  /** What the user has read of it. They said so, or they have handed it off. */
+  unread: "You haven't marked this as read yet.",
+  /** There is nothing to mark for whoever wrote it, and the plan has no button for it. */
+  own: "The last change in it is yours.",
+  isRead: "You have read this version.",
+  wasHandedOff: "You have handed off this version before.",
+  since: (version: number, isRead: boolean) =>
+    `version ${version.toLocaleString("en")}, which you ${isRead ? "have read" : "handed off"}`,
+  isNew: (added: number, gone: number, since: string) =>
+    `${linesWords(added, gone)} since ${since}.`,
+  same: (since: string) => `The text is the same as in ${since}.`,
+  title: "The title was",
+  /** On the lines, for whoever doesn't see their color and their sign. */
+  added: "New",
+  removed: "Gone",
+  /** Changes that somebody has suggested and nobody has taken. */
+  waiting: (of: number) =>
+    of === 1
+      ? "A suggested change waits in it for you. It isn't part of this."
+      : `${of.toLocaleString("en")} suggested changes wait in it for you. They aren't part of this.`,
 } as const;
 
 /** Undefined for when there is none on this Mac. */
@@ -156,6 +258,8 @@ export const BAR = {
   projectSettings: "Project settings",
   openSession: "Open the session",
   withoutThread: "Go on without the thread",
+  editDocument: "Edit the document",
+  withoutDocument: "Go on without it",
   check: "Look at the tasks",
 } as const;
 
@@ -204,6 +308,10 @@ export const workingSince = (
 
 // Open tasks ---------------------------------------------------------------------------
 
+/** Without a background. So many documents are in the plan. */
+export const onlyTasks = (documents: number): string =>
+  `It gets only the tasks and what is decided in the plan${documents === 0 ? "" : documents === 1 ? ", and not the plan document" : ", and none of the plan documents"}.`;
+
 export const TASKS = {
   title: (of: number) => `${tasksOf(of)} ${be(of)} open.`,
   words: (of: number) =>
@@ -251,11 +359,9 @@ export const TASKS = {
   // The text beside them.
   background: "Background",
   /** Whoever has a document in the plan could think that the tool gets it. */
-  noBackground: (hasDocument: boolean) =>
-    hasDocument
-      ? "None. It gets only the tasks and what is decided in the plan. The document in the plan isn't part of that, unless you add what it says."
-      : "None. It gets only the tasks and what is decided in the plan, unless you add some.",
-  addBackground: "Add background",
+  noBackground: (documents: number) => `None. ${onlyTasks(documents)}`,
+  /** The same as in the plan, where there is no text yet. */
+  ownBackground: "Write it yourself",
 } as const;
 
 /** Another tool was chosen since. What the user confirms is for one of them. */
@@ -321,6 +427,9 @@ const decisionsOf = (of: number): string =>
   `${of.toLocaleString("en")} ${of === 1 ? "decision" : "decisions"}`;
 
 export const ASKED = {
+  /** Above those that one tool got before the last one. */
+  before: "What it was asked for before",
+
   /** Above those that were started from a plan. */
   title: "Handed off",
   all: (of: number) => `Show all ${of.toLocaleString("en")}`,
@@ -332,9 +441,9 @@ export const ASKED = {
 
   tasks: (of: number) => `Asked for ${tasksOf(of)}`,
   decisions: (of: number) => `Told of ${decisionsOf(of)}`,
+  /** Its name and its version follow. */
+  document: "It was given the plan document",
   whole: "The whole text",
-  wholeLead:
-    "This is what it was started with, word for word. Only Goober's first line is missing here, which says that you sent it.",
   someDeleted: "Some of it was deleted for good since, and it says where.",
   /** In the place of one of these. */
   deleted: "This text was deleted for good.",
@@ -357,31 +466,46 @@ export const ASKED = {
 } as const;
 
 /** In a list, for each of them. */
-export const toolAt = (run: CodingRun, now: number): string =>
-  `${nameOf(run.tool)}, ${momentOf(run.created_at, now)}`;
+export const toolAt = (
+  { tool }: Pick<CodingRun, "tool">,
+  at: number,
+  now: number,
+): string => `${nameOf(tool)}, ${momentOf(at, now)}`;
 
 /** What was in it, in a few words. */
-export function askedFor(tasks: number, decisions: number): string {
+export function askedFor(
+  tasks: number,
+  decisions: number,
+  hasDocument = false,
+): string {
   const parts = [
+    hasDocument && "The plan document",
     tasks > 0 && tasksOf(tasks),
     decisions > 0 && decisionsOf(decisions),
   ].filter((it) => it !== false);
   return parts.length === 0 ? "Without any task." : `${and.format(parts)}.`;
 }
 
-/** What was in the plan and not in it. Undefined when nothing was. */
-export function startedWithout({
-  skipped,
-  left_out: left,
-}: Pick<RunKickoff, "skipped" | "left_out">): string | undefined {
-  if (skipped) return "It was started without a task list.";
+/**
+ * What was in the plan and not in it. Undefined when nothing was. `isSent`: it was open
+ * already, and wasn't started with this.
+ */
+export function startedWithout(
+  { skipped, left_out: left }: Pick<RunKickoff, "skipped" | "left_out">,
+  isSent = false,
+): string | undefined {
+  const it = isSent ? "It got this" : "It was started";
+  if (skipped) return `${it} without a task list.`;
   if (left === 0) return undefined;
-  return `It was started without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
+  return `${it} without ${left === 1 ? "one open task" : `${left} open tasks`} of the plan. ${left === 1 ? "It" : "They"} stayed on the list.`;
 }
 
 /** On a task: which builds had it. */
-export const ofTask = (run: CodingRun, now: number): string =>
-  `${nameOf(run.tool)} was asked for this ${momentOf(run.created_at, now)}.`;
+export const ofTask = (
+  { tool }: Pick<CodingRun, "tool">,
+  at: number,
+  now: number,
+): string => `${nameOf(tool)} was asked for this ${momentOf(at, now)}.`;
 
 // About the text --------------------------------------------------------------------------
 
@@ -429,6 +553,8 @@ export const startedAt = (run: CodingRun, now: number): string =>
 
 export const AFTER = {
   lead: "This is what it was started with, word for word.",
+  /** For one that was open already. */
+  leadSent: "This is what it got, word for word.",
   text: "What it was asked for",
   works: "It runs in a tab of its own.",
   ended: "Its program has ended since.",
@@ -442,12 +568,15 @@ const wholeOf = (isThread: boolean): string =>
   `the whole ${isThread ? "thread" : "conversation"}`;
 
 export const DRAFT = {
-  // The button, and beside it who writes and who pays.
-  write: (isThread: boolean) => `Write it from ${wholeOf(isThread)}`,
-  again: "Write it again",
-  retry: "Try again",
-  others: (name: string) => `${name} writes it. Choose somebody else.`,
-  whoWrites: "Who writes it",
+  // The button, and beside it what that costs and who pays.
+  write: (name: string, isBackground: boolean) =>
+    `Ask ${name} to write ${isBackground ? "the background" : "this"}`,
+  again: (name: string) => `Ask ${name} to write it again`,
+  /** Nothing came of it the last time. */
+  retry: (name: string) => `Ask ${name} once more`,
+  others: "Ask another agent",
+  /** What whoever is asked has to go by. */
+  from: (isThread: boolean) => `From ${wholeOf(isThread)}`,
   onPlan: (plan: string) => `on ${plan}`,
   upTo: "up to",
   free: "free",
@@ -528,6 +657,101 @@ export const DRAFT = {
   show: "Show it",
   why: "See why",
 } as const;
+
+// A tool that is open already --------------------------------------------------------------
+
+/** Such as "today at 2:46 PM". */
+type When = string;
+
+export const OPEN = {
+  /** The first thing to do. It ends in the name of the tool. */
+  send: (tool: string) => `Send to ${nameOf(tool)}`,
+  sendLater: "Send when it's done",
+  /** Beside it, for a second one in the same folder. */
+  another: "Start another one",
+  early: "That was too soon to count, so nothing was sent. Press it again.",
+
+  // How it stands with that one.
+  idle: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and has nothing to do.`,
+  interrupted: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and was interrupted.`,
+  asks: (tool: string) => `${nameOf(tool)} is asking you something.`,
+  errored: (tool: string) =>
+    `${nameOf(tool)} is open in this folder and was stopped by an error.`,
+  byHand: (tool: string) => `${nameOf(tool)} is open in this folder.`,
+
+  // What comes of a click.
+  goesOn: "It may have been in the middle of something. It goes on with this.",
+  typed: "Anything you have typed in its terminal and not sent is lost.",
+  whenDone: "This goes to it when it's done.",
+  whenAllDone:
+    "Something that it started still runs. This goes to it when that has ended.",
+  answer: "Answer it first. Then you can hand this off.",
+  look: "Look at what happened there first.",
+  cannot:
+    "Goober can't give it anything while it is open. End it in its tab, then hand off here.",
+  unknown:
+    "Goober isn't certain which conversation it is in, so it can't give it anything. End it in its tab, then hand off here.",
+  /** `title` is what its tab says. */
+  oneOf: (title: string | undefined, started: When) =>
+    `Several are open. This goes to ${title ?? `the one that was started ${started}`}.`,
+} as const;
+
+/** After a click that was to send it, or right before that. */
+export const NOT_SENT = {
+  nothing: "Nothing was sent.",
+  lost: "The connection to Goober's engine was lost, and nothing was sent because of that click.",
+  finding:
+    "The connection to Goober's engine was lost right after your click. Goober is finding out whether it was sent.",
+  sending: (tool: string) => `Sending it to ${nameOf(tool)}.`,
+  /** What has changed about the one that was shown. */
+  gone: (tool: string) => `${nameOf(tool)} isn't open in this folder any more.`,
+  asks: (tool: string) => `${nameOf(tool)} is asking you something now.`,
+  errored: (tool: string) => `${nameOf(tool)} was stopped by an error.`,
+  elsewhere: (tool: string) =>
+    `${nameOf(tool)} is in another conversation now.`,
+} as const;
+
+/** Decisions that came right before the click. */
+export const notIn = (questions: readonly string[]): string =>
+  `${and.format(questions.map((each) => `"${each}"`))} came up just before you sent this, and isn't in it.`;
+
+/** What was handed off, in a sentence about where it is. */
+export const HANDED_OFF = "What you handed off";
+
+export const WAITING = {
+  title: (tool: string) => `Waits for ${nameOf(tool)}`,
+  lead: "This is what it gets, word for word.",
+  /** The user saw that text, and any other nobody has read. */
+  planChanged:
+    "Something in the plan has changed since. It gets the text as it is here.",
+  /** The user has come here with another message meanwhile. */
+  next: "The message you picked since then comes after this one.",
+  back: "Take it back",
+  now: "Send it now",
+  /** At the top of the plan. */
+  see: "See it",
+
+  // It is here again, and nobody has got it.
+  returned: "It wasn't sent.",
+  /** At the top of the plan, where nothing else says what. */
+  returnedHere: "What you handed off wasn't sent.",
+  why: (tool: string, reason: ReviewReason | null) =>
+    reason === "conversation_changed"
+      ? `${nameOf(tool)} is in another conversation by now, so it didn't get this.`
+      : reason === "content_purged"
+        ? "Something in it was deleted for good while it waited."
+        : reason === "engine_restarted"
+          ? "Goober was restarted while it waited."
+          : `${nameOf(tool)} didn't take it.`,
+  lookAgain: "Look at it again",
+  dismiss: "Dismiss",
+} as const;
+
+/** When it got one that was sent while it was open. */
+export const sentAt = (at: number, now: number): string =>
+  `Sent ${momentOf(at, now)}.`;
 
 /** What an agent put at the end of its text that is not on the page. */
 export function takenOff(

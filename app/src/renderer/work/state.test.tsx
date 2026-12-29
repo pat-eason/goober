@@ -80,7 +80,7 @@ test("everything else that waits is answered on the list", () => {
   const quiet = state({
     items: [item("run_finished", "a"), item("run_cut_off", "b")],
   });
-  expect(quiet?.words).toBe("Two things are waiting for you");
+  expect(quiet?.words).toBe("Two things to look at");
   expect(quiet?.way).toEqual({ kind: "item", id: "the run_finished" });
 });
 

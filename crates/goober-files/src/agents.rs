@@ -228,6 +228,20 @@ fn is_same_name(one: &str, other: &str) -> bool {
 }
 
 impl ForAgents {
+    pub(crate) fn new(path: String, opened: Opened) -> Self {
+        Self { path, opened }
+    }
+
+    /// Tells this file from any other, and how many bytes it has.
+    pub(crate) fn which(&self) -> ((i32, u64), u64) {
+        (self.opened.id, self.opened.size)
+    }
+
+    /// To read some of it. None when that would fetch it.
+    pub(crate) fn to_look_into(&self) -> Option<&OwnedFd> {
+        (!self.opened.is_online_only).then_some(&self.opened.file)
+    }
+
     /// How many bytes reading it takes, and whether it can be text. The start
     /// says that of most files that are none, and what is only online is left
     /// there.
@@ -246,15 +260,24 @@ impl ForAgents {
     /// The text that was looked at is the one that is given: the file is read
     /// once.
     pub fn text(self) -> Result<AgentText, Refused> {
-        Ok(self.raw()?.map_or_else(|why| why, Raw::given))
+        self.text_up_to(FILE_BYTES)
+    }
+
+    /// The same for a file that has to be shorter.
+    pub(crate) fn text_up_to(self, most: u64) -> Result<AgentText, Refused> {
+        Ok(self.raw_up_to(most)?.map_or_else(|why| why, Raw::given))
     }
 
     /// The text before any key is taken out, or why there is none.
     pub(crate) fn raw(self) -> Result<Result<Raw, AgentText>, Refused> {
+        self.raw_up_to(FILE_BYTES)
+    }
+
+    fn raw_up_to(self, most: u64) -> Result<Result<Raw, AgentText>, Refused> {
         if self.opened.is_online_only {
             return Ok(Err(AgentText::NotDownloaded));
         }
-        let Some(bytes) = self.opened.bytes(FILE_BYTES)? else {
+        let Some(bytes) = self.opened.bytes(most)? else {
             return Ok(Err(AgentText::TooLarge));
         };
         if is_binary(&bytes) {

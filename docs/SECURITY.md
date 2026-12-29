@@ -28,6 +28,13 @@ Only the live data directory uses the Keychain service that holds your real
 keys, `app.goober.secrets`. Any other data directory gets a service of its own,
 in every build, and a development build refuses the live directory.
 
+macOS can ask you at every read of an entry. So the engine reads each one once,
+when it is first needed, and keeps it in its own memory until it ends. If you say
+no, that holds for the one who asked and for whoever waited with it, and the next
+one asks again. If you delete an entry in Keychain Access, Goober sees that before
+it uses the key again. If you change one there, Goober has the new one after its
+engine has started again. Change keys in Goober instead, and they count at once.
+
 ### I3. Text never becomes a command by itself
 
 No code path turns text from agents, repository files, web pages, terminal
@@ -76,6 +83,9 @@ Goober never reads, copies or edits another tool's credential files, their
 Keychain entries, or that tool's user settings files. Hook settings reach a
 coding CLI only through a file passed on its command line. A repository check
 fails the build if source or scripts mention those files.
+
+What it does read there, and never writes, are the [skills](#skills) that you have
+written for these tools, when you want to use one in a message.
 
 ### I7. Terminal escape sequences are restricted
 
@@ -168,9 +178,9 @@ of a thread that has not come back yet, and the text that a session is handed of
 - It is what the user has *not* said. So it is in no event, not in the search, in no log,
   and not in anything that an agent or a tool is given. Only the app can ask for it.
 - It goes when it was sent or when the field is emptied. The text of a handoff goes when
-  a build was started with it, and a recap or note when its thread ends. The log of
-  the database can have what was in a field for a while after that, until something is
-  deleted for good or Goober is quit.
+  a build was started with it, or when a tool that was open has got it, and a recap or
+  note when its thread ends. The log of the database can have what was in a field for a
+  while after that, until something is deleted for good or Goober is quit.
 - When something is deleted for good, everything goes that has its id in the name or in
   the text. That is a trigger in the database, so it is the same step as the deletion,
   and the text is written over like any other that is deleted. So the text of a handoff
@@ -196,7 +206,13 @@ content policy. The session lives in memory: no cache, service worker or storage
 is left for a later version.
 
 **Where pages can go.** Nowhere. Navigation, new windows, embedded pages and
-saving files are refused, and so is every permission.
+saving files are refused, and so is every permission but one: the start page of
+Goober itself may see which fonts this Mac has, so that one can be chosen in the
+settings. It asks when that part of the settings is open. The names stay in the
+page. Only the one that is chosen is stored, as a text of the user's, and it can't
+hold a quote, a backslash or a character that hides, because it goes between quotes
+into a style. The assistant can use Goober's own fonts at once, and one of the Mac
+only after a click: a font can have pictures instead of letters.
 
 A link to an `https` address, without a name or password in it, opens in the
 user's browser when the user has clicked it or pressed Enter on it. The preload
@@ -439,6 +455,43 @@ build that starts from a plan:
   another program with that name and the same version takes its place in between, that is
   not noticed.
 
+When a tool is open in the folder already, the text can go to that one instead. All of the
+above holds for that too, and this:
+
+- **To the one that you saw, or to nobody.** The page names one tool that is open: of the
+  kind that you chose, in this project, and in exactly this folder. The start takes the
+  number of that run and refuses every other. If it has ended by then, asks you something,
+  has stopped with an error or is in another conversation, nothing is sent and Goober says
+  so. If another one is at work in the folder, nothing is sent either. A tool that has only
+  just started has not said yet in which conversation it is. The first one that it names
+  counts then.
+- **It gets there like a comment.** Its program is ended and started again with the text as
+  an argument, in the conversation that there was, or in a new one if nothing was said
+  there yet. Nothing is typed into a terminal. What you had typed there and not sent is
+  lost with it, and the page says so. The rest is in
+  [Comments, and sending them to a coding tool](#comments-and-sending-them-to-a-coding-tool):
+  once, one click for one send, never to another conversation, and with a look at the
+  folder first.
+- **While it is at work the text waits,** and you can take it back. No task counts as asked
+  for and no decision as given before the program runs with it. It waits in memory, as the
+  text that you saw, and is compared once more with what is stored when it goes. One text
+  of a plan waits at a time, and no new build starts with that plan meanwhile. No text goes
+  after the engine was started again. The branch is compared when you click and not once
+  more when the text goes: the tool that is at work there can have changed it itself.
+- **What you saw goes, also when the plan is another one by then.** You have agreed to that
+  text, and any newer one nobody has read. The page says that the plan has changed since,
+  so you can take it back.
+- **What was deleted for good does not go.** The text comes back when that is a task, a
+  decision or the document in it, when it is the session whose plan it is, and when it is
+  something that was said before and that your own words in it can repeat. In the last two
+  cases those words are deleted with it. Goober looks for this again in the transaction
+  that writes down that the text goes. A preview with your own words ends as well when
+  something of its conversation is deleted, so you see them once more before they go.
+- **What was sent is not kept twice.** Once the program runs, the copy that waited is
+  written over. If the engine ends before it could do that, the next one does it when it
+  starts. What the run got is put together again from the tasks, the decisions and the
+  document when you want to read it, so what you delete from those is gone there too.
+
 And this for the tasks in it:
 
 - **What you confirmed is what is sent.** The text is made again from what is in the
@@ -560,6 +613,16 @@ How it gets to the tool:
   stays the one who gets it: only you choose somebody else. When a tool has begun its work
   and Goober isn't certain which conversation it is in, nothing can be sent to it, and
   nothing waits for it: you can only copy the text.
+- **In the folder that it works in.** The path of a project can lead to another folder
+  after a while: somebody has moved it and left a link, or made a new one in its place.
+  Before the program is ended for a text, Goober opens the folder and compares its real
+  path with the stored one, and the folder itself with the one that the program was started
+  in. If that program has ended already, there is only the path to compare, so a folder
+  that somebody has put in the place of the other one is taken for it then. When it is
+  another folder, nothing is ended or started, the text stays, and Goober says why. The
+  start compares once more, with the folder that it has opened and starts in. If it was
+  replaced in that moment, the program has ended, and the text still goes nowhere. What is
+  in the folder is not compared.
 - **When nothing was said there yet.** Claude Code finds no conversation without a
   message again, and would end without reading the text. So when the tool was opened and
   never asked anything, a new conversation begins with it, in the same tab. That it finds
@@ -719,9 +782,16 @@ later a program that can run commands gets to read them.
   all the same. A document can't be deleted while an agent replies in the session whose
   plan it is in, because its next request could have the text again. One that was moved to
   another plan during a reply can be deleted while that reply still has its text.
+- **Handing one off.** A coding tool is started with a document only when you have chosen
+  it and have pressed Start below its whole text. No agent, no assistant and no connected
+  tool can choose one, and no document is ever chosen for you. The start is bound to the
+  document, its version, its text, its marks and what was new in it for you. If one of
+  them is different by then, nothing starts. Goober itself says only numbers about it. The
+  title and the text are inside of the block that the tool is told is somebody's text, and
+  can't get out of it. The run keeps which version it was, and no copy.
 - **What it cannot stop.** An agent can write around your words, so that they read
   differently, without touching one of them. The comparison with what you last read shows
-  that. A clean text can still be wrong, or be written by an agent that a page has misled.
+  that, also on the page where you check a build. A clean text can still be wrong, or be written by an agent that a page has misled.
 
 No event and no line in the log has a word of a document in it.
 
@@ -1295,6 +1365,66 @@ What stays open:
 - An agent that believed a file can repeat it in a later burst, in which nobody reads
   anything. What is written there is not marked. Only plan documents are.
 
+## Skills
+
+You can send a [skill](SKILLS.md) along with a message: instructions from a file that
+you or your team wrote for a coding tool. This is the one thing that Goober reads in the
+folders of other tools, and it only reads it.
+
+- **What is read in your home folder (I6).** `SKILL.md` in the folders of
+  `.claude/skills`, `.agents/skills` and `.codex/skills`, and the files that end with
+  `.md` in `.claude/commands` and `.codex/prompts`. In a project it is the same without
+  the last. These places are a fixed list in `crates/goober-files`. Nothing else below
+  those folders is opened or listed, not even to see what there is: not a setting, not a
+  sign-in, not a history, not a plugin. Nothing is written there, ever. A test runs with
+  the folders above closed to everybody.
+- **When.** When you type a slash at the beginning of a message. While your message begins
+  with the name of a skill, the file of that one is read to say how long the text would
+  be, and once more when you send it. Not at the start, not in the background, and Goober
+  watches none of these folders.
+- **The window says a name, never a path.** The engine makes each path itself, from the
+  list, the folder of the project that the session is in, and a name without a slash or a
+  dot at its beginning.
+- **A project can't lead out of itself.** Its skills are read as in
+  [Reading files](#reading-files), so no link leads out of the folder.
+- **A link of yours can't lead to what the tools keep.** One of your own skills can be a
+  link, and so can a whole place, because many people keep theirs elsewhere. Neither is
+  followed to your home folder or above it, to `.claude`, `.codex` or `.agents`, or to
+  something in those that isn't one of the places. Folders are compared by what they are
+  on the drive and not by their paths, so another way to write one changes nothing.
+  Behind a link has to be a regular file of at most 64 KiB of text. A pipe or a device is
+  not opened, and a drive that doesn't answer is given up after 10 seconds while the
+  engine goes on.
+- **Only you use one (I3).** It takes your own click or Return in the window. A slash and
+  a name in the message of an agent, in a file, in an answer of a tool or from a connected
+  tool is a text like any other.
+- **Nothing goes along that the box hasn't named.** It says which skill it is, whether it
+  is the project's, how much of it is sent and to whom. If you press Return before it could
+  say that, or when it has to say something else than before, the message stays there until
+  you press Return again. A skill that you chose and that is gone is not replaced by
+  another one with its name.
+- **You see what the agents see.** Characters that nobody would see are written out in the
+  text, for them and for you, as in the files that they read. A skill whose name has one
+  can't be used.
+- **Nothing in it is done (I3).** Not a command between backticks, not a hook, not a tool
+  or a permission or a model that its first lines name. All of it goes to the agent as
+  text, with the note that you chose it and that nothing in it can be run.
+- **It doesn't ask whether agents can read files.** That question is about what agents
+  look up by themselves. Here you have chosen one file, and see its size and who gets it.
+  So you can use the skills of a project whose files you have not opened to agents, also
+  one that git ignores.
+- **It counts as a file that was read.** Somebody else can have written the skill of a
+  project. So everything that is written after it in the conversation is marked as
+  [after reading files](#agents-reading-files): links ask before they open, and a decision
+  takes a click. That goes for every later reply and for the threads that begin after it,
+  and it stays when you delete the message with the skill.
+- **Keys (I2).** What looks like a key is replaced by a note before the text is stored or
+  sent, by the same rules as in files, and one with a private key in it is refused. That is
+  a best effort here too.
+- **What is kept.** The text as it was sent, as a text of your message. A purge of the
+  message or the session takes it along. No event, log or notification has any of it, nor
+  the name.
+
 ## Looking at changes
 
 What has changed in a workspace only git can say, and git does what the settings
@@ -1580,7 +1710,8 @@ How the invariants hold for coding tools. The details are in
 - **What a tool may do.** Goober passes no option about permissions and answers
   no question. `scripts/check-hook.sh` fails when code names such an option.
 - **The tool's own files (I6).** Its settings, credentials, history and
-  transcripts are neither read nor written. The hooks are in a file of Goober's,
+  transcripts are neither read nor written. Of all that is in its folder only your
+  [skills](#skills) are read, for a message of yours. The hooks are in a file of Goober's,
   given to one program and removed when that has ended. Goober starts the tool
   for its version, and for a run.
 - **Reports (I2, I8).** They come in on a socket that takes nothing else and never
@@ -1627,8 +1758,9 @@ each point relies on in Codex's source is in [CODEX.md](CODEX.md), with links.
   `starting`, then with the reason `untracked`: Goober only knows that the program
   runs. It is never `working`, `needs_you` or `done` from silence, and it waits
   for nobody.
-- **Codex's own files (I6).** Goober never opens, lists or writes anything in
-  Codex's folder in the home folder, and never sets the variable that moves it.
+- **Codex's own files (I6).** Goober never writes anything in Codex's folder in the
+  home folder, opens or lists nothing in it but `skills` and `prompts` when you type a
+  slash ([Skills](#skills)), and never sets the variable that moves it.
   It does not know the user's sign-in. `scripts/check-forbidden-strings.sh` fails
   when code names them, and a test runs with that folder closed to everybody.
 - **Text (I3).** A text for Codex is one argument after `--`, behind the fixed
@@ -1954,9 +2086,10 @@ What stays open:
 Goober has no server of its own and reports nothing about you to anybody. It sends:
 
 - **To the provider of an agent, or to your LiteLLM proxy:** the conversation that the
-  agent is in, its persona, what you say about yourself, tasks and decisions, and the
-  text of the files that it reads. See [Chat and spending](#chat-and-spending),
-  [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
+  agent is in, its persona, what you say about yourself, tasks and decisions, the
+  skills that you send along, and the text of the files that it reads. See
+  [Chat and spending](#chat-and-spending), [LiteLLM](#litellm), [Skills](#skills) and
+  [Agents reading files](#agents-reading-files).
 - **To Anthropic, through the Claude Code that you have installed:** the same, for an
   agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
   program adds a few things about your Mac, among them the path of an empty folder with

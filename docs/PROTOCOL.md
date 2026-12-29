@@ -1244,26 +1244,33 @@ the order in which the user has sent them. `reason` says what keeps it from that
 | `run_ended` | Its program has ended |
 | `reopened` | Its program has ended, and somebody has opened it again |
 | `not_taken` | It should have gone, and that failed |
+| `folder_changed` | It should have gone, and the folder of the run was moved or replaced |
 
-After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
-so again, with `review.send_now`. That stays so whatever the run does by then. The end of
-the program counts more than what was before it, so after `interrupted` the reason can
-still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
-the user has read. When the run is there again and that was not `reopened`, the answer is
-`reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
-send back until it goes, and its comments are drafts again. While it is going, both
-answer `send_on_its_way`.
+After `interrupted`, `run_ended`, `reopened`, `not_taken` and `folder_changed` it goes
+only when the user says so again, with `review.send_now`. That stays so whatever the run
+does by then. The end of the program counts more than what was before it, so after
+`interrupted` the reason can still become `run_ended`, and then `reopened`.
+`review.send_now` takes the `reason` that the user has read. When the run is there again
+and that was not `reopened`, the answer is `reopened`, and nothing was sent: they have not
+agreed to end it. `review.cancel` takes a send back until it goes, and its comments are
+drafts again. While it is going, both answer `send_on_its_way`.
 
 **What comes back.** When the engine ends, nothing waits any more. The next one has such a
 send as `returned_to_draft` with the reason `engine_restarted`. When the run goes to another
 conversation while a send waits, that is `returned_to_draft` with `conversation_changed`.
 Its comments are drafts. A note has no other place, so its text stays in `note` until
-`review.cancel` says that it is not needed.
+`review.cancel` says that it is not needed. A plan can also come back with
+`content_purged`.
 
 **Whether it was read.** A comment is `sent` when its run was started with it, and
 `answered` when that run has begun and ended a turn since then. When the program ended and
 never said that it had begun, the send has the reason `run_ended`: nobody knows. The
 user can take it back with `review.cancel` then, and send it again.
+
+**A plan can wait here too.** When it was handed off to a run that is open, the send has the
+`source` `handoff`, no comments, and in `plan_session_id` the session whose plan it is.
+Everything here holds for it, and the user takes it back or sends it with the same two
+methods. See [To a run that is open](#to-a-run-that-is-open).
 
 `review.list` has the sends of the folder in `sends`, without those that were taken back.
 Events are `review_send.queued`, `.waits`, `.sent`, `.unheard`, `.kept`, `.returned` and
@@ -1344,10 +1351,14 @@ about one setting, whose key is the `entity_id`.
 | `look.palette` | charcoal, midnight, spruce, plum, paper, high_contrast, own | `"charcoal"` | at once | no | yes |
 | `look.own_base` | `#rrggbb` | `"#1c1a22"` | at once | no | yes |
 | `look.own_track` | `#rrggbb` | `"#9ad0c2"` | at once | no | yes |
-| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system | `"figtree"` | at once | no | yes |
-| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo | `"jetbrains_mono"` | at once | no | yes |
-| `look.size` | 12 to 18 | `14` | at once | no | yes |
-| `look.mono_size` | 11 to 20 | `13` | at once | no | yes |
+| `look.font` | figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system, or `mac:` and the name of a font | `"figtree"` | at once | no | yes |
+| `look.reading_font` | interface, figtree, inter, ibm_plex_sans, atkinson_hyperlegible, system, or `mac:` and the name of a font | `"interface"` | at once | no | yes |
+| `look.mono` | jetbrains_mono, fira_code, ibm_plex_mono, menlo, or `mac:` and the name of a font | `"jetbrains_mono"` | at once | no | yes |
+| `look.size` | 11 to 22 | `14` | at once | no | yes |
+| `look.reading_size` | 12 to 28 | `15` | at once | no | yes |
+| `look.mono_size` | 10 to 28 | `13` | at once | no | yes |
+| `look.reading_lines` | tight, normal, loose | `"normal"` | at once | no | yes |
+| `look.mono_lines` | tight, normal, loose | `"normal"` | at once | no | yes |
 | `look.space` | compact, roomy | `"compact"` | at once | no | yes |
 | `look.strip` | left, right, top, bottom | `"left"` | at once | no | yes |
 | `look.names` | icons, icons_and_names | `"icons"` | at once | no | yes |
@@ -1538,6 +1549,9 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
 | `burst.continue`, `burst.answer_now` | `ContinueBurst` | `Versioned<Burst>` |
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
+| `skill.list` | `ListSkills` | `SkillList`, see [Skills](#skills) |
+| `skill.measure` | `MeasureSkill` | `SkillSize`, see [Skills](#skills) |
+| `message.skill` | `ById` | `SkillText`, see [Skills](#skills) |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `limits.get_plan` | | `PlanLimits` |
@@ -1611,6 +1625,47 @@ its turn then. Stopping a burst that is over is not an error.
 thread, what is waiting there, and the burst that is going on. `earlier`, if it is
 not null, leads to the part before. A message that was purged while it waited is
 in neither list and is never sent.
+
+### Skills
+
+A message of the user's can take a skill along: a text with instructions that is in
+a file already. Where the engine looks for them, and what the user sees of it, is in
+[SKILLS.md](SKILLS.md). The types are in `skills.ts`.
+
+`skill.list` looks at the drive each time that it is asked and keeps nothing. With a
+`project_id` it lists the skills of the project and then the user's own, without one
+those alone. It opens at most `SKILL_LIMITS.listed` files, two thirds of them for the
+project, and says with `truncated` that there are more. A folder that isn't ready has
+none. `left_out` counts those that nobody can use, because of their name or because a
+link leads to where none may lead. Name, description and hint come from a file and are
+only to be shown. A skill is named by its `SkillRef`: its name, which of the places it
+is in, and the folder of the project, or none for the user's own. No client gets a
+path, and none can give one.
+
+`skill.measure` takes a message that isn't sent yet, and says how long the text is that
+would go along with it. It reads the file and makes that text as sending does, and keeps
+nothing. With `filled_in` the skill has a place for what the user writes, and has to be
+measured again when that changes. The user has to know which skill goes along, whose it
+is and how much it is before a client sends it.
+
+`session.send_message` takes such a `skill` from a client that speaks for the user. The
+`text` has to begin with a slash and its name. The engine looks the folder up, which
+has to be one of the session's project, and reads the file anew. What it has read is
+stored with the message in the same event, with what comes after the name filled in
+for `$ARGUMENTS`, `$ARGUMENTS[N]` and `$N`, and with everything written out that nobody
+would see. If that doesn't work, nothing is stored and nobody is asked. Anybody else hears
+`skill_only_by_user`, whether there is such a skill or not. The event `message.queued` has
+a `skill_content_id` and no word about the skill. The `turn.started` of every reply that is
+shown one, or was, has a true `after_skill`, and that reply counts as
+[written after reading files](#agents-that-read-files).
+
+Whoever replies from then on gets that text right after the message, with the note that
+the user has chosen it, that nothing in it can be run, and to say which steps are left
+for a coding tool. Nothing in it is done by the engine: not a command between
+backticks, not a hook, and no tool or model that it names. `Message.skill` says which
+one it was and how long, and `message.skill` has the text to the letter. A purge of the
+message takes it along. A slash in any other message is a text, and so is one that came
+without `skill`.
 
 ### Threads
 
@@ -2030,9 +2085,10 @@ For `chatgpt` OpenAI says which models there are, to whoever is signed in. The o
 OpenAI's, none is `usual`, there are no `rates`, and `as_of` is the day on which it was
 asked.
 
-**OpenAI is asked only with `ask: true`.** Send that when the user opens the list, or
-wants to look again, and never at a start, at a new connection or for a page that is only
-looked at: the request goes out with the user's sign-in, which can be renewed for it. With
+**OpenAI is asked only with `ask: true`.** Send that when the user opens the list,
+wants to look again, or starts a session with the agent that Goober offers to somebody who
+has none, and never at a start, at a new connection or for a page that is only looked at:
+the request goes out with the user's sign-in, which can be renewed for it. With
 `ask` the first call after a sign-in or a start of the engine waits for OpenAI. After that
 the answer comes from memory, and a list that is over an hour old is renewed in the
 background. Without `ask` the answer is what is known by then, however old it is, and
@@ -2164,9 +2220,8 @@ read, and send the user's yes or no with `project.set_agent_reading`. Only the a
 connection can call that. `project.create` takes the answer as `agent_reading`, if the
 user has seen this before the project is made.
 
-> Agents in this project can read its files, but not change them. What they read is sent
-> to Anthropic. Goober leaves out files that git ignores and files that usually hold
-> secrets, and hides what looks like a key. It can't find every secret.
+> They can't change anything. What they read is sent to Anthropic. Goober leaves out
+> files that git ignores and hides most secrets, but it can't find every one.
 
 For a proxy name its address, "which passes it on". When one of the places is `chatgpt`,
 show `training` of `chatgpt.sign_in_notice` with it, and the link to OpenAI's page about
@@ -2196,8 +2251,9 @@ again when that comes.
 when the message is purged, and then `purged` is true. The numbers stay.
 
 **What was written after that.** `after_reading` is true for every message that an agent
-wrote after files were read in the same burst, by itself or by another agent, and for the
-[tasks](#tasks) and [decisions](#decisions) in it. Somebody can have put a text into a file
+wrote after files were read in the same burst, by itself or by another agent, or after the
+user sent a [skill](#skills), in any burst from then on, and for the [tasks](#tasks) and
+[decisions](#decisions) in it. Somebody can have put a text into a file
 to be repeated there. So open no link in such a message without asking, say it beside such a
 task or decision, and let nobody choose an answer of such a decision with a key alone.
 
@@ -2268,7 +2324,9 @@ sessions too, and instructions of coding runs. They are still there. Say so to t
 user, and offer to delete them as well: with `copies` set to true in the request
 all the messages among them go at the same time, or nothing does. That waits until
 nobody is writing who is shown one of them. Instructions of coding runs stay, and
-are listed.
+are listed. A [plan that waits](#handoff) for a run is no such record, because nobody
+has got it. When it would be listed it goes, and so does each one from the plan of a
+session that is deleted: those sends come back with `content_purged`.
 
 Suggestions of [tasks](#tasks) go with the message that they were made from. A
 task that the user accepted stays and is listed with the kind `task`. With
@@ -2312,6 +2370,14 @@ to a provider.
 | `message_empty`, `text_too_long` | |
 | `client_id_invalid` | Not an id: see [Sending again](#from-a-message-to-the-last-reply) |
 | `client_id_reused` | Another message was sent with this `client_id`, with another text or in another thread |
+| `skill_not_in_message` | The text doesn't begin with a slash and the name of the skill |
+| `skill_not_found` | There is none with this name in that place, or the folder is not one of the session's project |
+| `skill_too_large` | It is longer than `SKILL_LIMITS.bytes`, or than `SKILL_LIMITS.filled` with what the user wrote |
+| `skill_not_text`, `skill_holds_key` | The file isn't text in UTF-8, or has a private key in it |
+| `skill_not_readable` | It is no regular file, a link leads to where none may lead, or the user has no permission |
+| `skill_only_by_user` | The message is somebody else's |
+| `skills_timeout` | The drive didn't answer |
+| `message_without_skill` | `message.skill` only: none went along, or it was deleted |
 | `session_closed` | Nothing can be sent in it, no thread can branch, and what a thread there can still do is be let go |
 | `thread_not_found` | This session has none with this id |
 | `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |
@@ -2489,14 +2555,21 @@ With the `confirmation_id` a build is started: see [Handoff](#handoff).
 
 `tasks.of_run` has what a run was started with. `kickoff` is null for one that was
 not started from the list. `start` is `unknown` when the engine ended at the moment
-of the start. `left_out` is how many open tasks the user started without. `text` is null
-when it cannot be told to the letter.
+of the start. `left_out` is how many open tasks the user started without. `text` is all
+that the tool was given, to the letter: with the fixed first line, and with the decisions
+as they were then. What was deleted since is a placeholder in it, and `purged` says so. It
+is null when nobody can say how it was, for example for a run of an earlier Goober with
+several decisions. Say that then, and don't show what is left. `document` is the plan
+document that was the brief, with its version. The run has no copy of what it said.
+`sent` has the plans that the run got when it was open already, the last one first, each
+with the send, the session that it is from and a `kickoff` like the other one. One that
+still waits is not in it.
 
 | Event | About | When |
 |---|---|---|
-| `task.asked` | task | A coding tool was started with it, `data.coding_run_id` |
+| `task.asked` | task | A coding tool was started with it or got it later, `data.coding_run_id` |
 | `tasks.confirmed`, `tasks.confirmation_void` | confirmation | The second one has `data.code`: `not_started`, `start_unknown`, `replaced`, `over` or `engine_restarted` |
-| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start |
+| `tasks.kickoff`, `tasks.asked`, `tasks.not_asked` | coding run | It is about to start, its program runs, it did not start. With `data.send_id` in the first one, a plan was sent to it: that was stored, it has it, it does not get it |
 | `task.added`, `task.suggested` | task | There is a new one |
 | `task.edited`, `task.replaced` | task | It has another text, or is open again |
 | `task.accepted` | task | The user accepted the suggestion. `data.target_id` is the task that it is for, if there is one |
@@ -2595,7 +2668,8 @@ Builds are told once it is in the plan of a session."
 **Changing an answer.** Send the `revision`, the answer that the user sees as theirs in
 `from`, and the new one as in `decisions.answer`: a `position` or an `own_text`. It stays
 decided. If the answer in `from` doesn't count any more, the result is `decision_stale`.
-With the answer that counts already nothing is done.
+With the answer that counts already nothing is done, unless an agent is to go on with
+it: `go_on_with` is as for `decisions.answer`, and it is told the same answer again then.
 
 **Opening again and dropping.** Send the decision as the user sees it: its `revision`, its
 `state`, and the `position` in its `decided`, or null. If any of that is different, the
@@ -2613,9 +2687,11 @@ that, it is taken back with `message.purged` and there is another one, or none. 
 `told`, and don't keep the id of the message.
 
 Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
-money like any reply. Make that a choice of its own that is off, and say what it can
-cost. `decisions.reply_price` has the most that all requests of that reply come to, for
-whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
+money like any reply. Goober's own window sends it when an agent has asked, because it
+waits for the answer. Make it a choice that the user sees and can turn off before they
+answer, say what it can cost, and let no single key do it. `goes_on_with` in the
+`decision` of the message says who it was. `decisions.reply_price` has the most that all
+requests of that reply come to, for whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
 is spent. If this agent cannot reply there, nothing is done and nothing is decided.
 
 **The message** has the kind `decision` and the author `system`. Draw it as Goober's
@@ -2658,7 +2734,8 @@ of a decision, is `unknown` when the engine ended at the moment of the start: sa
 have been given". `says` is what has changed since: "It was open then and is decided now" or "It has changed since". It compares the
 words of the question and of the answer. An edit that leaves the question as it was is
 no change for a run that got it as open, and an answer that the user came back to is
-none either.
+none either. `sent` has the same for each plan that the run got when it was open already,
+by the `send_id`, the last one first. One without decisions is not in it.
 
 **The setting.** Show the amount of `project.decisions_suggest_price` before you change
 it, whether it is turned on or off.
@@ -2679,7 +2756,8 @@ Every text is ready to be shown: characters that nobody sees are written out, an
 | `decision.moved` | decision | It is in the plan of `data.to_session_id` now and not in that of `data.from_session_id`. Null is none. Also when a session was purged |
 | `decision.purged` | decision | Its text was deleted |
 | `decisions.collected` | message | It asked something. Read `decisions.blocks` again |
-| `decisions.not_given` | coding_run | Its program never started, so it was told nothing |
+| `decisions.given` | coding_run | It is told of them, at its start or with a plan that is sent to it, `data.send_id` |
+| `decisions.not_given` | coding_run | Its program never started, or the plan did not go, so it was told nothing |
 | `message.queued`, with `data.decision_id` | message | It tells the agents of a decision |
 | `message.placed` | message | It has its place now, without a burst |
 | `message.purged` | message | Also when a message about a decision was taken back before it had its place |
@@ -3318,6 +3396,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
+| `folder_not_found`, `folder_changed` | The folder of the run is gone, or a link or another folder is in its place. This is looked at before a program that runs is ended, and once more by the start |
 | `workspace_has_run` | There is a `brief` or a `prompt`, and another run is at work in the workspace |
 | `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
 | `run_busy` | It is at work, or something is being done with it |
@@ -3340,6 +3419,7 @@ a build starts with, and then starts exactly that. The types are in `handoff.ts`
 | `handoff.draft_stop` | `StopHandoffDraft` | `Empty` |
 | `handoff.preview` | `PreviewHandoff` | `Versioned<HandoffPreviewed>`. Changes nothing |
 | `handoff.confirm` | `StartHandoff` | `Versioned<HandoffConfirmed>`, once the program was started |
+| `handoff.sends` | `ById`, the session | `Versioned<HandoffSends>` |
 
 Some types there are for what this engine does not do yet: giving a second build a folder
 of its own.
@@ -3373,7 +3453,9 @@ day, in dollars or in requests to a plan, and nobody is asked about it.
 
 **What it is made from.** What people and agents have said in this conversation and what
 came back from threads: with `thread_id` that of the thread, with what it began with.
-`messages` says how many that is. No file is in it and no list of tasks. The agent is not
+`messages` says how many that is. Comments on a change that were sent to an agent are such
+messages, with the lines that they are about. Nothing else of a file is in it, and no list
+of tasks. The agent is not
 given the decisions of the plan either, because Goober puts those below the brief itself,
 as they are when the build starts. But when the user decides something, Goober tells the
 agents in the conversation, and that is a part of it. So a brief can repeat an answer that
@@ -3425,9 +3507,15 @@ again after a new connection. The text is in none of them: only who asked for it
 
 ### The preview
 
-A brief is enough. It goes with `brief_source`, as `{"kind": "text", "text": …}`, and it
-makes no difference whether the user typed it or picked a message. More kinds can come
-later, so an engine answers `brief_source_unknown` to one that it does not know.
+A brief is enough. It goes with `brief_source`:
+
+| `brief_source` | For |
+|---|---|
+| `{"kind": "text", "text": …}` | Words. It makes no difference whether the user typed them or picked a message |
+| `{"kind": "document", "id": …}` | A [plan document](#plan-documents) in the plan of this session, with its title and all of its text. Add `version` to say which one is on the screen: if there is a newer one, the answer is `document_changed` |
+
+Send a document only when the user has chosen it. More kinds can come later, so an engine
+answers `brief_source_unknown` to one that it does not know.
 
 `tasks` cannot be left out, because a build never leaves out open tasks without somebody
 having said so:
@@ -3451,9 +3539,17 @@ The answer has an `outcome`:
 one say that nobody could have seen it, and for a `tool_command` that this coding tool would
 take it for something to do. Show it when the list is not empty.
 
+`document` is null, or the plan document that is the brief. It is like the answer of
+`docs.changes`, but compares with the last version that the user said they have read, **or
+has handed off**, whichever is newer. With `since` null there is none, so say that they
+have not marked it as read. Being on the screen does not count. Show these changes, and
+the `marks` that the document still has, before the user can start. A change that is
+`waiting` is not in the text. Say so, so that nobody thinks that it is.
+
 `running` is the build that works in this folder now. While it does, `handoff.confirm`
 starts none. `placements` says where another one can work meanwhile, and is empty when it
-has to wait.
+has to wait. `open` is a run that the text can go to instead: see
+[To a run that is open](#to-a-run-that-is-open).
 
 `leave_out_decisions` keeps decisions from this build. They are in
 `decisions_left_out`, and stay as they are in the plan. `notes` say what the user should
@@ -3471,8 +3567,9 @@ and with the engine. `expires_in_ms` says when. The answer has an `outcome`:
 
 | `outcome` | What it means |
 |---|---|
+| `sent` | The run in `send_to` has it, or it waits for that one: see [To a run that is open](#to-a-run-that-is-open) |
 | `started` | The program runs, with exactly the `text` of the preview. `decisions_since` are decisions that came into the plan after the preview. The build was not told of them, so name them |
-| `changed` | Nothing was started. `what` says what is different from the preview: `tasks`, `decisions`, `thread`, `tool`, `folder` or `branch`. It can be empty when nobody can say. Show another preview |
+| `changed` | Nothing was started. `what` says what is different from the preview: `document`, `tasks`, `decisions`, `deleted`, `thread`, `tool`, `folder`, `branch` or, with `send_to`, `open`. It can be empty when nobody can say. Show another preview |
 | `build_in_progress` | Nothing was started, because `run` works in this folder |
 
 The `code` of `changed` is `tasks_changed` when it is the tasks and nothing else, and they
@@ -3480,7 +3577,10 @@ have to be confirmed again. Otherwise it is `preview_stale`.
 
 Everything is compared again in the transaction that stores the run. The tool, its version
 and the branch are looked at right before that. A change of a decision that was shown takes
-the preview back, also when it was left out. One that is new does not.
+the preview back, also when it was left out. One that is new does not. A document takes it
+back when it has another version, is in the archive, in another plan or deleted, and also
+when something else is new in it or its marks are others, because the user has read it or
+handed it off meanwhile. A change that waits in it does not.
 
 The run is a [coding run](#coding-runs) like any other. `tasks.of_run` and
 `decisions.of_run` say what it was started with, each with a `start`: `started`, or
@@ -3489,6 +3589,49 @@ once the program runs. If the program did not start, there is no run, the tasks 
 open, and no decision counts as given. A program that ends at once did start.
 
 Nothing is done to the folder or to the repository: no commit, no push, no other branch.
+
+### To a run that is open
+
+When a run of the chosen tool is open in exactly this folder, a second one beside it is
+seldom what the user wants. `open` in the preview is that run. Of several it is one that
+can take the text now, and of those the one that was used last. That the user has seen what
+it did counts as well. `is_one_of_several` says that it needs a name. While something is at
+work in the folder it is that run or null.
+
+| `how`, `can_send` | What to offer |
+|---|---|
+| `now`, true | "Send to it", and beside it to start another one. With the `reason` `interrupted` its last turn was broken off |
+| `waits`, true | "Send when it's done", and to show it. `reason` says why that can take longer |
+| `waits`, false | Only to show it. It asks the user something, `needs_you`, or has stopped with an error, `errored` |
+| `by_hand`, false | Goober can't give it anything. `by_hand` says why |
+
+`begins` is true when nothing was said in it yet. Then it begins with the text.
+
+`handoff.confirm` with the id of that run as `send_to` sends it exactly the `text` and
+starts no other. Everything is compared as for a start. Any other id, and a run that has
+ended since, asks something or is in another conversation, is `changed` with `open` in
+`what`. That it has begun something or finished it since then only says when the text goes.
+When another run is at work in the folder, the answer is `build_in_progress` with that one.
+
+The answer has the `outcome` `sent`, with the `run` and the `send`. The way is that of
+[comments](#sending-comments): the program of the run is ended, and its conversation goes
+on with the text. When the `state` of the send is `sent` it has it. When that is `queued`
+the text waits, and everything that is said there of a send that waits holds for this one.
+`review.cancel` takes it back, and `review.send_now` sends it after all.
+
+While it waits, no task counts as asked for and no decision as given. The confirmation of
+the tasks is used, so the user has to confirm them again if they take the send back. One
+text of a plan waits at a time. Another one is refused with `handoff_waits`, and so is a
+new build, whether or not there are tasks in it.
+
+`handoff.sends` has the sends from the plan of a session, the last one first, without
+those that were taken back. One that waits has its `text`, to the letter. What the user
+saw is what goes, also when the plan is another one by then. `plan_changed` says so while
+it waits: a task or a decision was changed or is new, or the document has a newer version.
+When something in the text was deleted for good it does not go, and is
+`returned_to_draft` with `content_purged`. The same when its session was, or something
+that was said there before and that the brief can repeat. When a send comes back, the text
+that the user wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff
 
@@ -3501,6 +3644,11 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `price_changed` | The draft can cost more than the user was shown, something else would pay for it, or the agent has another model |
 | `handoff_empty` | There is neither a brief nor a confirmed task |
 | `handoff_too_large` | With everything written out it is longer than `limit` |
+| `document_too_large` | The same, when the brief is a document. Nothing of it is ever cut. The message says how long both are |
+| `document_empty` | There is nothing in the document yet |
+| `document_changed` | There is a newer version than the one in `version` |
+| `document_not_found`, `document_archived` | As for [plan documents](#plan-documents) |
+| `document_moved` | The document is not in the plan of this session |
 | `placement_not_available` | This engine starts builds in the project's own folder only |
 | `session_not_found`, `session_not_open`, `project_closed` | |
 | `thread_not_found`, `thread_parked`, `thread_closed` | About `thread_id` |
@@ -3512,12 +3660,14 @@ Nothing is done to the folder or to the repository: no commit, no push, no other
 | `workspace_not_ready`, `folder_…` | The folder cannot be used now |
 | `workspace_git_changed`, `workspace_git_unknown` | Git's own files of this folder are not as they were, so git is not asked for the branch |
 | `coding_tool_…`, `codex_version_unsupported` | As for [coding runs](#coding-runs) |
+| `handoff_waits` | From `handoff.confirm`: a text from this plan waits for a run already. Take that one back first |
 | `preview_stale` | From `handoff.preview`: something was changed while the coding tool was looked for. Ask again |
 | `preview_over` | The preview or the confirmation was used, took too long, or is from before the engine started. Show it again |
 | `size_out_of_range` | The preview was not used and is still good |
 
-`handoff.confirm` can also fail in the ways that `coding_run.start` can. The preview is
-used then. `handoff.draft` can fail like every other draft, see
+`handoff.confirm` can also fail in the ways that `coding_run.start` can, and with `send_to`
+in those of `coding_run.resume`. The preview is used then. `handoff.draft` can
+fail like every other draft, see
 [Errors of the chat](#errors-of-the-chat).
 
 ## The work area
@@ -3952,7 +4102,7 @@ front of them, and one of these:
 | `go_on` | What `burst.continue` does with the question that was shown |
 | `stop` | Ends the burst, if the question that was shown is still open |
 | `run_setup_again` | What `workspace.setup_retry` does with `setup: "run"` and the command that was shown |
-| `{"choose": 2}` | What `decisions.answer` does with this answer of the decision that was shown. Nobody goes on from there |
+| `{"choose": 2}` | What `decisions.answer` does with this answer of the decision that was shown. With `go_on_with` beside `answer` that agent goes on, as with `decisions.answer`. No other answer takes it |
 
 A decision has no `answers` when it is longer than fits, and `note` says so. If it is not
 as it was shown, the answer is `decision_stale` and not `item_stale`.

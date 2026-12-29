@@ -19,7 +19,7 @@ import { isSaid, ProjectOf, useGist, What } from "./line.tsx";
 import { Since, State, StateOfAll, useTime } from "./state.tsx";
 import { type Entry, entriesOf } from "./together.ts";
 import type { List } from "./view.ts";
-import { cutOffTogether, GROUPS, headline, titleOf } from "./words.ts";
+import { cutOffTogether, GROUPS, headline, tallyOf, titleOf } from "./words.ts";
 
 /** So many lines at first. More of them would push everything else away. */
 const FEW = 6;
@@ -40,7 +40,7 @@ const Came = ({ now, show }: { now: Inbox; show: () => void }) => (
   <div className="waiting-came">
     <p>
       <StateOfAll of={now.items} />
-      {headline(now.count.open)}
+      {headline(tallyOf(now.items, now.count.open))}
     </p>
     <Button onClick={show}>Show {now.count.open === 1 ? "it" : "them"}</Button>
   </div>
@@ -91,7 +91,11 @@ function Items({ list }: { list: List }) {
     >
       <header className="waiting-top">
         <h2 id={id} ref={heading} tabIndex={-1}>
-          {headline(now?.count.open ?? items.length)}
+          {headline(
+            now
+              ? tallyOf(now.items, now.count.open)
+              : tallyOf(items.map(({ item }) => item)),
+          )}
         </h2>
         {more.length > 0 && now && (
           <Button onClick={() => list.update(more[0])}>

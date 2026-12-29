@@ -18,6 +18,7 @@ import { placeOf } from "../nav/places.ts";
 import { AskAgents } from "../session/ask.tsx";
 import { useLimitsFirst, useUnits } from "../settings/limits-first.ts";
 import { ButtonLink } from "../settings/parts/parts.tsx";
+import { AfterFirst } from "../setup/after-first.tsx";
 import { watchTokens } from "../shell/tokens/watch.ts";
 import { ToPlan } from "../tasks/to-plan.tsx";
 import { MessageWithTasks } from "../tasks/under.tsx";
@@ -81,6 +82,7 @@ export function MainLine(props: TabProps) {
       says={says}
       made={made}
       below={below}
+      ends={<AfterFirst session={id} />}
       alone={<AskAgents {...props} />}
       buttons={<StartThread line={line} />}
       tools={
@@ -195,6 +197,7 @@ function ToThreads({
     <span className="to-threads">
       <ButtonLink
         weight="quiet"
+        data-slash="threads"
         title={all === 1 ? "1 thread" : `${all} threads`}
         href={placeOf.threads(session)}
         onClick={(event) => {

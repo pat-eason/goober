@@ -363,17 +363,15 @@ impl Raw {
     /// None when its setting does not allow it, because another version of
     /// Goober wrote it, and when the text is gone.
     fn allowed(self, spec: &Spec) -> Result<Option<Stored>, StoreError> {
-        if spec.is_written() != self.body.is_some() {
-            return Ok(None);
-        }
         let json = spec.read(self.value, self.body.unwrap_or_default());
         let Ok(checked) = spec.check(&json) else {
             return Ok(None);
         };
         let place = match (checked, self.content_id) {
-            (Checked::Plain(_, value), _) => Place::Value(value),
+            (Checked::Plain(_, value), None) => Place::Value(value),
             (Checked::Written(..), Some(id)) => Place::Text(ContentId::parse(&id)?),
-            (Checked::Written(..), None) => return Ok(None),
+            // It is in the other column than its setting has it in.
+            _ => return Ok(None),
         };
         Ok(Some(Stored { json, place }))
     }

@@ -69,7 +69,9 @@ pub fn change_for_tool(
             for (key, value) in values {
                 let spec = known(&key)?;
                 check_access(spec, actor, leave)?;
-                wanted.push((spec, new_value(spec, &value)?));
+                let new = new_value(spec, &value)?;
+                check_font(spec, new.as_ref(), leave)?;
+                wanted.push((spec, new));
             }
         }
         ToolChange::Reset(group) => {
@@ -124,12 +126,26 @@ fn check_access(spec: &Spec, actor: Actor, leave: &Leave) -> Result<(), Settings
     };
     match (allowed, leave) {
         (ToolAccess::None, _) => Err(not_for_tools()),
-        (ToolAccess::Card, Leave::RightAway { .. }) => Err(SettingsError::refused(
-            "setting_needs_card",
-            "the user has to approve this change first",
-        )),
+        (ToolAccess::Card, Leave::RightAway { .. }) => Err(needs_card()),
         (ToolAccess::RightAway, _) | (ToolAccess::Card, Leave::Card) => Ok(()),
     }
+}
+
+/// The fonts of Goober are all easy to read. Another one can have pictures
+/// instead of letters, and then the way back is as hard to read as the rest.
+fn check_font(spec: &Spec, new: Option<&Checked>, leave: &Leave) -> Result<(), SettingsError> {
+    let is_of_mac = spec.is_font() && matches!(new, Some(Checked::Written(..)));
+    if is_of_mac && matches!(leave, Leave::RightAway { .. }) {
+        return Err(needs_card());
+    }
+    Ok(())
+}
+
+fn needs_card() -> SettingsError {
+    SettingsError::refused(
+        "setting_needs_card",
+        "the user has to approve this change first",
+    )
 }
 
 /// It has to be something the user wrote to the assistant. Otherwise a wrong id

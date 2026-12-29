@@ -4,21 +4,32 @@
 import { registerLeadsTo } from "../threads/leads-to.ts";
 import { registerHandoffStep } from "../workarea/plan/parts.ts";
 import { AskedPage, OfTask, Started } from "./asked.tsx";
-import { wasAsked } from "./data/asked.ts";
+import { AtWork } from "./at-work.tsx";
+import { askedIn } from "./data/asked.ts";
+import "./gone.ts";
 import { HandoffPage } from "./page.tsx";
 import {
   FromConversation,
   FromMessage,
   FromPlan,
   FromThread,
+  InWords,
+  OfDocument,
 } from "./ways.tsx";
 
 registerHandoffStep({
   Action: FromPlan,
+  OfDocument,
   Panel: HandoffPage,
+  AtWork,
   Started,
   Asked: AskedPage,
   OfTask,
-  wasAsked,
+  askedIn,
 });
-registerLeadsTo({ FromTop: FromConversation, FromThread, FromMessage });
+registerLeadsTo({
+  FromTop: FromConversation,
+  FromThread,
+  FromMessage,
+  InWords,
+});

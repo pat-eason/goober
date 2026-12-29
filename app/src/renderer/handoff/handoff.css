@@ -224,13 +224,36 @@
   font-size: var(--text-code);
   /* Each character is drawn as what it is, and "->" as no arrow. */
   font-variant-ligatures: none;
-  line-height: var(--line-body);
+  line-height: var(--line-code);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .handoff-said {
   color: var(--color-ink);
+}
+
+/* A plan document that the user has read. All of it is here, and it scrolls. */
+.handoff-said[data-read] {
+  /* As a block it would begin after a line of its own that has nothing in it. */
+  display: inline-block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 40vh;
+  margin-block: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-card);
+  vertical-align: top;
+}
+
+/* What is new in a plan document since the user has read it. */
+.handoff-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
 }
 
 /* Until there is something to say, it keeps the place. */
@@ -246,9 +269,14 @@
   vertical-align: bottom;
 }
 
+/* After a paragraph it would have a line of its own. */
+.handoff-notes > .handoff-end {
+  display: block;
+}
+
 .handoff .handoff-field {
   field-sizing: content;
-  min-height: calc(14 * var(--text-code) * var(--line-body));
+  min-height: calc(14 * var(--text-code) * var(--line-code));
   padding: var(--space-4);
   border-radius: var(--radius-card);
   font-family: var(--font-code);
@@ -319,6 +347,44 @@
   font-weight: var(--weight-normal);
 }
 
+/* What is at work on a plan, at the top of it ---------------------------------------- */
+
+.handoff-at-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-interface);
+  list-style: none;
+}
+
+/* The user has just started it, and it is at work now. */
+.handoff-at-work > [data-new] {
+  animation: comes var(--time-enter) var(--ease-arrive);
+}
+
+/* Until a press on it counts it doesn't look like the one to press. */
+.button[data-start] {
+  transition-duration: var(--time-hover);
+  transition-property: background-color, border-color, color;
+  transition-timing-function: var(--ease-respond);
+}
+
+.button[data-start]:not([data-ready]) {
+  background: var(--color-control);
+  border-color: var(--color-card-edge-strong);
+  color: var(--color-ink-soft);
+}
+
+.handoff-at-work:empty {
+  display: none;
+}
+
+.handoff-dismiss {
+  margin-inline-start: var(--space-2);
+}
+
 /* What was asked for before ---------------------------------------------------------- */
 
 .handoff-builds,
@@ -359,7 +425,7 @@
   color: var(--color-ink-soft);
 }
 
-.handoff-again :is(h3, p) {
+.handoff-again :is(h3, h4, p) {
   margin: 0;
 }
 
@@ -424,9 +490,10 @@
   color: var(--color-ink);
 }
 
+/* Three of them don't fit beside each other in the smallest window with large text. */
 .handoff-does {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: end;
@@ -450,6 +517,19 @@
 
 .handoff-from-top .button {
   white-space: nowrap;
+}
+
+/* At a plan document its name comes first. The whole words are in the tooltip. */
+@container plan (width < 640px) {
+  .handoff-to-whom {
+    display: none;
+  }
+}
+
+@container plan (width < 480px) {
+  .handoff-this {
+    display: none;
+  }
 }
 
 /* In less room than this the header has the name of the session and its icons, and

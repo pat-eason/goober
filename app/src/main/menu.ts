@@ -46,6 +46,37 @@ export function setMenu(
       click: () => choose("search"),
     },
   ];
+  // What macOS has in every app, with what looks for a text.
+  const edit: MenuItemConstructorOptions[] = [
+    { role: "undo" },
+    { role: "redo" },
+    { type: "separator" },
+    { role: "cut" },
+    { role: "copy" },
+    { role: "paste" },
+    { role: "pasteAndMatchStyle" },
+    { role: "delete" },
+    { role: "selectAll" },
+    { type: "separator" },
+    {
+      id: "find",
+      label: "Find…",
+      accelerator: "Command+F",
+      click: () => choose("find"),
+    },
+    {
+      id: "find-next",
+      label: "Find next",
+      accelerator: "Command+G",
+      click: () => choose("find_next"),
+    },
+    {
+      id: "find-before",
+      label: "Find previous",
+      accelerator: "Shift+Command+G",
+      click: () => choose("find_before"),
+    },
+  ];
   const view: MenuItemConstructorOptions[] = [
     // The page hears of the keys first. A field there that uses them keeps them.
     {
@@ -102,10 +133,6 @@ export function setMenu(
       click: () => choose("next_waiting"),
     },
     { type: "separator" },
-    { role: "resetZoom" },
-    { role: "zoomIn" },
-    { role: "zoomOut" },
-    { type: "separator" },
     {
       id: "standard-look",
       label: "Back to the standard look",
@@ -121,13 +148,17 @@ export function setMenu(
       { role: "reload" },
       { role: "toggleDevTools" },
     );
+  const help: MenuItemConstructorOptions[] = [
+    { id: "guide", label: "How Goober works", click: () => choose("guide") },
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: "appMenu", submenu: own },
       { label: "File", submenu: file },
-      { role: "editMenu" },
+      { role: "editMenu", submenu: edit },
       { label: "View", submenu: view },
       { role: "windowMenu" },
+      { role: "help", submenu: help },
     ]),
   );
 }

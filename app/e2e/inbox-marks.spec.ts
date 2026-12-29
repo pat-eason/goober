@@ -111,11 +111,9 @@ test("inbox_rows_quiet: a build that is over is no one who waits", async ({
   const mark = markOf(page, "checkout");
   for (let count = 1; count <= 2; count++) {
     await finish(ws, desk.project);
-    await expect(countOn(page)).toHaveText(`${count} waiting`);
+    await expect(countOn(page)).toHaveText(`${count} to look at`);
   }
-  await expect(mark).toHaveAccessibleName(
-    /: Two things are waiting for you\. Show it$/,
-  );
+  await expect(mark).toHaveAccessibleName(/: Two things to look at\. Show it$/);
   await expect(mark).toContainText("2");
   await expect(amberIn(mark)).toHaveCount(0);
 
@@ -141,14 +139,14 @@ test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way th
   const runs: Run[] = [];
   for (let count = 1; count <= 4; count++) {
     runs.push(await finish(ws, project));
-    await expect(countOn(page)).toHaveText(`${count} waiting`);
+    await expect(countOn(page)).toHaveText(`${count} to look at`);
   }
   // The engine tells every window, and each asks it again.
   const [byKey, byButton, byAddress, byOther] = runs.map(({ id }) => id);
   expect(await openRuns(ws)).toEqual([byKey, byButton, byAddress, byOther]);
 
   await desk.press("Meta+u");
-  await expect(countOn(page)).toHaveText("3 waiting");
+  await expect(countOn(page)).toHaveText("3 to look at");
   await expect.poll(() => openRuns(ws)).toEqual([byButton, byAddress, byOther]);
 
   await goHome(ws);
@@ -156,11 +154,11 @@ test("inbox_run_seen_on_open: whoever opens a build has seen it, on every way th
   // To read of it is not to have seen it.
   expect(await openRuns(ws)).toEqual([byButton, byAddress, byOther]);
   await itemOn(page).getByRole("button", { name: "Open terminal" }).click();
-  await expect(countOn(page)).toHaveText("2 waiting");
+  await expect(countOn(page)).toHaveText("2 to look at");
   await expect.poll(() => openRuns(ws)).toEqual([byAddress, byOther]);
 
   await ws.open("projects", "session", session, "run", byAddress ?? "");
-  await expect(countOn(page)).toHaveText("1 waiting");
+  await expect(countOn(page)).toHaveText("1 to look at");
   await expect.poll(() => openRuns(ws)).toEqual([byOther]);
 
   // Somebody looks at the last one in another window.
@@ -186,7 +184,7 @@ test("inbox_run_not_seen: a build that is passed on the way to the chat is still
   await run.fire("Stop");
   await run.ends();
   await askToSpend(ws, session);
-  await expect(countOn(page)).toHaveText("2 waiting");
+  await expect(countOn(page)).toHaveText("1 waiting 1 to look at");
 
   await desk.press("Meta+u");
   await expect(desk.tab("Payment step")).toHaveAttribute(
@@ -278,7 +276,7 @@ test("inbox_together: what a restart ends is one line, and each has its own answ
   );
   await expect(together("Three more")).toContainText("checkout");
   await expect(each).toHaveCount(0);
-  await expect(countOn(page)).toHaveText("5 waiting");
+  await expect(countOn(page)).toHaveText("1 waiting 4 to look at");
   expect(await violations(page)).toEqual([]);
   // One answer is for one of them, and the next one is open then.
   await later();

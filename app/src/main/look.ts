@@ -7,6 +7,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  HIDDEN_CHARACTERS,
   type PaletteColors,
   SETTINGS,
   type SettingInfo,
@@ -20,6 +21,11 @@ export const STANDARD_GROUND = "#101011";
 const SETTLE_MS = 200;
 
 const COLOR = /^#[0-9a-f]{6}$/;
+const HIDDEN = HIDDEN_CHARACTERS.map(([first, last]) =>
+  [first, last].map((it) => `\\u{${it.toString(16)}}`).join("-"),
+).join("");
+/** The name goes between quotes in a style sheet, and nothing gets out of them. */
+const OF_MAC = new RegExp(`^mac:[^"\\\\\\p{Cc}${HIDDEN}]{1,100}$`, "u");
 const OWN = [
   "ground",
   "panel",
@@ -117,6 +123,11 @@ function readOwn(value: unknown): PaletteColors | null {
 function fits(info: SettingInfo, value: unknown): boolean {
   if (info.type === "name")
     return typeof value === "string" && info.names.includes(value);
+  if (info.type === "font")
+    return (
+      typeof value === "string" &&
+      (info.names.includes(value) || OF_MAC.test(value))
+    );
   if (info.type === "number")
     return (
       Number.isInteger(value) &&

@@ -5,7 +5,8 @@
 // nothing that the user has typed is lost by going back, to another session, by
 // loading the page again or by quitting the app, and all windows have the same one. It
 // is gone once a build was started with it, and with the message or the session that it
-// came from. The engine finds the ids of both in what is kept here.
+// came from. The engine finds the ids of both in what is kept here. What was sent to a
+// tool that is at work stays until that has it, because it can still come back.
 
 import type { HandoffTasks } from "@goober/protocol";
 import type { Drafting, WrittenFrom } from "./draft.ts";
@@ -35,6 +36,12 @@ export interface Brief {
 
 export interface Kept {
   brief?: Brief | undefined;
+  /**
+   * This plan document goes along in the place of `brief`, by its id. Only a click of
+   * the user on that very document writes it here, and `brief` is there again once
+   * they leave the document out.
+   */
+  document?: string | undefined;
   /** Where the user wants to take it from. Undefined for the conversation. */
   source?: string | undefined;
   /**
@@ -54,6 +61,11 @@ export interface Kept {
   isEmpty?: boolean | undefined;
   /** How far an agent is that writes the text, and what isn't on the page for it. */
   draft?: Drafting | undefined;
+  /**
+   * It was sent with this, by its id, and waits for a tool that was at work. When that
+   * comes back it is still here, and says that the user has to hear of it.
+   */
+  waits?: string | undefined;
 }
 
 /** The part of `Storage` that is used. */
@@ -119,6 +131,27 @@ export class Briefs {
     if (!this.#all.delete(session)) return;
     this.#shelf.removeItem(PREFIX + session);
     this.#tell();
+  }
+
+  /** The sessions whose text was sent and may still wait, each with what it went with. */
+  waiting(): (readonly [session: string, send: string])[] {
+    return [...this.#all].flatMap(([session, { waits }]) =>
+      waits === undefined ? [] : [[session, waits] as const],
+    );
+  }
+
+  /** The tool has what waited. A text that came meanwhile is for the next one. */
+  hasGone(session: string): void {
+    const { offered: brief } = this.of(session);
+    this.forget(session);
+    if (brief) this.change(session, { brief });
+  }
+
+  /** It was deleted for good. No word of it was here, only which one it was. */
+  forgetDocument(document: string): void {
+    for (const [session, kept] of [...this.#all])
+      if (kept.document === document)
+        this.change(session, { document: undefined });
   }
 
   /**

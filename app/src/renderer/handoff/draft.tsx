@@ -1,8 +1,13 @@
-// "Write it from the whole conversation": beside where the text of the page is from,
-// what an agent would write and who pays for it, what comes of a click on that, and
-// the way back to the text that was there. How far it is, is in data/draft.ts.
+// "Ask Margo to write this", from the whole conversation: what it can cost and who pays
+// for it, what comes of a click on that, and the way back to the text that was there.
+// It is in one row with the other ways to a text. How far it is, is in data/draft.ts.
 
-import type { HandoffDraftOffer, Project, Session } from "@goober/protocol";
+import type {
+  HandoffDraftOffer,
+  PlanDocumentMarks,
+  Project,
+  Session,
+} from "@goober/protocol";
 import {
   type ReactNode,
   useEffect,
@@ -50,7 +55,7 @@ import "./draft.css";
  * What was pressed is gone then. The keyboard goes on at the heading of the text, and
  * never to a button that costs something.
  */
-const stayAt = (pressed: Element): void =>
+export const stayAt = (pressed: Element): void =>
   focusIn(pressed.closest(".handoff-what"), "h3[tabindex], textarea");
 
 /** The other half of a double click was meant for what was here before the first. */
@@ -91,10 +96,10 @@ export function CameFromDraft({
 }
 
 /**
- * What the agents had read before. It stays with the text until that is sent, also
- * after the user has changed it.
+ * What whoever wrote it had read before. It stays with the text until that is sent,
+ * also after the user has changed it.
  */
-export function Mark({ of: { marks } }: { of: WrittenFrom }) {
+export function Mark({ of: { marks } }: { of: { marks: PlanDocumentMarks } }) {
   const words = markWords(marks);
   if (words === undefined) return null;
   const isRead = marks.read_files || marks.read_web;
@@ -111,6 +116,12 @@ function useNameOf(agent: string | undefined): string {
 
 // The page's part ---------------------------------------------------------------------
 
+/** The other ways to a text, in the same row. */
+export interface Beside {
+  first?: ReactNode;
+  last?: ReactNode;
+}
+
 export interface DraftPart {
   /** Below where the text is from. */
   row: ReactNode;
@@ -124,8 +135,17 @@ export function useDraft(
   session: Session,
   project: Project,
   kept: Kept,
-  /** Nothing on the page can be changed any more. */
-  isFixed: boolean,
+  {
+    isFixed,
+    isBackground,
+    beside,
+  }: {
+    /** Nothing on the page can be changed any more. */
+    isFixed: boolean;
+    /** There are tasks, and this is what goes along with them. */
+    isBackground: boolean;
+    beside: Beside;
+  },
 ): DraftPart {
   const { id } = session;
   const agents = useAll("agents");
@@ -147,9 +167,11 @@ export function useDraft(
   if (isFixed) return { row: undefined };
 
   const isThread = thread !== undefined;
+  /** A plan document goes along, and what an agent writes meanwhile doesn't. */
+  const isAside = kept.document !== undefined;
   if (asked) {
     const { offer, at } = asked;
-    const isFor = isInPlace(kept);
+    const isFor = !isAside && isInPlace(kept);
     const isPeeking = peeksAt === asked.id || !isFor;
     const peek = isFor && kept.brief !== undefined && (
       <button
@@ -176,6 +198,7 @@ export function useDraft(
     return {
       row: <Going session={id} words={DRAFT.elsewhere(name, isThread)} />,
     };
+  if (isAside) return { row: undefined };
   return {
     row: (
       <Still
@@ -186,12 +209,14 @@ export function useDraft(
         kept={kept}
         all={all}
         thread={thread}
+        isBackground={isBackground}
+        beside={beside}
       />
     ),
   };
 }
 
-const Place = () => (
+export const Place = () => (
   <div className="handoff-text">
     <Skeleton />
   </div>
@@ -260,7 +285,7 @@ function Since({ since }: { since: number }) {
 
 // Before and after -----------------------------------------------------------------------
 
-/** What it can cost, and who pays. As a sentence, or after the name of who writes. */
+/** What it can cost, and who pays. As a sentence, or beside the button. */
 function WhoPays({
   offer: { micro_usd: micro, on_plan, provider, credits },
   isSentence = false,
@@ -295,12 +320,16 @@ function Still({
   kept,
   all,
   thread,
+  isBackground,
+  beside: { first: before, last: after },
 }: {
   session: Session;
   project: Project;
   kept: Kept;
   all: readonly Participant[];
   thread: string | undefined;
+  isBackground: boolean;
+  beside: Beside;
 }) {
   const { id } = session;
   const { others = [], isLate, end, writer } = kept.draft ?? {};
@@ -336,7 +365,7 @@ function Still({
     draft.use(other);
     stayAt(pressed);
   };
-  if (!isKnown && !end && others.length === 0) return null;
+  if (!isKnown && !end && others.length === 0 && !before && !after) return null;
   return (
     <>
       {late?.brief?.from && (
@@ -350,6 +379,7 @@ function Still({
       )}
       {end && <Ended session={id} thread={thread} end={end} />}
       <div className="handoff-draft" data-draft="offer">
+        {before}
         {rest.map((other, at) => (
           <Button
             // biome-ignore lint/suspicious/noArrayIndexKey: they stay in their order.
@@ -365,12 +395,12 @@ function Still({
         ))}
         {isKnown && (
           <Offered
-            words={
+            words={(name) =>
               end
-                ? DRAFT.retry
+                ? DRAFT.retry(name)
                 : isOwn
-                  ? DRAFT.again
-                  : DRAFT.write(thread !== undefined)
+                  ? DRAFT.again(name)
+                  : DRAFT.write(name, isBackground)
             }
             offer={offer}
             able={able}
@@ -386,6 +416,7 @@ function Still({
             hasMore={isOwn && offer.messages > now.messages}
           />
         )}
+        {after}
       </div>
     </>
   );
@@ -402,7 +433,8 @@ function Offered({
   thread,
   hasMore,
 }: {
-  words: string;
+  /** What the button says for whoever is asked. */
+  words: (name: string) => string;
   offer: HandoffDraftOffer;
   able: readonly HandoffDraftOffer[];
   all: readonly Participant[];
@@ -416,6 +448,7 @@ function Offered({
 }) {
   const id = useId();
   const [menu, setMenu] = useState<Anchor>();
+  const row = useRef<HTMLSpanElement>(null);
   const draft = draftOf(session);
   const names = (agents: readonly Participant[]) =>
     agents.map(({ agent }) => plainName(agent.name));
@@ -425,55 +458,52 @@ function Offered({
   const can = all.filter((each) =>
     able.some(({ agent_id }) => agent_id === each.id),
   );
+  const others = can.filter((each) => each !== who);
   const cannot = all.filter((each) => !can.includes(each));
+  const why = cannot.length > 0 ? DRAFT.cannot(names(cannot)) : undefined;
   const strangers = newProviders(can, known);
+  const newOnes = others.filter((each) => strangers.includes(each));
   const [name = ""] = names([who]);
-  if (offer.credits === "asks" && able.length === 1)
-    return <AsksFirst name={name} session={session} thread={thread} />;
   const asksFirst = offer.credits === "asks";
-  const choice =
-    all.length > 1 ? (
-      <MenuButton
-        aria-label={DRAFT.others(name)}
-        title={DRAFT.whoWrites}
-        isShown={menu !== undefined}
-        show={setMenu}
-      >
-        {name}
-        <DownIcon />
-      </MenuButton>
-    ) : (
-      `${name},`
-    );
+  const ask = (its: HandoffDraftOffer) => {
+    draft.choose(its.agent_id);
+    // Nobody can say yes to usage credits here. What to do instead comes then.
+    if (its.credits !== "asks") void draft.write(its);
+  };
   return (
     <>
-      {!asksFirst && (
-        <Button
-          weight="quiet"
-          aria-describedby={id}
-          onClick={({ detail, currentTarget }) => {
-            if (isSecond(detail)) return;
-            void draft.write(offer);
-            stayAt(currentTarget);
-          }}
-        >
-          {words}
-        </Button>
-      )}
-      <span className="handoff-from handoff-who">
+      {asksFirst && <AsksFirst name={name} session={session} thread={thread} />}
+      <span className="handoff-from handoff-who" ref={row}>
         {!asksFirst && (
-          <span id={id} className="unseen">
-            {name}, <WhoPays offer={offer} />
-          </span>
+          <Button
+            title={DRAFT.from(thread !== undefined)}
+            aria-describedby={id}
+            onClick={({ detail, currentTarget }) => {
+              if (isSecond(detail)) return;
+              void draft.write(offer);
+              stayAt(currentTarget);
+            }}
+          >
+            {words(name)}
+          </Button>
         )}
-        {choice}{" "}
+        {others.length > 0 && (
+          <MenuButton
+            aria-label={DRAFT.others}
+            title={DRAFT.others}
+            isShown={menu !== undefined}
+            show={setMenu}
+          >
+            <DownIcon />
+          </MenuButton>
+        )}
         {!asksFirst && (
-          <span aria-hidden="true">
+          <span id={id}>
+            <span className="unseen">{DRAFT.from(thread !== undefined)}, </span>
             <WhoPays offer={offer} />
           </span>
         )}
       </span>
-      {asksFirst && <AsksFirst name={name} session={session} thread={thread} />}
       {!asksFirst && (hasMore || strangers.includes(who)) && (
         <p className="note">
           {hasMore && DRAFT.moreWasSaid}{" "}
@@ -482,19 +512,21 @@ function Offered({
           )}
         </p>
       )}
+      {others.length === 0 && why !== undefined && (
+        <p className="note">{why}</p>
+      )}
       {menu && (
         <Menu
           at={menu}
-          label={DRAFT.whoWrites}
-          start={who.id}
+          label={DRAFT.others}
           groups={[
             {
-              items: can.flatMap((each) => {
+              items: others.flatMap((each) => {
                 const its = able.find(({ agent_id }) => agent_id === each.id);
                 if (its === undefined) return [];
                 return {
                   id: each.id,
-                  name: plainName(each.agent.name),
+                  name: words(plainName(each.agent.name)),
                   icon: (
                     <Avatar
                       name={written(each.agent.name)}
@@ -502,13 +534,24 @@ function Offered({
                     />
                   ),
                   aside: <WhoPays offer={its} />,
-                  isCurrent: each === who,
-                  run: () => draft.choose(each.id),
+                  run: () => {
+                    if (row.current) stayAt(row.current);
+                    ask(its);
+                  },
                 };
               }),
             },
           ]}
-          note={cannot.length > 0 ? DRAFT.cannot(names(cannot)) : undefined}
+          note={
+            newOnes.length > 0 || why !== undefined ? (
+              <>
+                {newOnes.length > 0 && (
+                  <GoesThereToo who={newOnes} project={project} inMenu />
+                )}{" "}
+                {why}
+              </>
+            ) : undefined
+          }
           close={() => setMenu(undefined)}
         />
       )}

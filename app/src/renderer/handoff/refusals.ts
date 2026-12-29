@@ -15,6 +15,8 @@ import { nameOf } from "../tools/names.ts";
  * - `project`, `project_settings`: the pages of the project.
  * - `open_session`: open the session again.
  * - `without_thread`: the same text, handed off from the session itself.
+ * - `edit_document`: write in the plan document.
+ * - `without_document`: leave it out, and take what was there before.
  * - `check`: the tasks, which have to be looked at again.
  */
 export type Way =
@@ -26,6 +28,8 @@ export type Way =
   | "project_settings"
   | "open_session"
   | "without_thread"
+  | "edit_document"
+  | "without_document"
   | "check";
 
 export interface Refusal {
@@ -58,6 +62,11 @@ const WAYS: Readonly<Record<string, Way>> = {
   // The text.
   handoff_empty: "edit",
   handoff_too_large: "edit",
+  document_too_large: "edit_document",
+  document_empty: "edit_document",
+  document_archived: "without_document",
+  document_moved: "without_document",
+  document_not_found: "without_document",
 
   // The folder.
   project_has_no_folder: "project",
@@ -88,6 +97,10 @@ const WAYS: Readonly<Record<string, Way>> = {
 const HERE: Readonly<Record<string, string>> = {
   handoff_too_large:
     "This is more than a coding tool can be started with. There is room for about 63 KB, so make the text shorter.",
+  document_archived:
+    "This plan document is in the archive, so nothing can be handed off with it.",
+  document_moved:
+    "This plan document is in another plan by now, so it can't be handed off from here.",
   folder_not_found: "The folder of this project isn't where it was.",
   folder_not_a_folder:
     "There is a file where the folder of this project should be.",

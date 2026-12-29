@@ -151,11 +151,14 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
     await what;
     actions += 1;
   };
-  await expect(heading(page)).toHaveText(/Four steps/);
-  await expect(page.locator('[data-step="model"]')).toContainText(
-    "Your Claude or ChatGPT plan, an API key, or a LiteLLM of your own.",
-  );
-  await act(link(page, "Choose models").click());
+  await expect(heading(page)).toHaveText("What are you working on?");
+  await expect(box(page)).toBeFocused();
+  await act(page.keyboard.type("Where do we start?"));
+  await act(button(page, "Plan this").click());
+  await expect(heading(page)).toHaveText("New project");
+  await act(button(page, "Add a repository").click());
+  actions += 1; // The folder, in the dialog of the system.
+  await act(button(page, "Create project").click());
   await expect(heading(page)).toHaveText(
     "Where do your agents get their models?",
   );
@@ -172,33 +175,25 @@ test("models_place_first_run: with a plan it is one click, and no key, amount or
 
   // Straight on, and nothing about money.
   await expect(heading(page)).toHaveText("Limits");
-  await expect(main(page)).toContainText("2 of 4");
+  await expect(main(page)).toContainText("3 of 3");
   await expect(main(page)).not.toContainText("$");
   await expect(main(page)).toContainText(
     "Goober sees that only when the first of these replies has begun. That one runs to its end, and then Goober asks you.",
   );
   await act(button(page, "Use these limits").click());
-  await expect(heading(page)).toHaveText("New project");
-  await act(button(page, "Add a repository").click());
-  actions += 1; // The folder, in the dialog of the system.
-  await act(button(page, "Create project").click());
 
-  // A name and the plan's usual model are there.
-  await expect(heading(page)).toHaveText("New agent");
-  const group = page.locator('.model-group[data-provider="claude_plan"]');
-  await expect(group.locator("legend")).toHaveText(/^Your Claude plan/);
-  await expect(group.getByRole("radio", { checked: true })).toHaveCount(1);
-  await expect(page.locator(".model-group .code")).toHaveCount(0);
-  await act(page.keyboard.press("Enter"));
-  await expect(box(page)).toBeFocused();
+  // A name and the plan's usual model are there, with what was written.
+  await expect(box(page)).toHaveValue("Where do we start?");
+  await expect(page.locator(".offered-agent")).toContainText(
+    /Planner\S? Newest Claude Sonnet/,
+  );
   // It may read the files of the new project, and doesn't need to.
   await plans.tool.reply(looks(FILES, [], "With the prices."));
-  await page.keyboard.type("Where do we start?");
-  await act(page.keyboard.press("Enter"));
+  await act(button(page, "Start").click());
   await ws.begun();
   await expect(main(page)).toContainText("With the prices.");
-  // With the message itself, which is the one field, it is one more.
-  expect(actions + 1).toBeLessThanOrEqual(10);
+  // The message and the folder are two of them.
+  expect(actions).toBeLessThanOrEqual(8);
 
   await expect(main(page)).toContainText("Using your Claude plan.");
   await expect(main(page)).toContainText("On your plan");
@@ -214,7 +209,8 @@ test("models_place_keys: the same with the keyboard only", async ({ ws }) => {
   await new Installed(ws).shell("");
   const plans = await Plans.begin(ws.goober, ON_MAX);
   await ws.folderDialog(await checkout(ws, "shop"));
-  await expect(heading(page)).toHaveText(/Four steps/);
+  await expect(heading(page)).toHaveText("What are you working on?");
+  await expect(box(page)).toBeFocused();
   const press = async (what: Locator) => {
     for (let presses = 0; presses < 40; presses++) {
       if (await what.evaluate((it) => it === document.activeElement)) break;
@@ -223,18 +219,17 @@ test("models_place_keys: the same with the keyboard only", async ({ ws }) => {
     await expect(what).toBeFocused();
     await page.keyboard.press("Enter");
   };
-  await press(link(page, "Choose models"));
-  await expect(found(page, "claude_plan")).toContainText("Max plan");
-  await press(button(page, "Use it"));
-  await press(button(page, "Use these limits"));
+  await page.keyboard.type("Where do we start?");
+  await page.keyboard.press("Enter");
   await press(button(page, "Add a repository"));
   await expect(page.getByLabel("Project name", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(found(page, "claude_plan")).toContainText("Max plan");
+  await press(button(page, "Use it"));
+  await press(button(page, "Use these limits"));
   await expect(box(page)).toBeFocused();
+  await expect(button(page, "Start")).toBeEnabled();
   await plans.tool.reply(looks(FILES, [], "With the prices."));
-  await page.keyboard.type("Where do we start?");
   await page.keyboard.press("Enter");
   await ws.begun();
   await expect(main(page)).toContainText("With the prices.");
@@ -318,6 +313,8 @@ test("not_signed_in: the tool's own sign-in, in a terminal below the row", async
   await installed.shell("");
   await signInProgram(installed);
   const plans = await Plans.begin(ws.goober, SIGNED_OUT);
+  // The code comes before the models, and is there.
+  await ws.project([]);
   await ws.open("home", "models");
   const mine = place(page, "claude_plan");
   const screen = mine.locator(".terminal-pane");
@@ -374,6 +371,7 @@ test("plan_and_key: the plan comes first, and each has limits of its own", async
   await new Installed(ws).shell("");
   await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await Plans.begin(ws.goober, ON_MAX);
+  await ws.project([]);
   await ws.open("home", "models");
   await place(page, "claude_plan").getByRole("button").click();
   await expect(page.locator(".limits h2")).toHaveText([
@@ -388,7 +386,7 @@ test("plan_and_key: the plan comes first, and each has limits of its own", async
     /Stop after\s*\$\s*a day/,
   ]);
   await button(page, "Use these limits").click();
-  await expect(heading(page)).toHaveText("New project");
+  await expect(main(page)).toContainText("That's all Goober needs.");
   expect(await ws.call("limits.get", {})).toEqual({
     burst_ask: { micro_usd: 2_000_000 },
     daily_stop: { micro_usd: 10_000_000 },
@@ -1074,8 +1072,7 @@ test("without_plans: nothing is there of them, and nothing promises them", async
   await page.reload();
   const PLAN = /ChatGPT|\bplans?\b|Claude/i;
   const step = page.locator('[data-step="model"]');
-  await expect(step).toContainText("an API key, or a LiteLLM of your own.");
-  await expect(step).not.toContainText("ChatGPT");
+  await expect(step).toHaveText("Models, missing");
   await ws.open("home", "models");
   await expect(page.locator(".places h2")).toHaveText([
     "An API key",
@@ -1083,9 +1080,12 @@ test("without_plans: nothing is there of them, and nothing promises them", async
   ]);
   await expect(main(page)).not.toContainText(PLAN);
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await ws.open("home");
-  await expect(step).toContainText("An API key, or a LiteLLM of your own.");
-  await expect(step).not.toContainText(PLAN);
+  await expect(link(page, "Change models")).toHaveAttribute(
+    "title",
+    "Your Anthropic key.",
+  );
   await ws.open("settings", "keys");
   await expect(page.locator(".places h2")).toHaveText([
     "An API key",
@@ -1104,7 +1104,6 @@ test("without_plans: nothing is there of them, and nothing promises them", async
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 
-  await ws.call("secrets.set", { provider: "anthropic", key: "x" });
   await ws.open("agents", "new");
   await expect(
     page.locator(".model-group[data-provider] .model-place"),
@@ -1126,7 +1125,7 @@ test("models_place_looks: every look, small windows and large text", async ({
     { "look.palette": "charcoal" },
     { "look.palette": "paper" },
     { "look.palette": "high_contrast" },
-    { "look.palette": "charcoal", "look.size": 18, "look.space": "roomy" },
+    { "look.palette": "charcoal", "look.size": 22, "look.space": "roomy" },
   ] as const) {
     for (const [key, value] of Object.entries(look))
       await ws.call("settings.set", { key, value } as never);

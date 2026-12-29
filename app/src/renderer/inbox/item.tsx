@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Out, useWordsFor } from "../chat/bars.tsx";
 import { isPlain, useNumbers } from "../decisions/answers.tsx";
+import { useGoesOn } from "../decisions/goes-on.tsx";
 import {
   isNamesake,
   marked,
@@ -53,9 +54,11 @@ import { Said } from "./quote.tsx";
 import { Since, State } from "./state.tsx";
 import { type List, showAgain } from "./view.ts";
 import {
+  asks,
   CHANGED,
   dismissed,
   done,
+  goesOnWithIt,
   OVER,
   TOO_EARLY,
   titleOf,
@@ -99,16 +102,22 @@ export function OpenItem({
   const problem = answered.problem ?? waited.problem ?? left.problem;
   const busy = answered.busy || waited.busy || left.busy;
   const project = useOne("projects", item.project_id ?? "");
+  const decision = "decision" in detail ? detail.decision : undefined;
+  const going = useGoesOn(decision);
+  const lead = going?.agent;
   const give = (answer: InboxAnswer) => {
     setEarly(false);
     void answered.run(async () => {
-      const { isDone, inbox } = await answerItem(item, answer);
+      const { isDone, inbox } = await answerItem(item, answer, lead);
       if (!isDone) return setDid("tried");
       goOn(id, inbox);
       const { session_id: session, thread_id: thread } = item.about;
       toast({
-        text: done(item, answer, who),
-        // Nobody goes on because of a decision. This is where one can say so.
+        text:
+          going && lead !== undefined
+            ? `${done(item, answer, who)} ${goesOnWithIt(going.name)}`
+            : done(item, answer, who),
+        // Where somebody goes on, or can be asked to.
         ...(session !== null && {
           link: {
             label: "Open chat",
@@ -150,7 +159,8 @@ export function OpenItem({
     what: `${id} ${version}`,
     offered: shown.answers.filter(({ answer }) => typeof answer === "object")
       .length,
-    decision: "decision" in detail ? detail.decision : undefined,
+    goesOn: lead === undefined ? undefined : going?.name,
+    decision,
     busy,
     choose: (choose) => give({ choose }),
     tooEarly,
@@ -203,10 +213,11 @@ export function OpenItem({
           <DecisionBody
             item={shown}
             decision={detail.decision}
+            going={going}
             answering={answering}
           />
         ) : (
-          <Body item={item} />
+          <Body item={item} isTitled />
         )}
         {"run" in detail && !isOver && <Changed item={item} />}
       </div>
@@ -265,7 +276,10 @@ function Heading({
   time: number;
 }) {
   const { detail } = item;
-  const title = titleOf(item);
+  // What a coding tool asks says that it waits as well.
+  const asked = "question" in detail ? detail.question.question : undefined;
+  const isAsked = asked !== undefined && asked.text !== null;
+  const title = isAsked ? asks(item.about.tool, asked.about) : titleOf(item);
   const held = useHeld(item);
   // Which of several it is, of one tool in one project.
   const work = useTitleOfRun(item.about.run_id) ?? "";
@@ -292,7 +306,7 @@ function Heading({
       {question !== undefined && <h3 id={id}>{question}</h3>}
       <From item={item} />
       {/* Nothing waits for a tool that is over, and the heading of its group says so. */}
-      {!isOver && !("run" in detail) && (
+      {!isOver && !("run" in detail) && !isAsked && (
         <p className="soft">{held?.waits ?? item.waits}</p>
       )}
     </header>

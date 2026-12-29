@@ -200,10 +200,22 @@
 }
 
 .to-end .button {
-  width: var(--size-to-end);
+  min-width: var(--size-to-end);
   height: var(--size-to-end);
   padding: 0;
-  border-radius: 50%;
+  border-radius: calc(var(--size-to-end) / 2);
+}
+
+/* It grows towards the middle, because its end stays where it is. */
+.to-end .button[data-new] {
+  padding-inline: var(--space-3) 10px;
+  background: var(--color-raised);
+}
+
+.log-content:not(:has(> .chunk)) {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
 }
 
 .message {
@@ -270,6 +282,22 @@
 
 .message:is(:focus-visible, [data-pointed])::before {
   outline: var(--edge-focus) solid var(--color-focus);
+}
+
+/* The user has come here from somewhere else, and looks for it. */
+.message[data-pointed]::after {
+  position: absolute;
+  z-index: -1;
+  inset-block: -8px calc(var(--log-gap) - 8px);
+  inset-inline: calc(-1 * var(--log-reach) - var(--log-mark) / 2 - 8px) -10px;
+  background: var(--color-activity-2);
+  border-radius: var(--radius-card);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  /* It is there before it goes, for eyes that come from the middle of the window. */
+  animation: settles var(--time-arrive) var(--ease-arrive) var(--time-hover)
+    backwards;
 }
 
 .message > header {
@@ -367,7 +395,9 @@
 }
 
 .as-written {
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
+  line-height: var(--line-reading);
   white-space: pre-wrap;
 }
 
@@ -416,8 +446,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
-  line-height: 1.55;
+  line-height: var(--line-reading);
 }
 
 /* What the user has said. */
@@ -464,7 +495,8 @@
   padding-inline-start: 1.6em;
 }
 
-.text li > * + * {
+/* The box of a task is beside the first line, and nothing is above that. */
+.text li > :not(.tick) + * {
   margin-block-start: var(--space-1);
 }
 
@@ -553,6 +585,7 @@
 .code-block figcaption {
   padding: var(--space-1) var(--space-4) 0;
   color: var(--color-ink-soft);
+  font-family: var(--font-interface);
   font-size: var(--text-small);
 }
 
@@ -560,7 +593,7 @@
   margin: 0;
   padding: var(--space-3) var(--space-4);
   color: var(--color-code-plain);
-  line-height: 1.6;
+  line-height: calc(var(--line-code) + 0.15);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 4;
@@ -665,6 +698,12 @@
   max-height: 72%;
 }
 
+/* A notice above the field leaves room for a list, or for the line that says what goes
+   along. What is typed and the button that sends it stay in view below them. */
+.talk-end:where(:has(> .bar):has(:is(.mentions, .going))) {
+  max-height: calc(100% - var(--text-reading) * 3);
+}
+
 .talk-end:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
@@ -760,7 +799,7 @@
   background: none;
   border: 0;
   color: var(--color-ink);
-  font-family: inherit;
+  font-family: var(--font-reading);
   font-size: var(--text-reading);
   line-height: 1.5;
   resize: none;
@@ -787,6 +826,15 @@
 /* Who answers, and the button. The home screen keeps them together. */
 .composer-end {
   display: contents;
+}
+
+/* The way to stop whoever writes. Who that is stands in the conversation. */
+.bar-in-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
 
 .composer-note {
@@ -829,6 +877,11 @@
   background: var(--color-well);
   border: var(--edge) solid var(--color-well-edge);
   border-radius: var(--radius-card);
+}
+
+/* Below a notice there is less room for it. */
+.talk-end:where(:has(> .bar)) .mentions {
+  max-height: 24vh;
 }
 
 .mentions :is([role="listbox"], [role="group"]) {

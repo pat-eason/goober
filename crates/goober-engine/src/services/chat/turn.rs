@@ -93,6 +93,8 @@ pub(super) struct Turn<'a> {
     ///
     /// [`ProviderId::is_a_program`]: goober_chat::provider::ProviderId::is_a_program
     pub is_one_go: bool,
+    /// The user sent a skill in what the agent is shown, or did before it was deleted.
+    pub has_skill: bool,
     /// After a request: there has to be another one before the reply is over.
     pub goes_on: bool,
     /// What the agent has looked at so far, and what goes out for the first time
@@ -127,6 +129,7 @@ impl<'a> Turn<'a> {
             has_begun: false,
             step: Step::Alone,
             is_one_go: false,
+            has_skill: false,
             goes_on: false,
             reads: Reads::default(),
             new: New::default(),
@@ -284,6 +287,8 @@ impl Errand for Turn<'_> {
             .data("context_tokens", tokens)
             .data("context_window", window.clone())
             .data("context_nearly_full", context.nearly_full())
+            // Read by `reading::kept`.
+            .data("after_skill", self.has_skill)
             .row(self.row([
                 ("state", "streaming".into()),
                 ("end_code", Value::NULL),

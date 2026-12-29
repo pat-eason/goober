@@ -24,6 +24,7 @@
 //! - `text` puts together what is sent, and `shown` what the user agrees to.
 //! - `sending` is what the user can do, `waiting` what goes to a coding tool later, and
 //!   `asking` what goes to agents, as a thread in one of their sessions.
+//! - `handing` sends the plan of a session to a coding tool, for the handoffs.
 
 use std::sync::Arc;
 
@@ -50,6 +51,7 @@ use crate::registry::Registry;
 use waiting::Waiting;
 
 mod asking;
+mod handing;
 mod lines;
 mod rows;
 mod sending;
@@ -59,6 +61,9 @@ mod text;
 mod waiting;
 
 pub(super) use asking::messages_of;
+pub(super) use handing::{
+    HandOver, Letter, Open, Plan, briefs, none_waits, of_plan, plans_that_wait,
+};
 
 /// The commands and queries of this service. Copies are the same service.
 #[derive(Clone)]

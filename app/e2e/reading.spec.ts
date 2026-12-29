@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AgentReading, DecisionList, Versioned } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { addTask, listed, Plan } from "./plan.ts";
-import { goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
+import { goesOnIn, goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
 import {
   checkout,
   expect,
@@ -29,7 +29,7 @@ const NEEDS = { input: 1500, output: 60 };
 const LINK = "https://docs.example.com/retries?x=1";
 
 const WHAT_A_YES_MEANS =
-  "Agents in this project can read its files, but not change them. What they read is sent to Anthropic and Fireworks. Goober leaves out files that git ignores and files that usually hold secrets, and hides what looks like a key. It can't find every secret.";
+  "They can't change anything. What they read is sent to Anthropic and Fireworks. Goober leaves out files that git ignores and hides most secrets, but it can't find every one.";
 
 /** Margo and Finch in a project that has a few files, and its session is open. */
 async function shop(
@@ -329,6 +329,8 @@ test("mark_after_reading: a task and a decision say so, and no number key decide
   await goHome(ws);
   await show("Which row?");
   expect(await open()).toBe(2);
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
   await page.keyboard.press("1");
   await expect.poll(open).toBe(1);

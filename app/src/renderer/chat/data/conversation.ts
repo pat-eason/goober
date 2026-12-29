@@ -79,6 +79,16 @@ export interface Chunk {
   readonly ids: readonly string[];
 }
 
+/** How many messages come after it. A reply counts once, when it begins. */
+export function newSince(
+  id: string | undefined,
+  chunks: readonly Pick<Chunk, "ids">[],
+): number {
+  const ids = chunks.flatMap(({ ids }) => ids);
+  const at = id === undefined ? -1 : ids.indexOf(id);
+  return at < 0 ? 0 : ids.length - 1 - at;
+}
+
 export interface Shown {
   /**
    * - `loading`: nothing to show yet.
@@ -134,6 +144,8 @@ export class Conversation {
   readonly line: Line;
   /** Kept for the screen while it is away. */
   position: Position | undefined;
+  /** The last message that was there when the user went up from the end. */
+  leftAt: string | undefined;
   /** How high each chunk was when it was last drawn. */
   readonly heights = new Map<number, number>();
   readonly #source: Source;
@@ -253,6 +265,13 @@ export class Conversation {
       if (message.author === "user") return false;
     }
     return false;
+  }
+
+  /** Whether nothing comes after it, and nobody is about to write something. */
+  isLast(id: string): boolean {
+    const { waiting, burst } = this.#shown;
+    if (waiting.length > 0 || burst !== undefined) return false;
+    return this.#backwards().next().value?.id === id;
   }
 
   /** The replies of the burst that is going on, the oldest first. */
@@ -398,6 +417,11 @@ export class Conversation {
         });
       }
     }
+  }
+
+  /** Only to read what is before this place. None of it stays here. */
+  pageBefore(place: number, limit: number): Promise<MessagePage> {
+    return this.#source.list(this.#ask(limit, place));
   }
 
   /** The part before the first message here. */

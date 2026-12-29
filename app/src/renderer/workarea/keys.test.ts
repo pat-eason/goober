@@ -33,17 +33,21 @@ const OF_ROLES: Readonly<Record<string, readonly string[]>> = {
   hideOthers: ["Alt+Meta+H"],
   unhide: [],
   quit: ["Meta+Q"],
-  resetZoom: ["Meta+0"],
-  zoomIn: ["Meta+Plus", "Shift+Meta+="],
-  zoomOut: ["Meta+-"],
   togglefullscreen: ["Control+Meta+F"],
   reload: ["Meta+R"],
   toggleDevTools: ["Alt+Meta+I"],
-  editMenu: [
-    ...["Meta+Z", "Shift+Meta+Z", "Meta+X", "Meta+C", "Meta+V", "Meta+A"],
-    "Alt+Shift+Meta+V",
-  ],
+  editMenu: [],
+  undo: ["Meta+Z"],
+  redo: ["Shift+Meta+Z"],
+  cut: ["Meta+X"],
+  copy: ["Meta+C"],
+  paste: ["Meta+V"],
+  pasteAndMatchStyle: ["Alt+Shift+Meta+V"],
+  delete: [],
+  selectAll: ["Meta+A"],
   windowMenu: ["Meta+M"],
+  // Its field that looks for entries of the menus.
+  help: ["Shift+Meta+/"],
 };
 
 const ORDER = ["Control", "Alt", "Shift", "Meta"];
@@ -98,7 +102,7 @@ test("session_and_tab_keys: the menu bar has the same key for the same thing", (
     ]);
   const entries = all(menu);
   const both = actions.filter((action) => KEYS[action].inMenu);
-  expect(both).toHaveLength(11);
+  expect(both).toHaveLength(14);
   for (const action of both) {
     const key = shortcutOf(action);
     const entry = entries.find(
@@ -191,4 +195,21 @@ test("a key is written as macOS has it, and for a screen reader", () => {
   expect(signsOf("move_earlier")).toBe("\u{2325}\u{21e7}\u{2318}\u{2190}");
   expect(shortcutOf("split_below")).toBe("Shift+Meta+D");
   expect(shortcutOf("move_earlier")).toBe("Alt+Shift+Meta+ArrowLeft");
+});
+
+test("no key makes the page larger: text has its sizes in the settings", () => {
+  for (const development of [true, false]) {
+    setMenu(development, () => {});
+    const all = menu.flatMap((entry) => [
+      entry,
+      ...(Array.isArray(entry.submenu) ? entry.submenu : []),
+    ]);
+    expect(all.length).toBeGreaterThan(10);
+    expect(all.filter(({ role }) => /zoom(in|out)$/i.test(role ?? ""))).toEqual(
+      [],
+    );
+    expect(
+      all.filter(({ accelerator }) => /(Plus|[=+-])$/.test(`${accelerator}`)),
+    ).toEqual([]);
+  }
 });

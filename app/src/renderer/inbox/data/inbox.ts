@@ -118,11 +118,23 @@ export interface Done {
   inbox: Inbox;
 }
 
-/** Give one of the answers that the engine has offered for an item. */
+/**
+ * Give one of the answers that the engine has offered for an item. `goesOn` is the
+ * agent that replies to a chosen one, which costs money.
+ */
 export const answerItem = (
   { id, version }: InboxItem,
   answer: InboxAnswer,
-): Promise<Done> => change(call("inbox.answer", { id, version, answer }));
+  goesOn?: string,
+): Promise<Done> =>
+  change(
+    call("inbox.answer", {
+      id,
+      version,
+      answer,
+      ...(goesOn === undefined ? {} : { go_on_with: goesOn }),
+    }),
+  );
 
 /** Off the list until then, or until it changes. It is under Later meanwhile. */
 export const putOff = (

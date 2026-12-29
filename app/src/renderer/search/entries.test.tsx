@@ -30,6 +30,7 @@ vi.stubGlobal("window", {
   },
 });
 
+const { IDEAS } = await import("../guide/ideas.ts");
 const { SECTIONS, SETTINGS_REGISTRY } = await import("../settings/registry.ts");
 const { arrange, firstOf, rowsOf } = await import("./data/results.ts");
 const { browse, entryRow } = await import("./data/browse.ts");
@@ -118,6 +119,27 @@ describe("search_settings_synonyms", () => {
       ["stop spending", "page limits"],
     ])
       expect(firstOf(find(word as string)), word).toMatchObject({ id });
+  });
+
+  test("ideas_found: whoever needs help comes to how it works, and to the very idea", () => {
+    for (const [word, id] of [
+      ["help", "guide"],
+      ["how", "guide"],
+      ["guide", "guide"],
+      ["how goober works", "guide"],
+    ])
+      expect(firstOf(find(word as string)), word).toMatchObject({ id });
+    for (const { id, name, asks, words } of IDEAS) {
+      // What somebody asks is about nothing else.
+      expect(firstOf(find(asks)), asks).toMatchObject({ id: `guide-${id}` });
+      // A name can be that of a place too, which was there first.
+      for (const word of [name, ...words])
+        expect(idsOf(word), word).toContain(`guide-${id}`);
+      ownOf({ key: `action guide-${id}` })?.run({});
+      expect(location.hash).toBe(`#/guide/${id}`);
+    }
+    ownOf({ key: "action guide" })?.run({});
+    expect(location.hash).toBe("#/guide");
   });
 
   test("each page of the settings is found by its name", () => {

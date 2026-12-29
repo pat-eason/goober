@@ -116,7 +116,7 @@ export function WorkLine({
           title={[state.words, state.more].filter(Boolean).join("\n")}
           onClick={() => goThe(state.way, project.id)}
         >
-          <GoesOnMark mark={state.mark} />
+          <GoesOnMark mark={state.mark} isInRow />
           <span className="unseen">{plainName(project.name)}: </span>
           <span className="work-says">
             <span className="work-words">{withoutTime(state.words, last)}</span>

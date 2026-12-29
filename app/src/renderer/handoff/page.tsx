@@ -3,12 +3,15 @@
 // the tool has started, so that everybody can read what it was asked for.
 
 import type { Session } from "@goober/protocol";
-import { type ComponentProps, useEffect, useMemo, useRef } from "react";
+import { type ComponentProps, useEffect, useRef } from "react";
+import { explain } from "../nav/data/problems.ts";
+import { toast } from "../settings/parts/messages.ts";
 import { Button, Problem, useAction } from "../settings/parts/parts.tsx";
 import { planIn, useTasks } from "../tasks/data/lists.ts";
 import { lookNow } from "../tools/found.ts";
 import { RUNNABLE } from "../tools/names.ts";
 import { useHere } from "../workarea/plan/documents/data/documents.ts";
+import { writeIn } from "../workarea/plan/documents/write-in.ts";
 import { BackIcon } from "../workarea/plan/everything.tsx";
 import type { HandoffStep } from "../workarea/plan/parts.ts";
 import { Bar, type Doing } from "./bar.tsx";
@@ -23,6 +26,7 @@ import {
   briefs,
   checkOf,
   handoffOf,
+  leaveDocument,
   noteSeen,
   reads,
   take,
@@ -31,51 +35,108 @@ import {
   useKept,
   useRead,
 } from "./data/handoffs.ts";
-import { type Piece, piecesOf } from "./data/pieces.ts";
-import { isAllRead } from "./data/reads.ts";
+import { returnedIn, type Sends, useSends, waitingIn } from "./data/sends.ts";
 import { OpenDecisions } from "./decisions.tsx";
-import { useDraft } from "./draft.tsx";
+import {
+  AboutDocument,
+  NewInDocument,
+  UseDocument,
+  useChecked,
+} from "./document.tsx";
+import { Place, useDraft } from "./draft.tsx";
 import { Facts, ToolPicker } from "./facts.tsx";
 import { SourcePicker } from "./source-picker.tsx";
 import { TextSoFar, WholeText } from "./text.tsx";
 import { useToolChoice } from "./tools.ts";
-import { AFTER, handedOff, PAGE, pageTitle, TASKS, tasksIn } from "./words.ts";
+import { useKeyboardAcross, WaitingPage } from "./waiting.tsx";
+import {
+  AFTER,
+  DOCUMENT,
+  handedOff,
+  onlyTasks,
+  PAGE,
+  pageTitle,
+  TASKS,
+  tasksIn,
+} from "./words.ts";
 import "../tasks/tasks.css";
 import "./handoff.css";
 
 type PanelProps = ComponentProps<HandoffStep["Panel"]>;
 
 const NONE = { kind: "none" } as const;
-const NO_PIECES: readonly Piece[] = [];
 
-export function HandoffPage({ session, project, back }: PanelProps) {
+export function HandoffPage(props: PanelProps) {
+  const { id } = props.session;
+  const sends = useSends(id);
+  const waiting = waitingIn(sends);
+  useKeyboardAcross(waiting !== undefined);
+  return waiting === undefined ? (
+    <ToHandOff {...props} sends={sends} />
+  ) : (
+    <WaitingPage key={waiting.send.id} {...props} of={waiting} />
+  );
+}
+
+function ToHandOff({
+  session,
+  project,
+  back,
+  sends,
+}: PanelProps & {
+  /** Undefined until it is known that none of them waits. */
+  sends: Sends | undefined;
+}) {
   const { id } = session;
   const kept = useKept(id);
+  const returned = returnedIn(sends, kept.waits)?.send;
   const state = useHandoff(id);
   const check = useCheck(id, project.id);
   const choice = useToolChoice(project, kept.tool);
-  const hasDocument = (useHere(project.id, id)?.length ?? 0) > 0;
+  const documents = (useHere(project.id, id) ?? []).filter(
+    ({ bytes }) => bytes > 0,
+  );
   const { stage, shown } = state;
-  const { brief, writing, tasks = NONE } = kept;
-  const isWriting = writing !== undefined;
+  const { brief, writing, document, tasks = NONE } = kept;
+  const hasDocument = document !== undefined;
+  // What the user has begun to write is there again without the document.
+  const isWriting = writing !== undefined && !hasDocument;
   const isStarted = stage.is === "started";
   /** Nothing on the page can be changed any more. */
   const isFixed = isStarted || stage.is === "starting" || stage.is === "lost";
   const isChecking = stage.is === "open_tasks";
   useEffect(() => noteSeen(id), [id]);
   const { hasOpen, problem, retry } = useBeginning(session, kept, isFixed);
-  const draft = useDraft(session, project, kept, isFixed);
 
-  const text = brief?.text;
+  const text = hasDocument ? undefined : brief?.text;
+  const isBackground = hasOpen === true && tasks.kind !== "without_open";
+  const change = (kept: Partial<Kept>) => briefs.change(id, kept);
+  const edit = () => change({ writing: text ?? "" });
+  const draft = useDraft(session, project, kept, {
+    isFixed,
+    isBackground,
+    beside: {
+      first: documents.length > 0 && (
+        <UseDocument session={id} documents={documents} />
+      ),
+      last: isBackground && text === undefined && !isWriting && (
+        <Button onClick={edit}>{TASKS.ownBackground}</Button>
+      ),
+    },
+  });
+  const from = hasDocument ? undefined : brief?.from;
   const wish = {
-    from: brief?.from?.message,
-    thread: brief?.from?.thread,
+    from: from?.message,
+    thread: from?.thread,
     tool: choice.tool,
+    document,
     text,
     tasks,
   };
   const wished = JSON.stringify(wish);
-  const isKnown = brief !== undefined || kept.isEmpty === true;
+  const isKnown =
+    sends !== undefined &&
+    (hasDocument || brief !== undefined || kept.isEmpty === true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `wished` is all of it.
   useEffect(() => {
     if (isWriting || !isKnown) handoffOf(id).rest();
@@ -88,11 +149,14 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     return () => it.rest();
   }, [id, project.id, choice.tool, isChecking]);
 
-  const change = (kept: Partial<Kept>) => briefs.change(id, kept);
-  const edit = () => change({ writing: text ?? "" });
   const done = () => change(doneWriting(kept));
   const doing: Doing = {
     edit,
+    editDocument: () => {
+      if (hasDocument)
+        writeIn(id, document).catch((error) => toast({ text: explain(error) }));
+    },
+    withoutDocument: () => leaveDocument(id),
     look: () => {
       // What there is to choose from can be different as well.
       for (const tool of RUNNABLE) lookNow(tool);
@@ -133,21 +197,23 @@ export function HandoffPage({ session, project, back }: PanelProps) {
     },
   };
 
-  const pieces = useMemo(
-    () => (shown ? piecesOf(shown.text, shown.tasks.length) : NO_PIECES),
-    [shown],
-  );
+  const checked = useChecked(shown);
   const read = useRead(id);
+  const seeing = {
+    read,
+    noteRead: (parts: readonly string[]) => reads.note(id, parts),
+  };
   const page = useKeyboardAfter(isWriting);
   const started = isStarted ? stage.run.tool : undefined;
   /** Without any on this Mac there is no name to talk about. */
   const tool = choice.isNone ? undefined : choice.tool;
-  const isBackground = hasOpen === true && tasks.kind !== "without_open";
   const isAll = shown !== undefined && (stage.is === "ready" || isFixed);
   const isComing = stage.is === "asking" || stage.is === "idle";
   const isRefused = stage.is === "refused";
   /** The tasks are what it is about, and there is no text yet that has both. */
   const isBeside = isChecking || (isRefused && isBackground);
+  const isWithout =
+    isBackground && text === undefined && !hasDocument && !isFixed;
   const { news } = state;
   const { review } = check;
   const [taken, left] = isAll
@@ -228,20 +294,36 @@ export function HandoffPage({ session, project, back }: PanelProps) {
               // The heading of the page says as much, where this is all of it.
               isNamed={!isStarted && (isBeside || isBackground)}
               from={
-                brief &&
-                !isFixed &&
-                !draft.instead && (
-                  <CameFrom
-                    session={id}
-                    brief={brief}
-                    hasTasks={hasOpen === true}
+                hasDocument ? (
+                  <AboutDocument
+                    id={document}
+                    changes={isAll ? (shown.document ?? undefined) : undefined}
+                    leave={isFixed ? undefined : doing.withoutDocument}
+                    {...seeing}
                   />
+                ) : (
+                  brief &&
+                  !isFixed &&
+                  !draft.instead && (
+                    <CameFrom
+                      session={id}
+                      brief={brief}
+                      hasTasks={hasOpen === true}
+                    />
+                  )
                 )
               }
               action={
                 isFixed || problem !== undefined || draft.instead
                   ? undefined
-                  : { label: editWord(isBackground, text), go: edit }
+                  : hasDocument
+                    ? { label: DOCUMENT.edit, go: doing.editDocument }
+                    : text === undefined && isBackground
+                      ? undefined
+                      : {
+                          label: isBackground ? PAGE.editBackground : PAGE.edit,
+                          go: edit,
+                        }
               }
             >
               {kept.offered && !isFixed && (
@@ -250,25 +332,40 @@ export function HandoffPage({ session, project, back }: PanelProps) {
                   choose={(isTaken) =>
                     change(
                       isTaken
-                        ? withText(kept, kept.offered)
+                        ? {
+                            ...withText(kept, kept.offered),
+                            document: undefined,
+                          }
                         : { offered: undefined },
                     )
                   }
                 />
               )}
+              {isWithout && !draft.instead && (
+                <p className="task-soft">
+                  {isBeside
+                    ? TASKS.noBackground(documents.length)
+                    : onlyTasks(documents.length)}
+                </p>
+              )}
               {draft.row}
               {draft.instead ? (
                 draft.instead
               ) : isAll ? (
-                <WholeText
-                  pieces={pieces}
-                  read={read}
-                  noteRead={(parts) => reads.note(id, parts)}
-                />
-              ) : isBeside && text === undefined ? (
-                <p className="task-soft">{TASKS.noBackground(hasDocument)}</p>
+                <>
+                  <NewInDocument boxes={checked.boxes} {...seeing} />
+                  {isStarted ? (
+                    <WholeText pieces={checked.pieces} />
+                  ) : (
+                    <WholeText pieces={checked.pieces} {...seeing} />
+                  )}
+                </>
+              ) : hasDocument ? (
+                isComing && <Place />
               ) : (
-                <TextSoFar text={text ?? ""} isComing={isComing} />
+                !(isWithout && isBeside) && (
+                  <TextSoFar text={text ?? ""} isComing={isComing} />
+                )
               )}
             </Reading>
           )}
@@ -314,7 +411,8 @@ export function HandoffPage({ session, project, back }: PanelProps) {
             : undefined
         }
         waits={draft.waits}
-        isRead={isAllRead(pieces, read)}
+        isRead={checked.isRead(read)}
+        returned={returned}
         doing={doing}
       />
     </div>
@@ -323,25 +421,22 @@ export function HandoffPage({ session, project, back }: PanelProps) {
 
 /** What there is to see below. Nothing while that is about to be different. */
 function leadOf(
-  { stage: { is } }: HandoffState,
+  { stage }: HandoffState,
   isAll: boolean,
   isWriting: boolean,
 ): string {
-  if (is === "started") return AFTER.lead;
+  const { is } = stage;
+  if (stage.is === "started")
+    return stage.sentAt === undefined ? AFTER.lead : AFTER.leadSent;
   if (isWriting || is === "refused") return PAGE.leadSoFar;
   if (is === "open_tasks") return PAGE.leadOfTasks;
   return isAll ? PAGE.lead : "";
 }
 
-const editWord = (isBackground: boolean, text: string | undefined): string => {
-  if (!isBackground) return PAGE.edit;
-  return text === undefined ? TASKS.addBackground : PAGE.editBackground;
-};
-
 /** What it begins with, for a user who has not said or written anything here. */
 function useBeginning(
   { id, project_id }: Session,
-  { brief, writing, tasks, isEmpty }: Kept,
+  { brief, writing, document, tasks, isEmpty }: Kept,
   isFixed: boolean,
 ) {
   const { problem, run } = useAction();
@@ -350,6 +445,7 @@ function useBeginning(
   const isNeeded =
     !isFixed &&
     hasOpen !== undefined &&
+    document === undefined &&
     brief === undefined &&
     writing === undefined &&
     isEmpty !== true;

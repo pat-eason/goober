@@ -320,8 +320,10 @@ export type ReviewReason =
   | "run_ended"
   | "reopened"
   | "not_taken"
+  | "folder_changed"
   | "engine_restarted"
-  | "conversation_changed";
+  | "conversation_changed"
+  | "content_purged";
 
 export type ReviewRun = { run_id: string };
 
@@ -354,6 +356,10 @@ export type ReviewSend = {
    */
   thread: ReviewInThread | null;
   /**
+   * The session whose plan it is, for a handoff. Null for all others.
+   */
+  plan_session_id: string | null;
+  /**
    * Milliseconds since 1970, UTC.
    */
   created_at: number;
@@ -376,7 +382,7 @@ export type ReviewSent = {
 
 export type ReviewSide = "new" | "old";
 
-export type ReviewSource = "comments" | "note";
+export type ReviewSource = "comments" | "note" | "handoff";
 
 export type ReviewState = "draft" | "queued" | "sent" | "answered" | "done";
 

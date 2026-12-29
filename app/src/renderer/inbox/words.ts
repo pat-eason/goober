@@ -8,6 +8,7 @@ import type {
   DecisionWriter,
   InboxAnswer,
   InboxItem,
+  InboxKind,
   SuggestionKind,
   Workspace,
 } from "@goober/protocol";
@@ -28,12 +29,52 @@ const NUMBERS = [
   "Ten",
 ];
 
+/** How many wait for an answer, and how many are only good to know. */
+export interface Tally {
+  waiting: number;
+  toSee: number;
+}
+
+const inWords = (count: number): string =>
+  NUMBERS[count - 1] ?? count.toLocaleString("en");
+
 /** The number is the engine's, and everything that has it says the same. */
-export function headline(open: number): string {
-  if (open === 0) return "Nothing is waiting for you";
-  if (open === 1) return "One thing is waiting for you";
-  const number = NUMBERS[open - 1] ?? open.toLocaleString("en");
-  return `${number} things are waiting for you`;
+export function headline({ waiting, toSee }: Tally): string {
+  const things = (count: number) =>
+    `${inWords(count)} ${count === 1 ? "thing" : "things"}`;
+  if (waiting === 0)
+    return toSee === 0
+      ? "Nothing is waiting for you"
+      : `${things(toSee)} to look at`;
+  const waits = `${things(waiting)} ${waiting === 1 ? "is" : "are"} waiting for you`;
+  if (toSee === 0) return waits;
+  return `${waits}, and ${inWords(toSee).toLowerCase()} to look at`;
+}
+
+/** The same in the top bar, where there is little room. */
+export const inShort = ({ waiting, toSee }: Tally) => ({
+  waiting: waiting > 0 ? `${waiting.toLocaleString("en")} waiting` : undefined,
+  toSee: toSee > 0 ? `${toSee.toLocaleString("en")} to look at` : undefined,
+});
+
+/** Nobody waits for these. They are good to know, so they are not amber. */
+const QUIET: ReadonlySet<InboxKind> = new Set([
+  "tasks_suggested",
+  "run_failed",
+  "run_cut_off",
+  "run_finished",
+]);
+
+export const isQuiet = ({ kind }: Pick<InboxItem, "kind">): boolean =>
+  QUIET.has(kind);
+
+/** `open` is how many there are in all, when not all of them are here: the last ones. */
+export function tallyOf(
+  items: readonly InboxItem[],
+  open: number = items.length,
+): Tally {
+  const waiting = items.filter((item) => !isQuiet(item)).length;
+  return { waiting, toSee: Math.max(0, open - waiting) };
 }
 
 /** What kind of thing it is, with the name of the coding tool that it is about. */
@@ -77,7 +118,7 @@ export const goesOnAgain = (count: number): string =>
 export const inProject = (items: readonly InboxItem[]): string =>
   items.length === 1 && items[0] !== undefined
     ? titleOf(items[0])
-    : headline(items.length);
+    : headline(tallyOf(items));
 
 /** Command and U where there is nowhere to go. */
 export const NOTHING = "Nothing is waiting for you.";
@@ -126,6 +167,9 @@ export const KEYS = {
   ready: (count: number) => `Press ${or.format(numbers(count))} to choose.`,
   early: (count: number) =>
     `${and(numbers(count))} work once all of this was in view for a moment.`,
+  /** What costs money takes a click. */
+  off: (name: string) =>
+    `Click an answer. The number keys are off while ${name} goes on with it.`,
 } as const;
 
 /** A click that came before anybody could see what it was on. */
@@ -134,6 +178,10 @@ export const TOO_EARLY =
 
 /** After what the engine says that a choice does, where agents are told. */
 export const NOBODY_GOES_ON = "They go on when you write to them.";
+
+/** After what was answered, when somebody does. */
+export const goesOnWithIt = (name: string): string =>
+  `${name} goes on with it.`;
 
 /** Under what a coding tool asks. That its terminal takes it is said above. */
 export const ANSWER_THERE = "Goober never answers this for you.";
@@ -147,12 +195,12 @@ const ABOUT: Record<CodingQuestionAbout, string> = {
   question: "asks this",
 };
 
-/** The sentence before the quote. */
+/** What is quoted below it. */
 export const asks = (
   tool: string | null,
   about: CodingQuestionAbout | null,
 ): string =>
-  `${tool === null ? "The coding agent" : nameOf(tool)} ${ABOUT[about ?? "question"]}:`;
+  `${tool === null ? "The coding agent" : nameOf(tool)} ${ABOUT[about ?? "question"]}`;
 
 /** On a line of its own with each suggested task. */
 export const CHANGES: Record<SuggestionKind, string> = {

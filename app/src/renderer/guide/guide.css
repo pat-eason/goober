@@ -1,0 +1,166 @@
+/* The page about how Goober works. On the one side what an idea is, on the other
+   what it looks like. The pictures have a sheet of their own. */
+
+.guide .page {
+  gap: 0;
+}
+
+.guide h1 {
+  font-size: var(--text-title);
+}
+
+.guide .page-title > .soft {
+  font-size: var(--text-lead);
+}
+
+/* The way to one word, for whoever has forgotten only that. */
+.guide-ideas {
+  padding-block: var(--space-4) var(--space-5);
+  font-size: var(--text-interface);
+  line-height: 1.9;
+  /* Two rows of about the same length, and not one word alone in the second. */
+  text-wrap: balance;
+}
+
+.guide-ideas > a {
+  display: inline-block;
+  margin-inline-end: var(--space-4);
+  color: var(--color-ink-soft);
+  text-decoration: none;
+}
+
+.guide-ideas > a:is(:hover, [aria-current]) {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Measured in the size of its text, so that large text gets one column sooner. */
+.chapter {
+  container: chapter / inline-size;
+  border-block-start: var(--edge) solid var(--color-panel-edge);
+}
+
+.chapter-inside {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-5) calc(var(--space-5) * 2);
+  align-items: start;
+  padding-block: calc(var(--space-5) * 1.75);
+}
+
+.chapter-ideas {
+  display: grid;
+  gap: calc(var(--space-5) * 1.75);
+}
+
+/* It stays beside the ideas that it is about while they go by. */
+.chapter-inside > :is(.picture, .picture-stage) {
+  position: sticky;
+  inset-block-start: 0;
+}
+
+.idea {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+}
+
+.idea-top,
+.idea-more {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--size-text-column);
+}
+
+.idea-top {
+  gap: var(--space-2);
+}
+
+/* It is focused when somebody comes for it, and it is not something to press. What
+   is around it stays in view then. */
+.guide h2 {
+  scroll-margin-block-start: var(--space-5);
+  font-size: calc(var(--text-lead) * 1.2);
+  line-height: var(--line-tight);
+}
+
+.guide h2:focus-visible {
+  outline: none;
+}
+
+.idea > .button {
+  align-self: start;
+}
+
+.idea-says {
+  font-size: var(--text-lead);
+}
+
+.idea-example {
+  display: grid;
+  gap: 2px;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-card-edge-strong);
+}
+
+.idea-know {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: 1.1em;
+  color: var(--color-ink-soft);
+}
+
+/* The whole way: one sentence, and then its picture with all of the width. */
+.chapter[data-first] .chapter-inside {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block-start: var(--space-5);
+}
+
+.chapter[data-first] .idea {
+  gap: var(--space-5);
+}
+
+.chapter[data-first] .picture {
+  justify-self: stretch;
+}
+
+.chapter[data-first] .idea-more {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-3) calc(var(--space-5) * 2);
+  align-items: start;
+  max-width: none;
+}
+
+@container chapter (width < 52em) {
+  .chapter-inside,
+  .chapter[data-first] .idea-more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chapter-inside > :is(.picture, .picture-stage) {
+    position: static;
+  }
+
+  /* A picture can be taller than the window here. What happens in it, and the way to
+     stop it, stay in view. */
+  .picture-caption {
+    position: sticky;
+    /* The screen has room around what scrolls in it. */
+    inset-block-end: calc(-1 * var(--pad-screen));
+    padding-block: var(--space-2) var(--space-3);
+    background: var(--color-panel);
+  }
+}
+
+/* One quiet question on another screen. */
+.what-is {
+  color: var(--color-ink-soft);
+  font-size: var(--text-interface);
+  text-underline-offset: 3px;
+}
+
+.what-is:hover {
+  color: var(--color-ink);
+}

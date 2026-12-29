@@ -11,8 +11,11 @@ use crate::agents::CodingRun;
 use crate::chat::{Cost, ProviderProblem};
 use crate::claude_plan::UsageCredits;
 use crate::decisions::HandoffDecisions;
-use crate::plan_documents::PlanDocumentMarks;
+use crate::plan_documents::{PlanDocumentChanges, PlanDocumentMarks};
 use crate::project_workspace::SetupFailure;
+#[cfg(test)]
+use crate::review::ReviewReason;
+use crate::review::{ReviewByHand, ReviewHow, ReviewSend};
 use crate::tasks::OutsideScope;
 use crate::workspace::StoredText;
 
@@ -58,19 +61,37 @@ pub struct PreviewHandoff {
 
 /// Where a brief comes from.
 ///
-/// More kinds can be added beside this one, such as a document by its id and
-/// version. An engine that does not know a kind answers `brief_source_unknown` and
-/// starts nothing.
+/// More kinds can be added beside these. An engine that does not know a kind answers
+/// `brief_source_unknown` and starts nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub enum BriefSource {
     /// The words themselves: typed, taken from a message, or a draft.
     Text(BriefText),
+    /// A plan document in the plan of this session, with its title and all of its
+    /// text. Only when the user has chosen it: nothing takes one by itself.
+    Document(BriefDocument),
     /// Whatever this engine does not know.
     #[serde(other)]
     #[cfg_attr(test, ts(skip))]
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "handoff.ts", optional_fields)
+)]
+pub struct BriefDocument {
+    pub id: String,
+    /// The version that the user looks at. An older one than the newest is
+    /// `document_changed`. Left out, it is the newest, and the preview says which
+    /// that was. Either way only that version can be started.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +190,12 @@ pub struct HandoffPreview {
     /// The characters that stand written out in the text, each of them once. Empty
     /// when all is as it was written.
     pub written_out: Vec<WrittenOut>,
+    /// The plan document that is the brief, in the version that the text has, and what
+    /// is different in it from the last version that the user said they have read or
+    /// has handed off, whichever is newer. That one is `since`, and it is null when
+    /// there is none. Then the whole text is new. The marks go by what the user has
+    /// read, and `waiting` changes are not in the text. Null for any other brief.
+    pub document: Option<PlanDocumentChanges>,
     pub tool: HandoffTool,
     /// The project's folder. With `separate`, the one that the build's folder is
     /// made from.
@@ -179,6 +206,11 @@ pub struct HandoffPreview {
     /// The build that works in this folder now. While it does, `handoff.confirm`
     /// starts none with the placement `project`.
     pub running: Option<RunningBuild>,
+    /// A run of this tool that is open in this folder already, and that the text can go
+    /// to instead of starting another one. Of several it is one that can take it now, and
+    /// of those the one that was used last. Null when none is open, and while something
+    /// else is at work in the folder.
+    pub open: Option<OpenTool>,
     /// The tasks in this build, in their order.
     pub tasks: Vec<HandoffTask>,
     /// The open tasks of the plan that the user has left out of it.
@@ -277,6 +309,28 @@ pub struct RunningBuild {
     pub placements: Vec<HandoffPlacement>,
 }
 
+/// A coding tool that is open in the folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct OpenTool {
+    pub run: CodingRun,
+    /// Whether `handoff.confirm` takes it as `send_to`. It does not while the tool asks
+    /// the user something or has stopped with an error, which they have to see first, and
+    /// when `how` is `by_hand`.
+    pub can_send: bool,
+    /// `now`, `waits` or `by_hand`, as for comments.
+    pub how: ReviewHow,
+    /// Why it would wait longer than until the end of a turn.
+    #[cfg_attr(test, ts(as = "Option<ReviewReason>"))]
+    pub reason: Option<String>,
+    /// Why `how` is `by_hand`. Null when it is something else.
+    pub by_hand: Option<ReviewByHand>,
+    /// Nothing was said in it yet, so it begins with the text.
+    pub begins: bool,
+    /// More of them are open here, so say which one this is.
+    pub is_one_of_several: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub struct HandoffNote {
@@ -292,9 +346,17 @@ pub struct HandoffNote {
 /// else than the preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+#[cfg_attr(
+    test,
+    derive(TS),
+    ts(export, export_to = "handoff.ts", optional_fields)
+)]
 pub struct StartHandoff {
     pub preview_id: String,
+    /// The id of the run in `open`, to send the text to that one and start none. With any
+    /// other, nothing is sent. Left out, another run is started.
+    #[serde(default)]
+    pub send_to: Option<String>,
     /// The size of the terminal.
     pub cols: u16,
     pub rows: u16,
@@ -316,6 +378,20 @@ pub enum HandoffConfirmed {
     /// The build gets a folder of its own, and starts by itself once that is
     /// ready. Ask `handoff.separate` how it goes.
     Preparing(SeparateBuild),
+    /// The run in `open` gets exactly the text of the preview. It has it, or it waits
+    /// until that run has finished: see the `state` of the send.
+    Sent(Box<SentHandoff>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct SentHandoff {
+    /// Take one that waits back with `review.cancel`, and send it all the same with
+    /// `review.send_now`, like comments that wait.
+    pub send: ReviewSend,
+    pub run: CodingRun,
+    /// As for a build that was started.
+    pub decisions_since: HandoffDecisions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,11 +418,18 @@ pub struct ChangedHandoff {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
 pub enum HandoffPart {
+    /// The plan document that is the brief has a newer version, was archived, moved
+    /// into another plan or deleted. Or it was marked as read or handed off since, so
+    /// that something else is new in it.
+    Document,
     /// A task was added, changed, moved or dropped, or is not open any more.
     Tasks,
     /// A decision that was shown was answered, changed, opened again, moved,
     /// dropped or deleted.
     Decisions,
+    /// Something of the conversation was deleted for good, and the brief is the user's own
+    /// text, which can repeat it.
+    Deleted,
     /// The thread was parked, merged or let go.
     Thread,
     /// It is another coding tool, another version, or another program.
@@ -359,6 +442,34 @@ pub enum HandoffPart {
     Base,
     /// With `separate`: the files to copy or the setup command.
     Setup,
+    /// The run that was open has ended, asks the user something, or is in another
+    /// conversation.
+    Open,
+}
+
+// What was sent to a tool that was open -----------------------------------------
+
+/// The answer of `handoff.sends`, which takes the id of a session: the plans of it that
+/// went to a run that was open already, wait for one or came back, the last one first.
+/// Not those that the user took back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffSends {
+    pub items: Vec<HandoffSend>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS), ts(export, export_to = "handoff.ts"))]
+pub struct HandoffSend {
+    pub send: ReviewSend,
+    /// It can be one of another session.
+    pub run: CodingRun,
+    /// What waits, to the letter. Null once it has gone, when `tasks.of_run` has it, and
+    /// when it came back.
+    pub text: Option<String>,
+    /// It waits, and the plan is not what it was when the user sent it. What they saw
+    /// goes all the same, so say so.
+    pub plan_changed: bool,
 }
 
 // A folder for one build ------------------------------------------------------
@@ -633,9 +744,20 @@ mod tests {
         assert_eq!(format!("{bytes}\n"), golden);
         let read = source(serde_json::from_str(golden).expect("reads"));
         assert_eq!(read.expect("is one"), text);
+        for (value, version) in [
+            (json!({"kind": "document", "id": "x"}), None),
+            (
+                json!({"kind": "document", "id": "x", "version": 3}),
+                Some(3),
+            ),
+        ] {
+            let id = "x".to_owned();
+            let document = BriefSource::Document(BriefDocument { id, version });
+            assert_eq!(source(value).expect("is one"), document);
+        }
         // One that is not known is no mistake in the form, so that it gets a code.
         for later in [
-            json!({"kind": "document", "id": "x", "version": 3}),
+            json!({"kind": "ticket", "id": "x"}),
             json!({"kind": "", "text": "Do it."}),
         ] {
             assert_eq!(source(later).expect("is one"), BriefSource::Unknown);
@@ -645,6 +767,11 @@ mod tests {
             json!({"text": "Do it."}),
             json!({"kind": "text"}),
             json!({"kind": "text", "text": "Do it.", "version": 3}),
+            json!({"kind": "document"}),
+            json!({"kind": "document", "id": "x", "version": "3"}),
+            // What it says comes from the engine, and never from whoever asks.
+            json!({"kind": "document", "id": "x", "text": "Do it."}),
+            json!({"kind": "document", "id": "x", "title": "Do it"}),
         ] {
             assert!(source(bad.clone()).is_err(), "{bad}");
         }

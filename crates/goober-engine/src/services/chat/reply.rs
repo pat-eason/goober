@@ -57,6 +57,8 @@ struct Ahead {
     provider: ProviderId,
     request: ProviderRequest,
     recorded: Option<Recorded>,
+    /// See [`history::View::has_skill`].
+    has_skill: bool,
     /// None when the agent has no tools.
     leave: Option<Leave>,
     /// There is text in it from files or documents.
@@ -192,6 +194,7 @@ impl Chat {
                 None => Step::Alone,
             };
             turn.is_one_go = ahead.provider.is_a_program();
+            turn.has_skill = ahead.has_skill;
             if only_answers {
                 ahead.last(turn);
             }
@@ -353,6 +356,7 @@ impl Chat {
                 provider: view.provider,
                 request: view.given.with(view.render.request(view.model)),
                 recorded: view.recorded,
+                has_skill: view.has_skill,
                 leave: view.given.leave,
                 holds_read: false,
             }

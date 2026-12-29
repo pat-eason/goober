@@ -47,6 +47,28 @@ export function folderName(name: string): string | undefined {
     .replace(/[-_]+$/, "");
 }
 
+/** Without its last word, and one word without its last letter. */
+function shorter(name: string): string {
+  const at = name.lastIndexOf(" ");
+  return at > 0 ? name.slice(0, at).trimEnd() : [...name].slice(0, -1).join("");
+}
+
+/**
+ * The name with a number after it. The end of a long one doesn't get into the folder,
+ * and with it the number wouldn't: such a name gets shorter until it does.
+ */
+function numbered(name: string, number: number): string {
+  for (let short = name.trimEnd(); short !== ""; short = shorter(short)) {
+    const its = `${short} ${number}`;
+    if (folderName(its)?.endsWith(`-${number}`)) return its;
+  }
+  // None of its letters is one that a folder gets.
+  return `${name} ${number}`;
+}
+
+/** So many numbers are tried. The window stands still meanwhile. */
+const TRIES = 1_000;
+
 /**
  * A name to suggest: this one, or the first with a number that is free. Empty
  * when nothing can be called this, so that the user finds a name.
@@ -56,9 +78,12 @@ export function freeName(
   isFree: (name: string) => boolean,
 ): string {
   if (folderName(name) === undefined) return "";
-  let free = name;
-  for (let next = 2; !isFree(free); next += 1) free = `${name} ${next}`;
-  return free;
+  if (isFree(name)) return name;
+  for (let next = 2; next < TRIES; next += 1) {
+    const its = numbered(name, next);
+    if (isFree(its)) return its;
+  }
+  return "";
 }
 
 /** The most characters in the name of a project. The engine has the same number. */

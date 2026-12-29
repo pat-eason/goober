@@ -128,12 +128,40 @@ function paletteOf(look: Look, own: PaletteColors | null): Palette | undefined {
 
 // Into the page --------------------------------------------------------------------
 
+/** From one line to the next, in heights of the text. */
+const READING_LINES: Record<Look["look.reading_lines"], number> = {
+  tight: 1.4,
+  normal: 1.55,
+  loose: 1.75,
+};
+
+/**
+ * A terminal can't be tighter than its letters are high: what a program draws with
+ * lines would lose some of them.
+ */
+const CODE_LINES: Record<
+  Look["look.mono_lines"],
+  { text: number; terminal: number }
+> = {
+  tight: { text: 1.25, terminal: 1 },
+  normal: { text: 1.45, terminal: 1 },
+  loose: { text: 1.7, terminal: 1.2 },
+};
+
 function applyRest(look: Look): void {
-  applyFonts(look["look.font"], look["look.mono"]);
+  applyFonts(look);
   const { style } = document.documentElement;
   const scale = look["look.size"] / STANDARD["look.size"];
   style.setProperty("--text-scale", String(scale));
+  style.setProperty("--reading-size", String(look["look.reading_size"]));
   style.setProperty("--code-size", String(look["look.mono_size"]));
+  const code = CODE_LINES[look["look.mono_lines"]];
+  style.setProperty(
+    "--line-reading",
+    String(READING_LINES[look["look.reading_lines"]]),
+  );
+  style.setProperty("--line-code", String(code.text));
+  style.setProperty("--line-terminal", String(code.terminal));
   applyLayout({
     strip: look["look.strip"],
     names: look["look.names"] === "icons" ? "icons" : "names",

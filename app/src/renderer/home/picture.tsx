@@ -19,10 +19,13 @@ const TICK = Math.floor(1000 / RATE);
 export function HomePicture({
   picture,
   animate,
+  isStill,
 }: {
   picture: Picture;
   /** The setting. */
   animate: boolean;
+  /** The user writes, and nothing moves beside that. */
+  isStill: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -38,7 +41,7 @@ export function HomePicture({
     draw(context, sheet, picture, 0);
   }, [sheet, picture]);
 
-  const moves = animate && watched && sheet !== undefined;
+  const moves = animate && !isStill && watched && sheet !== undefined;
   useEffect(() => {
     const context = contextOf(canvas.current);
     if (!moves || !context) return;

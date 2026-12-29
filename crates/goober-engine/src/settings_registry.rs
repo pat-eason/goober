@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use goober_chat::provider::{Address, ProviderId};
-use goober_protocol::settings::{SettingGroup, SettingInfo, SettingType, ToolAccess};
+use goober_protocol::settings::{FONT_OF_MAC, SettingGroup, SettingInfo, SettingType, ToolAccess};
 use goober_protocol::workspace::{CodingTool, Color, Limits};
 use goober_store::{Id, Value};
 use goober_worktree::{BRANCH_BYTES, check_branch_name, check_ref_name};
@@ -76,6 +76,7 @@ impl Spec {
                 self.kind,
                 SettingType::Switch { .. }
                     | SettingType::Name { .. }
+                    | SettingType::Font { .. }
                     | SettingType::Number { .. }
                     | SettingType::Color { .. }
             ),
@@ -111,6 +112,10 @@ const fn name(names: &'static [&'static str], default: &'static str) -> SettingT
     SettingType::Name { names, default }
 }
 
+const fn font(names: &'static [&'static str], default: &'static str) -> SettingType {
+    SettingType::Font { names, default }
+}
+
 const fn number(min: i64, max: i64, default: i64) -> SettingType {
     assert!(min <= default && default <= max);
     SettingType::Number { min, max, default }
@@ -141,6 +146,9 @@ const fn shortcut(default: &'static str) -> SettingType {
 }
 
 const SIDES: &[&str] = &["left", "right"];
+const LINES: &[&str] = &["tight", "normal", "loose"];
+/// The most characters in the name of a font.
+const FONT_NAME: usize = 100;
 /// A card, or not at all. Only what is [`Spec::right_away`] can have more.
 const ASK: &[&str] = &["ask", "off"];
 
@@ -201,11 +209,17 @@ pub const SETTINGS: &[Spec] = &[
     // it is worked out from these two.
     Spec::new("look.own_base", Look, color("#1c1a22")).right_away(),
     Spec::new("look.own_track", Look, color("#9ad0c2")).right_away(),
-    Spec::new("look.font", Look, name(&["figtree", "inter", "ibm_plex_sans", "atkinson_hyperlegible", "system"], "figtree")).right_away(),
-    Spec::new("look.mono", Look, name(&["jetbrains_mono", "fira_code", "ibm_plex_mono", "menlo"], "jetbrains_mono")).right_away(),
+    Spec::new("look.font", Look, font(&["figtree", "inter", "ibm_plex_sans", "atkinson_hyperlegible", "system"], "figtree")).right_away(),
+    // For what is read at length: conversations and plans.
+    Spec::new("look.reading_font", Look, font(&["interface", "figtree", "inter", "ibm_plex_sans", "atkinson_hyperlegible", "system"], "interface")).right_away(),
+    Spec::new("look.mono", Look, font(&["jetbrains_mono", "fira_code", "ibm_plex_mono", "menlo"], "jetbrains_mono")).right_away(),
     // In pixels.
-    Spec::new("look.size", Look, number(12, 18, 14)).right_away(),
-    Spec::new("look.mono_size", Look, number(11, 20, 13)).right_away(),
+    Spec::new("look.size", Look, number(11, 22, 14)).right_away(),
+    Spec::new("look.reading_size", Look, number(12, 28, 15)).right_away(),
+    Spec::new("look.mono_size", Look, number(10, 28, 13)).right_away(),
+    // How far apart the lines are.
+    Spec::new("look.reading_lines", Look, name(LINES, "normal")).right_away(),
+    Spec::new("look.mono_lines", Look, name(LINES, "normal")).right_away(),
     Spec::new("look.space", Look, name(&["compact", "roomy"], "compact")).right_away(),
     Spec::new("look.strip", Look, name(&["left", "right", "top", "bottom"], "left")).right_away(),
     // What the icon strip shows.
@@ -336,7 +350,8 @@ impl Spec {
         self.undoable
     }
 
-    /// Whether its value is something that somebody wrote, and is content.
+    /// Whether its value is always something that somebody wrote, and is content.
+    /// Of a font only one is that Goober does not bring along.
     pub fn is_written(&self) -> bool {
         matches!(
             self.kind,
@@ -363,8 +378,13 @@ impl Spec {
                 Some(1) => json!(true),
                 _ => Json::Null,
             },
+            SettingType::Font { .. } if value.is_null() => Json::String(text),
             _ => value,
         }
+    }
+
+    pub fn is_font(&self) -> bool {
+        matches!(self.kind, SettingType::Font { .. })
     }
 
     /// Whether another service has its value.
@@ -388,7 +408,9 @@ impl Spec {
         match self.kind {
             SettingType::Switch { default } => json!(default),
             SettingType::Number { default, .. } => json!(default),
-            SettingType::Name { default, .. } | SettingType::Color { default } => json!(default),
+            SettingType::Name { default, .. }
+            | SettingType::Font { default, .. }
+            | SettingType::Color { default } => json!(default),
             SettingType::Text { default, .. } => json!(default),
             SettingType::Hosts { .. } | SettingType::Models { .. } | SettingType::Ids { .. } => {
                 json!([])
@@ -421,6 +443,20 @@ impl Spec {
                 let name =
                     name.ok_or_else(|| out_of_range(format!("one of {}", names.join(", "))))?;
                 Ok(Checked::Plain(json!(name), (*name).into()))
+            }
+            SettingType::Font { names, .. } => {
+                let text = text()?;
+                if let Some(name) = names.iter().find(|name| **name == text) {
+                    return Ok(Checked::Plain(json!(name), (*name).into()));
+                }
+                if !is_font_of_mac(text) {
+                    return Err(out_of_range(format!(
+                        "one of {}, or {FONT_OF_MAC} and the name of a font",
+                        names.join(", ")
+                    )));
+                }
+                // Whoever made the font has chosen its name.
+                Ok(Checked::Written(json!(text), text.to_owned()))
             }
             SettingType::Color { .. } => {
                 let color = Rgb::parse(text()?)?.to_string();
@@ -528,6 +564,15 @@ impl Spec {
             SettingType::Limit => Err(wrong_type("set with limits.set or limits.set_plan")),
         }
     }
+}
+
+/// It ends up between quotes in a style sheet, so there is no way out of them.
+fn is_font_of_mac(text: &str) -> bool {
+    let Some(family) = text.strip_prefix(FONT_OF_MAC) else {
+        return false;
+    };
+    let shown = words::short("value", family, FONT_NAME);
+    shown.is_ok_and(|it| it.as_deref() == Some(family)) && !family.contains(['"', '\\'])
 }
 
 /// Whether the name of a branch can begin with this. It is shown, so no character

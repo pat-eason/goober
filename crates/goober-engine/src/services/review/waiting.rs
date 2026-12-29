@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use goober_protocol::agents::CodingRun;
 use goober_protocol::review::{ReviewHow, ReviewReason};
-use goober_store::{Id, StoreError, WriteTx};
+use goober_store::{Id, Reader, StoreError, WriteTx};
 use tokio::sync::Notify;
 
 use crate::connection::AppOrigin;
@@ -31,7 +31,7 @@ use crate::services::agents::{Delivery, ResumeRun, Stands, Takes, elsewhere};
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::shown::{Does, Seen, changed, why_later};
-use super::{Reviews, refused, sends};
+use super::{Reviews, handing, refused, sends};
 
 /// The sends that wait.
 #[derive(Default)]
@@ -91,8 +91,16 @@ struct Leaves {
 struct Letter(Id);
 
 impl Delivery for Letter {
+    fn look(&self, db: &Reader<'_>) -> Result<(), WorkspaceError> {
+        sends::check(db, &self.0)
+    }
+
     fn enter(&self, tx: &mut WriteTx<'_>, run: &Id, argument: &str) -> Result<(), WorkspaceError> {
         sends::sent(tx, &self.0, run, argument, None)
+    }
+
+    fn started(&self, tx: &mut WriteTx<'_>, _run: &Id) -> Result<(), WorkspaceError> {
+        sends::started(tx, &self.0)
     }
 
     fn not_started(&self, tx: &mut WriteTx<'_>, _run: &Id) -> Result<(), WorkspaceError> {
@@ -114,6 +122,16 @@ fn is_busy(err: &WorkspaceError) -> Option<Option<ReviewReason>> {
 
 fn is_elsewhere(err: &WorkspaceError) -> bool {
     err.code() == elsewhere().code()
+}
+
+/// Why it did not go, as the user reads it.
+fn why_not(err: &WorkspaceError) -> ReviewReason {
+    match err.code() {
+        "folder_changed" | "folder_not_found" | "folder_not_a_folder" => {
+            ReviewReason::FolderChanged
+        }
+        _ => ReviewReason::NotTaken,
+    }
 }
 
 /// What becomes of a send.
@@ -139,7 +157,9 @@ fn next(takes: Takes, needs_a_word: Option<ReviewReason>, stopped: Option<Review
         // It counts more than what was before that: the user can open it again, and
         // has to know that this would be ended.
         return Next::Stops(match (takes, needs_a_word) {
-            (Takes::Resumes, Some(ReviewReason::NotTaken)) => ReviewReason::NotTaken,
+            (Takes::Resumes, Some(it @ (ReviewReason::NotTaken | ReviewReason::FolderChanged))) => {
+                it
+            }
             (Takes::Resumes, _) => ReviewReason::RunEnded,
             _ => ReviewReason::Reopened,
         });
@@ -231,14 +251,15 @@ impl Waiting {
         Some(Leaves { click, resume })
     }
 
-    /// It did not go. With its click it can go by itself later.
-    fn give_back(&self, send: &Id, click: Option<AppOrigin>) {
+    /// It did not go. With its click it can go by itself later, and without one for this
+    /// `reason` only when the user says so.
+    fn give_back(&self, send: &Id, click: Option<AppOrigin>, reason: ReviewReason) {
         let mut all = self.all();
         if let Some(it) = all.sends.get_mut(send.as_str()) {
             it.about.goes = false;
             it.about.needs_a_word = match click {
                 Some(_) => None,
-                None => Some(ReviewReason::NotTaken),
+                None => Some(reason),
             };
             it.click = click;
         }
@@ -502,13 +523,14 @@ impl Reviews {
             return Err(err);
         }
         let busy = is_busy(&err);
-        let reason = busy.unwrap_or(Some(ReviewReason::NotTaken));
+        let why = why_not(&err);
+        let reason = busy.unwrap_or(Some(why));
         // Whatever the error is, what is stored says whether it went.
         match self.say_why(send, reason).await {
             Ok(false) => self.waiting().forget(send),
             _ => self
                 .waiting()
-                .give_back(send, click.filter(|_| busy.is_some())),
+                .give_back(send, click.filter(|_| busy.is_some()), why),
         }
         match busy {
             Some(_) => Ok(None),
@@ -554,10 +576,12 @@ impl Reviews {
                                WHERE seq > ?1 AND kind = 'message.completed' LIMIT 1";
                 let has_moved = !runs.is_empty() || r.one(replies, [last], |_| Ok(()))?.is_some();
                 let is_news = has_moved && sends::is_news(r)?;
-                let purged = match is_waiting {
-                    true => sends::purged(r)?,
+                let mut purged = match is_waiting {
+                    true => [sends::purged(r)?, handing::gone(r)?].concat(),
                     false => Vec::new(),
                 };
+                purged.sort();
+                purged.dedup();
                 Ok::<_, WorkspaceError>((runs, is_news, purged))
             })
         };
@@ -566,8 +590,7 @@ impl Reviews {
             let gone = purged.clone();
             let write = self.write(move |tx| {
                 for send in &gone {
-                    // Its comments went with the same purge.
-                    sends::cancel(tx, send)?;
+                    sends::gone(tx, send)?;
                 }
                 sends::set_news(tx)
             });
@@ -626,7 +649,9 @@ mod tests {
 
     #[test]
     fn a_click_ends_when_the_run_stops() {
-        use ReviewReason::{BackgroundWork, Interrupted, NotTaken, Reopened, RunEnded};
+        use ReviewReason::{
+            BackgroundWork, FolderChanged, Interrupted, NotTaken, Reopened, RunEnded,
+        };
         let later = Takes::Later(Until::Turn);
         for takes in [Takes::Now, Takes::Interrupted, Takes::Resumes] {
             assert_eq!(next(takes, None, None), Next::Goes(takes));
@@ -660,7 +685,9 @@ mod tests {
         let ended = |word| next(Takes::Resumes, Some(word), Some(RunEnded));
         assert_eq!(ended(Interrupted), Next::Stops(RunEnded));
         // It was ended for the text that did not get there.
-        assert_eq!(ended(NotTaken), Next::Stops(NotTaken));
+        for why in [NotTaken, FolderChanged] {
+            assert_eq!(ended(why), Next::Stops(why));
+        }
         let never = Takes::Never(Why::Conversation);
         assert_eq!(next(never, Some(Interrupted), None), Next::Never);
     }
