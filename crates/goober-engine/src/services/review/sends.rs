@@ -235,7 +235,7 @@ pub(super) fn started(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceErro
         return Ok(());
     };
     Kickoffs::begun(tx, &run, Some(id))?;
-    purge(tx, Actor::System, id, &["rendered_content_id"])
+    delete_copy(tx, id)
 }
 
 pub(super) fn over() -> WorkspaceError {
@@ -417,6 +417,23 @@ pub(super) fn never_got(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
              WHERE t.coding_run_id = r.id AND t.created_seq > s.sent_seq)
          ORDER BY s.created_seq",
     )
+}
+
+/// The plans that the last engine has started a program with, and could not say so any
+/// more. What [`started`] deletes is still there then. What was sent of comments is no
+/// second copy: it stays until they are deleted.
+pub(super) fn copies_left(db: &impl Rows) -> Result<Vec<Id>, StoreError> {
+    ids(
+        db,
+        "SELECT s.id FROM review_send AS s JOIN content AS t ON t.id = s.rendered_content_id
+         WHERE s.source = 'handoff' AND s.state = 'sent' ORDER BY s.created_seq",
+    )
+}
+
+/// Delete the copy. That a program has begun with it stays unsaid, because nobody is
+/// certain of that.
+pub(super) fn delete_copy(tx: &mut WriteTx<'_>, id: &Id) -> Result<(), WorkspaceError> {
+    purge(tx, Actor::System, id, &["rendered_content_id"])
 }
 
 /// What has stopped this run after this event, if anything has: its turn was broken

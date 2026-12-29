@@ -15,7 +15,7 @@ use std::fs;
 
 use agents::Tool;
 use common::wait_for;
-use handoff::{Desk, confirmed, ids, start, text, with};
+use handoff::{Desk, confirmed, ids, sql, start, text, with};
 use projws::{files_with, git};
 use reviewc::{Bench, got, run};
 use serde_json::{Value, json};
@@ -940,6 +940,37 @@ fn what_went_can_be_deleted() {
     assert_eq!(kickoff["purged"], true);
     let left = text(&kickoff["text"]);
     assert!(left.contains(&title.0) && left.contains("(This text was deleted.)"));
+    is_whole(&mut bench);
+}
+
+/// The engine dies when a program has the text and that isn't written down yet. The
+/// next one keeps no copy of it, so what is deleted from the plan is gone.
+#[test]
+fn a_crash_leaves_no_second_copy() {
+    let mut bench = Bench::new("claude");
+    let (one, _tool) = bench.done();
+    let all: [Canary; 3] = std::array::from_fn(|_| Canary::new());
+    let (document, shown) = with_words(&mut bench, &all);
+    let dies = "CREATE TRIGGER dies_here BEFORE UPDATE OF started_seq ON task_kickoff
+                BEGIN SELECT RAISE(ABORT, 'this is where it dies'); END";
+    sql(&bench.desk.data(), dies);
+    let (send, _next) = goes(&mut bench, &shown, &one);
+    let rendered = "content WHERE kind = 'rendered_send' AND body IS NOT NULL";
+    assert_eq!(bench.desk.count(rendered), 1);
+
+    let Bench { desk, folder } = bench;
+    let desk = desk.killed(|data| {
+        sql(data, "DROP TRIGGER dies_here");
+    });
+    let mut bench = Bench { desk, folder };
+    assert_eq!(bench.stands(&send).0, "sent", "nobody gives it once more");
+    assert_eq!(bench.desk.count(rendered), 0);
+    let [title, words, _] = &all;
+    let text = "SELECT title_content_id FROM task_version";
+    let text = bench.desk.app().query(text).concat();
+    bench.desk.app().call("test.purge", json!({ "ids": text }));
+    purge(&mut bench, "docs.purge", &document);
+    assert!(!has(&bench, title) && !has(&bench, words));
     is_whole(&mut bench);
 }
 

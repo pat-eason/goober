@@ -147,6 +147,26 @@ fn review_purge_brief() {
     assert_eq!(bench.desk.app().call("test.rebuild", json!({})), true);
 }
 
+/// What was sent of a comment stays until that is deleted. That finds it also when the
+/// engine has died right after it had started a program with it.
+#[test]
+fn review_purge_after_a_crash() {
+    let mut bench = Bench::new("claude");
+    let all: [Canary; 3] = std::array::from_fn(|_| Canary::new());
+    let [path, line, body] = &all;
+    let (one, _tool) = bench.done();
+    let comment = bench.say(&path.0, 1, &line.0, &body.0);
+    bench.send_now(&[&comment], &run(&one));
+    let mut bench = bench.next_engine(true);
+    assert_eq!(bench.state(&comment), "sent");
+    let every: Vec<_> = all.iter().collect();
+    assert!(!files_with(&bench.desk.yard.scene.engine, &every).is_empty());
+    let purged = json!({ "id": comment });
+    let purged = bench.desk.app().value("review.delete", purged);
+    assert_eq!(purged["finished"], true, "{purged}");
+    assert_eq!(files_with(&bench.desk.yard.scene.engine, &every), [""; 0]);
+}
+
 /// Everything goes with the project: what was sent, what came back and what waits,
 /// and that does not go to its tool any more.
 #[test]
