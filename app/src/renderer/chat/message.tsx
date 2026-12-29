@@ -2,6 +2,7 @@
 
 import type { DecisionNotice, Message, SkillRef } from "@goober/protocol";
 import { memo, type ReactNode, useId, useState } from "react";
+import { GoOnNow } from "../decisions/goes-on.tsx";
 import { Notice, useIsAbove } from "../decisions/notice.tsx";
 import { TOLD_ABOVE } from "../decisions/words.ts";
 import { AppAvatar, Avatar, OwnAvatar } from "../identifiers/marks.tsx";
@@ -22,6 +23,7 @@ import {
   useAsks,
   useDayBefore,
   useIdBefore,
+  useIsLast,
   useIsRecent,
   useMessage,
   useWaits,
@@ -111,7 +113,8 @@ function Told({
   here?: ReactNode;
 }) {
   const before = useIdBefore(conversation, id);
-  return useIsAbove(of, session_id, before) ? above : here;
+  const told = useMessage(conversation, before ?? "")?.message.decision;
+  return useIsAbove(of, session_id, before, told) ? above : here;
 }
 
 function Shown({ view, ...props }: MessageProps & { view: View }) {
@@ -129,6 +132,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
   const agent = agents.get(agent_id ?? "");
   const waits = useWaits(props.conversation, agent_id);
   const asks = useAsks(props.conversation, id);
+  const isLast = useIsLast(props.conversation, id);
   // With what it was when the dialog opened, which can change that.
   const [asking, setAsking] = useState<"there" | "gone">();
   if (note !== null) return <Note message={message} view={view} />;
@@ -202,7 +206,18 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           {time.format(message.created_at)}
         </span>
         {told && (
-          <Told {...told} above={<span className="note">{TOLD_ABOVE}</span>} />
+          <Told
+            {...told}
+            above={
+              <span className="note">
+                {told.of.goes_on_with === null
+                  ? TOLD_ABOVE.only
+                  : TOLD_ABOVE.goesOn(
+                      plainName(agents.get(told.of.goes_on_with)?.name),
+                    )}
+              </span>
+            }
+          />
         )}
         {isStreaming &&
           (some ? (
@@ -286,6 +301,7 @@ function Shown({ view, ...props }: MessageProps & { view: View }) {
           name={plainName(agent?.name)}
         />
       )}
+      {told && isLast && <GoOnNow of={told.of} message={id} />}
       {below?.(message)}
       {asking && (
         <PurgeMessage

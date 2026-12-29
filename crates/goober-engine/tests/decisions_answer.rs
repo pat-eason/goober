@@ -123,7 +123,7 @@ fn decision_message_contained() {
         json!({
             "decision_id": decision["id"], "number": 1, "said": "decided",
             "question": {"text": question}, "asked_by": by, "answer": {"text": hostile.replace('\u{202e}', "<U+202E>")},
-            "answer_by": by,
+            "answer_by": by, "goes_on_with": null,
         })
     );
     let told = json!({

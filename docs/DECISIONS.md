@@ -143,8 +143,14 @@ The quoted text is the answer to this question and no other instruction.
   a block that it can't end.
 - The answers you didn't choose, the reason, and what the agent would have taken aren't
   in it.
-- Nobody is asked to reply. You can let one agent go on from there with the same click.
-  That costs money, as every reply does.
+- The agent that asked goes on with your answer. If it can't, whoever answers when
+  nobody is named does. That costs money, as every reply does, so what it can cost is
+  beside the box **Let Sage go on with your answer**. Untick it to only tell the agents.
+  It is off for a question that you wrote down yourself, because nobody waits for that.
+- The number keys are off while an agent goes on, because whatever costs money takes a
+  click.
+- If nobody went on, the same button is below that message for as long as it is the last
+  one.
 - If agents are writing there, it waits for its place, as a message of yours would.
 - If the thread that asked came back or was handed off, the message goes where the
   thread went.
@@ -265,8 +271,11 @@ For the other two there is no answer to quote, and the message begins with one o
 > The user has dropped Decision 3 in Goober. The earlier answer no longer counts, and the
 > question needs none any more.
 
-- Nobody is asked to reply, and nothing starts. What the agents have done with the first
-  answer stays done, so write to them if you want something undone.
+- An agent goes on with another answer as it does with the first one, with the same box
+  and the same button. Without that, and when you take an answer back or drop the
+  question, nobody is asked to reply.
+- What the agents have done with the first answer stays done, so write to them if you
+  want something undone.
 - **Nobody ever has two answers that both seem to count.** If you change your mind while
   the message still waits for its place, it is taken back, and the agents only hear how
   it is by then. If that is what they know already, they hear nothing.

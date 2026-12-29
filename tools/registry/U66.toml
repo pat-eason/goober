@@ -34,6 +34,7 @@ screen = "projects/project"
 field = "decisions"
 reason = "self_escalation"
 withheld = "An outside tool could turn around what you have decided. It can ask you to answer an open question, and nothing more."
+note = "With `go_on_with` an agent replies, which costs money. The card shows its name and what that costs at most."
 
 [[entry]]
 method = "decisions.reopen"

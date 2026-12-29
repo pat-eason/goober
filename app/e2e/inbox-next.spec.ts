@@ -12,6 +12,7 @@ import {
   countOn,
   deskAway,
   failSetup,
+  goesOnIn,
   headingOn as heading,
   inboxOf,
   itemOn,
@@ -91,6 +92,8 @@ test("inbox_next_back: over a terminal, and back to what was typed there", async
   await expect(heading(page)).toHaveText("Which color?");
   await expect(itemOn(page)).toContainText(/Margo asked this .*in Payment/);
   // A number counts once there was time to read all of it.
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await expect(itemOn(page)).toContainText("to choose.");
   await desk.press("1");
   await expect(countOn(page)).toHaveCount(0);

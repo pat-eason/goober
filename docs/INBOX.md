@@ -55,13 +55,12 @@ parked isn't in the inbox. It stays in the parking lot.
 | Your limit for today stops the agents | **Try again** asks once more, which helps after you raise the limit. **Stop** ends the round |
 | Out of usage on your plan | **Try again** asks for the reply once more, which helps once your plan has usage again. Goober never uses a key or another plan instead. **Stop** ends the round |
 | The setup of a workspace failed | **Run setup again** runs exactly the command that you see |
-| A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and none of them has to reply |
+| A decision waits for you | **Choose answer 1**, **Choose answer 2** and so on. Goober tells the agents who talk there what you decided, and the one that asked goes on with it unless you untick that |
 
 You can only choose an answer here when the question, every answer and the reason fit
 into the item. **More ways to answer** leads to the message that asked, or to the plan if
 no message did. There you can write an
-[answer of your own](DECISIONS.md#an-answer-of-your-own), drop the question, or let the
-agent go on. If you had written an answer before you opened the question again, it is
+[answer of your own](DECISIONS.md#an-answer-of-your-own) or drop the question. If you had written an answer before you opened the question again, it is
 there with the others, as the fifth.
 
 Where no agent is told, the item says so: nobody in a session has asked, or you let go of

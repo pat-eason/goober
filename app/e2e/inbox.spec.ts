@@ -16,6 +16,7 @@ import {
   come,
   countOn,
   failSetup,
+  goesOnIn,
   goHome,
   headingOn as heading,
   inboxOf,
@@ -112,7 +113,11 @@ test("inbox_decision: it is answered on Home, and says that nobody goes on", asy
   );
   await expect(all).toContainText(/Margo says it is .Finch.'s idea/);
   await expect(all).toContainText("Margo would take answer 2, because:");
-  await expect(all).toContainText("They go on when you write to them.");
+  await expect(goesOnIn(all)).toBeChecked();
+  await expect(all).toContainText(/The reply costs \$[\d.]+ at most/);
+  await expect(all).toContainText(
+    /The number keys are off while .*Margo.* goes on/,
+  );
   // No answer looks better, also not the one that Margo would take.
   await expect(all.locator("[data-answer]")).toHaveCount(2);
   await expect(all.locator(".button-main")).toHaveCount(0);
@@ -120,17 +125,41 @@ test("inbox_decision: it is answered on Home, and says that nobody goes on", asy
   await expect(all.locator(":focus")).toHaveCount(0);
 
   const before = (await ws.requests()).length;
+  await ws.script([{ text: ["Nowhere it is."] }]);
   await (await answerOn(page, "Choose answer 2")).click();
   await isChosen(ws, item, 2);
-  await expect(toast(page)).toContainText("You chose answer 2.");
+  await expect(toast(page)).toContainText(
+    /You chose answer 2\. .*Margo.* goes on with it\./,
+  );
   await expect(listOn(page)).toHaveAccessibleName("Nothing is waiting for you");
   await expect(listOn(page).getByRole("heading")).toBeFocused();
   await expect(countOn(page)).toHaveCount(0);
   expect((await inboxOf(ws)).items).toEqual([]);
 
   await toast(page).getByRole("link", { name: "Open chat" }).click();
-  await expect(page.locator(".session-body")).toBeVisible();
-  // The agents are told, and none of them was asked to reply.
+  // The one that asked has the answer and goes on, and nobody else does.
+  await expect(page.locator(".session-body")).toContainText("Nowhere it is.");
+  await ws.quiet(session);
+  expect(await ws.requests()).toHaveLength(before + 1);
+});
+
+test("inbox_only_tells: without that nobody writes, for the ones after it too", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  const { session } = await talkAway(ws);
+  const first = await askDecision(ws, session, "Which color?");
+  const second = await askDecision(ws, session, "How big?");
+  await come(page);
+  const before = (await ws.requests()).length;
+  await goesOnIn(itemOn(page)).uncheck();
+  await expect(itemOn(page)).not.toContainText("The reply costs");
+  await (await answerOn(page, "Choose answer 1")).click();
+  await isChosen(ws, first, 1);
+  await expect(heading(page)).toHaveText("How big?");
+  await expect(goesOnIn(itemOn(page))).not.toBeChecked();
+  await (await answerOn(page, "Choose answer 2")).click();
+  await isChosen(ws, second, 2);
   await ws.quiet(session);
   expect(await ws.requests()).toHaveLength(before);
 });
@@ -163,6 +192,18 @@ test("inbox_numbers: a number answers a decision once there was time to read it"
   await page.clock.pauseAt(Date.now() + 1_000);
   await come(page);
   await expect(heading(page)).toHaveText("Which color?");
+  // Whatever costs money takes a click.
+  await timePasses(page, async () =>
+    (await itemOn(page).innerText()).includes("The number keys are off"),
+  );
+  await itemOn(page).focus();
+  await page.clock.runFor(2_000);
+  await page.keyboard.press("2");
+  expect(await chosen(ws, first)).toBeNull();
+  await expect(itemOn(page)).not.toContainText("too soon");
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
   // It was there for a moment only.
   await page.clock.runFor(900);
@@ -224,6 +265,8 @@ test("inbox_fifth: a question that is open again has the user's own answer too",
   await expect(
     itemOn(page).getByRole("button", { name: "Choose answer 5" }),
   ).toBeVisible();
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await timePasses(page, async () =>
     (await itemOn(page).innerText()).includes(
       "Press 1, 2, 3, 4, or 5 to choose.",
@@ -358,6 +401,9 @@ test("inbox_low_window: whoever is at an item has the whole height for it", asyn
   expect(await inView(page, ".home-card textarea")).toBe(true);
   await chooseInMenu(ws, "next-waiting");
   await expect(itemOn(page)).toBeFocused();
+  // The keyboard is still on the box when the number is pressed.
+  await goesOnIn(itemOn(page)).press("Space");
+  await expect(goesOnIn(itemOn(page))).not.toBeChecked();
   await expect(itemOn(page)).toContainText("to choose.");
   await page.keyboard.press("2");
   await isChosen(ws, item, 2);

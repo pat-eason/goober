@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Out, useWordsFor } from "../chat/bars.tsx";
 import { isPlain, useNumbers } from "../decisions/answers.tsx";
+import { useGoesOn } from "../decisions/goes-on.tsx";
 import {
   isNamesake,
   marked,
@@ -57,6 +58,7 @@ import {
   CHANGED,
   dismissed,
   done,
+  goesOnWithIt,
   OVER,
   TOO_EARLY,
   titleOf,
@@ -100,16 +102,22 @@ export function OpenItem({
   const problem = answered.problem ?? waited.problem ?? left.problem;
   const busy = answered.busy || waited.busy || left.busy;
   const project = useOne("projects", item.project_id ?? "");
+  const decision = "decision" in detail ? detail.decision : undefined;
+  const going = useGoesOn(decision);
+  const lead = going?.agent;
   const give = (answer: InboxAnswer) => {
     setEarly(false);
     void answered.run(async () => {
-      const { isDone, inbox } = await answerItem(item, answer);
+      const { isDone, inbox } = await answerItem(item, answer, lead);
       if (!isDone) return setDid("tried");
       goOn(id, inbox);
       const { session_id: session, thread_id: thread } = item.about;
       toast({
-        text: done(item, answer, who),
-        // Nobody goes on because of a decision. This is where one can say so.
+        text:
+          going && lead !== undefined
+            ? `${done(item, answer, who)} ${goesOnWithIt(going.name)}`
+            : done(item, answer, who),
+        // Where somebody goes on, or can be asked to.
         ...(session !== null && {
           link: {
             label: "Open chat",
@@ -151,7 +159,8 @@ export function OpenItem({
     what: `${id} ${version}`,
     offered: shown.answers.filter(({ answer }) => typeof answer === "object")
       .length,
-    decision: "decision" in detail ? detail.decision : undefined,
+    goesOn: lead === undefined ? undefined : going?.name,
+    decision,
     busy,
     choose: (choose) => give({ choose }),
     tooEarly,
@@ -204,6 +213,7 @@ export function OpenItem({
           <DecisionBody
             item={shown}
             decision={detail.decision}
+            going={going}
             answering={answering}
           />
         ) : (

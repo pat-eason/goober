@@ -2667,7 +2667,8 @@ Builds are told once it is in the plan of a session."
 **Changing an answer.** Send the `revision`, the answer that the user sees as theirs in
 `from`, and the new one as in `decisions.answer`: a `position` or an `own_text`. It stays
 decided. If the answer in `from` doesn't count any more, the result is `decision_stale`.
-With the answer that counts already nothing is done.
+With the answer that counts already nothing is done, unless an agent is to go on with
+it: `go_on_with` is as for `decisions.answer`, and it is told the same answer again then.
 
 **Opening again and dropping.** Send the decision as the user sees it: its `revision`, its
 `state`, and the `position` in its `decided`, or null. If any of that is different, the
@@ -2685,9 +2686,11 @@ that, it is taken back with `message.purged` and there is another one, or none. 
 `told`, and don't keep the id of the message.
 
 Nobody replies to it. With `go_on_with`, the id of an agent, that one does, which costs
-money like any reply. Make that a choice of its own that is off, and say what it can
-cost. `decisions.reply_price` has the most that all requests of that reply come to, for
-whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
+money like any reply. Goober's own window sends it when an agent has asked, because it
+waits for the answer. Make it a choice that the user sees and can turn off before they
+answer, say what it can cost, and let no single key do it. `goes_on_with` in the
+`decision` of the message says who it was. `decisions.reply_price` has the most that all
+requests of that reply come to, for whichever answer. With `asks_at_micro_usd` the user is asked again before more than that
 is spent. If this agent cannot reply there, nothing is done and nothing is decided.
 
 **The message** has the kind `decision` and the author `system`. Draw it as Goober's
@@ -4098,7 +4101,7 @@ front of them, and one of these:
 | `go_on` | What `burst.continue` does with the question that was shown |
 | `stop` | Ends the burst, if the question that was shown is still open |
 | `run_setup_again` | What `workspace.setup_retry` does with `setup: "run"` and the command that was shown |
-| `{"choose": 2}` | What `decisions.answer` does with this answer of the decision that was shown. Nobody goes on from there |
+| `{"choose": 2}` | What `decisions.answer` does with this answer of the decision that was shown. With `go_on_with` beside `answer` that agent goes on, as with `decisions.answer`. No other answer takes it |
 
 A decision has no `answers` when it is longer than fits, and `note` says so. If it is not
 as it was shown, the answer is `decision_stale` and not `item_stale`.

@@ -121,7 +121,8 @@ export const OWN = {
   cancel: "Cancel",
 } as const;
 
-export const goesOn = (name: string): string => `Then let ${name} go on`;
+export const goesOn = (name: string): string =>
+  `Let ${name} go on with your answer`;
 
 /** Below that. It is for the whole reply, with everything that is read for it. */
 export function priceOf({
@@ -183,7 +184,10 @@ export const TOLD = {
 } as const;
 
 /** The same when the answer is right above it. */
-export const TOLD_ABOVE = "told the agents your answer";
+export const TOLD_ABOVE = {
+  only: "told the agents your answer",
+  goesOn: (name: string) => `asked ${name} to go on with your answer`,
+} as const;
 
 /** Below a message with a question that is no decision of its own. */
 export const BELOW = {

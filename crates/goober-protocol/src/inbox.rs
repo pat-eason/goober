@@ -431,6 +431,11 @@ pub struct AnswerInboxItem {
     pub version: String,
     /// One of its `answers`.
     pub answer: InboxAnswer,
+    /// The agent that is to reply to a chosen answer, as for `decisions.answer`.
+    /// No other answer takes one.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub go_on_with: Option<String>,
 }
 
 /// Parameters of `inbox.later`.

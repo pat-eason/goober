@@ -129,6 +129,13 @@ export const headingOn = (page: Page): Locator =>
   itemOn(page).getByRole("heading");
 export const toastOn = (page: Page): Locator => page.locator(".toast");
 
+/**
+ * Whether the agent goes on with the answer. As long as it does, an answer takes a
+ * click. What is chosen here goes for the questions after it too.
+ */
+export const goesOnIn = (place: Locator): Locator =>
+  place.getByRole("checkbox", { name: /^Let .*go on with your answer/ });
+
 /** Everything is set up, and the user is not on Home, where a list would wait. */
 export async function talkAway(
   ws: Workspace,

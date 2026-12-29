@@ -530,6 +530,9 @@ pub struct DecisionNotice {
     /// The one that the user chose. Null when no answer counts any more.
     pub answer: Option<StoredText>,
     pub answer_by: Option<DecisionWriter>,
+    /// The agent that the user has asked to go on with it. Null when they have
+    /// only told the agents.
+    pub goes_on_with: Option<String>,
 }
 
 /// What a message tells the agents about a decision.

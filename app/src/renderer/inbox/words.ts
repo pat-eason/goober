@@ -167,6 +167,9 @@ export const KEYS = {
   ready: (count: number) => `Press ${or.format(numbers(count))} to choose.`,
   early: (count: number) =>
     `${and(numbers(count))} work once all of this was in view for a moment.`,
+  /** What costs money takes a click. */
+  off: (name: string) =>
+    `Click an answer. The number keys are off while ${name} goes on with it.`,
 } as const;
 
 /** A click that came before anybody could see what it was on. */
@@ -175,6 +178,10 @@ export const TOO_EARLY =
 
 /** After what the engine says that a choice does, where agents are told. */
 export const NOBODY_GOES_ON = "They go on when you write to them.";
+
+/** After what was answered, when somebody does. */
+export const goesOnWithIt = (name: string): string =>
+  `${name} goes on with it.`;
 
 /** Under what a coding tool asks. That its terminal takes it is said above. */
 export const ANSWER_THERE = "Goober never answers this for you.";

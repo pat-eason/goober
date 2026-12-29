@@ -234,6 +234,11 @@ export type DecisionNotice = {
    */
   answer: StoredText | null;
   answer_by: DecisionWriter | null;
+  /**
+   * The agent that the user has asked to go on with it. Null when they have
+   * only told the agents.
+   */
+  goes_on_with: string | null;
 };
 
 export type DecisionOpinion = {

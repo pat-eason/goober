@@ -155,6 +155,7 @@ export function useNumbers(
   {
     what,
     offered,
+    goesOn,
     decision,
     busy,
     choose,
@@ -164,6 +165,11 @@ export function useNumbers(
     what: string;
     /** How many answers can be chosen. */
     offered: number;
+    /**
+     * The name of the agent that goes on with the answer. That costs money, so it
+     * takes a click.
+     */
+    goesOn: string | undefined;
     decision: Decision | undefined;
     busy: boolean;
     choose: (position: number) => void;
@@ -174,7 +180,7 @@ export function useNumbers(
   // What was read can have been put there for an agent to repeat it, so nobody
   // chooses by a key that was meant for something else.
   const isClickOnly = decision?.after_reading === true;
-  const count = isClickOnly ? 0 : offered;
+  const count = isClickOnly || goesOn !== undefined ? 0 : offered;
   const onKeyDown = (event: KeyboardEvent) => {
     const { key, repeat } = event;
     if (!/^[1-9]$/.test(key) || Number(key) > count) return;
@@ -191,6 +197,8 @@ export function useNumbers(
     hint:
       offered === 0 ? undefined : isClickOnly ? (
         CLICK_ONLY
+      ) : goesOn !== undefined ? (
+        KEYS.off(goesOn)
       ) : (
         // It keeps the room of what is said first. Otherwise the block would move
         // when it is ready, and by that it would not be ready any more.
@@ -201,7 +209,9 @@ export function useNumbers(
   };
 }
 
-const FIELDS = "input, textarea, select, [contenteditable]";
+/** Nobody writes a number into a box that is only ticked. */
+const FIELDS =
+  'input:not([type="checkbox"]), textarea, select, [contenteditable]';
 
 /** This key and no other with it, and nobody is writing something. */
 export function isPlain(event: KeyboardEvent, key: string): boolean {

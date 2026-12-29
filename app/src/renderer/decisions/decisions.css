@@ -56,14 +56,17 @@
 /* It costs something, so it is beside none of the answers. */
 .decision-lets {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   font-size: var(--text-interface);
 }
 
+/* Beside the first line, also where what it costs is on a second one. */
 .decision-lets > input {
   flex: none;
-  margin: 0;
+  margin: calc((1lh - 18px) / 2) 0 0;
+  line-height: inherit;
+  font-size: inherit;
 }
 
 .decision-lets > span {
@@ -71,6 +74,15 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 var(--space-3);
+}
+
+/* What it costs stands beside it here too. */
+.decision-go-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
 }
 
 /* Their words begin where all others do, and end there too. */
