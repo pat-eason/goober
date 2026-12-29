@@ -50,7 +50,12 @@ const IDEAS: [id: string, name: string, leads: RegExp, asks: string][] = [
   ],
   ["plan", "The plan", /^#\/projects$/, "What is a plan?"],
   ["threads", "Threads", /^#\/projects$/, "What is a thread?"],
-  ["waiting", "What waits for you", /^#\/home$/, "Where is what waits for me?"],
+  [
+    "waiting",
+    "What waits for you",
+    /^#\/home$/,
+    "Where do I see what needs me?",
+  ],
   [
     "at-and-slash",
     "@ and /",

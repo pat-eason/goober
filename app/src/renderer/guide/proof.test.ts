@@ -25,7 +25,7 @@ const PROOF: Record<Id, [says: Seen, ...know: Seen[]]> = {
   ],
   channel: [
     ["projects", "channel_purge"],
-    ["projects", "project_agents: some are only in this project"],
+    ["workspace", "channel_project_settings: what is changed stays"],
   ],
   project: [["guide", "ideas_true: a project"], "advice"],
   session: [

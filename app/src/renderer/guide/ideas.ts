@@ -81,7 +81,9 @@ export const IDEAS = [
     words: ["channels"],
     says: "A channel is a group of projects that belong together.",
     example: `${CHANNEL.name} has “${PROJECT.name}” and “${OTHER.name}”.`,
-    know: ["Its own agents come first when you begin a session in it."],
+    know: [
+      "You choose which agents are in it, and who answers when you mention nobody.",
+    ],
     place: PROJECTS_PLACE,
   },
   {
@@ -91,9 +93,7 @@ export const IDEAS = [
     words: ["projects"],
     says: "A project is one piece of work with a branch and a folder of its own.",
     example: `“${PROJECT.name}” is about one mistake in the repository \`${REPOSITORY}\`.`,
-    know: [
-      "Name it after what should come out of it, not after the repository.",
-    ],
+    know: ["Name it after the result you want, not after the repository."],
     place: { label: "New project", href: placeOf.newProject() },
   },
   {
@@ -118,7 +118,7 @@ export const IDEAS = [
     example: `You are on \`${BASE}\` in \`${OWN_FOLDER}\`. The project works in \`${FOLDER}\`.`,
     know: [
       "Both belong to the same repository, so you merge the branch as you always do.",
-      "It keeps files apart, and it is no sandbox. Programs in there can still reach your other files.",
+      "It keeps files apart, but it isn't a sandbox. Programs in it can still reach your other files.",
       "If you choose a folder and not a repository, the work happens right in that folder.",
     ],
     place: {
@@ -132,7 +132,7 @@ export const IDEAS = [
     asks: "What is an agent?",
     words: [],
     says: "Agents think, answer and plan with you, and they never change files or run commands.",
-    example: `${PLANNER.name} answers first. Then you ask ${FINCH.name} what speaks against it.`,
+    example: `${PLANNER.name} answers first. Then you ask ${FINCH.name} what could go wrong.`,
     know: [
       "Each one has a name, a model and a personality that you choose.",
       "One of them answers unless you mention another. The channel says who.",
@@ -175,7 +175,7 @@ export const IDEAS = [
     says: "A thread takes a side question out of a conversation, and you decide what comes back.",
     example: `You ask ${FINCH.name} whether refunds round the same way, and bring back one sentence.`,
     know: [
-      "It can begin at any message, and it knows what was said until then.",
+      "It can start at any message, and it knows everything said up to there.",
       "Bring back a recap or all of it, go on in a new session, or let it go.",
       "Until then, nobody in the conversation knows what is said in it.",
     ],
@@ -184,13 +184,13 @@ export const IDEAS = [
   {
     id: "waiting",
     name: "What waits for you",
-    asks: "Where is what waits for me?",
+    asks: "Where do I see what needs me?",
     words: ["waiting", "inbox", "needs me"],
     says: "Whatever needs you is counted at the top of every screen and listed on Home.",
-    example: `${TOOL} asks for a yes and stops until it has one. ${OTHER_TOOL} works on.`,
+    example: `${TOOL} asks for permission and waits. ${OTHER_TOOL} keeps working.`,
     know: [
-      "⌘U leads to the next one, from everywhere.",
-      "“Waiting” needs something from you. “To look at” is over and can wait.",
+      "⌘U takes you to the next one, from anywhere.",
+      "“Waiting” needs something from you. “To look at” is done and can wait.",
     ],
     place: { label: "See it on Home", href: placeOf.home },
   },
@@ -199,7 +199,7 @@ export const IDEAS = [
     name: "@ and /",
     asks: "What are @ and / for?",
     words: ["mentions", "at sign", "slash", "skills", "name a file"],
-    says: "Type @ in a message to ask a certain agent or name a file, and / at its beginning to use a skill.",
+    says: "Type @ in a message to ask one agent or name a file, and / at the start to use a skill.",
     example: `Only ${FINCH.name} is asked, and gets \`${SKILL}\` with it. Your team wrote that down once.`,
     know: [
       "A skill's text goes to the agent's provider with your message, and nothing in it is run.",

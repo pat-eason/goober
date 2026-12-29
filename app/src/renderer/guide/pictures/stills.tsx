@@ -24,7 +24,7 @@ export const TwoAgents = () => (
       <p>Round once for each order.</p>
     </Said>
     <Said>
-      <p>@{FINCH.name}, what speaks against that?</p>
+      <p>@{FINCH.name}, what could go wrong?</p>
     </Said>
     <Said by={FINCH}>
       <p>Old invoices. They were rounded line by line.</p>
