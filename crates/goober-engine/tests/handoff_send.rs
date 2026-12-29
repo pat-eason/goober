@@ -625,6 +625,34 @@ fn another_conversation_while_it_waits() {
     is_whole(&mut bench);
 }
 
+/// The path of the project leads to another folder by then. Nothing is started there, and
+/// the tool that works in the first one is not ended for it.
+#[test]
+fn another_folder_while_it_waits() {
+    for is_link in [true, false] {
+        let mut bench = Bench::new("claude");
+        let (one, mut tool) = bench.at_work();
+        let task = bench.desk.add_task("Export");
+        let confirmation = bench.desk.confirm_tasks();
+        let shown = bench.desk.preview_tasks(BRIEF, &confirmation);
+        let send = waits(&mut bench, &shown, &one);
+        let put_back = bench.replace_folder(is_link);
+        tool.done();
+        bench.is_not_for_that_folder(&send, &one);
+        assert_eq!(bench.desk.task(&task)["state"], "open");
+        assert_eq!(bench.desk.count("task_asked"), 0);
+        assert_eq!(sends(&mut bench)[0]["send"]["reason"], "folder_changed");
+
+        put_back();
+        let gone = bench.go(&send);
+        assert_eq!(gone["send"]["state"], "sent", "{gone}");
+        let next = Tool::of(&bench.desk.yard, &gone["run"]);
+        assert_eq!(got(&next), text(&shown["text"]));
+        assert_eq!(next.call["cwd"], json!(bench.desk.folder));
+        is_whole(&mut bench);
+    }
+}
+
 /// It did not go, says why, and nothing is left of it that says that somebody was asked.
 fn is_returned(bench: &mut Bench, send: &str, why: &str) {
     let returned = ("returned_to_draft".to_owned(), Some(why.to_owned()));

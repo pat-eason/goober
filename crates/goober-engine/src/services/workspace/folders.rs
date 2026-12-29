@@ -26,9 +26,9 @@ use nix::unistd::{Uid, User};
 use super::WorkspaceError;
 
 /// A file or directory, whatever it is called.
-type FileId = (u64, u64);
+pub(in crate::services) type FileId = (u64, u64);
 
-fn file_id(found: &Metadata) -> FileId {
+pub(in crate::services) fn file_id(found: &Metadata) -> FileId {
     (found.dev(), found.ino())
 }
 
@@ -97,6 +97,10 @@ impl Folder {
 
     pub(in crate::services) fn path(&self) -> &str {
         &self.path
+    }
+
+    pub(in crate::services) fn id(&self) -> FileId {
+        self.id
     }
 
     /// The name of the folder itself.

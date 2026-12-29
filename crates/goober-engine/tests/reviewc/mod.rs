@@ -1,6 +1,9 @@
 //! Comments on a folder in which a stand-in for a coding tool works.
 #![allow(dead_code)] // Not every test binary uses all of it.
 
+use std::fs;
+use std::os::unix::fs::symlink;
+
 use goober_agents::registry;
 use serde_json::{Value, json};
 
@@ -212,6 +215,37 @@ impl Bench {
         std::fs::write(&version, "2.1.348 (Claude Code)\n").expect("writes");
         std::fs::remove_file(&version).expect("removes");
         begun
+    }
+
+    /// Put another folder where that of the project is, or a link to one. Gives what puts
+    /// the first one back.
+    pub fn replace_folder(&mut self, is_link: bool) -> impl FnOnce() + use<> {
+        let folder = self.desk.folder.clone();
+        let beside = |name: &str| folder.with_file_name(name);
+        let (away, other) = (beside("away"), beside("other"));
+        fs::rename(&folder, &away).expect("renames");
+        fs::create_dir(&other).expect("creates");
+        match is_link {
+            true => symlink(&other, &folder).expect("links"),
+            false => fs::rename(&other, &folder).expect("renames"),
+        }
+        move || {
+            match is_link {
+                true => fs::remove_file(&folder).expect("removes"),
+                false => fs::rename(&folder, &other).expect("renames"),
+            }
+            fs::rename(&away, &folder).expect("renames");
+        }
+    }
+
+    /// The run has finished, and this waits because its folder is another one. The tool
+    /// that was there is still there and has got nothing, and a click changes nothing.
+    pub fn is_not_for_that_folder(&mut self, send: &str, run: &str) {
+        self.until_reason(send, "folder_changed");
+        assert_eq!(self.go_refused(send), "folder_changed");
+        self.until_reason(send, "folder_changed");
+        assert_eq!(self.desk.yard.get(run)["state"], "done");
+        assert_eq!(self.started(), 1);
     }
 
     // The tool ------------------------------------------------------------------

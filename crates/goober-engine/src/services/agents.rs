@@ -54,7 +54,7 @@ use crate::registry::Registry;
 use crate::subscriptions::Subscriptions;
 
 use super::terminal::{Owner, Place, Start, Terminals};
-use super::workspace::folders::Folder;
+use super::workspace::folders::{FileId, Folder};
 use super::workspace::{Rows, WorkspaceError};
 
 mod errand;
@@ -200,6 +200,8 @@ impl Drop for Turn {
 struct Program {
     run: Id,
     folder: String,
+    /// The one that somebody has looked at before this. None for whatever is there.
+    folder_id: Option<FileId>,
     project: String,
     /// The conversation: the one that it goes on with, or the id that Goober
     /// gives a new one when the tool takes one.
@@ -497,6 +499,7 @@ impl Agents {
         let program = Program {
             run: run.clone(),
             folder,
+            folder_id: None,
             project: start.project,
             session: conversation,
             resumes: false,
@@ -524,6 +527,10 @@ impl Agents {
         known: Option<String>,
     ) -> Result<(), WorkspaceError> {
         let inner = &self.inner;
+        let folder_id = match program.folder_id {
+            Some(known) => known,
+            None => known_folder(program.folder.clone()).await?,
+        };
         let adapter = program.tool.adapter;
         let hook = lock(&inner.tools).0.clone();
         let (dir, terminal) = (inner.files.clone(), Id::new());
@@ -559,9 +566,10 @@ impl Agents {
         let start = Start {
             id: terminal.clone(),
             argv: adapter.launch(&launch),
-            place: Place::Folder {
+            place: Place::Known {
                 path: program.folder.clone(),
-                project: Some(program.project),
+                folder: folder_id,
+                project: program.project,
             },
             owner: Owner::CodingRun(program.run.clone()),
             inherit: Vec::new(),
@@ -571,7 +579,8 @@ impl Agents {
         };
         // Before the program, whose first hook can be faster than the answer.
         let run = program.run;
-        let (live, messages) = Live::new(run, terminal, program.folder, program.session, adapter);
+        let folder = (program.folder, folder_id);
+        let (live, messages) = Live::new(run, terminal, folder, program.session, adapter);
         let key = live.run.to_string();
         lock(&inner.runs).live.insert(key, Arc::clone(&live));
         match inner.terminals.start(origin, start).await {
@@ -727,6 +736,13 @@ impl Agents {
                 return Err(busy());
             }
         }
+        // A link or another folder can be in its place by now. The start looks once more,
+        // at the folder that it has opened.
+        let folder_id = known_folder(folder.clone()).await?;
+        let live = self.live(&id);
+        if live.is_some_and(|live| live.folder_id != folder_id) {
+            return Err(folder_changed());
+        }
         if let Some(told) = delivery.clone() {
             self.read(move |r| told.look(r)).await?;
         }
@@ -770,6 +786,7 @@ impl Agents {
         let program = Program {
             run: run.clone(),
             folder,
+            folder_id: Some(folder_id),
             project,
             session: Some(conversation),
             resumes: !is_empty,
@@ -830,10 +847,33 @@ pub(super) fn argument(
 
 /// The folder as the drive spells it.
 async fn real_folder(path: String) -> Result<String, WorkspaceError> {
-    let opened = tokio::task::spawn_blocking(move || {
-        let folder = Folder::open(&path)?;
-        Ok(folder.path().to_owned())
-    });
+    opened(move || Ok(Folder::open(&path)?.path().to_owned())).await
+}
+
+/// Which folder it is that a run works in. That is stored as the drive has spelled it, so
+/// one that has a link in it now, or another path, is another folder.
+async fn known_folder(path: String) -> Result<FileId, WorkspaceError> {
+    opened(move || {
+        let folder = Folder::open_stored(&path)?;
+        match folder.path() == path {
+            true => Ok(folder.id()),
+            false => Err(folder_changed()),
+        }
+    })
+    .await
+}
+
+fn folder_changed() -> WorkspaceError {
+    refused(
+        "folder_changed",
+        "the folder of this run was moved or replaced",
+    )
+}
+
+async fn opened<T: Send + 'static>(
+    open: impl FnOnce() -> Result<T, WorkspaceError> + Send + 'static,
+) -> Result<T, WorkspaceError> {
+    let opened = tokio::task::spawn_blocking(open);
     let failed = || refused("folder_unreadable", "folder: cannot be opened");
     opened.await.unwrap_or_else(|_| Err(failed()))
 }

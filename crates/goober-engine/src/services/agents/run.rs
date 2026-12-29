@@ -23,6 +23,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::process::Kernel;
+use crate::services::workspace::folders::FileId;
 
 use super::rows::{self, Change};
 use super::tool::Adapter;
@@ -77,6 +78,8 @@ pub(super) struct Live {
     pub(super) terminal: Id,
     /// The folder it works in.
     folder: String,
+    /// The same, whatever is at that path later.
+    pub(super) folder_id: FileId,
     /// The conversation that it was started with. None for a new one of a tool
     /// that does not let Goober name it.
     session: Option<String>,
@@ -97,7 +100,7 @@ impl Live {
     pub(super) fn new(
         run: Id,
         terminal: Id,
-        folder: String,
+        (folder, folder_id): (String, FileId),
         session: Option<String>,
         adapter: Adapter,
     ) -> (Arc<Self>, mpsc::Receiver<Message>) {
@@ -106,6 +109,7 @@ impl Live {
             run,
             terminal,
             folder,
+            folder_id,
             session,
             adapter,
             inbox,
@@ -548,7 +552,7 @@ mod tests {
     #[test]
     fn each_run_has_its_own_connections() {
         let claude = goober_agents::registry::named("claude").expect("there");
-        let live = || Live::new(Id::new(), Id::new(), String::new(), None, claude).0;
+        let live = || Live::new(Id::new(), Id::new(), <_>::default(), None, claude).0;
         let (one, other) = (live(), live());
         let next_second = || *lock(&one.recent) = (Instant::now(), 0);
         let place = || {

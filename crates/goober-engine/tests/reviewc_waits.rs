@@ -661,6 +661,45 @@ fn another_conversation_at_the_last_moment() {
     assert_eq!(bench.started(), 1);
 }
 
+/// The path of the project leads to another folder by then, so nothing is started there.
+/// The tool that works in the first one is not ended for that.
+#[test]
+fn another_folder_gets_nothing() {
+    for is_link in [true, false] {
+        let mut bench = Bench::new("claude");
+        let (one, mut tool, comment, send) = waiting(&mut bench);
+        let put_back = bench.replace_folder(is_link);
+        tool.done();
+        bench.is_not_for_that_folder(&send, &one);
+        put_back();
+        assert_eq!(bench.state(&comment), "queued");
+        let gone = bench.go(&send);
+        assert_eq!(gone["send"]["state"], "sent", "{gone}");
+        let next = Tool::of(&bench.desk.yard, &gone["run"]);
+        assert!(got(&next).ends_with("One."));
+        assert_eq!(next.call["cwd"], json!(bench.desk.folder));
+    }
+}
+
+/// Goober asks the tool for its version first, and the folder is replaced in that time.
+#[test]
+fn another_folder_at_the_last_moment() {
+    let mut bench = Bench::new("claude");
+    let (one, _tool) = bench.done();
+    let comment = bench.say("a.ts", 1, "x", "One.");
+    let shown = bench.preview(&[&comment], &run(&one));
+    let mut put_back = None;
+    let click = bench.while_it_is_looked_for("review.send", sized(&shown), |bench| {
+        put_back = Some(bench.replace_folder(true));
+    });
+    let answer = bench.desk.app().answer(click);
+    assert_eq!(answer["error"]["code"], "folder_changed", "{answer}");
+    put_back.expect("was replaced")();
+    assert_eq!(bench.state(&comment), "draft");
+    assert_eq!(bench.desk.yard.get(&one)["state"], "done");
+    assert_eq!(bench.started(), 1);
+}
+
 /// A command in its terminal says that it is another conversation, so nobody is
 /// certain any more which one it is. No text waits for whichever is named next.
 #[test]

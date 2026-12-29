@@ -6,21 +6,13 @@ import { HANDED_OFF } from "../../handoff/words.ts";
 import { explain } from "../../nav/data/problems.ts";
 import { toast } from "../../settings/parts/messages.ts";
 import { Button } from "../../settings/parts/parts.tsx";
-import { SOME_TOOL } from "../words.ts";
+import { NEEDS_A_WORD, SOME_TOOL } from "../words.ts";
 import { askToSend, askToSendText, type Where } from "./asking.ts";
 import { cancelSend, sendNow, showTerminal } from "./send.ts";
 import { backWords, LOOK, unheardWords, WAITS, waitingWords } from "./words.ts";
 import "./send.css";
 
 const say = (error: unknown) => toast({ text: explain(error) });
-
-/** After these it goes only when the user says so again. */
-export const NEEDS_A_WORD: readonly unknown[] = [
-  "interrupted",
-  "run_ended",
-  "reopened",
-  "not_taken",
-];
 
 /** Only the user can end these, and only where the tool runs. */
 const NEEDS_A_LOOK: readonly unknown[] = [

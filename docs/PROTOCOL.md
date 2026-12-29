@@ -1244,12 +1244,13 @@ the order in which the user has sent them. `reason` says what keeps it from that
 | `run_ended` | Its program has ended |
 | `reopened` | Its program has ended, and somebody has opened it again |
 | `not_taken` | It should have gone, and that failed |
+| `folder_changed` | It should have gone, and the folder of the run was moved or replaced |
 
-After `interrupted`, `run_ended`, `reopened` and `not_taken` it goes only when the user says
-so again, with `review.send_now`. That stays so whatever the run does by then. The end of
-the program counts more than what was before it, so after `interrupted` the reason can
-still become `run_ended`, and then `reopened`. `review.send_now` takes the `reason` that
-the user has read. When the run is there again and that was not `reopened`, the answer is
+After `interrupted`, `run_ended`, `reopened`, `not_taken` and `folder_changed` it goes
+only when the user says so again, with `review.send_now`. That stays so whatever the run
+does by then. The end of the program counts more than what was before it, so after
+`interrupted` the reason can still become `run_ended`, and then `reopened`.
+`review.send_now` takes the `reason` that the user has read. When the run is there again and that was not `reopened`, the answer is
 `reopened`, and nothing was sent: they have not agreed to end it. `review.cancel` takes a
 send back until it goes, and its comments are drafts again. While it is going, both
 answer `send_on_its_way`.
@@ -3335,6 +3336,7 @@ while too many wait to be let in, so `goober-hook` tries again for a moment.
 | `project_not_found`, `project_closed`, `session_not_found` | |
 | `workspace_not_ready` | |
 | `folder_not_in_project` | Also for a link inside of the workspace that leads out of it |
+| `folder_not_found`, `folder_changed` | The folder of the run is gone, or a link or another folder is in its place. A program that runs is not ended for this |
 | `workspace_has_run` | There is a `brief` or a `prompt`, and another run is at work in the workspace |
 | `prompt_empty`, `prompt_too_long` | About `brief` or `prompt` |
 | `run_busy` | It is at work, or something is being done with it |
