@@ -33,6 +33,10 @@ use crate::names::{APP, Handle};
 /// The bracket is one that no keyboard has, so it hardly occurs in real text.
 pub const MERGE_BEGIN: &str = "\u{27e6}Goober: merged thread begins\u{27e7}";
 pub const MERGE_END: &str = "\u{27e6}Goober: merged thread ends\u{27e7}";
+/// Around what Goober says within a message of the user's, before and after the
+/// instructions of a skill. The same bracket, for the same reason.
+pub(crate) const SKILL_OPEN: &str = "\u{27e6}Goober: ";
+pub(crate) const SKILL_CLOSE: &str = "\u{27e7}";
 
 /// A handle is far shorter than this, so what takes more visible characters is
 /// no tag.

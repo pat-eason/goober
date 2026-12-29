@@ -2,7 +2,7 @@
 // tool or a terminal. There is none before that, so whoever only looks leaves
 // nothing behind. It takes along what was opened and arranged before it was there.
 
-import type { Project, WorkspaceState } from "@goober/protocol";
+import type { Project, SkillRef, WorkspaceState } from "@goober/protocol";
 import { useMemo } from "react";
 import type { Participant } from "../chat/composer.tsx";
 import type { Line } from "../chat/data/conversation.ts";
@@ -90,6 +90,7 @@ export async function beginIn(
   project: string,
   { all, lead }: Who,
   text: string,
+  skill?: SkillRef,
 ): Promise<string> {
   const session = await createSession({
     project_id: project,
@@ -97,7 +98,7 @@ export async function beginIn(
     ...(lead ? { lead: lead.id } : {}),
   });
   outbox.setDraft(draftOfNew(project), "");
-  void outbox.send({ session }, text);
+  void outbox.send({ session }, text, [], skill);
   announce("Sent.");
   await takeAlong(project, session);
   return session;

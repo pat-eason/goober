@@ -698,6 +698,12 @@
   max-height: 72%;
 }
 
+/* A notice above the field leaves room for a list, or for the line that says what goes
+   along. What is typed and the button that sends it stay in view below them. */
+.talk-end:where(:has(> .bar):has(:is(.mentions, .going))) {
+  max-height: calc(100% - var(--text-reading) * 3);
+}
+
 .talk-end:has(textarea:focus-visible) {
   outline: var(--edge-focus) solid var(--color-focus);
   outline-offset: calc(-1 * var(--edge));
@@ -862,6 +868,11 @@
   background: var(--color-well);
   border: var(--edge) solid var(--color-well-edge);
   border-radius: var(--radius-card);
+}
+
+/* Below a notice there is less room for it. */
+.talk-end:where(:has(> .bar)) .mentions {
+  max-height: 24vh;
 }
 
 .mentions :is([role="listbox"], [role="group"]) {

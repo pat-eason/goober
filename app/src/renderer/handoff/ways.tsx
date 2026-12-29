@@ -163,6 +163,7 @@ export function FromConversation({
       data-crowded={agents.length >= CROWD || undefined}
     >
       <ButtonLink
+        data-slash="handoff"
         title={`${label}. ${BEFORE}`}
         aria-label={label}
         href={placeOf.plan(id)}
@@ -208,6 +209,7 @@ export function FromThread({
       <Button
         weight="quiet"
         busy={busy}
+        data-slash="handoff"
         // Beside the others there is no room for the name of the tool.
         aria-label={label}
         title={`${label}. ${BEFORE}`}

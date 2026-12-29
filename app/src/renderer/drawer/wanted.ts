@@ -30,6 +30,22 @@ export function takeWanted(session: string): DrawerPart | undefined {
   return part;
 }
 
+/** The drawers beside a session on display whose folder can be looked at. */
+const ready = new Map<string, (part: DrawerPart) => void>();
+
+export function drawerIsReady(
+  session: string,
+  show: (part: DrawerPart) => void,
+): () => void {
+  ready.set(session, show);
+  return () => {
+    if (ready.get(session) === show) ready.delete(session);
+  };
+}
+
+/** Shows a part of the drawer that is beside this session now, if one is. */
+export const drawerBeside = (session: string) => ready.get(session);
+
 /**
  * Whether the drawer has the keyboard when this session opens, and not the tab that
  * comes to the front. It is said once.

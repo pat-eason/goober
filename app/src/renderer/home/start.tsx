@@ -3,7 +3,7 @@
 // user presses Start, or Return in the box. What is missing before that can
 // work is said above the box, with the way to it, and the text stays.
 
-import type { ChatChannel, Project } from "@goober/protocol";
+import type { ChatChannel, Project, SkillRef } from "@goober/protocol";
 import {
   type ReactNode,
   useEffect,
@@ -137,7 +137,7 @@ export function Start({
   }, [state]);
   /** Whoever was sent to the agents goes on in the box after that. */
   const comesBack = useRef(false);
-  const send = (text: string): boolean => {
+  const send = (text: string, skill?: SkillRef): boolean => {
     const to = (selector: string) =>
       card.current?.querySelector<HTMLElement>(selector)?.focus();
     if ((need && !limitsMissing) || project === undefined) {
@@ -154,7 +154,7 @@ export function Start({
       goTo(placeOf.firstLimits(here()));
       return false;
     }
-    void start.run(() => begin(project.id, participants, lead, text));
+    void start.run(() => begin(project.id, participants, lead, text, skill));
     // The text stays until the session is there.
     return false;
   };

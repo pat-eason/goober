@@ -38,6 +38,8 @@ let fate: (
 let byClient: Map<string, Message>;
 /** Every `client_id` that came, in order. */
 let clients: string[];
+/** The name of the skill that came with each of them. */
+let skills: (string | undefined)[];
 let pages: Set<string>;
 let reachable: boolean;
 
@@ -50,8 +52,9 @@ const message = (text: string, created_at = Date.now()): Message =>
   }) as Message;
 
 const post: Post = {
-  async send(_line, text, client) {
+  async send(_line, text, client, skill) {
     clients.push(client);
+    skills.push(skill?.name);
     const what = fate.shift() ?? "ok";
     if (what === "never") return new Promise(() => {});
     if (what === "refuse") throw { code: "nobody_to_answer" };
@@ -80,6 +83,7 @@ beforeEach(() => {
   fate = [];
   byClient = new Map();
   clients = [];
+  skills = [];
   pages = new Set(["one", "two"]);
   reachable = true;
 });
@@ -87,6 +91,24 @@ beforeEach(() => {
 const texts = () => stored.map(({ body }) => (body as { text: string }).text);
 const states = (outbox: Outbox) =>
   outbox.unsent(LINE).map(({ text, state }) => `${text}: ${state}`);
+
+test("a skill goes along each time, also from another window", async () => {
+  const skill = {
+    name: "plan",
+    place: "claude_skills",
+    folder_id: null,
+  } as const;
+  const one = new Outbox("one", shelf, post);
+  fate = ["refuse"];
+  await one.send(LINE, "/plan it", [], skill);
+  const two = new Outbox("two", shelf, post);
+  const [unsent] = two.unsent(LINE);
+  expect(unsent).toMatchObject({ state: "failed", skill });
+  await two.again(LINE, unsent?.key ?? "");
+  // The same text without one is only a text.
+  await two.send(LINE, "/plan it");
+  expect(skills).toEqual(["plan", "plan", undefined]);
+});
 
 test("a draft is there for every window, and goes with its session", () => {
   const one = new Outbox("one", shelf, post);

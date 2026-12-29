@@ -3,7 +3,7 @@
 // is in memory only, and it is still there after the user went to get a key, an
 // agent or their limits first.
 
-import type { Session } from "@goober/protocol";
+import type { Session, SkillRef } from "@goober/protocol";
 import { useMemo, useState } from "react";
 import type { Participant } from "../chat/composer.tsx";
 import { outbox } from "../chat/data/talk.ts";
@@ -121,6 +121,7 @@ export async function begin(
   participants: readonly Participant[],
   lead: Participant | undefined,
   text: string,
+  skill?: SkillRef,
 ): Promise<void> {
   const there = await emptyOf(project, participants);
   if (there?.agents.length === 0)
@@ -135,7 +136,7 @@ export async function begin(
   outbox.setDraft(NEW, "");
   kept = {};
   if (text.trim() !== "") {
-    void outbox.send({ session: id }, text);
+    void outbox.send({ session: id }, text, [], skill);
     announce("Sent.");
   }
   // The conversation, also where a coding tool was looked at last.

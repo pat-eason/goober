@@ -32,6 +32,14 @@ async function marksOf(
   }
 }
 
+/** What isn't committed yet, for whoever needs it once. */
+export const changedNow = async (
+  workspace_id: string,
+): Promise<readonly ChangedFile[]> => {
+  const compare = "uncommitted";
+  return (await call("workspace.changes", { workspace_id, compare })).files;
+};
+
 /** Both together, so that no file looks viewed with contents nobody has seen. */
 export async function lookAtChanges(
   workspace_id: string,

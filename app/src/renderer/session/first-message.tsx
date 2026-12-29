@@ -2,7 +2,7 @@
 // the end the field for the first message, with what is still missing before it can
 // be sent.
 
-import type { Project } from "@goober/protocol";
+import type { Place, Project, SkillRef } from "@goober/protocol";
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { ToField } from "../chat/bar.tsx";
 import { Composer, type ComposerHandle } from "../chat/composer.tsx";
@@ -32,6 +32,7 @@ export function FirstMessage({
   project,
   who,
   line,
+  place,
   label,
   hint,
   turned,
@@ -44,6 +45,8 @@ export function FirstMessage({
   who: Who;
   /** Where the draft is kept. */
   line: Line;
+  /** The tabs that this is one of. */
+  place: Place;
   label: string;
   hint: string;
   /** Each time this grows, the keyboard comes here. */
@@ -52,7 +55,7 @@ export function FirstMessage({
   action?: string;
   /** Said before the reason when it didn't work. */
   failed: string;
-  begin: (text: string) => Promise<unknown>;
+  begin: (text: string, skill?: SkillRef) => Promise<unknown>;
   children: ReactNode;
 }) {
   const text = useDraft(line);
@@ -91,11 +94,11 @@ export function FirstMessage({
 
   const places = useAsksToRead(project);
   const start = useAction(failed);
-  const send = (text: string): boolean => {
+  const send = (text: string, skill?: SkillRef): boolean => {
     if ((need && !limitsMissing) || lead === undefined)
       panel.current?.querySelector<HTMLElement>(".home-need .button")?.focus();
     else if (limitsMissing) goTo(placeOf.firstLimits(here()));
-    else void start.run(() => begin(text));
+    else void start.run(() => begin(text, skill));
     // The text stays until it is on its way.
     return false;
   };
@@ -129,6 +132,7 @@ export function FirstMessage({
           hint={hint}
           participants={all}
           project={project}
+          place={place}
           lead={lead}
           after={<UsingPlans participants={all} />}
           isHeld={need !== undefined && !limitsMissing}
