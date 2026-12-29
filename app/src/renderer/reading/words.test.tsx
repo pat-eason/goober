@@ -43,6 +43,10 @@ test("somebody new is named with the projects and the company, but not more than
   expect(canAlsoRead(["Sol"], five, at("claude_plan"))).toBe(
     "Sol can also read the files of Pond, Harbor, and 3 more. What it reads goes to Anthropic.",
   );
+  // A project that is called after the work.
+  expect(canAlsoRead(["Sol"], ["Carts are a cent out"], at("openai"))).toBe(
+    'Sol can also read the files of "Carts are a cent out". What it reads goes to OpenAI.',
+  );
 });
 
 test("the settings name each agent with its company", () => {

@@ -7,6 +7,7 @@ import { Trail } from "../nav/trail.tsx";
 import { PlaceRows } from "../providers/place-rows.tsx";
 import { usePlaces } from "../providers/use-places.tsx";
 import { ButtonLink, Page, Problem } from "../settings/parts/parts.tsx";
+import { ForWork } from "./for-work.tsx";
 import { chosenThere, WhereInSteps } from "./go-on.tsx";
 
 /** `from` is where the user wanted to go on. Empty is Home. */
@@ -31,6 +32,7 @@ export function FirstModels({ from }: { from: readonly string[] }) {
         before={
           <p className="way-back-line">
             <WhereInSteps />
+            {from.length === 0 && <ForWork />}
           </p>
         }
       >

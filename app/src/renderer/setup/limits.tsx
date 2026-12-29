@@ -54,6 +54,7 @@ import {
   type PlanId,
   providerName,
 } from "../settings/providers.ts";
+import { ForWork } from "./for-work.tsx";
 import { WhereInSteps } from "./go-on.tsx";
 
 /** What is in one of the cards. */
@@ -135,6 +136,10 @@ function Choose({
   from: readonly string[];
 }) {
   const { title, waiting, starts } = way;
+  const isStep = from.length === 0 || from[0] === HOME;
+  // All of the message where a press of the button sends it, and one line of it
+  // where the user goes back to it first.
+  const isWhole = !isStep || starts !== undefined;
   const [drafts, setDrafts] = useState(() => startWith(limits, units));
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -184,12 +189,13 @@ function Choose({
         lead={leadOf(units, way)}
         before={
           <>
-            {(from.length === 0 || from[0] === HOME) && (
+            {isStep && (
               <p className="way-back-line">
                 <WhereInSteps />
+                {!isWhole && <ForWork />}
               </p>
             )}
-            {waiting && (
+            {waiting && isWhole && (
               <div className="waiting-message">
                 <p className="note">
                   Your message to {waiting.to} waits here. Nothing has been

@@ -183,6 +183,22 @@ export function FromConversation({
   );
 }
 
+/** In a sentence: the same way, by the name and the mark that it has at the top. */
+export const InWords = ({ session }: { session: string }) => (
+  <a
+    href={placeOf.plan(session)}
+    title={BEFORE}
+    onClick={(event) => {
+      event.preventDefault();
+      begin(session);
+      openPlan(session, "handoff");
+    }}
+  >
+    <HandoffIcon />
+    {HAND_OFF}
+  </a>
+);
+
 /**
  * In a thread. It has no plan of its own, so this leads to the one of its session,
  * with what was said last in the thread.

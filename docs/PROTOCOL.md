@@ -2085,9 +2085,10 @@ For `chatgpt` OpenAI says which models there are, to whoever is signed in. The o
 OpenAI's, none is `usual`, there are no `rates`, and `as_of` is the day on which it was
 asked.
 
-**OpenAI is asked only with `ask: true`.** Send that when the user opens the list, or
-wants to look again, and never at a start, at a new connection or for a page that is only
-looked at: the request goes out with the user's sign-in, which can be renewed for it. With
+**OpenAI is asked only with `ask: true`.** Send that when the user opens the list,
+wants to look again, or starts a session with the agent that Goober offers to somebody who
+has none, and never at a start, at a new connection or for a page that is only looked at:
+the request goes out with the user's sign-in, which can be renewed for it. With
 `ask` the first call after a sign-in or a start of the engine waits for OpenAI. After that
 the answer comes from memory, and a list that is over an hour old is renewed in the
 background. Without `ask` the answer is what is known by then, however old it is, and

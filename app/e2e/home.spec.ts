@@ -213,7 +213,12 @@ test("new_session_needs: what is missing is said, with the way to it, and the te
     name: "checkout",
     workspace: { kind: "folder", path: await ws.folder("shop") },
   });
-  await leads("no_agent", "There is no agent yet.", "New agent");
+  // An agent is offered as soon as there is a model for it.
+  await leads(
+    "no_models",
+    "No agent can answer yet.",
+    "Where do your agents get their models?",
+  );
   const provider = "fireworks";
   const model = "accounts/fireworks/models/any";
   const { agent: finch } = await ws.call("agent.create", {

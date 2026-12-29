@@ -49,13 +49,16 @@ export const whoReads = (
 ): string =>
   `Agents here now: ${list.format(agents.map(({ name, place }) => `${name} (${placeWords(place)})`))}.`;
 
+/** One that is called after the work is a sentence, which isn't to run into this one. */
+const inQuotes = (name: string): string =>
+  /\s/.test(name) ? `"${name}"` : name;
+
 /** The names of projects, but no more of them than somebody reads. */
 const some = (projects: readonly string[]): string =>
-  list.format(
-    projects.length > 2
-      ? [...projects.slice(0, 2), `${projects.length - 2} more`]
-      : projects,
-  );
+  list.format([
+    ...projects.slice(0, 2).map(inQuotes),
+    ...(projects.length > 2 ? [`${projects.length - 2} more`] : []),
+  ]);
 
 /**
  * Somebody comes into projects whose files agents may read, with a provider that had

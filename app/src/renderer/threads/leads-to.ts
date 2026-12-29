@@ -18,6 +18,8 @@ export interface LeadsTo {
   }>;
   /** Beside the other buttons of a message. */
   FromMessage: ComponentType<{ message: Message }>;
+  /** In a sentence, by its name. */
+  InWords: ComponentType<{ session: string }>;
 }
 
 const useRegistered = create<{ way: LeadsTo | undefined }>(() => ({

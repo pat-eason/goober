@@ -350,7 +350,7 @@ export function Composer({
                 whoAnswers(due, busy, nobody)}
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
-              {!named && isEmpty && " Type / to use a skill."}
+              {!named && isEmpty && !isHeld && " Type / to use a skill."}
               {!isHeld && after}
             </p>
             {stop}

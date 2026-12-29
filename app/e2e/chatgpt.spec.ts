@@ -54,6 +54,8 @@ test("chatgpt_first_run: what to know first, then the browser, then the limits",
 }) => {
   const { page } = ws;
   const plans = await begin(ws);
+  // The code comes before the models, and is there.
+  await ws.project([]);
   await ws.open("home", "models");
   await expect(row(page)).toContainText(
     "Codex uses the same plan. Goober needs its own sign-in.",

@@ -14,6 +14,7 @@ import {
 import type { AgentEntry } from "../nav/data/workspace.ts";
 import { AGENTS, placeOf } from "../nav/places.ts";
 import type { PlanAway } from "../providers/place-words.ts";
+import { FIRST_AGENT } from "../settings/first-agent.ts";
 import { COUNTED } from "../settings/limit-units.ts";
 import { isPlan, LITELLM, providerName } from "../settings/providers.ts";
 import { addressOf } from "../shell/routes.ts";
@@ -39,6 +40,11 @@ export interface Known {
   channels: { all: number; open: readonly string[] };
   projects: { all: number; open: number };
   agents: { all: number; open: number };
+  /**
+   * Where Goober offers an agent to somebody who has none: whether it does, or what
+   * it can't do that for. See setup/planner.ts.
+   */
+  offers?: boolean | "no_models" | "no_model";
   limits: Limits | undefined;
   today: UsageToday | undefined;
   /** Whoever would answer what is written now, in this order. */
@@ -48,12 +54,40 @@ export interface Known {
   from: readonly string[];
 }
 
-function ofTheWorkspace({
-  channels,
-  projects,
-  agents,
-  from,
-}: Known): Need | undefined {
+/** Of somebody who has no agent. */
+function ofNoAgent({ offers = false, from }: Known): Need | undefined {
+  switch (offers) {
+    case true:
+      return undefined;
+    case false:
+      return {
+        code: "no_agent",
+        title: "There is no agent yet.",
+        text: "An agent is who answers you. It has a name and a model.",
+        label: "New agent",
+        href: placeOf.newAgentFor(from),
+      };
+    case "no_models":
+      return {
+        code: offers,
+        title: "No agent can answer yet.",
+        text: "Choose where your agents get their models. What you write here is kept.",
+        label: "Choose models",
+        href: placeOf.firstModels(from),
+      };
+    case "no_model":
+      return {
+        code: offers,
+        title: `Choose a model for ${FIRST_AGENT.name}.`,
+        text: "There is more than one, and Goober doesn't know which is right. What you write here is kept.",
+        label: "Choose a model",
+        href: placeOf.newAgentFor(from),
+      };
+  }
+}
+
+function ofTheWorkspace(known: Known): Need | undefined {
+  const { channels, projects, agents, from } = known;
   if (projects.open === 0 && channels.all > 0 && channels.open.length === 0)
     return {
       code: "channels_archived",
@@ -82,14 +116,7 @@ function ofTheWorkspace({
       label: "All projects",
       href: placeOf.everything,
     };
-  if (agents.all === 0)
-    return {
-      code: "no_agent",
-      title: "There is no agent yet.",
-      text: "An agent is who answers you. It has a name and a model.",
-      label: "New agent",
-      href: placeOf.newAgentFor(from),
-    };
+  if (agents.all === 0) return ofNoAgent(known);
   if (agents.open === 0)
     return {
       code: "agents_archived",
