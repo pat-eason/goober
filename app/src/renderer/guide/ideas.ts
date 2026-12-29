@@ -22,6 +22,7 @@ import {
   PROJECT,
   REPOSITORY,
   SESSIONS,
+  SKILL,
   TASK,
   TOOL,
 } from "./example.ts";
@@ -35,7 +36,7 @@ export interface Idea {
   name: string;
   /** What somebody asks who doesn't know it: in links and in the search. */
   asks: string;
-  /** Other words for it that somebody may look for. */
+  /** Other words for it that somebody may look for, besides its name. */
   words: readonly string[];
   /** The idea in one sentence. In all of these, code is between backticks. */
   says: string;
@@ -63,7 +64,7 @@ export const IDEAS = [
     id: "change",
     name: "From question to change",
     asks: "How does a question become a change?",
-    words: ["workflow", "from question to change", "from idea to code"],
+    words: ["workflow", "from idea to code"],
     says: "You talk with agents until you know what to build, and then a coding tool on your Mac builds it.",
     example: `A cart total is a cent off. ${PLANNER.name} finds out why, you save one task, and ${TOOL} fixes it.`,
     know: [
@@ -77,17 +78,17 @@ export const IDEAS = [
     id: "channel",
     name: "Channel",
     asks: "What is a channel?",
-    words: ["channel", "channels"],
+    words: ["channels"],
     says: "A channel is a group of projects that belong together.",
     example: `${CHANNEL.name} has “${PROJECT.name}” and “${OTHER.name}”.`,
-    know: ["It also says which agents join a new session there."],
+    know: ["Its own agents come first when you begin a session in it."],
     place: PROJECTS_PLACE,
   },
   {
     id: "project",
     name: "Project",
     asks: "What is a project?",
-    words: ["project"],
+    words: ["projects"],
     says: "A project is one piece of work with a branch and a folder of its own.",
     example: `“${PROJECT.name}” is about one mistake in the repository \`${REPOSITORY}\`.`,
     know: [
@@ -99,7 +100,7 @@ export const IDEAS = [
     id: "session",
     name: "Session",
     asks: "What is a session?",
-    words: ["session", "conversation"],
+    words: ["sessions", "conversations"],
     says: "A session is one conversation in a project, and a project can have many.",
     example: `“${SESSIONS[0]}” came first, and then “${SESSIONS[1]}”.`,
     know: [
@@ -112,7 +113,7 @@ export const IDEAS = [
     id: "checkout",
     name: "Your checkout and the project's folder",
     asks: "What happens to my own checkout?",
-    words: ["checkout", "worktree", "project folder", "own branch"],
+    words: ["worktrees", "project folder", "own branch"],
     says: "A project gets its own folder and branch, so your own checkout stays exactly as it is.",
     example: `You are on \`${BASE}\` in \`${OWN_FOLDER}\`. The project works in \`${FOLDER}\`.`,
     know: [
@@ -129,13 +130,13 @@ export const IDEAS = [
     id: "agents",
     name: "Agents",
     asks: "What is an agent?",
-    words: ["agent"],
+    words: [],
     says: "Agents think, answer and plan with you, and they never change files or run commands.",
     example: `${PLANNER.name} answers first. Then you ask ${FINCH.name} what speaks against it.`,
     know: [
       "Each one has a name, a model and a personality that you choose.",
-      "The first one in a session answers, unless you mention another.",
-      "They can read a project's files only if you allow it.",
+      "One of them answers unless you mention another. The channel says who.",
+      "You choose for each project whether they can read its files.",
     ],
     place: { label: "Open your agents", href: placeOf.agents },
   },
@@ -143,7 +144,7 @@ export const IDEAS = [
     id: "coding-tools",
     name: "Coding tools",
     asks: "What is a coding tool?",
-    words: ["coding tool", "coding agent", "who writes the code"],
+    words: ["coding agents", "who writes the code"],
     says: `Coding tools such as ${TOOL} and ${OTHER_TOOL} write the code, in a terminal that you can watch.`,
     example: `${TOOL} changes \`${FILE}\` and asks whether it may run \`${COMMAND}\`.`,
     know: [
@@ -157,7 +158,7 @@ export const IDEAS = [
     id: "plan",
     name: "The plan",
     asks: "What is a plan?",
-    words: ["plan", "tasks", "task list", "handoff", "hand off"],
+    words: ["plans", "tasks", "task list", "handoff", "hand off"],
     says: "The plan of a session keeps what you agreed on: documents, decisions and tasks.",
     example: `Task #1 is “${TASK}”. It is done when ${DONE_WHEN}.`,
     know: [
@@ -170,7 +171,7 @@ export const IDEAS = [
     id: "threads",
     name: "Threads",
     asks: "What is a thread?",
-    words: ["thread", "side question", "recap"],
+    words: ["side question", "recap"],
     says: "A thread takes a side question out of a conversation, and you decide what comes back.",
     example: `You ask ${FINCH.name} whether refunds round the same way, and bring back one sentence.`,
     know: [
@@ -184,25 +185,26 @@ export const IDEAS = [
     id: "waiting",
     name: "What waits for you",
     asks: "Where is what waits for me?",
-    words: ["waiting", "inbox", "what waits for you", "needs me"],
+    words: ["waiting", "inbox", "needs me"],
     says: "Whatever needs you is counted at the top of every screen and listed on Home.",
     example: `${TOOL} asks for a yes and stops until it has one. ${OTHER_TOOL} works on.`,
     know: [
       "⌘U leads to the next one, from everywhere.",
-      "“Waiting” needs an answer from you. “To look at” is over and can wait.",
+      "“Waiting” needs something from you. “To look at” is over and can wait.",
     ],
     place: { label: "See it on Home", href: placeOf.home },
   },
   {
-    id: "mentions",
-    name: "@ for agents and files",
-    asks: "What is @ for?",
-    words: ["mention", "mentions", "at sign", "name a file"],
-    says: "Type @ in a message to ask a certain agent or to name a file.",
-    example: `“@${FINCH.name}, does \`src/${FILE}\` round twice?” Only ${FINCH.name} is asked.`,
+    id: "at-and-slash",
+    name: "@ and /",
+    asks: "What are @ and / for?",
+    words: ["mentions", "at sign", "slash", "skills", "name a file"],
+    says: "Type @ in a message to ask a certain agent or name a file, and / at its beginning to use a skill.",
+    example: `Only ${FINCH.name} is asked, and gets \`${SKILL}\` with it. Your team wrote that down once.`,
     know: [
-      "The agents are right in the list. For a file, type a part of its name.",
-      "Somebody who isn't in the session yet can join it this way.",
+      "A skill's text goes to the agent's provider with your message, and nothing in it is run.",
+      "Mention somebody who isn't in the session, and Goober offers to add them.",
+      "In a session, / also has what you can do there, such as starting a thread.",
     ],
     place: NEW_SESSION_PLACE,
   },

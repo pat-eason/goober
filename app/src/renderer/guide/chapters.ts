@@ -8,7 +8,7 @@ import type { Drawing } from "./pictures/picture.tsx";
 import { SHARED_BRANCH } from "./pictures/shared-branch.tsx";
 import { SIDE_QUESTION } from "./pictures/side-question.tsx";
 import {
-  Mentions,
+  AtAndSlash,
   PlanKept,
   ToolAtWork,
   TwoAgents,
@@ -33,5 +33,5 @@ export const CHAPTERS: readonly [Chapter, ...Chapter[]] = [
   { ideas: ["plan"], still: PlanKept },
   { ideas: ["threads"], picture: SIDE_QUESTION },
   { ideas: ["waiting"], picture: NEEDS_YOU },
-  { ideas: ["mentions"], still: Mentions },
+  { ideas: ["at-and-slash"], still: AtAndSlash },
 ];

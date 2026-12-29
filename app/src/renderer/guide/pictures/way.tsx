@@ -115,18 +115,12 @@ function Draw({ at }: { at: number | undefined }) {
 export const WAY: Drawing = {
   says: "You talk it through, save what to build, and check the change at the end.",
   steps: [
-    { says: "You ask why the total is a cent off.", lasts: 1200 },
-    {
-      says: `${PLANNER.name} finds the reason and suggests a test.`,
-      lasts: 1600,
-    },
-    { says: "You save it as a task in the plan.", lasts: 1200 },
-    { says: `You check what ${TOOL} gets, and start it.`, lasts: 1300 },
-    {
-      says: `${TOOL} works in its terminal until the test passes.`,
-      lasts: 1300,
-    },
-    { says: "You look at what changed, line by line.", lasts: 1400 },
+    { says: "You ask why.", lasts: 1000 },
+    { says: `${PLANNER.name} answers with a test.`, lasts: 1400 },
+    { says: "You save it as a task.", lasts: 1400 },
+    { says: `You check what ${TOOL} gets.`, lasts: 1400 },
+    { says: "It works until the test passes.", lasts: 1400 },
+    { says: "You look at each changed line.", lasts: 1400 },
   ],
   Draw,
 };

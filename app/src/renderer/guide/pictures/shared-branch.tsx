@@ -53,10 +53,10 @@ export const SHARED_BRANCH: Drawing = {
   says: "One channel, one project, two conversations, and one branch for both.",
   steps: [
     { says: `${CHANNEL.name} is a channel.`, lasts: 1100 },
-    { says: "The fix is a project in it.", lasts: 1200 },
-    { says: "One session looks for the reason.", lasts: 1300 },
-    { says: "Another one settles how to round.", lasts: 1400 },
-    { says: "Both use the same branch and the same files.", lasts: 2000 },
+    { says: "The fix is a project.", lasts: 1200 },
+    { says: "One session looks for the reason.", lasts: 1400 },
+    { says: "Another settles how to round.", lasts: 1300 },
+    { says: "Both use the same branch and files.", lasts: 2000 },
   ],
   Draw,
 };

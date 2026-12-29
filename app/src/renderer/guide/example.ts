@@ -59,6 +59,9 @@ export const OTHER_FILE = "cart.ts";
 export const COMMAND = "pnpm test totals";
 export const TEST = "expect(total(cart)).toBe(14.00)";
 
+/** Instructions that somebody wrote for a coding tool, in the repository. */
+export const SKILL = "money-rules";
+
 export const TASK = "Round once for each order";
 export const DONE_WHEN = "3 at 5.49 with 15% off cost 14.00";
 

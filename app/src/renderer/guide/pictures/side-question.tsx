@@ -52,11 +52,11 @@ function Draw({ at }: { at: number | undefined }) {
 export const SIDE_QUESTION: Drawing = {
   says: "A side question leaves the conversation, and only its recap comes back.",
   steps: [
-    { says: `${PLANNER.name} proposes a rule.`, lasts: 1200 },
-    { says: "You start a thread for a side question.", lasts: 1300 },
-    { says: `You ask ${FINCH.name} there.`, lasts: 1300 },
-    { says: `${FINCH.name} answers, and only the thread has it.`, lasts: 1500 },
-    { says: "You bring back a recap, and the talk goes on.", lasts: 1700 },
+    { says: `${PLANNER.name} proposes a rule.`, lasts: 1100 },
+    { says: "You start a thread.", lasts: 1200 },
+    { says: `You ask ${FINCH.name} there.`, lasts: 1200 },
+    { says: `${FINCH.name} answers, and only the thread has it.`, lasts: 1800 },
+    { says: "You bring back a recap.", lasts: 1700 },
   ],
   Draw,
 };

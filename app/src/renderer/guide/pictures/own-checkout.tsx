@@ -79,9 +79,9 @@ export const OWN_CHECKOUT: Drawing = {
   says: "The project has a branch and a folder of its own. Yours stays as it is.",
   steps: [
     { says: `Your checkout is on ${BASE}.`, lasts: 1300 },
-    { says: "The project's branch splits off from it.", lasts: 1400 },
-    { says: "Its files are in a folder of their own.", lasts: 1400 },
-    { says: `${FILE} changes there, and only there.`, lasts: 1900 },
+    { says: "The project's branch splits off.", lasts: 1300 },
+    { says: "Its files get their own folder.", lasts: 1400 },
+    { says: `${FILE} changes there, and only there.`, lasts: 2000 },
   ],
   Draw,
 };

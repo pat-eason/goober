@@ -265,8 +265,7 @@
 .entry,
 .sheet,
 .changed,
-.folder,
-.field-drawn {
+.folder {
   display: grid;
   gap: var(--space-1);
   align-content: start;
@@ -274,8 +273,7 @@
 
 .sheet,
 .changed,
-.folder,
-.field-drawn {
+.folder {
   padding: var(--space-3);
   background: var(--color-card);
   border: var(--edge) solid var(--color-card-edge);
@@ -622,7 +620,7 @@
   padding-inline-start: var(--space-3);
 }
 
-.needs-run > p > .part {
+.needs-dot {
   display: flex;
 }
 
@@ -741,8 +739,65 @@
   gap: var(--space-4);
 }
 
-.field-drawn > .soft {
-  margin-block-start: var(--space-3);
+.signs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.signs-offer,
+.signs-message {
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: var(--edge) solid var(--color-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.signs-offer {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+
+.signs-key {
+  width: calc(var(--text-small) * 1.75);
+  font-size: var(--text-lead);
+  text-align: center;
+}
+
+.signs-one {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* All names begin at one place. */
+.signs-icon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: calc(var(--text-small) * 1.75);
+  color: var(--color-ink-soft);
+}
+
+.signs-icon > .avatar {
+  width: 100%;
+  height: calc(var(--text-small) * 1.75);
+  font-size: calc(var(--text-small) * 0.85);
+}
+
+.signs-message {
+  grid-column: 1 / -1;
+  line-height: 1.9;
+}
+
+.signs-skill {
+  padding: 1px 6px;
+  background: var(--color-well);
+  border: var(--edge) solid var(--color-well-edge);
+  border-radius: var(--radius-inner);
+  font-weight: var(--weight-medium);
 }
 
 @container caption (width < 34em) {

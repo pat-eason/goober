@@ -49,7 +49,10 @@ function Draw({ at }: { at: number | undefined }) {
                 />
               </span>
             </span>
-            <span className="part" data-is={isAsking ? "lit" : "before"}>
+            <span
+              className="part needs-dot"
+              data-is={isAsking ? "lit" : "before"}
+            >
               <WaitingDot />
             </span>
           </p>
@@ -92,9 +95,9 @@ function Draw({ at }: { at: number | undefined }) {
 export const NEEDS_YOU: Drawing = {
   says: "A coding tool that has a question is counted at the top, one key away.",
   steps: [
-    { says: "Two coding tools are at work while you plan.", lasts: 1400 },
-    { says: "One of them stops with a question.", lasts: 1400 },
-    { says: "It is counted at the top of every screen.", lasts: 1300 },
+    { says: "Two coding tools are at work.", lasts: 1400 },
+    { says: "One stops with a question.", lasts: 1300 },
+    { says: "It is counted at the top.", lasts: 1400 },
     { says: "You press ⌘U.", lasts: 900 },
     { says: "You are in its terminal, and answer there.", lasts: 2000 },
   ],

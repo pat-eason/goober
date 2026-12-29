@@ -15,14 +15,16 @@
 
 /* The way to one word, for whoever has forgotten only that. */
 .guide-ideas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
   padding-block: var(--space-4) var(--space-5);
   font-size: var(--text-interface);
+  line-height: 1.9;
+  /* Two rows of about the same length, and not one word alone in the second. */
+  text-wrap: balance;
 }
 
 .guide-ideas > a {
+  display: inline-block;
+  margin-inline-end: var(--space-4);
   color: var(--color-ink-soft);
   text-decoration: none;
 }
@@ -110,38 +112,45 @@
   color: var(--color-ink-soft);
 }
 
-/* The whole way: its picture has all of the width, and the words are above it. */
+/* The whole way: one sentence, and then its picture with all of the width. */
 .chapter[data-first] .chapter-inside {
   grid-template-columns: minmax(0, 1fr);
   padding-block-start: var(--space-5);
 }
 
-.chapter[data-first] .picture {
-  position: static;
+.chapter[data-first] .idea {
+  gap: var(--space-5);
 }
 
-.chapter[data-first] .idea {
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  grid-template-rows: auto 1fr;
-  gap: var(--space-4) calc(var(--space-5) * 2);
+.chapter[data-first] .picture {
+  justify-self: stretch;
 }
 
 .chapter[data-first] .idea-more {
-  grid-area: 1 / 2 / 3 / 3;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-3) calc(var(--space-5) * 2);
+  align-items: start;
+  max-width: none;
 }
 
 @container chapter (width < 52em) {
   .chapter-inside,
-  .chapter[data-first] .idea {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .chapter[data-first] .idea-more {
-    grid-area: auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .chapter-inside > :is(.picture, .picture-stage) {
     position: static;
+  }
+
+  /* A picture can be taller than the window here. What happens in it, and the way to
+     stop it, stay in view. */
+  .picture > figcaption {
+    position: sticky;
+    /* The screen has room around what scrolls in it. */
+    inset-block-end: calc(-1 * var(--pad-screen));
+    padding-block: var(--space-2) var(--space-3);
+    background: var(--color-panel);
   }
 }
 

@@ -2,11 +2,11 @@
 // read. It asks the engine for nothing, so it is the same with and without it, and
 // everything on it that can be pressed plays a picture or leads somewhere.
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { focusAfterOpening } from "../settings/parts/messages.ts";
 import { ButtonLink, Page } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
-import { go, parseRoute } from "../shell/routes.ts";
+import { go } from "../shell/routes.ts";
 import type { Screen } from "../shell/screens.ts";
 import { Slot } from "../shell/slots.tsx";
 import { CHAPTERS, type Chapter } from "./chapters.ts";
@@ -88,27 +88,40 @@ function ChapterPart({
   isFirst: boolean;
   playsByItself: boolean;
 }) {
+  const picture =
+    "picture" in chapter ? (
+      <Picture of={chapter.picture} playsByItself={playsByItself} />
+    ) : (
+      <div className="picture-stage" inert aria-hidden="true">
+        <chapter.still />
+      </div>
+    );
   return (
     <div className="chapter" data-first={isFirst || undefined}>
       <div className="chapter-inside">
         <div className="chapter-ideas">
           {chapter.ideas.map((id) => (
-            <IdeaPart key={id} idea={ideaOf(id)} isWanted={id === wanted} />
+            <IdeaPart key={id} idea={ideaOf(id)} isWanted={id === wanted}>
+              {isFirst && picture}
+            </IdeaPart>
           ))}
         </div>
-        {"picture" in chapter ? (
-          <Picture of={chapter.picture} playsByItself={playsByItself} />
-        ) : (
-          <div className="picture-stage" inert aria-hidden="true">
-            <chapter.still />
-          </div>
-        )}
+        {!isFirst && picture}
       </div>
     </div>
   );
 }
 
-function IdeaPart({ idea, isWanted }: { idea: Idea; isWanted: boolean }) {
+function IdeaPart({
+  idea,
+  isWanted,
+  children,
+}: {
+  idea: Idea;
+  isWanted: boolean;
+  /** Its picture, where that comes before everything but the sentence. */
+  children: ReactNode;
+}) {
   const { id, name, says, example, know, place } = idea;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -128,6 +141,7 @@ function IdeaPart({ idea, isWanted }: { idea: Idea; isWanted: boolean }) {
           <WithCode>{says}</WithCode>
         </p>
       </div>
+      {children}
       <div className="idea-more">
         <p className="idea-example">
           <span className="note">In the example</span>
@@ -177,8 +191,7 @@ const noteVisit = (): void => localStorage.setItem(WAS_HERE, "yes");
 /** "How Goober works" in the menu of the app. Called once, when the page begins. */
 export function listenForGuide(): void {
   window.goober.onMenu((choice) => {
-    if (choice === "guide" && parseRoute(location.hash).screen !== GUIDE)
-      go(GUIDE);
+    if (choice === "guide") go(GUIDE);
   });
 }
 
