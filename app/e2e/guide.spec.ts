@@ -145,6 +145,31 @@ const numbered = (count: number): string[] =>
 const countOf = (picture: Locator): Promise<number> =>
   picture.locator(".picture-stops > span").count();
 
+/**
+ * Plays this picture, and what it waits for never comes: it stays at its first step
+ * until somebody stops it. Says what it waits for.
+ */
+const playHeld = (picture: Locator): Promise<number[]> =>
+  button(picture).evaluate((button: HTMLElement) => {
+    const { setTimeout, clearTimeout } = window;
+    const its: number[] = [];
+    const givenUp: number[] = [];
+    const never = () => its.push(-1 - its.length) && (its.at(-1) as number);
+    Object.assign(window, { setTimeout: never });
+    button.click();
+    Object.assign(window, {
+      setTimeout,
+      givenUp,
+      clearTimeout: (id: number) => {
+        givenUp.push(id);
+        clearTimeout(id);
+      },
+    });
+    return its;
+  });
+const givenUp = (page: Page): Promise<number[]> =>
+  page.evaluate(() => (window as unknown as { givenUp: number[] }).givenUp);
+
 // The page ---------------------------------------------------------------------------
 
 test("ideas_page: each idea has a sentence, the example and a way that changes nothing", async ({
@@ -223,12 +248,13 @@ test("ideas_found: from the menu, the strip and the page itself, with the focus 
 
   // Each idea in the list at the top. The same one twice leads there twice.
   const list = page.getByRole("navigation", { name: "Ideas" });
-  for (const [id, name] of IDEAS) {
-    await list.getByRole("link", { name, exact: true }).click();
-    await expect.poll(() => hash(page)).toBe(`#/guide/${id}`);
-    await expect(heading(page, name)).toBeFocused();
-    await expect(heading(page, name)).toBeInViewport();
-  }
+  for (const [id, name] of IDEAS)
+    for (const _ of ["once", "and again"]) {
+      await list.getByRole("link", { name, exact: true }).click();
+      await expect.poll(() => hash(page)).toBe(`#/guide/${id}`);
+      await expect(heading(page, name)).toBeFocused();
+      await expect(heading(page, name)).toBeInViewport();
+    }
   // An address that nobody has is the page from its beginning.
   await ws.open("guide", "nothing-like-that");
   await expect(page.locator("main h1")).toHaveText("How Goober works");
@@ -370,37 +396,17 @@ test("pictures_drawn: one can be stopped, gives way to another, and ends with th
   await button(second).click();
   await expect(second).toHaveAttribute("data-at", /\d/);
   await expect(first).toHaveAttribute("data-at", "still");
+  // It was stopped, and has not come to its end.
+  await expect(button(first)).toHaveAccessibleName(/^Play, /);
 
   // What it waits for next is given up as soon as the page is left.
   await button(second).click();
   await expect(second).toHaveAttribute("data-at", "still");
-  const its = await button(second).evaluate((button: HTMLElement) => {
-    const { setTimeout, clearTimeout } = window;
-    const its: number[] = [];
-    const givenUp: number[] = [];
-    // All that this click waits for, and it never comes: the picture stays there.
-    const later = () => its.push(-1 - its.length) && (its.at(-1) as number);
-    Object.assign(window, { setTimeout: later });
-    button.click();
-    Object.assign(window, {
-      setTimeout,
-      givenUp,
-      clearTimeout: (id: number) => {
-        givenUp.push(id);
-        clearTimeout(id);
-      },
-    });
-    return its;
-  });
-  expect(its).toEqual([-1]);
+  expect(await playHeld(second)).toEqual([-1]);
   await expect(second).toHaveAttribute("data-at", "0");
   await ws.open("agents");
   await expect(pictures(page)).toHaveCount(0);
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { givenUp: number[] }).givenUp,
-    ),
-  ).toContain(-1);
+  expect(await givenUp(page)).toContain(-1);
 
   await ws.open("guide");
   for (const picture of await pictures(page).all())
@@ -425,6 +431,32 @@ test("pictures_drawn: the first one plays by itself the first time, and never ag
     await expect(button(first)).toHaveAccessibleName(/^Play, /);
     await expect(first).toHaveAttribute("data-at", "still");
   }
+});
+
+test("pictures_drawn: the first one waits until all of it can be seen", async ({
+  ws,
+}) => {
+  const { page } = ws;
+  await motion(page, "no-preference");
+  await toSize(ws, 1440, 560);
+  await ws.open("guide");
+  const first = pictures(page).first();
+  await expect(first).toBeInViewport();
+  await expect(first).not.toBeInViewport({ ratio: 1 });
+  // Whoever asks later hears later, so the page has looked by then.
+  await first.evaluate(
+    (picture) =>
+      new Promise<void>((done) => {
+        const observer = new IntersectionObserver(() => {
+          observer.disconnect();
+          requestAnimationFrame(() => done());
+        });
+        observer.observe(picture);
+      }),
+  );
+  await expect(first).toHaveAttribute("data-at", "still");
+  await first.evaluate((picture) => picture.scrollIntoView({ block: "end" }));
+  await expect(first).toHaveAttribute("data-at", /\d/);
 });
 
 test("pictures_still: with Reduce motion nothing moves, and the steps come when they are asked for", async ({
@@ -462,8 +494,9 @@ test("pictures_still: with Reduce motion nothing moves, and the steps come when 
   // Whoever turns it on while something plays wants it now.
   const first = pictures(page).first();
   await motion(page, "no-preference");
-  await button(first).click();
-  await expect(first).toHaveAttribute("data-at", /\d/);
+  await expect(button(first)).toHaveAccessibleName(/^Play again, /);
+  expect(await playHeld(first)).toEqual([-1]);
+  await expect(first).toHaveAttribute("data-at", "0");
   await motion(page, "reduce");
   await expect(first).toHaveAttribute("data-at", "still");
 });
