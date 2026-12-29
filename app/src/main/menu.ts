@@ -133,10 +133,6 @@ export function setMenu(
       click: () => choose("next_waiting"),
     },
     { type: "separator" },
-    { role: "resetZoom" },
-    { role: "zoomIn" },
-    { role: "zoomOut" },
-    { type: "separator" },
     {
       id: "standard-look",
       label: "Back to the standard look",

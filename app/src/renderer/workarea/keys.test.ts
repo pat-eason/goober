@@ -33,9 +33,6 @@ const OF_ROLES: Readonly<Record<string, readonly string[]>> = {
   hideOthers: ["Alt+Meta+H"],
   unhide: [],
   quit: ["Meta+Q"],
-  resetZoom: ["Meta+0"],
-  zoomIn: ["Meta+Plus", "Shift+Meta+="],
-  zoomOut: ["Meta+-"],
   togglefullscreen: ["Control+Meta+F"],
   reload: ["Meta+R"],
   toggleDevTools: ["Alt+Meta+I"],
@@ -196,4 +193,21 @@ test("a key is written as macOS has it, and for a screen reader", () => {
   expect(signsOf("move_earlier")).toBe("\u{2325}\u{21e7}\u{2318}\u{2190}");
   expect(shortcutOf("split_below")).toBe("Shift+Meta+D");
   expect(shortcutOf("move_earlier")).toBe("Alt+Shift+Meta+ArrowLeft");
+});
+
+test("no key makes the page larger: text has its sizes in the settings", () => {
+  for (const development of [true, false]) {
+    setMenu(development, () => {});
+    const all = menu.flatMap((entry) => [
+      entry,
+      ...(Array.isArray(entry.submenu) ? entry.submenu : []),
+    ]);
+    expect(all.length).toBeGreaterThan(10);
+    expect(all.filter(({ role }) => /zoom(in|out)$/i.test(role ?? ""))).toEqual(
+      [],
+    );
+    expect(
+      all.filter(({ accelerator }) => /(Plus|[=+-])$/.test(`${accelerator}`)),
+    ).toEqual([]);
+  }
 });

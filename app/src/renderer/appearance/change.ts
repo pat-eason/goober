@@ -86,7 +86,7 @@ export async function backToStandard(): Promise<void> {
   }
 }
 
-/** Option, Command and 0. Command and 0 is for the size of the page. */
+/** Option, Command and 0. */
 const isForStandard = (event: KeyboardEvent): boolean =>
   event.code === "Digit0" &&
   event.altKey &&
