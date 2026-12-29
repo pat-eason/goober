@@ -2052,9 +2052,9 @@ Goober has no server of its own and reports nothing about you to anybody. It sen
 
 - **To the provider of an agent, or to your LiteLLM proxy:** the conversation that the
   agent is in, its persona, what you say about yourself, tasks and decisions, the
-  text of the files that it reads, and the skills that you send along. See
-  [Chat and spending](#chat-and-spending), [LiteLLM](#litellm),
-  [Agents reading files](#agents-reading-files) and [Skills](#skills).
+  skills that you send along, and the text of the files that it reads. See
+  [Chat and spending](#chat-and-spending), [LiteLLM](#litellm), [Skills](#skills) and
+  [Agents reading files](#agents-reading-files).
 - **To Anthropic, through the Claude Code that you have installed:** the same, for an
   agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
   program adds a few things about your Mac, among them the path of an empty folder with
