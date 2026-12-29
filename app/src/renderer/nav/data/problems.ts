@@ -95,12 +95,12 @@ const SENTENCES: Record<string, string> = {
   skill_not_in_message: "The message has to begin with a slash and its name.",
   skill_not_found:
     "This skill isn't where it was any more. Type / to see what there is.",
-  skill_too_large: `This skill is too long to send. It can have ${SKILL_LIMITS.bytes / 1024} KB at most.`,
+  skill_too_large: `This skill is too long to send. Its file can have ${SKILL_LIMITS.bytes / 1024} KB at most, and ${SKILL_LIMITS.filled / 1024} KB with what you wrote in it.`,
   skill_not_text: "The file of this skill has something in it that isn't text.",
   skill_holds_key:
     "There is a private key in the file of this skill, so Goober doesn't send it. Take it out of there first.",
   skill_not_readable:
-    "Goober can't read the file of this skill. It may be a link that leads out of the project, or a file that you have no permission for.",
+    "Goober can't read the file of this skill. It may be a link that leads to where Goober doesn't look, or a file that you have no permission for.",
   skill_only_by_user:
     "Only you can use a skill, and only in a message of yours.",
   skills_timeout:

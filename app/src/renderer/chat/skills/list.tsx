@@ -54,7 +54,7 @@ const idOfCommand = ({ id }: Command): string => `command ${id}`;
 const PATIENCE_MS = 250;
 
 /** Whether something that is usually there at once takes longer than that. */
-function useIsLate(isWaiting: boolean): boolean {
+export function useIsLate(isWaiting: boolean): boolean {
   const [isLate, setLate] = useState(false);
   useEffect(() => {
     if (!isWaiting) return;
@@ -70,6 +70,8 @@ function useIsLate(isWaiting: boolean): boolean {
 export function useSlash(
   slash: Slash | undefined,
   { skills, leftOut, isMore, isLooking, problem }: Skills,
+  /** The one that the user chose isn't there any more, so there is a choice again. */
+  isGone: boolean,
   commands: () => readonly Command[],
   project: Project | undefined,
   write: { skill: (skill: SkillRef) => void; command: (it: Command) => void },
@@ -90,7 +92,7 @@ export function useSlash(
   const [command] = others;
   const isAlone = some.length === 1 && others.length === 0;
   // It is written out, and there is nothing left to choose.
-  if (isAlone && skill?.one.skill.name === part) return undefined;
+  if (isAlone && skill?.one.skill.name === part && !isGone) return undefined;
   const isBare = part === "";
   // It is text like any other, and nothing is said about it.
   if (!isBare && some.length + others.length === 0 && !isWaiting)

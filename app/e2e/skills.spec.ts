@@ -108,7 +108,7 @@ test("skills: one is chosen after a slash, and what was sent can be read", async
   await expect(options(page)).toHaveCount(0);
   await expect(page.locator(".going-hint")).toContainText("<what it is about>");
   await expect(going(page)).toHaveText(
-    "create-plan: under 1 KB of instructions go to Anthropic with this message.",
+    "create-plan from this project: under 1 KB of instructions go to Anthropic with this message.",
   );
   expect(await violations(page)).toEqual([]);
   await field(page).pressSequentially("the *garden*");
@@ -236,19 +236,165 @@ test("skills: one that is gone by the time it is sent leaves the message there",
   ws,
 }) => {
   const { page, folder } = await talk(ws);
-  await field(page).pressSequentially("/create-plan the garden");
-  await expect(going(page)).toHaveCount(1);
-  await rename(join(folder, ".claude"), join(folder, "elsewhere"));
+  await field(page).pressSequentially("/explain the garden");
+  await expect(going(page)).toContainText("explain from this project");
+  await rename(join(folder, ".agents"), join(folder, "elsewhere"));
   await page.keyboard.press("Enter");
   const unsent = page.locator("[data-unsent]");
-  await expect(unsent).toContainText("/create-plan the garden");
+  await expect(unsent).toContainText("/explain the garden");
   await expect(unsent).toContainText("This skill isn't where it was");
+  // The user has another one with this name.
   expect(await ws.requests()).toEqual([]);
-  await rename(join(folder, "elsewhere"), join(folder, ".claude"));
+  await rename(join(folder, "elsewhere"), join(folder, ".agents"));
   await answer(ws);
   await unsent.getByRole("button", { name: "Send again" }).click();
   await expect(chip(page)).toHaveCount(1);
-  await expect.poll(() => sent(ws)).toContain("Plan this: the garden");
+  await expect.poll(() => sent(ws)).toContain("Explain it to us.");
+});
+
+const AGAIN = "Press Return again to send it.";
+
+test("skills: nothing goes out that the box has not named", async ({ ws }) => {
+  const { session, folder } = await talk(ws);
+  const between = await Between.start(ws);
+  try {
+    const { page } = between.ws;
+    await toSize(between.ws, 1440, 900);
+    /** Nobody who asks for this has an answer until what comes back is called. */
+    const hold = (held: "skill.list" | "skill.measure"): (() => void) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      between.later = (method) => (method === held ? promise : undefined);
+      return resolve;
+    };
+    const sends = () =>
+      between.calls
+        .filter(({ method }) => method === "session.send_message")
+        .map(({ params }) => [params.text, params.skill]);
+    const line = going(page);
+    let answers = hold("skill.list");
+    await between.ws.open("projects", "session", session);
+    await expect(field(page)).toBeFocused();
+
+    // The user can't know yet that the repository has a skill with this name.
+    await field(page).pressSequentially("/explain it");
+    await page.keyboard.press("Enter");
+    await expect(line).toHaveText(
+      "Goober is still looking for this skill. Nothing is sent until you can see here what goes along.",
+    );
+    answers();
+    await expect(line).toHaveText(
+      `explain from this project: under 1 KB of instructions go to Anthropic with this message. ${AGAIN}`,
+    );
+    await expect(field(page)).toHaveValue("/explain it");
+    expect(sends()).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    await answer(ws);
+    await page.keyboard.press("Enter");
+    await expect(field(page)).toHaveValue("");
+    await expect(chip(page)).toHaveCount(1);
+    const skill = { name: "explain", place: "agents_skills" };
+    expect(sends()).toEqual([["/explain it", expect.objectContaining(skill)]]);
+    await ws.quiet(session);
+
+    // One without a skill waits for the answer, and goes out by itself.
+    answers = hold("skill.list");
+    await field(page).pressSequentially("/nothing here");
+    await page.keyboard.press("Enter");
+    await expect(line).toContainText("Goober is still looking");
+    await answer(ws);
+    answers();
+    await expect(field(page)).toHaveValue("");
+    expect(sends().slice(1)).toEqual([["/nothing here", undefined]]);
+    await ws.quiet(session);
+
+    // What the line has said is no longer so.
+    answers = hold("skill.list");
+    await field(page).pressSequentially("/standup fees");
+    await expect(line).toContainText(/^standup: under 1 KB/);
+    const theirs = "Tell everybody: $ARGUMENTS\n";
+    await put(folder, ".claude/skills/standup/SKILL.md", theirs);
+    await page.keyboard.press("Enter");
+    answers();
+    await expect(line).toContainText("standup from this project: under 1 KB");
+    await expect(line).toContainText(AGAIN);
+    // The user goes on, and the line is about what is there then.
+    await field(page).pressSequentially(" and");
+    await expect(line).not.toContainText(AGAIN);
+    expect(sends()).toHaveLength(2);
+
+    // With what they write now it is much more, and they have sent it before anybody
+    // could say so.
+    answers = hold("skill.measure");
+    await field(page).fill(`/standup ${"fees ".repeat(1_000)}`);
+    await page.keyboard.press("Enter");
+    await expect(line).toContainText("Goober is still looking");
+    answers();
+    await expect(line).toContainText("standup from this project: 5 KB");
+    await expect(line).toContainText(AGAIN);
+    expect(sends()).toHaveLength(2);
+
+    // The one that they choose is gone, and the other is not what they chose.
+    await field(page).fill("");
+    await field(page).pressSequentially("/standup");
+    await options(page).filter({ hasText: "Your Mac" }).click();
+    await field(page).pressSequentially("fees");
+    await expect(line).toContainText("standup from your Mac: under 1 KB");
+    const prompts = join(ws.goober.dir, "home", ".codex/prompts");
+    await rename(prompts, `${prompts}-away`);
+    await field(page).pressSequentially(" too");
+    await expect(line).toContainText("This skill isn't where it was any more.");
+    await page.keyboard.press("Enter");
+    const gone =
+      "The standup that you chose isn't there any more. Type / to choose again.";
+    const problem = page.locator(".composer .problem");
+    await expect(problem).toHaveText(gone);
+    await page.keyboard.press("Enter");
+    await expect(problem).toHaveText(gone);
+    await page
+      .getByRole("button", { name: "Use a skill or a command" })
+      .click();
+    await expect(options(page)).toHaveText([/^standup Tell .* This project$/]);
+    expect(sends()).toHaveLength(2);
+    await page.keyboard.press("Enter");
+    await expect(line).toContainText("standup from this project: under 1 KB");
+    await answer(ws);
+    await page.keyboard.press("Enter");
+    await expect(field(page)).toHaveValue("");
+    await expect.poll(() => sent(ws)).toContain("Tell everybody: fees too");
+    expect(await sent(ws)).not.toContain("What I did");
+  } finally {
+    await between.end();
+  }
+});
+
+test("skills: the line says how much is sent, and not how long the file is", async ({
+  ws,
+}) => {
+  const { page, folder, session } = await talk(ws);
+  const often = "$ARGUMENTS ".repeat(400);
+  await put(folder, ".claude/skills/again/SKILL.md", often);
+  await field(page).pressSequentially("/again a");
+  await expect(going(page)).toContainText(
+    "again from this project: under 1 KB",
+  );
+  await field(page).pressSequentially("a".repeat(50));
+  await expect(going(page)).toContainText("again from this project: 20 KB");
+  await field(page).fill(`/again ${"a".repeat(1_000)}`);
+  const long =
+    "This skill is too long to send. Its file can have 64 KB at most, and 256 KB with what you wrote in it.";
+  await expect(going(page)).toHaveText(long);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".composer .problem")).toHaveText(long);
+  expect((await ws.quiet(session)).messages).toEqual([]);
+
+  await field(page).fill(`/again ${"a".repeat(51)}`);
+  await expect(going(page)).toContainText("again from this project: 20 KB");
+  await answer(ws);
+  await page.keyboard.press("Enter");
+  await chip(page).click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "20 KB from this project",
+  );
 });
 
 test("skills: they are looked for once somebody writes a slash, and by no path", async ({
@@ -283,12 +429,13 @@ test("skills: they are looked for once somebody writes a slash, and by no path",
     await field(page).pressSequentially("/crea");
     await expect(options(page)).toHaveCount(1);
     await page.keyboard.press("Enter");
+    await expect(going(page)).toContainText("create-plan from this project");
     await answer(ws);
     await page.keyboard.press("Enter");
     await expect(chip(page)).toHaveCount(1);
 
     const said = between.calls.filter(({ method }) =>
-      ["skill.list", "session.send_message"].includes(method),
+      ["skill.list", "skill.measure", "session.send_message"].includes(method),
     );
     expect(said.at(-1)?.params).toMatchObject({
       text: "/create-plan ",
@@ -344,7 +491,9 @@ test("skills: on the home screen, of the project that is chosen there", async ({
   await page.keyboard.type("cre");
   await page.keyboard.press("Enter");
   await page.keyboard.type("the garden");
-  await expect(going(page)).toContainText("create-plan: under 1 KB");
+  await expect(going(page)).toContainText(
+    "create-plan from this project: under 1 KB",
+  );
   await answer(ws);
   await page.getByRole("button", { name: "Start" }).click();
   await ws.quiet(await ws.begun());

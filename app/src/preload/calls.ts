@@ -114,6 +114,7 @@ import type {
   LiteLlmSetup,
   MarkReviewDone,
   MarkViewed,
+  MeasureSkill,
   MergeDraft,
   Merged,
   MergePreview,
@@ -244,6 +245,7 @@ import type {
   SignInNotice,
   SignInState,
   SkillList,
+  SkillSize,
   SkillText,
   SpawnTerminal,
   SpendLimits,
@@ -370,6 +372,7 @@ export interface Calls {
   "message.purge": Call<PurgeText, Versioned<ChatPurge>>;
   "message.skill": Call<ById, SkillText>;
   "skill.list": Call<ListSkills, SkillList>;
+  "skill.measure": Call<MeasureSkill, SkillSize>;
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;

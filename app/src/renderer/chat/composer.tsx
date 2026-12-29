@@ -5,13 +5,14 @@ import {
   CHAT_LIMITS,
   type Place,
   type Project,
-  type SkillEntry,
   type SkillRef,
 } from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  useEffect,
+  useEffectEvent,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -30,17 +31,20 @@ import { useCaret, useOptions } from "./options.tsx";
 import { useCommands } from "./skills/commands.tsx";
 import {
   choose,
-  isLong,
-  look,
   nameFirst,
   nameIn,
+  nameIs,
   ownPart,
-  skillFor,
   slashAt,
 } from "./skills/data.ts";
-import { GoingLine, HintBehind, useGoing } from "./skills/going.tsx";
+import {
+  GoingLine,
+  HintBehind,
+  useGoing,
+  whatStopsIt,
+} from "./skills/going.tsx";
 import { SlashIcon, useSlash } from "./skills/list.tsx";
-import { isTooLong, SKILLS } from "./skills/words.ts";
+import { SKILLS } from "./skills/words.ts";
 import "./skills/skills.css";
 
 /** Somebody who can be asked here. */
@@ -125,8 +129,14 @@ export function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState<string>();
   const [isHere, setHere] = useState(false);
-  /** It is sent, and goes out once it is known whether a skill goes along. */
-  const [isWaiting, setWaiting] = useState(false);
+  /**
+   * What the line below the field named as the user sent this text, while nobody knows
+   * yet whether that is what goes along.
+   */
+  const [asked, setAsked] = useState<{ text: string; named: string }>();
+  const isWaiting = asked !== undefined;
+  /** The line has named something else since, and the user hasn't answered that. */
+  const [isNew, setNew] = useState(false);
   const note = useId();
   const length = [...text].length;
   const tooLong = length > CHAT_LIMITS.message;
@@ -139,6 +149,9 @@ export function Composer({
 
   const write = (text: string) => {
     setProblem(undefined);
+    setAsked(undefined);
+    setNew(false);
+    nameIs(line, nameIn(ownPart(text, begun)));
     outbox.setDraft(line, text);
   };
   const caret = useCaret(field);
@@ -151,7 +164,8 @@ export function Composer({
   };
   const who = { participants, others, lead, project, place };
   const people = useMentions(text, caret.at, who, put);
-  const going = useGoing(line, own, project?.id, isHere);
+  const going = useGoing(line, { text, begun }, project?.id, isHere, isWaiting);
+  const { entry, fate } = going;
   const commands = useCommands(
     project?.id,
     typeof place === "object" && "session" in place ? place.session : undefined,
@@ -161,6 +175,7 @@ export function Composer({
   const skills = useSlash(
     slash,
     going.known,
+    fate.is === "gone",
     () => commands(field.current),
     project,
     {
@@ -181,20 +196,36 @@ export function Composer({
   const menu = useOptions(skills ?? people, caret);
 
   /** What goes out, and to whom. */
-  const said = going.entry ? nameFirst(text, begun) : text;
+  const said = entry ? nameFirst(text, begun) : text;
   const due = stillToAnswer(said, participants, lead);
   const isLeadAlone =
     participants.length > 1 && mentions(text, participants).length === 0;
 
-  const go = (entry: SkillEntry | undefined) => {
-    if (entry && isLong(entry)) {
-      setProblem(isTooLong(entry.skill.name));
+  /** `named` is what the user saw below the field before they sent it. */
+  const go = (named: string) => {
+    const reason = whatStopsIt(nameIn(own) ?? "", fate);
+    if (reason !== undefined) {
+      setProblem(reason);
       return;
     }
-    if (!send(entry ? nameFirst(text, begun) : text, entry?.skill)) return;
+    if (fate.is !== "text" && named !== going.named) {
+      setNew(true);
+      return;
+    }
+    if (!send(said, entry?.skill)) return;
     setProblem(undefined);
+    setNew(false);
+    nameIs(line, undefined);
     outbox.beginAgain(line);
   };
+  const { isSettled } = going;
+  const goOn = useEffectEvent((then: { text: string; named: string }) => {
+    setAsked(undefined);
+    if (then.text === text) go(then.named);
+  });
+  useEffect(() => {
+    if (asked && isSettled) goOn(asked);
+  }, [asked, isSettled]);
   const submit = () => {
     if (isEmpty) {
       // Whoever has pressed the button still has to write something.
@@ -208,24 +239,14 @@ export function Composer({
       );
       return;
     }
-    const { skills, isLooking, problem: unknown } = going.known;
-    const isKnown = skills && !isLooking && unknown === undefined;
-    if (nameIn(own) === undefined || isKnown) {
-      go(going.entry);
+    if (isWaiting) return;
+    if (going.isSure) {
+      go(going.named);
       return;
     }
-    if (isWaiting) return;
-    setWaiting(true);
-    // Below the field it already says that it goes out as nothing but text.
-    const isWarned = unknown !== undefined && going.entry === undefined;
-    void look(project?.id).then((known) => {
-      setWaiting(false);
-      // The user has gone on writing, or is somewhere else.
-      if (!field.current || outbox.draft(line) !== text) return;
-      const entry = skillFor(line, own, known.skills ?? []);
-      const isText = entry !== undefined || known.problem === undefined;
-      if (isText || isWarned) go(entry);
-    });
+    setHere(true);
+    going.retry();
+    setAsked({ text, named: going.named });
   };
   const keyDown = (event: KeyboardEvent) => {
     // Enter also ends the choice of a character in some input methods.
@@ -287,13 +308,14 @@ export function Composer({
             onFocus={() => setHere(true)}
             {...menu.field}
           />
-          <HintBehind text={text} own={own} entry={going.entry} />
+          <HintBehind text={text} own={own} entry={entry} />
         </div>
         <GoingLine
           own={problem === undefined ? own : ""}
           going={going}
           due={due}
           isWaiting={isWaiting}
+          isNew={isNew}
         />
         {problem !== undefined && <Problem>{problem}</Problem>}
         <div className="composer-row">
