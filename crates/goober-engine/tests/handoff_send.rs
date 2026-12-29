@@ -820,6 +820,108 @@ fn what_was_deleted_does_not_go() {
     }
 }
 
+/// It came back because something was deleted, and never goes: the turn ends, and the
+/// tool is given nothing. These words of it are nowhere any more.
+fn never_goes(bench: &mut Bench, send: &str, run: &str, tool: &mut Tool, words: &[&Canary]) {
+    is_returned(bench, send, "content_purged");
+    tool.done();
+    bench.desk.yard.until(run, "done");
+    assert_eq!(bench.started(), 1);
+    let left = files_with(&bench.desk.yard.scene.engine, words);
+    assert_eq!(left, Vec::<String>::new());
+    is_whole(bench);
+}
+
+/// The user's own words can be all that there is in it, and they are what was said in
+/// the session once more. The plan can also have tasks and no words, or be a document.
+#[test]
+fn it_does_not_outlive_its_session() {
+    for what in ["words", "tasks", "a document"] {
+        let mut bench = Bench::of(Desk::tracing("claude"));
+        let (one, mut tool) = bench.at_work();
+        let all: [Canary; 3] = std::array::from_fn(|_| Canary::new());
+        let shown = match what {
+            "words" => bench.desk.preview(&all[0].0),
+            "tasks" => {
+                bench.desk.add_task("Export");
+                let confirmation = bench.desk.confirm_tasks();
+                bench.desk.preview_tasks("", &confirmation)
+            }
+            _ => with_words(&mut bench, &all).1,
+        };
+        let send = waits(&mut bench, &shown, &one);
+        assert_eq!(has(&bench, &all[0]), what != "tasks");
+        let session = json!(bench.desk.session);
+        purge(&mut bench, "session.purge", &session);
+        // Tasks and documents stay, in no plan.
+        let words = match what {
+            "words" => vec![&all[0]],
+            _ => Vec::new(),
+        };
+        never_goes(&mut bench, &send, &one, &mut tool, &words);
+        if what == "a document" {
+            assert!(all.iter().all(|it| has(&bench, it)));
+        }
+    }
+}
+
+/// It is on its way already when that is deleted. The program that runs isn't ended for
+/// a text that does not go.
+#[test]
+fn it_is_deleted_on_its_way() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.at_work();
+    let word = Canary::new();
+    let shown = bench.desk.preview(&word.0);
+    let send = waits(&mut bench, &shown, &one);
+    bench.while_it_looks_for_the_tool(
+        |_| tool.done(),
+        |bench| {
+            let session = json!(bench.desk.session);
+            purge(bench, "session.purge", &session);
+        },
+    );
+    is_returned(&mut bench, &send, "content_purged");
+    assert!(!has(&bench, &word));
+    // It is still there, and takes the next one.
+    let shown = bench.desk.preview("Something else.");
+    assert_eq!(shown["open"]["run"]["state"], "done");
+    assert_eq!(bench.started(), 1);
+    goes(&mut bench, &shown, &one);
+    is_whole(&mut bench);
+}
+
+/// The same for one message. What was written before it can't repeat it, and goes.
+#[test]
+fn it_does_not_outlive_what_it_can_repeat() {
+    for is_before in [false, true] {
+        let mut bench = Bench::of(Desk::tracing("claude"));
+        let (one, mut tool) = bench.at_work();
+        let word = Canary::new();
+        let shown = bench.desk.preview(&word.0);
+        let (said, send) = if is_before {
+            let send = waits(&mut bench, &shown, &one);
+            (say(&mut bench), send)
+        } else {
+            let said = say(&mut bench);
+            (said, waits(&mut bench, &shown, &one))
+        };
+        let purged = json!({ "id": said });
+        let purged = bench.desk.app().value("message.purge", purged);
+        assert_eq!(purged["finished"], true, "{purged}");
+        let copies = purged["copies"].as_array().expect("a list").iter();
+        let briefs = copies.filter(|it| it["kind"] == "brief").count();
+        assert_eq!(briefs, 0, "nothing stays: {purged}");
+        if is_before {
+            tool.done();
+            let next = bench.until_sent(&send, &one);
+            assert_eq!(got(&next), text(&shown["text"]));
+        } else {
+            never_goes(&mut bench, &send, &one, &mut tool, &[&word]);
+        }
+    }
+}
+
 /// And after it has gone, nothing of it is left but what the tool has.
 #[test]
 fn what_went_can_be_deleted() {
@@ -841,12 +943,8 @@ fn what_went_can_be_deleted() {
     is_whole(&mut bench);
 }
 
-/// What the user wrote can repeat what was said before. Whoever deletes that hears of
-/// each text that a run was given since, also of one that it got later. All of it goes
-/// with the project.
-#[test]
-fn a_brief_is_found() {
-    let mut bench = Bench::new("claude");
+/// The user says something in the session. Gives the message.
+fn say(bench: &mut Bench) -> String {
     let off = json!({"burst_ask": "off", "daily_stop": "off"});
     bench.desk.app().call("limits.set", off);
     let said = json!({"session_id": bench.desk.session, "text": "What about the export?"});
@@ -858,12 +956,22 @@ fn a_brief_is_found() {
     });
     let params = json!({ "id": burst });
     bench.desk.app().call("burst.stop", params);
+    id(&said)
+}
+
+/// What the user wrote can repeat what was said before. Whoever deletes that hears of
+/// each text that a run was given since, also of one that it got later. All of it goes
+/// with the project.
+#[test]
+fn a_brief_is_found() {
+    let mut bench = Bench::new("claude");
+    let said = say(&mut bench);
     let (one, _tool) = bench.done();
     let word = Canary::new();
     let shown = bench.desk.preview(&word.0);
     let (_, mut next) = goes(&mut bench, &shown, &one);
     assert!(has(&bench, &word));
-    let purged = json!({"id": said["id"]});
+    let purged = json!({ "id": said });
     let purged = bench.desk.app().value("message.purge", purged);
     let copies = purged["copies"].as_array().expect("a list").iter();
     let briefs: Vec<_> = copies.filter(|it| it["kind"] == "brief").collect();

@@ -192,17 +192,26 @@ impl Bench {
         params: Value,
         meanwhile: impl FnOnce(&mut Self),
     ) -> u64 {
+        self.while_it_looks_for_the_tool(|it| it.desk.app().send(method, params), meanwhile)
+    }
+
+    /// The same for something else that makes the engine look for the tool.
+    pub fn while_it_looks_for_the_tool<T>(
+        &mut self,
+        begin: impl FnOnce(&mut Self) -> T,
+        meanwhile: impl FnOnce(&mut Self),
+    ) -> T {
         let version = self.desk.yard.home().join("version");
         nix::unistd::mkfifo(&version, nix::sys::stat::Mode::S_IRWXU).expect("a pipe");
         let asked = self.desk.yard.asked();
-        let click = self.desk.app().send(method, params);
+        let begun = begin(self);
         wait_for("it is asked for its version", || {
             (self.desk.yard.asked() > asked).then_some(())
         });
         meanwhile(self);
         std::fs::write(&version, "2.1.348 (Claude Code)\n").expect("writes");
         std::fs::remove_file(&version).expect("removes");
-        click
+        begun
     }
 
     // The tool ------------------------------------------------------------------

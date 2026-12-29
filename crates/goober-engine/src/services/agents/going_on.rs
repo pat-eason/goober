@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use goober_protocol::agents::{CodingRun, ResumeCodingRun};
 use goober_protocol::workspace::Versioned;
-use goober_store::{Id, WriteTx};
+use goober_store::{Id, Reader, WriteTx};
 
 use crate::connection::AppOrigin;
 use crate::services::workspace::{WorkspaceError, versioned};
@@ -19,6 +19,10 @@ use super::{Agents, rows, to_its_end, tool};
 /// Who has written down that a run gets a text. Its rows have to say the same as
 /// the row of the run, so it writes them in the same transactions.
 pub(in crate::services) trait Delivery: Send + Sync + 'static {
+    /// Right before the program that runs is ended for it. With an error it runs on, and
+    /// nothing is started.
+    fn look(&self, db: &Reader<'_>) -> Result<(), WorkspaceError>;
+
     /// In the transaction that says that the run goes on, before its program is
     /// started. `argument` is what that program gets, to the letter. An error
     /// undoes it, and nothing is started.

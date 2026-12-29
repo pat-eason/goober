@@ -2274,7 +2274,9 @@ sessions too, and instructions of coding runs. They are still there. Say so to t
 user, and offer to delete them as well: with `copies` set to true in the request
 all the messages among them go at the same time, or nothing does. That waits until
 nobody is writing who is shown one of them. Instructions of coding runs stay, and
-are listed.
+are listed. A [plan that waits](#handoff) for a run is no such record, because nobody
+has got it. When it would be listed it goes, and so does each one from the plan of a
+session that is deleted: those sends come back with `content_purged`.
 
 Suggestions of [tasks](#tasks) go with the message that they were made from. A
 task that the user accepted stays and is listed with the kind `task`. With
@@ -3564,7 +3566,8 @@ those that were taken back. One that waits has its `text`, to the letter. What t
 saw is what goes, also when the plan is another one by then. `plan_changed` says so while
 it waits: a task or a decision was changed or is new, or the document has a newer version.
 When something in the text was deleted for good it does not go, and is
-`returned_to_draft` with `content_purged`. When a send comes back, the text that the user
+`returned_to_draft` with `content_purged`. The same when its session was, or something
+that was said there before and that the brief can repeat. When a send comes back, the text that the user
 wrote is not in it. Whoever sends keeps that until the `state` is `sent`.
 
 ### Errors of a handoff

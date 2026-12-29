@@ -727,6 +727,9 @@ impl Agents {
                 return Err(busy());
             }
         }
+        if let Some(told) = delivery.clone() {
+            self.read(move |r| told.look(r)).await?;
+        }
         if runs {
             self.park_now(origin, &id).await?;
         }

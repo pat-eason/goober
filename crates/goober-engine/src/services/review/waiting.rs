@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use goober_protocol::agents::CodingRun;
 use goober_protocol::review::{ReviewHow, ReviewReason};
-use goober_store::{Id, StoreError, WriteTx};
+use goober_store::{Id, Reader, StoreError, WriteTx};
 use tokio::sync::Notify;
 
 use crate::connection::AppOrigin;
@@ -91,6 +91,10 @@ struct Leaves {
 struct Letter(Id);
 
 impl Delivery for Letter {
+    fn look(&self, db: &Reader<'_>) -> Result<(), WorkspaceError> {
+        sends::check(db, &self.0)
+    }
+
     fn enter(&self, tx: &mut WriteTx<'_>, run: &Id, argument: &str) -> Result<(), WorkspaceError> {
         sends::sent(tx, &self.0, run, argument, None)
     }

@@ -15,9 +15,11 @@
 //! work in the folder it is that one or none, because only one can be.
 //!
 //! **What was deleted does not go.** A text that waits is a copy of tasks, decisions and
-//! documents. If one of those is deleted for good, the send comes back: [`gone`]. The
-//! transaction in which it would go looks for that as well, so nothing slips between the
-//! two.
+//! documents, and the user's own words in it can repeat what was said. If one of the first
+//! is deleted for good, the send comes back: [`gone`]. So it does when the session of the
+//! plan is deleted, or something that those words can repeat: that deletion takes the text
+//! with it, see [`plans_that_wait`]. The transaction in which it would go looks for all of
+//! this as well, so nothing slips between the two.
 
 use std::sync::Arc;
 
@@ -25,11 +27,10 @@ use goober_protocol::agents::CodingRun;
 use goober_protocol::review::{
     ReviewByHand, ReviewHow, ReviewReason, ReviewSend, ReviewSendState, ReviewSource, ReviewVia,
 };
-use goober_store::{ContentKind, Id, StoreError, WriteTx};
+use goober_store::{ContentId, ContentKind, Id, StoreError, WriteTx};
 
 use crate::connection::AppOrigin;
 use crate::services::agents::to_its_end;
-use crate::services::tasks::Kickoffs;
 use crate::services::workspace::{Rows, WorkspaceError};
 
 use super::sends::{self, NewSend};
@@ -293,6 +294,36 @@ fn is_waiting(db: &impl Rows, session: &Id) -> Result<bool, StoreError> {
     Ok(waits.is_some())
 }
 
+/// What is to be deleted with a session, or with something else that was said: the text of
+/// each plan of that session which no run has got yet, and the user's own words in it. And
+/// the same of the sends that are `listed`, because those words can repeat what is deleted.
+/// Each text comes with its send, which [`gone`] finds after that.
+///
+/// One whose program is just being started counts too. It can still come to nothing, and
+/// then it would wait again.
+pub(in crate::services) fn plans_that_wait(
+    db: &impl Rows,
+    session: Option<&Id>,
+    listed: &[String],
+) -> Result<Vec<(String, ContentId)>, StoreError> {
+    let texts = db.rows(
+        "SELECT s.id, t.id FROM review_send AS s
+           JOIN content AS whole ON whole.id = s.rendered_content_id
+           JOIN content AS t ON t.id IN (s.rendered_content_id, s.brief_content_id)
+         WHERE s.source = 'handoff' AND s.state IN ('queued', 'sent')
+           AND (s.plan_session_id = ?1 OR s.id IN (SELECT value FROM json_each(?2)))",
+        (
+            session.map(Id::as_str),
+            serde_json::json!(listed).to_string(),
+        ),
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let texts = texts.into_iter();
+    texts
+        .map(|(send, text)| Ok((send, ContentId::parse(&text)?)))
+        .collect()
+}
+
 /// Those that wait although something in them was deleted for good.
 pub(super) fn gone(db: &impl Rows) -> Result<Vec<Id>, WorkspaceError> {
     let waiting = db.rows(
@@ -304,7 +335,7 @@ pub(super) fn gone(db: &impl Rows) -> Result<Vec<Id>, WorkspaceError> {
     let mut gone = Vec::new();
     for send in waiting {
         let send = Id::parse(&send)?;
-        if Kickoffs::is_purged(db, &send)? {
+        if sends::is_deleted(db, &send)? {
             gone.push(send);
         }
     }
