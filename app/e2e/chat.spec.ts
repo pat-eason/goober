@@ -252,10 +252,18 @@ test("mentions: a file of the project is named by a part of its name", async ({
   const page = await open(ws, id);
   const options = page.getByRole("option");
   const files = page.getByRole("group", { name: "Files" });
-  // There is no file before somebody has begun to name one.
+  // Those that have changed are there before somebody has begun to name one.
   await field(page).pressSequentially("Look at @");
-  await expect(options).toHaveText([/^MMargo/, /^FFinch/]);
-  await expect(page.locator(".mentions")).toContainText("To name a file");
+  await expect(options).toHaveText([
+    /^MMargo/,
+    /^FFinch/,
+    "margo.tssrc/pay",
+    "retry-later.tssrc/pay",
+    "retry.tssrc/pay",
+  ]);
+  await expect(page.locator(".mentions")).toContainText(
+    "Type part of a name to find another file.",
+  );
   await field(page).pressSequentially("retry");
   await expect(files.getByRole("option")).toHaveCount(2);
   expect(await violations(page)).toEqual([]);
