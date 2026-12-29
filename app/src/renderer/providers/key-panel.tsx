@@ -21,10 +21,16 @@ export function KeyPanel({
         options={companyOptions}
         onChoose={setCompany}
       />
-      <KeyForm key={company} provider={company} saved={saved} cancel={close} />
+      <KeyForm
+        key={company}
+        provider={company}
+        saved={saved}
+        cancel={close}
+        atOnce
+      />
       <p className="note">
-        It goes into the Mac Keychain. Goober can use it, and can't show it to
-        you again.
+        A key that you paste is saved at once. It goes into the Mac Keychain.
+        Goober can use it, and can't show it to you again.
       </p>
     </>
   );
