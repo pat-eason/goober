@@ -5,6 +5,7 @@
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { Between } from "./between.ts";
 import { onBranch, partOf, put, toggle } from "./drawer.ts";
 import {
   checkout,
@@ -250,6 +251,56 @@ test("skills: one that is gone by the time it is sent leaves the message there",
   await expect.poll(() => sent(ws)).toContain("Plan this: the garden");
 });
 
+test("skills: they are looked for once somebody writes a slash, and by no path", async ({
+  ws,
+}) => {
+  const { session, folder } = await talk(ws);
+  const between = await Between.start(ws);
+  try {
+    const { page } = between.ws;
+    await toSize(between.ws, 1440, 900);
+    await between.ws.open("projects", "session", session);
+    await expect(field(page)).toBeFocused();
+    await field(page).pressSequentially("Hello @");
+    await expect(options(page).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await field(page).fill("");
+    expect(between.asked("skill.list")).toBe(0);
+
+    // Nobody can look, and the user hears that before anything is sent.
+    between.instead = (method) =>
+      method === "skill.list" ? { error: "skills_timeout" } : undefined;
+    await field(page).pressSequentially("/");
+    await expect(page.locator(".mentions-help")).toContainText(
+      "Goober couldn't look for skills.",
+    );
+    await field(page).pressSequentially("create-plan it");
+    await expect(going(page)).toHaveText(
+      "Goober couldn't look for skills. If you send this now, /create-plan is only text.",
+    );
+    between.instead = () => undefined;
+    await field(page).fill("");
+    await field(page).pressSequentially("/crea");
+    await expect(options(page)).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await answer(ws);
+    await page.keyboard.press("Enter");
+    await expect(chip(page)).toHaveCount(1);
+
+    const said = between.calls.filter(({ method }) =>
+      ["skill.list", "session.send_message"].includes(method),
+    );
+    expect(said.at(-1)?.params).toMatchObject({
+      text: "/create-plan ",
+      skill: { name: "create-plan", place: "claude_skills" },
+    });
+    expect(JSON.stringify(said)).not.toContain(folder);
+    expect(JSON.stringify(said)).not.toContain("SKILL.md");
+  } finally {
+    await between.end();
+  }
+});
+
 test("skills: in a thread, behind whom it is about", async ({ ws }) => {
   const { page, session } = await talk(ws);
   await answer(ws, "fireworks");
@@ -309,12 +360,13 @@ test("commands: what can be pressed here is behind a slash, and nothing is sent"
   await toSize(ws, 1440, 900);
   const run = async (part: string, name: string) => {
     await desk.tab("Payment step").click();
+    // Nothing is left of the one before.
+    await expect(field(page)).toHaveValue("");
     await field(page).click();
     await page.keyboard.type(`/${part}`);
     const chosen = options(page).and(page.locator('[aria-selected="true"]'));
     await expect(chosen).toContainText(name);
     await page.keyboard.press("Enter");
-    await expect(field(page).first()).toHaveValue("");
     await expect(options(page)).toHaveCount(0);
   };
   await field(page).click();

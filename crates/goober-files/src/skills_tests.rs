@@ -389,6 +389,38 @@ fn a_list_opens_only_so_many() {
     }
 }
 
+/// SL-8. Whoever wants Goober to read more in the home folder has to say so where
+/// people look for it.
+#[test]
+fn the_documents_name_every_place() {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let security = include_str!("../../../docs/SECURITY.md");
+    let (_, section) = security.split_once("\n## Skills\n").expect("is there");
+    let section = words(section.split("\n## ").next().unwrap_or_default());
+    let page = words(include_str!("../../../docs/SKILLS.md"));
+    for shelf in &PLACES {
+        let named = format!("`{}`", shelf.folder);
+        assert!(section.contains(&named), "SECURITY.md: {named}");
+        assert!(page.contains(&named), "SKILLS.md: {named}");
+    }
+    for promise in [
+        "**What is read in your home folder (I6).**",
+        "Nothing else below those folders is opened or listed",
+        "Nothing is written there, ever.",
+        "**Nothing in it is done (I3).**",
+    ] {
+        assert!(section.contains(promise), "{promise}");
+    }
+    let most = format!("at most {} KiB", SKILL_BYTES / 1024);
+    assert!(section.contains(&most), "{most}");
+    let most = format!("Goober looks at {SKILLS} at most");
+    assert!(page.contains(&most), "{most}");
+    let protocol = include_str!("../../../docs/PROTOCOL.md");
+    for method in ["`skill.list`", "`message.skill`"] {
+        assert!(protocol.contains(method), "PROTOCOL.md: {method}");
+    }
+}
+
 #[test]
 fn what_is_not_offered_is_not_there() {
     let (_dir, real) = temp_dir();
