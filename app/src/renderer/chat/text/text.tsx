@@ -108,12 +108,45 @@ const HiddenCharacter = ({ name }: { name: string }) => (
   </span>
 );
 
+/** A word that a text begins with, and what is shown in its place. */
+export interface First {
+  word: string;
+  shown: ReactNode;
+}
+
+/** What comes after that word in its line. Undefined where that begins otherwise. */
+function afterWord(
+  block: Block | undefined,
+  word: string,
+): readonly Inline[] | undefined {
+  if (block?.kind !== "paragraph") return undefined;
+  const [said, ...others] = block.inside;
+  return typeof said === "string" && said.startsWith(word)
+    ? [said.slice(word.length), ...others]
+    : undefined;
+}
+
 /** A whole text. What has not changed since the last time is not drawn again. */
-export const Text = ({ blocks }: { blocks: readonly Block[] }) => (
-  <div className="text">
-    <Blocks of={blocks} />
-  </div>
-);
+export function Text({
+  blocks,
+  first,
+}: {
+  blocks: readonly Block[];
+  first?: First | undefined;
+}) {
+  const after = first && afterWord(blocks[0], first.word);
+  return (
+    <div className="text">
+      {first && (
+        <p dir="auto">
+          {first.shown}
+          {after && <Line of={after} />}
+        </p>
+      )}
+      <Blocks of={after ? blocks.slice(1) : blocks} />
+    </div>
+  );
+}
 
 const Blocks = ({ of }: { of: readonly Block[] }) =>
   of.map((block, at) => (

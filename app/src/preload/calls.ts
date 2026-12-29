@@ -102,6 +102,7 @@ import type {
   ListRecent,
   ListReview,
   ListSessions,
+  ListSkills,
   ListTaskBlocks,
   ListTasks,
   ListTaskVersions,
@@ -242,6 +243,8 @@ import type {
   SignInCancelled,
   SignInNotice,
   SignInState,
+  SkillList,
+  SkillText,
   SpawnTerminal,
   SpendLimits,
   StartCodingRun,
@@ -365,6 +368,8 @@ export interface Calls {
   "message.list": Call<ListMessages, MessagePage>;
   "message.get": Call<ById, Versioned<Message>>;
   "message.purge": Call<PurgeText, Versioned<ChatPurge>>;
+  "message.skill": Call<ById, SkillText>;
+  "skill.list": Call<ListSkills, SkillList>;
   "burst.get": Call<ById, Versioned<Burst>>;
   "burst.stop": Call<ById, Versioned<Burst>>;
   "burst.continue": Call<ContinueBurst, Versioned<Burst>>;

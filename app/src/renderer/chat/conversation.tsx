@@ -10,6 +10,7 @@ import {
   type Message,
   type Project,
   type Session,
+  type SkillRef,
 } from "@goober/protocol";
 import {
   type KeyboardEvent,
@@ -218,6 +219,7 @@ function Open({
     () => ({ session: session.id, thread }),
     [session.id, thread],
   );
+  const tabs = useMemo(() => ({ session: session.id }), [session.id]);
   const files = useMemo(() => filesIn(line, project.id), [line, project.id]);
   const conversation = useConversation(line);
   const shown = useShown(conversation);
@@ -277,17 +279,21 @@ function Open({
   });
 
   const send = useCallback(
-    (text: string): boolean => {
+    (text: string, skill?: SkillRef): boolean => {
       // The text stays in the field and is there again on the way back.
       if (!limitsChosen(limits, units)) return false;
-      void outbox.send(line, text, conversation.messages());
+      void outbox.send(line, text, conversation.messages(), skill);
       log.current?.toEnd();
       announce("Sent.");
       return true;
     },
     [limits, units, line, conversation],
   );
-  const say = isOpen ? send : undefined;
+  // What a button says for the user is only text, however it begins.
+  const say = useMemo(
+    () => (isOpen ? (text: string) => send(text) : undefined),
+    [isOpen, send],
+  );
   const item = useCallback(
     (id: string) => (
       <MessageItem
@@ -426,6 +432,7 @@ function Open({
                   participants={all}
                   others={others}
                   project={project}
+                  place={tabs}
                   lead={lead}
                   send={send}
                   busy={burst !== undefined || waiting.length > 0}

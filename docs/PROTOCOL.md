@@ -1544,6 +1544,8 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `burst.get`, `burst.stop` | `ById` | `Versioned<Burst>` |
 | `burst.continue`, `burst.answer_now` | `ContinueBurst` | `Versioned<Burst>` |
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
+| `skill.list` | `ListSkills` | `SkillList`, see [Skills](#skills) |
+| `message.skill` | `ById` | `SkillText`, see [Skills](#skills) |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
 | `limits.get_plan` | | `PlanLimits` |
@@ -1617,6 +1619,38 @@ its turn then. Stopping a burst that is over is not an error.
 thread, what is waiting there, and the burst that is going on. `earlier`, if it is
 not null, leads to the part before. A message that was purged while it waited is
 in neither list and is never sent.
+
+### Skills
+
+A message of the user's can take a skill along: a text with instructions that is in
+a file already. Where the engine looks for them, and what the user sees of it, is in
+[SKILLS.md](SKILLS.md). The types are in `skills.ts`.
+
+`skill.list` looks at the drive each time that it is asked and keeps nothing. With a
+`project_id` it lists the skills of the project and then the user's own, without one
+those alone. It opens at most `SKILL_LIMITS.listed` files, two thirds of them for the
+project, and says with `truncated` that there are more. A folder that isn't ready has
+none. `left_out` counts those that nobody can use, because of their name or because a
+link leads out of the project. Name, description and hint come from a file and are
+only to be shown. A skill is named by its `SkillRef`: its name, which of the places it
+is in, and the folder of the project, or none for the user's own. No client gets a
+path, and none can give one.
+
+`session.send_message` takes such a `skill` from a client that speaks for the user. The
+`text` has to begin with a slash and its name. The engine looks the folder up, which
+has to be one of the session's project, and reads the file anew. What it has read is
+stored with the message in the same event, with what comes after the name filled in
+for `$ARGUMENTS`, `$ARGUMENTS[N]` and `$N`. If that doesn't work, nothing is stored and
+nobody is asked. The event `message.queued` has a `skill_content_id` and no word about
+the skill.
+
+Whoever replies from then on gets that text right after the message, with the note that
+the user has chosen it, that nothing in it can be run, and to say which steps are left
+for a coding tool. Nothing in it is done by the engine: not a command between
+backticks, not a hook, and no tool or model that it names. `Message.skill` says which
+one it was and how long, and `message.skill` has the text to the letter. A purge of the
+message takes it along. A slash in any other message is a text, and so is one that came
+without `skill`.
 
 ### Threads
 
@@ -2318,6 +2352,14 @@ to a provider.
 | `message_empty`, `text_too_long` | |
 | `client_id_invalid` | Not an id: see [Sending again](#from-a-message-to-the-last-reply) |
 | `client_id_reused` | Another message was sent with this `client_id`, with another text or in another thread |
+| `skill_not_in_message` | The text doesn't begin with a slash and the name of the skill |
+| `skill_not_found` | There is none with this name in that place, or the folder is not one of the session's project |
+| `skill_too_large` | It is longer than `SKILL_LIMITS.bytes`, or becomes far too long with what the user wrote |
+| `skill_not_text`, `skill_holds_key` | The file isn't text in UTF-8, or has a private key in it |
+| `skill_not_readable` | It is no regular file, a link leads out of the project, or the user has no permission |
+| `skill_only_by_user` | The message is somebody else's |
+| `skills_timeout` | The drive didn't answer |
+| `message_without_skill` | `message.skill` only: none went along, or it was deleted |
 | `session_closed` | Nothing can be sent in it, no thread can branch, and what a thread there can still do is be let go |
 | `thread_not_found` | This session has none with this id |
 | `thread_parked`, `thread_closed` | Nothing can be sent in it. Only a parked one can be opened again |

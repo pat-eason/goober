@@ -1,7 +1,13 @@
 // The field in which the user writes. What is in it is a draft that outlives the
 // field: see data/outbox.ts.
 
-import { CHAT_LIMITS, type Project } from "@goober/protocol";
+import {
+  CHAT_LIMITS,
+  type Place,
+  type Project,
+  type SkillEntry,
+  type SkillRef,
+} from "@goober/protocol";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -18,8 +24,24 @@ import { Button, Problem } from "../settings/parts/parts.tsx";
 import { Icon } from "../shell/icons.tsx";
 import type { Line } from "./data/conversation.ts";
 import { type Member, mentions, stillToAnswer } from "./data/mentions.ts";
-import { outbox, useDraft, useHasWritten } from "./data/talk.ts";
-import { useMentionList } from "./mention-list.tsx";
+import { outbox, useBegun, useDraft, useHasWritten } from "./data/talk.ts";
+import { useMentions } from "./mention-list.tsx";
+import { useCaret, useOptions } from "./options.tsx";
+import { useCommands } from "./skills/commands.tsx";
+import {
+  choose,
+  isLong,
+  look,
+  nameFirst,
+  nameIn,
+  ownPart,
+  skillFor,
+  slashAt,
+} from "./skills/data.ts";
+import { GoingLine, HintBehind, useGoing } from "./skills/going.tsx";
+import { SlashIcon, useSlash } from "./skills/list.tsx";
+import { isTooLong, SKILLS } from "./skills/words.ts";
+import "./skills/skills.css";
 
 /** Somebody who can be asked here. */
 export interface Participant extends Member {
@@ -49,6 +71,7 @@ export function Composer({
   participants,
   others = NOBODY,
   project,
+  place,
   lead,
   send,
   busy,
@@ -69,11 +92,13 @@ export function Composer({
   participants: readonly Participant[];
   /** Who can be mentioned too, and is offered a place here then. */
   others?: readonly Participant[];
-  /** Whose files can be named, if any can. */
+  /** Whose files can be named and whose skills can be used, if any can. */
   project?: Project | undefined;
+  /** The tabs that this is one of. On the home screen there are none. */
+  place?: Place | undefined;
   lead: Participant | undefined;
   /** False when nothing was taken, and the text stays. */
-  send: (text: string) => boolean;
+  send: (text: string, skill?: SkillRef) => boolean;
   /** Somebody is answering, so a message waits. */
   busy: boolean;
   /** Lines above the field, in the same frame. */
@@ -93,17 +118,18 @@ export function Composer({
   ref?: Ref<ComposerHandle>;
 }) {
   const text = useDraft(line);
+  const begun = useBegun(line);
+  const own = ownPart(text, begun);
   const isEmpty = !useHasWritten(line);
   const named = typeof label === "string";
   const field = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState<string>();
-  const who = { participants, others, lead, project };
-  const menu = useMentionList(field, text, who, (text) => write(text));
+  const [isHere, setHere] = useState(false);
+  /** It is sent, and goes out once it is known whether a skill goes along. */
+  const [isWaiting, setWaiting] = useState(false);
   const note = useId();
   const length = [...text].length;
   const tooLong = length > CHAT_LIMITS.message;
-  const isLeadAlone =
-    participants.length > 1 && mentions(text, participants).length === 0;
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
   // Writing goes on after what is there. A new field begins before it.
   useLayoutEffect(() => {
@@ -114,6 +140,60 @@ export function Composer({
   const write = (text: string) => {
     setProblem(undefined);
     outbox.setDraft(line, text);
+  };
+  const caret = useCaret(field);
+  /** Writes a word in place of what is there, and goes on after it. */
+  const put = (from: number, to: number, word: string) => {
+    const rest = text.slice(to);
+    const gap = /^[ \t]/.test(rest) ? "" : " ";
+    write(text.slice(0, from) + word + gap + rest);
+    caret.goTo(from + word.length + 1);
+  };
+  const who = { participants, others, lead, project, place };
+  const people = useMentions(text, caret.at, who, put);
+  const going = useGoing(line, own, project?.id, isHere);
+  const commands = useCommands(
+    project?.id,
+    typeof place === "object" && "session" in place ? place.session : undefined,
+  );
+  const slash =
+    caret.at === undefined ? undefined : slashAt(text, caret.at, begun);
+  const skills = useSlash(
+    slash,
+    going.known,
+    () => commands(field.current),
+    project,
+    {
+      skill(skill) {
+        choose(line, skill);
+        if (slash) put(slash.from, slash.to, `/${skill.name}`);
+      },
+      command(it) {
+        if (slash)
+          write(
+            text.slice(0, slash.from) + text.slice(slash.to).replace(/^ /, ""),
+          );
+        caret.leave();
+        it.run();
+      },
+    },
+  );
+  const menu = useOptions(skills ?? people, caret);
+
+  /** What goes out, and to whom. */
+  const said = going.entry ? nameFirst(text, begun) : text;
+  const due = stillToAnswer(said, participants, lead);
+  const isLeadAlone =
+    participants.length > 1 && mentions(text, participants).length === 0;
+
+  const go = (entry: SkillEntry | undefined) => {
+    if (entry && isLong(entry)) {
+      setProblem(isTooLong(entry.skill.name));
+      return;
+    }
+    if (!send(entry ? nameFirst(text, begun) : text, entry?.skill)) return;
+    setProblem(undefined);
+    outbox.beginAgain(line);
   };
   const submit = () => {
     if (isEmpty) {
@@ -128,9 +208,24 @@ export function Composer({
       );
       return;
     }
-    if (!send(text)) return;
-    setProblem(undefined);
-    outbox.beginAgain(line);
+    const { skills, isLooking, problem: unknown } = going.known;
+    const isKnown = skills && !isLooking && unknown === undefined;
+    if (nameIn(own) === undefined || isKnown) {
+      go(going.entry);
+      return;
+    }
+    if (isWaiting) return;
+    setWaiting(true);
+    // Below the field it already says that it goes out as nothing but text.
+    const isWarned = unknown !== undefined && going.entry === undefined;
+    void look(project?.id).then((known) => {
+      setWaiting(false);
+      // The user has gone on writing, or is somewhere else.
+      if (!field.current || outbox.draft(line) !== text) return;
+      const entry = skillFor(line, own, known.skills ?? []);
+      const isText = entry !== undefined || known.problem === undefined;
+      if (isText || isWarned) go(entry);
+    });
   };
   const keyDown = (event: KeyboardEvent) => {
     // Enter also ends the choice of a character in some input methods.
@@ -138,6 +233,29 @@ export function Composer({
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     if (!event.repeat) submit();
+  };
+
+  /** Begins a mention where the user is. */
+  const openPeople = () => {
+    const { selectionStart: start, selectionEnd: end } = field.current ?? {
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    };
+    const mark = /(^|\s)$/.test(text.slice(0, start)) ? "@" : " @";
+    write(text.slice(0, start) + mark + text.slice(end));
+    caret.goTo(start + mark.length);
+  };
+  /** A skill comes first, before what is written already. */
+  const openSkills = () => {
+    const from = text.length - own.trimStart().length;
+    const word = slashAt(text, from + 1, begun);
+    if (word) {
+      caret.goTo(word.to);
+      return;
+    }
+    const rest = text.slice(from);
+    write(`${text.slice(0, from)}/${rest === "" ? "" : ` ${rest}`}`);
+    caret.goTo(from + 1);
   };
 
   return (
@@ -150,56 +268,70 @@ export function Composer({
         }}
       >
         {menu.list}
-        <textarea
-          ref={field}
-          dir="auto"
-          aria-label={named ? label : undefined}
-          aria-labelledby={named ? undefined : label.id}
-          aria-describedby={note}
-          aria-invalid={tooLong || undefined}
-          placeholder={
-            named
-              ? `${hint ?? label}. Use @ to ask somebody${project ? " or name a file" : ""}.`
-              : hint
-          }
-          value={text}
-          onChange={({ target }) => write(target.value)}
-          onKeyDown={keyDown}
-          {...menu.field}
+        <div className="composer-field">
+          <textarea
+            ref={field}
+            dir="auto"
+            aria-label={named ? label : undefined}
+            aria-labelledby={named ? undefined : label.id}
+            aria-describedby={note}
+            aria-invalid={tooLong || undefined}
+            placeholder={
+              named
+                ? `${hint ?? label}. Use @ to ask somebody${project ? " or name a file" : ""}, and / for skills.`
+                : hint
+            }
+            value={text}
+            onChange={({ target }) => write(target.value)}
+            onKeyDown={keyDown}
+            onFocus={() => setHere(true)}
+            {...menu.field}
+          />
+          <HintBehind text={text} own={own} entry={going.entry} />
+        </div>
+        <GoingLine
+          own={problem === undefined ? own : ""}
+          going={going}
+          due={due}
+          isWaiting={isWaiting}
         />
         {problem !== undefined && <Problem>{problem}</Problem>}
         <div className="composer-row">
           {choices}
           {named && (
-            <Button
-              weight="quiet"
-              aria-label={project ? AGENT_OR_FILE : AGENT}
-              title={project ? AGENT_OR_FILE : AGENT}
-              onClick={menu.open}
-            >
-              <AtIcon />
-            </Button>
+            <>
+              <Button
+                weight="quiet"
+                aria-label={project ? AGENT_OR_FILE : AGENT}
+                title={project ? AGENT_OR_FILE : AGENT}
+                onClick={openPeople}
+              >
+                <AtIcon />
+              </Button>
+              <Button
+                weight="quiet"
+                aria-label={SKILLS.open}
+                title={SKILLS.open}
+                onClick={openSkills}
+              >
+                <SlashIcon />
+              </Button>
+            </>
           )}
           {buttons}
           <div className="composer-end">
             <p className="note composer-note" id={note}>
-              {(!isHeld || participants.length === 0) && (
-                <WhoAnswers
-                  text={text}
-                  participants={participants}
-                  lead={lead}
-                  busy={busy}
-                  nobody={nobody}
-                />
-              )}
+              {(!isHeld || participants.length === 0) &&
+                whoAnswers(due, busy, nobody)}
               {/* Elsewhere the empty field says it. */}
               {!named && isLeadAlone && " Type @ to ask others."}
+              {!named && isEmpty && " Type / to use a skill."}
               {!isHeld && after}
             </p>
             <Button
               type="submit"
               weight="main"
-              busy={action?.busy ?? false}
+              busy={(action?.busy ?? false) || isWaiting}
               aria-label={action ? undefined : "Send"}
               title={`${action?.name ?? "Send"}. Shift and Enter begin a new line.`}
               data-empty={isEmpty || action?.ready === false || undefined}
@@ -215,20 +347,11 @@ export function Composer({
 }
 
 /** Whom the engine will ask, and in which order. */
-function WhoAnswers({
-  text,
-  participants,
-  lead,
-  busy,
-  nobody,
-}: {
-  text: string;
-  participants: readonly Participant[];
-  lead: Participant | undefined;
-  busy: boolean;
-  nobody: string;
-}) {
-  const due = stillToAnswer(text, participants, lead);
+function whoAnswers(
+  due: readonly Participant[],
+  busy: boolean,
+  nobody: string,
+): string {
   if (due.length === 0) return nobody;
   const all = names.format(due.map(({ agent }) => plainName(agent.name)));
   const order = due.length > 1 ? ", in this order" : "";

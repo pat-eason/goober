@@ -16,13 +16,15 @@
 // a look that missed it cannot make two of it: sent again, the engine answers
 // with the one it has.
 
-import type { Message, Versioned } from "@goober/protocol";
+import type { Message, SkillRef, Versioned } from "@goober/protocol";
 import { keyOf, type Line } from "./conversation.ts";
 
 /** A message that the engine has not confirmed. */
 export interface Unsent {
   readonly key: string;
   readonly text: string;
+  /** What goes along with it. The engine reads it once the message is there. */
+  readonly skill?: SkillRef | undefined;
   /** When it was sent, in milliseconds since 1970. */
   readonly at: number;
   /**
@@ -44,7 +46,12 @@ export interface Post {
    * `client` is the message's own key. Sent again with it, the engine stores
    * nothing new and answers with the message it has.
    */
-  send(line: Line, text: string, client: string): Promise<Versioned<Message>>;
+  send(
+    line: Line,
+    text: string,
+    client: string,
+    skill?: SkillRef,
+  ): Promise<Versioned<Message>>;
   /** The user's newest messages in this line, waiting ones too. */
   recent(line: Line): Promise<readonly Message[]>;
   /** The code of an error, and undefined for one without. */
@@ -178,10 +185,16 @@ export class Outbox {
   }
 
   /** Takes the text. From now on it is either with the engine or here. */
-  send(line: Line, text: string, known: Iterable<Message> = []): Promise<void> {
+  send(
+    line: Line,
+    text: string,
+    known: Iterable<Message> = [],
+    skill?: SkillRef,
+  ): Promise<void> {
     const unsent: Unsent = {
       key: crypto.randomUUID(),
       text,
+      ...(skill && { skill }),
       at: Date.now(),
       state: "sending",
       page: this.page,
@@ -225,7 +238,8 @@ export class Outbox {
     const unsent = this.#find(line, key);
     if (unsent?.state !== "sending") return;
     try {
-      const answer = await this.#post.send(line, unsent.text, unsent.key);
+      const { text, skill } = unsent;
+      const answer = await this.#post.send(line, text, key, skill);
       this.#post.sent(line, answer);
       this.discard(line, key);
     } catch (error) {

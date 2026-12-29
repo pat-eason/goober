@@ -68,12 +68,13 @@ export async function isPageThere(page: string): Promise<boolean> {
 }
 
 export const outbox = new Outbox(page, unsent, {
-  send: ({ session, thread }, text, client) =>
+  send: ({ session, thread }, text, client, skill) =>
     call("session.send_message", {
       session_id: session,
       ...threadOf({ session, thread }),
       text,
       client_id: client,
+      ...(skill && { skill }),
     }),
   async recent({ session, thread }) {
     const { messages, waiting } = await call("message.list", {

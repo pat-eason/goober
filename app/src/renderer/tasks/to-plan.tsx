@@ -20,6 +20,7 @@ export function ToPlan({ session }: { session: Session }) {
     <span className="to-plan">
       <ButtonLink
         weight="quiet"
+        data-slash="plan"
         title={tip}
         aria-label={`${PLAN}: ${tip}`}
         href={placeOf.plan(session.id)}

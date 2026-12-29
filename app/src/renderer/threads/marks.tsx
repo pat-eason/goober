@@ -90,6 +90,7 @@ export function StartThread({ line }: { line: Line }) {
       busy={busy}
       title="Branch off from the last message"
       data-tour-part="thread-branch"
+      data-slash="thread"
       onClick={() => branch(last)}
     >
       <BranchIcon />

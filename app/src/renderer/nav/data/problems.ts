@@ -1,7 +1,11 @@
 // What went wrong, in words for the person who just did something. The engine's
 // own messages are for whoever writes a client.
 
-import { type ChatGptTrouble, LAYOUT_LIMITS } from "@goober/protocol";
+import {
+  type ChatGptTrouble,
+  LAYOUT_LIMITS,
+  SKILL_LIMITS,
+} from "@goober/protocol";
 import { COMPANIES, yourPlan } from "../../settings/providers.ts";
 import { EngineError } from "../../shell/engine.ts";
 import { nameOf, PLAN_TOOLS } from "../../tools/names.ts";
@@ -86,6 +90,22 @@ const SENTENCES: Record<string, string> = {
     "An agent is writing here, and is shown this. Wait until it is done, or stop it, and try again.",
   profile_text:
     "This is what you say about yourself. You can delete it in Settings, under You.",
+
+  // Skills that go along with a message.
+  skill_not_in_message: "The message has to begin with a slash and its name.",
+  skill_not_found:
+    "This skill isn't where it was any more. Type / to see what there is.",
+  skill_too_large: `This skill is too long to send. It can have ${SKILL_LIMITS.bytes / 1024} KB at most.`,
+  skill_not_text: "The file of this skill has something in it that isn't text.",
+  skill_holds_key:
+    "There is a private key in the file of this skill, so Goober doesn't send it. Take it out of there first.",
+  skill_not_readable:
+    "Goober can't read the file of this skill. It may be a link that leads out of the project, or a file that you have no permission for.",
+  skill_only_by_user:
+    "Only you can use a skill, and only in a message of yours.",
+  skills_timeout:
+    "Looking for skills took too long. The drive that they are on may be slow or gone.",
+  message_without_skill: "No skill went along with this message.",
 
   // Threads.
   thread_not_found: "This thread isn't there any more.",

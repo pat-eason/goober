@@ -262,6 +262,7 @@ function Title({ threads, thread }: { threads: Threads; thread: Thread }) {
         ref={pencil}
         type="button"
         className="button button-quiet"
+        data-slash="rename-thread"
         aria-label={isGone ? "Give this thread a new name" : "Rename"}
         title={isGone ? "Give this thread a new name" : "Rename"}
         onClick={() => setEditing(true)}
@@ -395,7 +396,12 @@ function Actions({
     <div className="thread-actions">
       {isOpen && !isEmpty && (
         // Quiet, because it ends the thread. Sending is what people come for.
-        <Button weight="quiet" data-brings-back="" onClick={bringBack}>
+        <Button
+          weight="quiet"
+          data-brings-back=""
+          data-slash="bring-back"
+          onClick={bringBack}
+        >
           Bring it back
         </Button>
       )}
@@ -410,13 +416,19 @@ function Actions({
         <Button
           weight="quiet"
           busy={busy}
+          data-slash="park"
           title="Put this aside. What is being written is written to its end."
           onClick={() => void run(() => setParked(thread, true))}
         >
           Park it
         </Button>
       )}
-      <Button weight="quiet" data-lets-go="" onClick={() => setAsking(true)}>
+      <Button
+        weight="quiet"
+        data-lets-go=""
+        data-slash="let-go"
+        onClick={() => setAsking(true)}
+      >
         Let it go
       </Button>
       {asking && (

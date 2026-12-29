@@ -107,6 +107,7 @@ export function Writing({
       <div className="buttons">
         <Button
           busy={busy}
+          data-slash="stop"
           title="Stop. Command and full stop does the same."
           onClick={() => void run(() => stop(conversation, burst))}
         >

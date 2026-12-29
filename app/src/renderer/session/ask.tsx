@@ -2,7 +2,7 @@
 // takes part in it before the user writes something. Then those join who are usual
 // here, and nobody joins or is asked by itself.
 
-import type { Project, Session } from "@goober/protocol";
+import type { Project, Session, SkillRef } from "@goober/protocol";
 import { useMemo } from "react";
 import { outbox } from "../chat/data/talk.ts";
 import { plainName } from "../identifiers/names.tsx";
@@ -15,7 +15,12 @@ import { FirstMessage, namesOf } from "./first-message.tsx";
 
 const UNSENT = "Not sent.";
 
-async function askThem(session: string, who: Who, text: string): Promise<void> {
+async function askThem(
+  session: string,
+  who: Who,
+  text: string,
+  skill?: SkillRef,
+): Promise<void> {
   const line = { session };
   try {
     await joinAll(session, who);
@@ -26,7 +31,7 @@ async function askThem(session: string, who: Who, text: string): Promise<void> {
     return;
   }
   outbox.setDraft(line, "");
-  void outbox.send(line, text);
+  void outbox.send(line, text, [], skill);
   announce("Sent.");
   // The field that had the keyboard is another one now.
   const area = areaOf(line);
@@ -54,11 +59,12 @@ export function AskAgents({
       project={project}
       who={who}
       line={line}
+      place={line}
       label="Message for your agents"
       hint="Ask about this work"
       turned={turned}
       failed={UNSENT}
-      begin={(text) => askThem(id, who, text)}
+      begin={(text, skill) => askThem(id, who, text, skill)}
     >
       <h2>Ask your agents about this work</h2>
       {lead && (

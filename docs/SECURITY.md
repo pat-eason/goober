@@ -77,6 +77,9 @@ Keychain entries, or that tool's user settings files. Hook settings reach a
 coding CLI only through a file passed on its command line. A repository check
 fails the build if source or scripts mention those files.
 
+What it does read there, and never writes, are the [skills](#skills) that you have
+written for these tools, when you want to use one in a message.
+
 ### I7. Terminal escape sequences are restricted
 
 Escape sequences that read or write the clipboard, or that alter window state,
@@ -1327,6 +1330,51 @@ What stays open:
 - An agent that believed a file can repeat it in a later burst, in which nobody reads
   anything. What is written there is not marked. Only plan documents are.
 
+## Skills
+
+You can send a [skill](SKILLS.md) along with a message: instructions from a file that
+you or your team wrote for a coding tool. This is the one thing that Goober reads in the
+folders of other tools, and it only reads it.
+
+- **What is read in your home folder (I6).** `SKILL.md` in the folders of
+  `.claude/skills`, `.agents/skills` and `.codex/skills`, and the files that end with
+  `.md` in `.claude/commands` and `.codex/prompts`. In a project it is the same without
+  the last. These places are a fixed list in `crates/goober-files`. Nothing else below
+  those folders is opened or listed, not even to see what there is: not a setting, not a
+  sign-in, not a history, not a plugin. Nothing is written there, ever. A test runs with
+  the folders above closed to everybody.
+- **When.** When you type a slash at the beginning of a message, and once more when you
+  send one that has a skill. Not at the start, not in the background, and Goober watches
+  none of these folders.
+- **The window says a name, never a path.** The engine makes each path itself, from the
+  list, the folder of the project that the session is in, and a name without a slash or a
+  dot at its beginning.
+- **A project can't lead out of itself.** Its skills are read as in
+  [Reading files](#reading-files), so no link leads out of the folder. One of your own can
+  be a link, because many people keep theirs elsewhere. Behind it has to be a regular file
+  of at most 64 KiB of text. A pipe or a device is not opened, and a drive that doesn't
+  answer is given up after 10 seconds while the engine goes on.
+- **Only you use one (I3).** It takes your own click or Return in the window. A slash and
+  a name in the message of an agent, in a file, in an answer of a tool or from a connected
+  tool is a text like any other. The box says before you send it how much goes to whom.
+- **Nothing in it is done (I3).** Not a command between backticks, not a hook, not a tool
+  or a permission or a model that its first lines name. All of it goes to the agent as
+  text, with the note that you chose it and that nothing in it can be run.
+- **It doesn't ask whether agents can read files.** That question is about what agents
+  look up by themselves. Here you have chosen one file, and see its size and who gets it.
+  So you can use the skills of a project whose files you have not opened to agents, also
+  one that git ignores.
+- **It counts as a file that was read.** Somebody else can have written the skill of a
+  project. So everything that is written after it in the conversation is marked as
+  [after reading files](#agents-reading-files): links ask before they open, and a decision
+  takes a click.
+- **Keys (I2).** What looks like a key is replaced by a note before the text is stored or
+  sent, by the same rules as in files, and one with a private key in it is refused. That is
+  a best effort here too.
+- **What is kept.** The text as it was sent, as a text of your message. A purge of the
+  message or the session takes it along. No event, log or notification has any of it, nor
+  the name.
+
 ## Looking at changes
 
 What has changed in a workspace only git can say, and git does what the settings
@@ -1612,7 +1660,8 @@ How the invariants hold for coding tools. The details are in
 - **What a tool may do.** Goober passes no option about permissions and answers
   no question. `scripts/check-hook.sh` fails when code names such an option.
 - **The tool's own files (I6).** Its settings, credentials, history and
-  transcripts are neither read nor written. The hooks are in a file of Goober's,
+  transcripts are neither read nor written. Of all that is in its folder only your
+  [skills](#skills) are read, for a message of yours. The hooks are in a file of Goober's,
   given to one program and removed when that has ended. Goober starts the tool
   for its version, and for a run.
 - **Reports (I2, I8).** They come in on a socket that takes nothing else and never
@@ -1659,8 +1708,9 @@ each point relies on in Codex's source is in [CODEX.md](CODEX.md), with links.
   `starting`, then with the reason `untracked`: Goober only knows that the program
   runs. It is never `working`, `needs_you` or `done` from silence, and it waits
   for nobody.
-- **Codex's own files (I6).** Goober never opens, lists or writes anything in
-  Codex's folder in the home folder, and never sets the variable that moves it.
+- **Codex's own files (I6).** Goober never writes anything in Codex's folder in the
+  home folder, opens or lists nothing in it but `skills` and `prompts` when you type a
+  slash ([Skills](#skills)), and never sets the variable that moves it.
   It does not know the user's sign-in. `scripts/check-forbidden-strings.sh` fails
   when code names them, and a test runs with that folder closed to everybody.
 - **Text (I3).** A text for Codex is one argument after `--`, behind the fixed
@@ -1986,9 +2036,10 @@ What stays open:
 Goober has no server of its own and reports nothing about you to anybody. It sends:
 
 - **To the provider of an agent, or to your LiteLLM proxy:** the conversation that the
-  agent is in, its persona, what you say about yourself, tasks and decisions, and the
-  text of the files that it reads. See [Chat and spending](#chat-and-spending),
-  [LiteLLM](#litellm) and [Agents reading files](#agents-reading-files).
+  agent is in, its persona, what you say about yourself, tasks and decisions, the
+  text of the files that it reads, and the skills that you send along. See
+  [Chat and spending](#chat-and-spending), [LiteLLM](#litellm),
+  [Agents reading files](#agents-reading-files) and [Skills](#skills).
 - **To Anthropic, through the Claude Code that you have installed:** the same, for an
   agent that [answers with your Claude plan](#answers-from-the-users-claude-plan). The
   program adds a few things about your Mac, among them the path of an empty folder with
