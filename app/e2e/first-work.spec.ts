@@ -70,6 +70,29 @@ async function expectDone(page: Page, ...done: string[]): Promise<void> {
     );
 }
 
+/** This agent is made elsewhere, just before the next call of the method. */
+const meanwhile = (ws: Workspace, method: KnownMethod, agent: object) =>
+  ws.goober.app.evaluate(
+    ({ ipcMain }, [channel, method, agent]) => {
+      type Handler = (
+        event: unknown,
+        method: string,
+        params?: object,
+      ) => unknown;
+      const { _invokeHandlers: all } = ipcMain as unknown as {
+        _invokeHandlers: Map<string, Handler>;
+      };
+      const real = all.get(channel) as Handler;
+      all.set(channel, async (event, asked, params) => {
+        if (asked !== method) return real(event, asked, params);
+        all.set(channel, real);
+        await real(event, "agent.create", agent);
+        return real(event, asked, params);
+      });
+    },
+    [CHANNEL.invoke, method, agent] as const,
+  );
+
 /** Everything but an agent, made in another way than Home leads to it. */
 async function readyToStart(ws: Workspace, folder = "shop"): Promise<string> {
   await ws.call("limits.set", CHOSEN);
@@ -552,6 +575,34 @@ for (const [name, method, how] of [
       { id: session, agents: [all[0]?.id] },
     ]);
     expect(await ws.requests()).toHaveLength(1);
+  });
+
+// The click comes before this window has heard of them.
+for (const [name, method, who] of [
+  ["somebody else", "agent.list", { handle: "margo", name: "Margo" }],
+  ["the same one", "agent.create", { handle: "planner", name: "Planner" }],
+] as const)
+  test(`planner_once: ${name} was made elsewhere in that moment, and is asked`, async ({
+    ws,
+  }) => {
+    const { page } = ws;
+    await readyToStart(ws);
+    await box(page).fill(WORK);
+    await expect(offered(page)).toBeVisible();
+    await ws.script([{ text: ["Yes."] }]);
+    const model = "claude-opus-5-5";
+    await meanwhile(ws, method, { ...who, provider: "anthropic", model });
+    await button(page, "Start").click();
+    const session = await ws.begun();
+    await ws.quiet(session);
+    const all = await agents(ws);
+    expect(all).toMatchObject([{ name: { text: who.name }, model }]);
+    expect(await sessions(ws)).toMatchObject([
+      { id: session, agents: [all[0]?.id] },
+    ]);
+    const [request, ...others] = await ws.requests();
+    expect(request).toMatchObject({ model });
+    expect(others).toEqual([]);
   });
 
 test("planner_change: the text stays, and who was chosen there is who answers", async ({
