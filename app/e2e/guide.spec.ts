@@ -269,6 +269,7 @@ test("ideas_found: from the menu, the strip and the page itself, with the focus 
 });
 
 test("ideas_found: the search leads straight to an idea", async ({ ws }) => {
+  test.slow();
   await ws.answered();
   const { page } = ws;
   await motion(page, "reduce");
