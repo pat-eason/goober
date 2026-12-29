@@ -266,9 +266,12 @@ const guide: readonly Own[] = [
     "What its own words mean, with one example and pictures.",
     () => goTo(guideAt()),
   ),
-  ...IDEAS.map(({ id, asks, words, says }) =>
-    action(`guide-${id}`, asks, [...words], says, () => goTo(guideAt(id))),
-  ),
+  ...IDEAS.map(({ id, name, asks, words, says }) => ({
+    ...action(`guide-${id}`, asks, [name, ...words], says, () =>
+      goTo(guideAt(id)),
+    ),
+    explains: true,
+  })),
 ];
 
 async function makeAgain(): Promise<void> {
