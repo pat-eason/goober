@@ -1545,6 +1545,7 @@ Messages, replies, limits and costs. The parameters and answers are the types in
 | `burst.continue`, `burst.answer_now` | `ContinueBurst` | `Versioned<Burst>` |
 | `message.purge`, `session.purge` | `PurgeText` | `Versioned<ChatPurge>` |
 | `skill.list` | `ListSkills` | `SkillList`, see [Skills](#skills) |
+| `skill.measure` | `MeasureSkill` | `SkillSize`, see [Skills](#skills) |
 | `message.skill` | `ById` | `SkillText`, see [Skills](#skills) |
 | `limits.get` | | `SpendLimits` |
 | `limits.set` | `SetLimits` | `SpendLimits` |
@@ -1631,18 +1632,27 @@ a file already. Where the engine looks for them, and what the user sees of it, i
 those alone. It opens at most `SKILL_LIMITS.listed` files, two thirds of them for the
 project, and says with `truncated` that there are more. A folder that isn't ready has
 none. `left_out` counts those that nobody can use, because of their name or because a
-link leads out of the project. Name, description and hint come from a file and are
+link leads to where none may lead. Name, description and hint come from a file and are
 only to be shown. A skill is named by its `SkillRef`: its name, which of the places it
 is in, and the folder of the project, or none for the user's own. No client gets a
 path, and none can give one.
+
+`skill.measure` takes a message that isn't sent yet, and says how long the text is that
+would go along with it. It reads the file and makes that text as sending does, and keeps
+nothing. With `filled_in` the skill has a place for what the user writes, and has to be
+measured again when that changes. The user has to know which skill goes along, whose it
+is and how much it is before a client sends it.
 
 `session.send_message` takes such a `skill` from a client that speaks for the user. The
 `text` has to begin with a slash and its name. The engine looks the folder up, which
 has to be one of the session's project, and reads the file anew. What it has read is
 stored with the message in the same event, with what comes after the name filled in
-for `$ARGUMENTS`, `$ARGUMENTS[N]` and `$N`. If that doesn't work, nothing is stored and
-nobody is asked. The event `message.queued` has a `skill_content_id` and no word about
-the skill.
+for `$ARGUMENTS`, `$ARGUMENTS[N]` and `$N`, and with everything written out that nobody
+would see. If that doesn't work, nothing is stored and nobody is asked. Anybody else hears
+`skill_only_by_user`, whether there is such a skill or not. The event `message.queued` has
+a `skill_content_id` and no word about the skill. The `turn.started` of every reply that is
+shown one, or was, has a true `after_skill`, and that reply counts as
+[written after reading files](#agents-that-read-files).
 
 Whoever replies from then on gets that text right after the message, with the note that
 the user has chosen it, that nothing in it can be run, and to say which steps are left
@@ -2236,8 +2246,9 @@ again when that comes.
 when the message is purged, and then `purged` is true. The numbers stay.
 
 **What was written after that.** `after_reading` is true for every message that an agent
-wrote after files were read in the same burst, by itself or by another agent, and for the
-[tasks](#tasks) and [decisions](#decisions) in it. Somebody can have put a text into a file
+wrote after files were read in the same burst, by itself or by another agent, or after the
+user sent a [skill](#skills), in any burst from then on, and for the [tasks](#tasks) and
+[decisions](#decisions) in it. Somebody can have put a text into a file
 to be repeated there. So open no link in such a message without asking, say it beside such a
 task or decision, and let nobody choose an answer of such a decision with a key alone.
 
@@ -2354,9 +2365,9 @@ to a provider.
 | `client_id_reused` | Another message was sent with this `client_id`, with another text or in another thread |
 | `skill_not_in_message` | The text doesn't begin with a slash and the name of the skill |
 | `skill_not_found` | There is none with this name in that place, or the folder is not one of the session's project |
-| `skill_too_large` | It is longer than `SKILL_LIMITS.bytes`, or becomes far too long with what the user wrote |
+| `skill_too_large` | It is longer than `SKILL_LIMITS.bytes`, or than `SKILL_LIMITS.filled` with what the user wrote |
 | `skill_not_text`, `skill_holds_key` | The file isn't text in UTF-8, or has a private key in it |
-| `skill_not_readable` | It is no regular file, a link leads out of the project, or the user has no permission |
+| `skill_not_readable` | It is no regular file, a link leads to where none may lead, or the user has no permission |
 | `skill_only_by_user` | The message is somebody else's |
 | `skills_timeout` | The drive didn't answer |
 | `message_without_skill` | `message.skill` only: none went along, or it was deleted |

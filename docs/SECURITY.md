@@ -1343,20 +1343,34 @@ folders of other tools, and it only reads it.
   those folders is opened or listed, not even to see what there is: not a setting, not a
   sign-in, not a history, not a plugin. Nothing is written there, ever. A test runs with
   the folders above closed to everybody.
-- **When.** When you type a slash at the beginning of a message, and once more when you
-  send one that has a skill. Not at the start, not in the background, and Goober watches
-  none of these folders.
+- **When.** When you type a slash at the beginning of a message. While your message begins
+  with the name of a skill, the file of that one is read to say how long the text would
+  be, and once more when you send it. Not at the start, not in the background, and Goober
+  watches none of these folders.
 - **The window says a name, never a path.** The engine makes each path itself, from the
   list, the folder of the project that the session is in, and a name without a slash or a
   dot at its beginning.
 - **A project can't lead out of itself.** Its skills are read as in
-  [Reading files](#reading-files), so no link leads out of the folder. One of your own can
-  be a link, because many people keep theirs elsewhere. Behind it has to be a regular file
-  of at most 64 KiB of text. A pipe or a device is not opened, and a drive that doesn't
-  answer is given up after 10 seconds while the engine goes on.
+  [Reading files](#reading-files), so no link leads out of the folder.
+- **A link of yours can't lead to what the tools keep.** One of your own skills can be a
+  link, and so can a whole place, because many people keep theirs elsewhere. Neither is
+  followed to your home folder or above it, to `.claude`, `.codex` or `.agents`, or to
+  something in those that isn't one of the places. Folders are compared by what they are
+  on the drive and not by their paths, so another way to write one changes nothing.
+  Behind a link has to be a regular file of at most 64 KiB of text. A pipe or a device is
+  not opened, and a drive that doesn't answer is given up after 10 seconds while the
+  engine goes on.
 - **Only you use one (I3).** It takes your own click or Return in the window. A slash and
   a name in the message of an agent, in a file, in an answer of a tool or from a connected
-  tool is a text like any other. The box says before you send it how much goes to whom.
+  tool is a text like any other.
+- **Nothing goes along that the box hasn't named.** It says which skill it is, whether it
+  is the project's, how much of it is sent and to whom. If you press Return before it could
+  say that, or when it has to say something else than before, the message stays there until
+  you press Return again. A skill that you chose and that is gone is not replaced by
+  another one with its name.
+- **You see what the agents see.** Characters that nobody would see are written out in the
+  text, for them and for you, as in the files that they read. A skill whose name has one
+  can't be used.
 - **Nothing in it is done (I3).** Not a command between backticks, not a hook, not a tool
   or a permission or a model that its first lines name. All of it goes to the agent as
   text, with the note that you chose it and that nothing in it can be run.
@@ -1367,7 +1381,8 @@ folders of other tools, and it only reads it.
 - **It counts as a file that was read.** Somebody else can have written the skill of a
   project. So everything that is written after it in the conversation is marked as
   [after reading files](#agents-reading-files): links ask before they open, and a decision
-  takes a click.
+  takes a click. That goes for every later reply and for the threads that begin after it,
+  and it stays when you delete the message with the skill.
 - **Keys (I2).** What looks like a key is replaced by a note before the text is stored or
   sent, by the same rules as in files, and one with a private key in it is refused. That is
   a best effort here too.
