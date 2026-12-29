@@ -279,6 +279,140 @@ fn a_skill_of_the_users_own_can_be_behind_a_link() {
     );
 }
 
+/// SL-1. A whole place can be a link too, as in many people's settings. But then it
+/// leads neither to what the tools keep for themselves nor to a folder around that,
+/// by none of its names.
+#[test]
+fn a_place_that_is_a_link_opens_nothing_of_the_tools() {
+    let home = || {
+        let (dir, real) = temp_dir();
+        others(&real);
+        write(&real.join(".agents/skills/shared/SKILL.md"), "Shared.");
+        write(&real.join(".claude/memory/note.md"), "Not a skill.");
+        write(&real.join("settings/claude/skills/plan/SKILL.md"), "Plan.");
+        write(&real.join("settings/claude/commands/fix.md"), "Fix.");
+        write(&real.join("notes.md"), "Not a skill.");
+        (dir, real)
+    };
+    // The folder on the left is a link to the one on the right.
+    let linked = |from: &str, to: &Path| {
+        let (dir, real) = home();
+        symlink(real.join(to), real.join(from)).expect("link");
+        (dir, real)
+    };
+    for (from, to) in [
+        (".claude/commands", ".claude"),
+        (".claude/commands", ".claude/memory"),
+        (".claude/commands", ".codex"),
+        (".claude/commands", ".codex/sessions"),
+        (".claude/commands", ""),
+        (".claude/commands", ".."),
+        (".claude/skills", ".claude/plugins/some/skills"),
+        (".claude/skills", ".agents"),
+        (".codex/prompts", ".codex/rules"),
+        (".codex/skills", ".agents/plugins"),
+    ] {
+        let (_dir, real) = linked(from, Path::new(to));
+        // The second name that the drive has for the same folder.
+        let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").expect("is one"));
+        let mut homes = vec![real.clone()];
+        if other.exists() {
+            fs::remove_file(real.join(from)).expect("remove");
+            symlink(other.join(to), real.join(from)).expect("link");
+            homes.push(real.clone());
+        }
+        for home in homes {
+            let user = Shelves::of_user(&home);
+            all_touched();
+            let found = list(&user);
+            let shared = [("shared", Place::AgentsSkills)];
+            assert_eq!(names(&found), shared, "{from} to {to:?}");
+            assert_eq!(found.left_out, 1, "{from} to {to:?}");
+            assert!(
+                !all_touched()
+                    .iter()
+                    .any(|it| it.starts_with(&format!("{from}/")))
+            );
+            for (place, name) in [
+                (Place::ClaudeCommands, "CLAUDE"),
+                (Place::ClaudeCommands, "agents:helper"),
+                (Place::ClaudeCommands, "note"),
+                (Place::ClaudeCommands, "one"),
+                (Place::ClaudeCommands, "notes"),
+                (Place::ClaudeSkills, "plugged"),
+                (Place::CodexPrompts, "some"),
+                (Place::CodexSkills, "x"),
+            ] {
+                let read = read(&user, place, name);
+                assert!(read.is_err(), "{from} to {to:?}: {name}");
+            }
+        }
+    }
+
+    // Another place is one, and so is a folder of the user's own.
+    for (from, to, there) in [
+        (
+            ".claude/skills",
+            ".agents/skills",
+            ("shared", Place::ClaudeSkills),
+        ),
+        (
+            ".claude/skills",
+            "settings/claude/skills",
+            ("plan", Place::ClaudeSkills),
+        ),
+        (
+            ".claude/commands",
+            "settings/claude/commands",
+            ("fix", Place::ClaudeCommands),
+        ),
+    ] {
+        let (_dir, real) = linked(from, Path::new(to));
+        let user = Shelves::of_user(&real);
+        let found = list(&user);
+        assert!(names(&found).contains(&there), "{from} to {to}");
+        assert_eq!(found.left_out, 0, "{from} to {to}");
+        assert!(read(&user, there.1, there.0).is_ok(), "{from} to {to}");
+    }
+
+    // Where a tool has all of its settings in the user's folder, that is the tool's.
+    let (_dir, real) = home();
+    fs::rename(real.join(".claude"), real.join("settings/claude/all")).expect("move");
+    symlink(real.join("settings/claude/all"), real.join(".claude")).expect("link");
+    for to in ["settings/claude/all", "settings/claude", "settings"] {
+        let link = real.join(".codex/prompts");
+        symlink(real.join(to), &link).expect("link");
+        let found = list(&Shelves::of_user(&real));
+        fs::remove_file(link).expect("remove");
+        assert_eq!(names(&found), [("shared", Place::AgentsSkills)], "{to}");
+        assert_eq!(found.left_out, 1, "{to}");
+    }
+}
+
+/// Four letters take up room and show nothing. With one of them a project could have
+/// a skill that looks like one of the user's.
+#[test]
+fn a_name_shows_all_of_its_characters() {
+    let (_dir, real) = temp_dir();
+    let skills = real.join(".claude/skills");
+    write(&skills.join("plan/SKILL.md"), "x");
+    write(&skills.join("gie\u{df}en/SKILL.md"), "x");
+    for unseen in UNSEEN {
+        for name in [format!("plan{unseen}"), format!("{unseen}plan")] {
+            write(&skills.join(&name).join("SKILL.md"), "x");
+            let command = real.join(".claude/commands").join(&name);
+            write(&command.join("fix.md"), "x");
+            let user = Shelves::of_user(&real);
+            let found = read(&user, Place::ClaudeSkills, &name);
+            assert_eq!(found, Err(NoSkill::NotFound));
+        }
+    }
+    let found = list(&Shelves::of_user(&real));
+    let there: Vec<_> = found.skills.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(there, ["gie\u{df}en", "plan"]);
+    assert_eq!(found.left_out, 4 * UNSEEN.len());
+}
+
 /// SL-2. A pipe would keep whoever opens it waiting, and a device has no end.
 #[test]
 fn only_an_ordinary_text_of_some_length_is_read() {
