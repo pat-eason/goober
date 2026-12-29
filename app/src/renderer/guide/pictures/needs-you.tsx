@@ -18,6 +18,8 @@ import { beingAt } from "./play.ts";
 
 function Draw({ at }: { at: number | undefined }) {
   const isAsking = at === undefined || at >= 1;
+  /** In the terminal. Still, it is there too: that is where all of this leads. */
+  const isThere = at === undefined || at >= 4;
   return (
     <div className="needs">
       <div className="needs-top">
@@ -69,14 +71,20 @@ function Draw({ at }: { at: number | undefined }) {
         </Part>
       </div>
       <div className="needs-screens">
-        <div className="needs-screen" data-is={beingAt(at, 0, 3)}>
+        <div
+          className="needs-screen"
+          data-is={isThere ? "gone" : beingAt(at, 0)}
+        >
           <Pane kind="session" title={SESSIONS[1]}>
             <Said by={FINCH}>
               <p>Half up is what your invoices use.</p>
             </Said>
           </Pane>
         </div>
-        <div className="needs-screen" data-is={beingAt(at, 4)}>
+        <div
+          className="needs-screen"
+          data-is={isThere ? beingAt(at, 4) : "gone"}
+        >
           <Pane kind="coding_run" title={TOOL}>
             <Print>
               <p>Run this command?</p>

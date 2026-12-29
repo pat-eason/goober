@@ -29,15 +29,15 @@ const Folder = ({
   <>
     <p className="entry-name">{name}</p>
     <p className="soft code folder-path">{path}</p>
-    <p className="folder-file code">
+    <p className="folder-file">
       <FileIcon />
-      {OTHER_FILE}
+      <span className="code">{OTHER_FILE}</span>
     </p>
-    <p className="folder-file code">
+    <div className="folder-file">
       <FileIcon />
-      {FILE}
+      <span className="code">{FILE}</span>
       {end}
-    </p>
+    </div>
   </>
 );
 
@@ -64,7 +64,7 @@ function Draw({ at }: { at: number | undefined }) {
           name="The project's folder"
           path={FOLDER}
           end={
-            <Part at={at} from={3} look="folder-end">
+            <Part at={at} from={3} look="folder-end code">
               <span className="lines-added">+1</span>
               <span className="lines-removed">−1</span>
             </Part>

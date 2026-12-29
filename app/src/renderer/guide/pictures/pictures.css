@@ -348,6 +348,12 @@
   margin-inline-end: calc(-1 * var(--space-4) - var(--space-1));
   background: currentcolor;
   content: "";
+  transition: background-color var(--time-arrive) var(--ease-arrive);
+}
+
+/* The way to the next one is behind somebody once they are there. */
+.way-stop[data-is="now"]::after {
+  background: var(--color-branch);
 }
 
 /* The last one is where it ends. */
@@ -639,12 +645,12 @@
   transition: opacity var(--time-enter) var(--ease-arrive);
 }
 
-/* Still, it is the terminal: that is where all of this leads. */
-.needs-screen:is(
-  [data-is="before"],
-  [data-is="past"],
-  [data-is="lit"]:first-child
-) {
+/* The conversation is still there while something else asks. */
+.needs-screen[data-is="past"] {
+  opacity: 0.5;
+}
+
+.needs-screen[data-is="gone"] {
   opacity: 0;
 }
 
