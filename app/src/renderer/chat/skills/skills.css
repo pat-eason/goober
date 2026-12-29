@@ -29,9 +29,9 @@
   overflow-wrap: anywhere;
 }
 
-/* It has to be there before there is something to say, and takes no room then. */
-.going:empty {
-  margin-block-start: calc(-1 * var(--space-2));
+/* It has more to say than a list of names. */
+.home-card .mentions:has(.slash-name) {
+  width: min(600px, anchor-size(inline));
 }
 
 .slash-name {

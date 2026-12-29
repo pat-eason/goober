@@ -95,9 +95,13 @@ export function useCommands(
     if (!here) return [];
     const find = findable();
     const show = session === undefined ? undefined : drawerBeside(session);
-    const rename = session === undefined ? undefined : renameInRow(session);
+    const pressed = onButtons(here);
+    // In a thread that word is about the thread, and it is there once.
+    const isThread = pressed.some(({ id }) => id === "rename-thread");
+    const rename =
+      session === undefined || isThread ? undefined : renameInRow(session);
     return [
-      ...onButtons(here),
+      ...pressed,
       ...onKey("new_terminal", "New terminal", <KindIcon kind="terminal" />),
       ...(isInstalled
         ? onKey(

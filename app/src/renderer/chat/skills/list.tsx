@@ -25,7 +25,8 @@ import {
 export function fitOf(name: string, part: string): number | undefined {
   const [all, wanted] = [name.toLowerCase(), part.toLowerCase()];
   if (all === wanted) return 0;
-  if (all.replaceAll(" ", "").startsWith(wanted)) return 1;
+  const begins = [all, all.replaceAll(" ", "")];
+  if (begins.some((name) => name.startsWith(wanted))) return 1;
   return all.split(/[\s\-_.:]+/).some((word) => word.startsWith(wanted))
     ? 2
     : undefined;
@@ -79,6 +80,10 @@ export function useSlash(
   if (slash === undefined || (isWaiting && !isLate)) return undefined;
   const { part } = slash;
   const known = skills ?? [];
+  // Behind the name of a skill the user has begun to write what it is about.
+  const [word = "", ...more] = part.split(" ");
+  const isBegun = known.some(({ skill }) => skill.name === word);
+  if (more.length > 0 && (isBegun || isWaiting)) return undefined;
   const some = fitting(known, part, ({ skill }) => skill.name);
   const others = fitting(commands(), part, ({ name }) => name);
   const [skill] = some;

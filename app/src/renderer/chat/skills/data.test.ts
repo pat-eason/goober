@@ -32,7 +32,12 @@ test("a slash counts at the beginning of a message and nowhere else", () => {
   expect(at("/plan| the garden")).toBe("plan");
   // The caret is before it, or the user goes on after it.
   expect(at("|/plan")).toBeUndefined();
-  expect(at("/plan |")).toBeUndefined();
+  expect(at("/plan\n|")).toBeUndefined();
+  expect(at("/plan | the garden")).toBeUndefined();
+  // What the user can do here can have several words, while nothing is behind them.
+  expect(at("/start a thr|")).toBe("start a thr");
+  expect(at("/start |")).toBe("start ");
+  expect(at("/start one with everybody in here|")).toBeUndefined();
   expect(at("see /pl|")).toBeUndefined();
   expect(at("and\n/pl|")).toBeUndefined();
   // A path is none.

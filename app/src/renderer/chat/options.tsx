@@ -110,8 +110,6 @@ export function useOptions(
         role="option"
         aria-selected={index === chosen}
         aria-disabled={option.choose === undefined || undefined}
-        // Or the field would lose the keyboard, and the list would close.
-        onPointerDown={(event) => event.preventDefault()}
         onClick={() => choose(option)}
       >
         {option.shown}
@@ -144,11 +142,16 @@ export function useOptions(
       "aria-activedescendant": isOpen ? `${id}-${chosen}` : undefined,
     } as const,
     list: offer && (isOpen || help !== undefined) && (
-      <div className="mentions">
+      // Or the field would lose the keyboard, and the list would close. That goes for
+      // what is between the options too, and for the bar that scrolls them.
+      // biome-ignore lint/a11y/noStaticElementInteractions: it does nothing.
+      <div className="mentions" onMouseDown={(event) => event.preventDefault()}>
         {isOpen && (
           <div
             role="listbox"
             id={id}
+            // It can be scrolled, and browsers make that a stop for the Tab key.
+            tabIndex={-1}
             aria-label={offer.label}
             aria-describedby={help === undefined ? undefined : `${id}-help`}
           >

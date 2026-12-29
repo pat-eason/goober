@@ -13,10 +13,14 @@ import { keyOf, type Line } from "../data/conversation.ts";
 const NAME = String.raw`[\p{Alphabetic}\p{N}_.:\-]`;
 const BEGUN = new RegExp(String.raw`^(\s*)/(${NAME}*)(?=\s|$)`, "u");
 
+/** A few words in one line. */
+const WORDS = /^\/\S+(?: \S*){1,4}$/;
+
 /** Where the word behind a slash is, and as much of it as is before the caret. */
 export interface Slash {
   from: number;
   to: number;
+  /** With a space in it, it is what the user can do here, or only a text. */
   part: string;
 }
 
@@ -40,7 +44,10 @@ export function slashAt(
   const skipped = text.length - own.length;
   const [all, blank] = BEGUN.exec(own) ?? [];
   if (all === undefined || blank === undefined) return undefined;
-  const [from, to] = [skipped + blank.length, skipped + all.length];
+  const [from, end] = [skipped + blank.length, skipped + all.length];
+  // What the user can do here often has several words, as "Start a thread" does.
+  const isGoingOn = caret === text.length && WORDS.test(text.slice(from));
+  const to = isGoingOn ? caret : end;
   if (caret <= from || caret > to) return undefined;
   return { from, to, part: text.slice(from + 1, caret) };
 }

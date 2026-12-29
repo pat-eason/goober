@@ -5,6 +5,7 @@ import type { SkillEntry } from "@goober/protocol";
 import { useEffect } from "react";
 import { useSetting } from "../../nav/data/workspace.ts";
 import { whoGetsIt } from "../../reading/words.ts";
+import { announce } from "../../settings/parts/messages.ts";
 import { sizeOf } from "../../workarea/plan/documents/words.ts";
 import type { Participant } from "../composer.tsx";
 import type { Line } from "../data/conversation.ts";
@@ -86,15 +87,12 @@ export function GoingLine({
     );
   };
   const words = said();
-  return (
-    // It stays there empty, because only what changes in it is read out.
-    <p className="note going" role="status" data-is={entry ? "skill" : "text"}>
-      {words}
-      {words !== undefined && entry?.hint && (
-        <span className="unseen"> {wants(entry.hint)}</span>
-      )}
-    </p>
-  );
+  const heard = entry?.hint ? `${words} ${wants(entry.hint)}` : words;
+  const isSaid = words !== undefined;
+  useEffect(() => {
+    if (isSaid && heard !== undefined) announce(heard);
+  }, [isSaid, heard]);
+  return isSaid && <p className="note going">{words}</p>;
 }
 
 /** In the field, behind the name, until something is written there. */

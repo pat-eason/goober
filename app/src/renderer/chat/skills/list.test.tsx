@@ -13,6 +13,8 @@ test("a name fits by its beginning, and by that of a word in it", () => {
   expect(fitOf("create-plan", "PLA")).toBe(2);
   expect(fitOf("web:page", "pa")).toBe(2);
   expect(fitOf("Start a thread", "thr")).toBe(2);
+  expect(fitOf("Start a thread", "start a t")).toBe(1);
+  expect(fitOf("Plan", "plan it")).toBeUndefined();
   // Not from the middle of a word.
   expect(fitOf("create-plan", "lan")).toBeUndefined();
   expect(fitOf("anything", "")).toBe(1);
