@@ -160,6 +160,8 @@ test("inbox_later_choices: only what can change by itself waits for that, and is
   await failSetup(ws, channel_id);
   await askToSpend(ws, desk.session);
   await come(page);
+  // All of them are on the list before one is looked for in it.
+  await expect(countOn(page)).toHaveText("3 waiting");
 
   // Each kind says how it can wait, and the menu offers no more than that.
   const last = /When it changes/;
