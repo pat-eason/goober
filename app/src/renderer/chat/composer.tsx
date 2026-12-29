@@ -78,6 +78,7 @@ export function Composer({
   before,
   choices,
   buttons,
+  stop,
   action,
   nobody = "Nobody here can answer.",
   after,
@@ -107,6 +108,8 @@ export function Composer({
   choices?: ReactNode;
   /** More buttons, after the one that mentions somebody. */
   buttons?: ReactNode;
+  /** While somebody is writing, beside the button that sends. */
+  stop?: ReactNode;
   /** What sending does here, in a word, where it is more than that. */
   action?: { name: string; busy: boolean; ready: boolean };
   /** Said when there is nobody to answer. */
@@ -328,6 +331,7 @@ export function Composer({
               {!named && isEmpty && " Type / to use a skill."}
               {!isHeld && after}
             </p>
+            {stop}
             <Button
               type="submit"
               weight="main"

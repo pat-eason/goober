@@ -1,5 +1,5 @@
-// A line above the field. It can go away under somebody who has pressed a button in
-// it, and then the keyboard is where they write next.
+// A line above the field, or a button beside its own. It can go away under somebody
+// who has pressed a button in it, and then the keyboard is where they write next.
 
 import {
   type ComponentProps,
@@ -15,9 +15,12 @@ export const ToField = createContext<() => void>(() => {});
 export function Bar({
   kind,
   close,
+  isInRow = false,
   ...rest
 }: Omit<ComponentProps<"div">, "className" | "onKeyDown" | "ref"> & {
   kind: string;
+  /** Beside the button of the field, and not above the field. */
+  isInRow?: boolean;
   /** For one that only has to be read. Escape does the same as its button. */
   close?: () => void;
 }) {
@@ -37,7 +40,7 @@ export function Bar({
     // biome-ignore lint/a11y/noStaticElementInteractions: a key for what is in it.
     <div
       {...rest}
-      className="bar"
+      className={isInRow ? "bar-in-row" : "bar"}
       data-bar={kind}
       ref={bar}
       onKeyDown={(event) => {

@@ -55,6 +55,9 @@ export async function stop(
  * Who is writing, who comes after, and the way to stop them. On a plan only a few
  * replies are written at once, and somebody can have to wait for that. It ends by
  * itself, so it asks for nothing.
+ *
+ * Beside the button of the field it is as small as it can be: the conversation says
+ * already who is writing, so here only a screen reader hears that again.
  */
 export function Writing({
   conversation,
@@ -64,6 +67,7 @@ export function Writing({
   isReading = false,
   next,
   waits,
+  isInRow = false,
 }: {
   conversation: Conversation;
   burst: Burst;
@@ -75,6 +79,8 @@ export function Writing({
   next: readonly Participant[];
   /** Whose turn it is, and there is no room for one more reply on the plan. */
   waits: Participant | undefined;
+  /** Beside the button of the field. */
+  isInRow?: boolean;
 }) {
   const { busy, problem, run } = useAction("Not stopped.");
   const [first, ...rest] = next;
@@ -91,11 +97,15 @@ export function Writing({
         ? `${nameOf(first)} is thinking.`
         : "Goober is finishing this.";
   return (
-    <Bar kind={waits ? "in-line" : "writing"}>
+    <Bar kind={waits ? "in-line" : "writing"} isInRow={isInRow}>
       <p title={waits && IN_LINE}>
-        {!waits && <span className="bar-track" aria-hidden="true" />}
+        {!waits && !isInRow && (
+          <span className="bar-track" aria-hidden="true" />
+        )}
         <span>
-          {busy ? "Stopping." : who}{" "}
+          <span className={isInRow ? "unseen" : undefined}>
+            {busy ? "Stopping." : who}
+          </span>{" "}
           {!busy && after.length > 0 && (
             <span className="soft">
               {names.format(after.map(nameOf))}{" "}

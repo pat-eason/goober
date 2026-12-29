@@ -828,6 +828,15 @@
   display: contents;
 }
 
+/* The way to stop whoever writes. Who that is stands in the conversation. */
+.bar-in-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
 .composer-note {
   flex: 1 1 100px;
   min-width: 0;
