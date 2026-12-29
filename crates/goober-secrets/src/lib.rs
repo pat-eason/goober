@@ -4,6 +4,9 @@
 //! which does not print itself, cannot be copied by accident and overwrites
 //! its memory when it is dropped.
 //!
+//! A key that somebody needed stays in memory until the engine ends, because
+//! macOS may ask the user at every read of the Keychain. See [`Remembering`].
+//!
 //! # What cannot be overwritten
 //!
 //! Copies that other code makes are out of reach:
@@ -17,11 +20,13 @@
 //! - Memory that the system writes to its swap file, which macOS encrypts.
 
 mod keychain;
+mod remember;
 mod secret;
 mod store;
 
 #[cfg(target_os = "macos")]
 pub use keychain::KeychainStore;
 pub use keychain::{RELEASE_SERVICE, service_name};
+pub use remember::Remembering;
 pub use secret::Secret;
 pub use store::{MemoryStore, SecretError, SecretStore, name_for_address};

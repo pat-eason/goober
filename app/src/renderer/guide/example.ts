@@ -52,7 +52,8 @@ export const REPOSITORY = "shop";
 export const BASE = "main";
 export const BRANCH = "goober/fix-incorrect-cart-totals";
 export const OWN_FOLDER = "~/code/shop";
-export const FOLDER = "~/Goober/workspaces/shop/fix-incorrect-cart-totals";
+/** Without the folder that all of them are in, which only the engine names. */
+export const FOLDER = "…/shop/fix-incorrect-cart-totals";
 
 export const FILE = "totals.ts";
 export const OTHER_FILE = "cart.ts";

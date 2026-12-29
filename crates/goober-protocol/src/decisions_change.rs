@@ -20,7 +20,8 @@ pub struct ChangeDecision {
     /// The position of the answer that was shown as the one that counts.
     pub from: u32,
     /// Which answer counts from now on. Either this or `own_text`, and never
-    /// both. The same as `from` changes nothing.
+    /// both. The same as `from` changes nothing, and is only good for somebody to
+    /// go on with it.
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub position: Option<u32>,
@@ -28,6 +29,10 @@ pub struct ChangeDecision {
     #[serde(default)]
     #[cfg_attr(test, ts(optional))]
     pub own_text: Option<String>,
+    /// The agent that is to reply to it, as for `decisions.answer`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    pub go_on_with: Option<String>,
 }
 
 /// Parameters of `decisions.reopen` and `decisions.drop`: a decision as it is on

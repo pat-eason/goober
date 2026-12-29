@@ -28,6 +28,13 @@ Only the live data directory uses the Keychain service that holds your real
 keys, `app.goober.secrets`. Any other data directory gets a service of its own,
 in every build, and a development build refuses the live directory.
 
+macOS can ask you at every read of an entry. So the engine reads each one once,
+when it is first needed, and keeps it in its own memory until it ends. If you say
+no, that holds for the one who asked and for whoever waited with it, and the next
+one asks again. If you delete an entry in Keychain Access, Goober sees that before
+it uses the key again. If you change one there, Goober has the new one after its
+engine has started again. Change keys in Goober instead, and they count at once.
+
 ### I3. Text never becomes a command by itself
 
 No code path turns text from agents, repository files, web pages, terminal

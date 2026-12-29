@@ -11,7 +11,7 @@ use goober_protocol::inbox::InboxKind;
 use goober_protocol::workspace::Versioned;
 use goober_store::{Actor, Id, InboxKey, NewEvent, Value, WriteTx};
 
-use super::answer::{change, event, is_whole, wrong_state};
+use super::answer::{change, event, goes_on, is_whole, who, wrong_state};
 use super::own::{Choice, check_room};
 use super::rows::{find, parse};
 use super::tell::tell_how_it_is;
@@ -38,27 +38,33 @@ fn position(it: &Decision) -> Option<u32> {
     it.decided.map(|it| it.position)
 }
 
-/// Store it, tell the agents how it is then, and answer with that.
+/// Store it, tell the agents how it is then, and answer with that. `go_on_with`
+/// is who replies.
 fn done(
     tx: &mut WriteTx<'_>,
     id: &Id,
     event: NewEvent,
+    go_on_with: Option<&Id>,
 ) -> Result<Versioned<Decision>, DecisionError> {
     tx.append(event)?;
-    tell_how_it_is(tx, &find(tx, id)?, None)?;
+    tell_how_it_is(tx, &find(tx, id)?, go_on_with)?;
     versioned(tx, find(tx, id)?)
 }
 
 impl Decisions {
     /// Another answer counts from now on. It stays decided, so it keeps
     /// everything else: its plan, and that it is set aside with its thread.
+    ///
+    /// If an agent is to go on, it is told the answer that counts then, also when
+    /// that is the one that it knows. So the user can have it go on later too.
     pub async fn change(
         &self,
         _origin: &AppOrigin,
         params: ChangeDecision,
     ) -> Result<Versioned<Decision>, DecisionError> {
         let choice = Choice::new(params.position, params.own_text.as_deref())?;
-        self.write(move |tx| {
+        let agent = who(params.go_on_with.as_deref())?;
+        let job = self.write(move |tx| {
             let id = parse(&params.decision_id)?;
             let now = find(tx, &id)?;
             check_project_open(tx, &now.project_id)?;
@@ -69,9 +75,13 @@ impl Decisions {
                 &(now.revision, now.state, position(&now), is_whole(&now)),
             )?;
             let chosen = choice.settle(tx, &id, &now)?;
+            let place = goes_on(tx, &now, agent.as_ref())?;
             // The answer that counts already.
             if (chosen.revision, Some(chosen.position)) == (now.revision, position(&now)) {
-                return versioned(tx, now);
+                if place.is_some() {
+                    tell_how_it_is(tx, &now, agent.as_ref())?;
+                }
+                return Ok((versioned(tx, find(tx, &id)?)?, place));
             }
             let row = change(
                 &id,
@@ -86,9 +96,11 @@ impl Decisions {
                 .data("position", i64::from(chosen.position));
             // The version first: the decision points at it.
             let event = chosen.version.into_iter().fold(event, NewEvent::row);
-            done(tx, &id, event.row(row))
-        })
-        .await
+            Ok((done(tx, &id, event.row(row), agent.as_ref())?, place))
+        });
+        let (done, place) = job.await?;
+        self.start(place);
+        Ok(done)
     }
 
     /// Ask the user again. No answer counts then until they give one.
@@ -122,7 +134,7 @@ impl Decisions {
                 ],
             );
             let event = event(Actor::User, "decision.reopened", &now.project_id, &id)?;
-            done(tx, &id, event.row(row))
+            done(tx, &id, event.row(row), None)
         })
         .await
     }
@@ -148,7 +160,7 @@ impl Decisions {
                 ],
             );
             let event = event(Actor::User, "decision.dropped", &now.project_id, &id)?;
-            done(tx, &id, event.row(row))
+            done(tx, &id, event.row(row), None)
         })
         .await
     }

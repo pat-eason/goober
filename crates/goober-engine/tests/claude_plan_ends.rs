@@ -264,7 +264,12 @@ fn hostile_output_bounds() {
         (long_line, json!({"grace_ms": 200}), "bad_response"),
         (for_ever, json!({"grace_ms": 200}), "bad_response"),
         (now_and_then, quick("whole_ms"), "timed_out"),
-        ("@sh /bin/sleep 60", quick("silence_ms"), "timed_out"),
+        // Long enough for the word before it on a Mac that has a lot to do.
+        (
+            "@sh /bin/sleep 60",
+            json!({"silence_ms": 2_000, "grace_ms": 200}),
+            "timed_out",
+        ),
     ] {
         stand.set_up(limits);
         stand.reply(good_with("Half", [json!(more)]));

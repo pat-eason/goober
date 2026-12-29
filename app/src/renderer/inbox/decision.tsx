@@ -3,16 +3,20 @@
 
 import type { Decision, InboxItem } from "@goober/protocol";
 import { AnswerList, Opinion, Writer } from "../decisions/answers.tsx";
+import { type GoesOn, GoesOnBox } from "../decisions/goes-on.tsx";
 import { AnswerButton, type Answering } from "./answers.tsx";
 import { isByOne, NOBODY_GOES_ON, wroteAll } from "./words.ts";
 
 export function DecisionBody({
   item,
   decision,
+  going,
   answering,
 }: {
   item: InboxItem;
   decision: Decision;
+  /** Undefined where nobody can go on with an answer. */
+  going: GoesOn | undefined;
   answering: Answering;
 }) {
   // Where the conversation is that asked. A thread that was let go is nowhere.
@@ -42,10 +46,13 @@ export function DecisionBody({
       />
       <Opinion of={decision} />
       {does !== undefined && (
-        <p className="note">
-          {does}
-          {session_id !== null && ` ${NOBODY_GOES_ON}`}
-        </p>
+        <>
+          {going && <GoesOnBox of={going} />}
+          <p className="note">
+            {does}
+            {session_id !== null && going === undefined && ` ${NOBODY_GOES_ON}`}
+          </p>
+        </>
       )}
     </>
   );

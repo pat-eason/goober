@@ -333,6 +333,12 @@ export async function violations(page: Page): Promise<unknown[]> {
         }>;
       };
     };
+    // Halfway through a change of color nothing has its contrast.
+    const ends = document
+      .getAnimations()
+      .filter((it) => it.effect?.getComputedTiming().endTime !== Infinity)
+      .map((it) => it.finished.catch(() => undefined));
+    await Promise.all(ends);
     const { violations } = await axe.run();
     return violations.map(({ id, impact, nodes }) => [
       id,

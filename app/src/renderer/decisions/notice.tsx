@@ -12,18 +12,30 @@ import "./decisions.css";
 
 /**
  * Whether all that it says is right above it: the question was asked there, and has
- * the answer that the agents are told here. Then nobody has to read it twice.
+ * the answer that the agents are told here. Then nobody has to read it twice. The
+ * same goes for one that follows a message with the very same news, in `told`.
  */
 export function useIsAbove(
   { decision_id, said, answer }: DecisionNotice,
   session_id: string,
   above: string | undefined,
+  told: DecisionNotice | null | undefined,
 ): boolean {
   const asked = useDecisionBlock({ id: above ?? "", session_id })?.decision;
   const decision = useDecision(decision_id);
   const now = decision?.answers.find(
     ({ position }) => position === decision.decided?.position,
   );
+  if (
+    told?.decision_id === decision_id &&
+    (told.said === "decided" || told.said === "changed")
+  )
+    return (
+      said === "decided" &&
+      answer !== null &&
+      told.answer !== null &&
+      written(told.answer) === written(answer)
+    );
   return (
     said === "decided" &&
     asked?.id === decision_id &&

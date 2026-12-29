@@ -127,10 +127,14 @@ export const answer = (
     }),
   );
 
-/** Another answer than the one that counts now. */
+/**
+ * Another answer than the one that counts now. With the one that counts and
+ * somebody in `goesOn`, that agent goes on with it.
+ */
 export const answerAnew = (
   decision: Decision,
   choice: Choice,
+  goesOn: string | undefined,
 ): Promise<boolean> =>
   change(
     decision,
@@ -139,6 +143,7 @@ export const answerAnew = (
       revision: decision.revision,
       from: decision.decided?.position ?? 0,
       ...choice,
+      ...(goesOn === undefined ? {} : { go_on_with: goesOn }),
     }),
   );
 

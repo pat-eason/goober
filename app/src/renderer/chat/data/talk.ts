@@ -302,6 +302,10 @@ export const useAsks = (conversation: Conversation, id: string): boolean =>
 export const useIsRecent = (conversation: Conversation, id: string): boolean =>
   useSyncExternalStore(conversation.watch, () => conversation.isRecent(id));
 
+/** Whether nothing comes after it, and nobody is about to write something. */
+export const useIsLast = (conversation: Conversation, id: string): boolean =>
+  useSyncExternalStore(conversation.watch, () => conversation.isLast(id));
+
 export const useDraft = (line: Line): string =>
   useSyncExternalStore(outbox.watch, () => outbox.draft(line));
 

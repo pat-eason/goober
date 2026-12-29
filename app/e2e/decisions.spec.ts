@@ -8,6 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   askDecision,
   come,
+  goesOnIn,
   goHome,
   itemOn,
   linesOn,
@@ -82,6 +83,7 @@ test("decision_in_chat: the question is answered right where it was asked", asyn
   expect(await violations(page)).toEqual([]);
 
   const before = (await ws.requests()).length;
+  await goesOnIn(card).uncheck();
   await press(card, "Choose answer 1");
   await becomes(ws, id, { state: "decided", decided: { position: 1 } });
   await expect(card).toContainText("You decided: Where do failures go?");
@@ -97,6 +99,21 @@ test("decision_in_chat: the question is answered right where it was asked", asyn
   await expect(told).not.toContainText("A table");
   await ws.quiet(session);
   expect(await ws.requests()).toHaveLength(before);
+
+  // The user finds that nothing happens, and has it go on from there.
+  await ws.script([{ text: ["A table it is."] }]);
+  const later = told.getByRole("button", { name: /^Let .*go on/ });
+  await expect(told).toContainText(/The reply costs \$[\d.]+ at most/);
+  await later.click();
+  await expect(messages(page).last()).toContainText("A table it is.");
+  await expect(messages(page).nth(-2)).toContainText(
+    /asked .*Margo.* to go on with your answer/,
+  );
+  await expect(page.getByRole("button", { name: /^Let .*go on/ })).toHaveCount(
+    0,
+  );
+  await ws.quiet(session);
+  expect(await ws.requests()).toHaveLength(before + 1);
 });
 
 test("decision_not_from_you: a text that only looks like a question stays a text", async ({
@@ -150,17 +167,19 @@ test("decision_own_answer: with your own words, and other ones later", async ({
   );
 });
 
-test("decision_go_on: the agent goes on when you say so, and no key does that", async ({
+test("decision_go_on: the agent goes on unless you say otherwise, and no key does that", async ({
   ws,
 }) => {
   const { page } = ws;
   const { session, id } = await asked(ws, "Which color?");
   await ws.open("projects", "session", session);
   const card = cardOf(page, "Which color?");
-  const goesOn = card.getByRole("checkbox", { name: /^Then let .*go on/ });
-  await expect(goesOn).not.toBeChecked();
+  const goesOn = goesOnIn(card);
+  await expect(goesOn).toBeChecked();
+  await expect(card).toContainText(/The number keys are off while .*Margo/);
   await expect(card).toContainText(/The reply costs \$[\d.]+ at most/);
   // The line that says so must not move what is to be read by that.
+  await goesOn.uncheck();
   await card.focus();
   await expect(card).toContainText("Press 1 or 2 to choose.");
   const place = () =>
@@ -182,6 +201,17 @@ test("decision_go_on: the agent goes on when you say so, and no key does that", 
   await press(card, "Choose answer 1");
   await becomes(ws, id, { decided: { position: 1 } });
   await expect(messages(page).last()).toContainText("Red it is.");
+  await expect(messages(page).nth(-2)).toContainText(
+    /asked .*Margo.* to go on with your answer/,
+  );
+
+  // Whoever changes their mind has it go on with that.
+  await press(card, "Change");
+  await expect(goesOn).toBeChecked();
+  await ws.script([{ text: ["Blue then."] }]);
+  await press(card, "Choose answer 2 instead");
+  await becomes(ws, id, { decided: { position: 2 } });
+  await expect(messages(page).last()).toContainText("Blue then.");
 });
 
 test("decision_stale: what changed while you looked at it is shown, and not answered", async ({
@@ -326,6 +356,8 @@ test("decision_plan_write: you write one down, change it, and decide it by key",
   await press(rowOf(page, "Do we keep the body?"), "Answer now");
   const card = cardOf(page, "Do we keep the body?");
   await expect(card).toBeFocused();
+  await goesOnIn(card).uncheck();
+  await card.focus();
   await expect(card).toContainText("Press 1 or 2 to choose.");
   await page.keyboard.press("2");
   await becomes(ws, id, { decided: { position: 2 } });

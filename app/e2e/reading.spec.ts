@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AgentReading, DecisionList, Versioned } from "@goober/protocol";
 import type { Locator, Page } from "@playwright/test";
 import { addTask, listed, Plan } from "./plan.ts";
-import { goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
+import { goesOnIn, goHome, itemOn, linesOn, toastOn } from "./waiting.ts";
 import {
   checkout,
   expect,
@@ -329,6 +329,8 @@ test("mark_after_reading: a task and a decision say so, and no number key decide
   await goHome(ws);
   await show("Which row?");
   expect(await open()).toBe(2);
+  await goesOnIn(itemOn(page)).uncheck();
+  await itemOn(page).focus();
   await expect(itemOn(page)).toContainText("Press 1 or 2 to choose.");
   await page.keyboard.press("1");
   await expect.poll(open).toBe(1);

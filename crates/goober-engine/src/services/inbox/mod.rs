@@ -214,7 +214,15 @@ impl Inbox {
             id,
             version,
             answer,
+            go_on_with,
         } = params;
+        // Of all answers only this one can be replied to.
+        if go_on_with.is_some() && !matches!(answer, InboxAnswer::Choose(_)) {
+            return Err(refused(
+                "nobody_to_answer",
+                "nobody can go on with this answer",
+            ));
+        }
         // A decision has one error for this, wherever it is answered.
         let kind = match answer {
             InboxAnswer::Choose(_) => Kind::Decision,
@@ -230,7 +238,7 @@ impl Inbox {
                      all of it",
                 ));
             }
-            Act::new(found, answer)
+            Act::new(found, answer, go_on_with)
         };
         let act = self.read(act).await?.value;
         self.act(origin, act)
@@ -472,7 +480,11 @@ enum Act {
 }
 
 impl Act {
-    fn new(found: &Found, answer: InboxAnswer) -> Result<Self, WorkspaceError> {
+    fn new(
+        found: &Found,
+        answer: InboxAnswer,
+        go_on_with: Option<String>,
+    ) -> Result<Self, WorkspaceError> {
         let question = |found: &Found| match &found.matter {
             Matter::Burst(burst) => Ok(ContinueBurst {
                 id: burst.id.clone(),
@@ -502,9 +514,7 @@ impl Act {
                     // An answer of their own is written where there is room for
                     // it, and sent with `decisions.answer`.
                     own_text: None,
-                    // To have an agent go on costs money, and is offered where
-                    // that is shown.
-                    go_on_with: None,
+                    go_on_with,
                 })
             }
             (InboxAnswer::RunSetupAgain | InboxAnswer::Choose(_), _) => return Err(stale()),

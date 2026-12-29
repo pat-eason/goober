@@ -267,6 +267,13 @@ export class Conversation {
     return false;
   }
 
+  /** Whether nothing comes after it, and nobody is about to write something. */
+  isLast(id: string): boolean {
+    const { waiting, burst } = this.#shown;
+    if (waiting.length > 0 || burst !== undefined) return false;
+    return this.#backwards().next().value?.id === id;
+  }
+
   /** The replies of the burst that is going on, the oldest first. */
   replies(): Message[] {
     const burst = this.#burst.burst?.id;

@@ -36,6 +36,39 @@ fn choose(position: u32) -> Value {
     json!({"choose": position})
 }
 
+/// Whoever answers in the inbox can have an agent go on, as on the page.
+#[test]
+fn inbox_goes_on() {
+    let engine = start();
+    let mut app = Follower::enter(&engine);
+    let room = room(&mut app, &["ana", "ben"]);
+    let session = room.session.as_str();
+    let ana = room.agents[0].as_str();
+    let decision = ask(&mut app, session, None, &asking("Color?", &["Red", "Blue"]));
+    let item = app.in_inbox().remove(0);
+    let click = |app: &mut Follower, answer: Value, agent: &str| {
+        let params = json!({
+            "id": item["id"], "version": item["version"], "answer": answer, "go_on_with": agent,
+        });
+        app.try_run("inbox.answer", params)
+    };
+    let nobody = || Err("nobody_to_answer".to_owned());
+    // Whoever is not there, and an answer that nobody can go on with.
+    assert_eq!(click(&mut app, choose(2), session), nobody());
+    for answer in ["go_on", "stop", "run_setup_again"] {
+        assert_eq!(click(&mut app, json!(answer), ana), nobody(), "{answer}");
+    }
+    assert_eq!(app.decision(&id(&decision)), decision);
+    assert_eq!(app.told(), [""; 0]);
+
+    app.replies(&["Blue it is."]);
+    click(&mut app, choose(2), ana).expect("decides");
+    app.until("burst.finished");
+    let lines = app.lines(session);
+    assert_eq!(lines.last().expect("a line"), "agent: Blue it is.");
+    assert_eq!(app.told().len(), 1);
+}
+
 /// AC17: the item has everything that is decided on, and a click in it is as good
 /// as one on the page.
 #[test]
