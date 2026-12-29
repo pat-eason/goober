@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
+import { TOOL_NAMES } from "../tools/names.ts";
 import { build, openTool, preview } from "./data/for-tests.ts";
 import { offerOf } from "./offer.ts";
+
+const TOOL = TOOL_NAMES.claude;
 
 const running = { run: build("r"), placements: [] };
 const offer = (
@@ -26,9 +29,9 @@ test("send_to_the_tool_that_runs: nothing is offered when none is open", () => {
 test("send_to_the_tool_that_runs: idle or never used, it is the first thing to do", () => {
   for (const begins of [false, true])
     expect(offer({ begins })).toEqual({
-      title: "Claude Code is open in this folder and has nothing to do.",
+      title: `${TOOL} is open in this folder and has nothing to do.`,
       words: ["Anything you have typed in its terminal and not sent is lost."],
-      send: "Send to Claude Code",
+      send: `Send to ${TOOL}`,
       another: true,
       show: false,
     });
@@ -47,7 +50,7 @@ test("of several it says which one, by the name in its tab or by its time", () =
 
 test("at work it goes when that is over, and no other can be started", () => {
   expect(offer({ how: "waits" }, true)).toEqual({
-    title: "Claude Code already works in this folder.",
+    title: `${TOOL} already works in this folder.`,
     words: ["This goes to it when it's done."],
     send: "Send when it's done",
     another: false,
@@ -62,7 +65,7 @@ test("at work it goes when that is over, and no other can be started", () => {
 test("nothing is sent over a question, and nothing after an error nobody has seen", () => {
   const no = { can_send: false, how: "waits" } as const;
   expect(offer({ ...no, reason: "needs_you" }, true)).toMatchObject({
-    title: "Claude Code is asking you something.",
+    title: `${TOOL} is asking you something.`,
     send: undefined,
     another: false,
     show: true,
