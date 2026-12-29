@@ -268,9 +268,9 @@ test("steps_one_at_a_time: the code, models and limits, and going back changes n
   await expect(link(page, /^Change (models|limits)/)).toHaveCount(0);
   await expect(heading(page)).toHaveText(ASKS);
   // There is a project to choose now, and still only one thing to do.
-  await expect(page.locator(".home-card").locator("a, button")).toHaveText([
-    "Plan this",
-  ]);
+  await expect(
+    page.locator(".home-card").locator("a, button, input, select"),
+  ).toHaveText(["Plan this"]);
   expect(await violations(page)).toEqual([]);
   await plan.click();
   await expect(heading(page)).toHaveText(MODELS);
