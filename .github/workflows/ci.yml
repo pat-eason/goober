@@ -12,20 +12,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Each test file of Rust is a program with the whole engine in it. With what a debugger
+# needs, all of them together fill the disk of a runner. Nobody debugs there, and a
+# test that fails still says in which file and line.
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+# Side by side, and each with a disk of its own. GitHub runs five on a Mac at once.
 jobs:
-  check:
+  rust:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
 
       # rust-toolchain.toml pins the version; rustup installs it.
       - name: Install Rust toolchain
@@ -46,6 +47,28 @@ jobs:
       - name: cargo deny
         run: scripts/deny.sh check
 
+      - name: Room left on the disk
+        if: always()
+        run: df -h /
+
+  check:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # rust-toolchain.toml pins the version; rustup installs it.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
@@ -62,6 +85,43 @@ jobs:
       - name: pnpm check
         run: pnpm check
 
+      - name: Room left on the disk
+        if: always()
+        run: df -h /
+
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      # What fails in one part says nothing about the others.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # rust-toolchain.toml pins the version; rustup installs it.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch Electron binary
+        run: scripts/get-electron.sh
+
       # The windows stay hidden, so this needs no screen that anybody sees.
-      - name: End-to-end tests
-        run: pnpm -C app e2e
+      - name: End-to-end tests, part ${{ matrix.part }} of 3
+        run: pnpm -C app e2e --shard=${{ matrix.part }}/3
+
+      - name: Room left on the disk
+        if: always()
+        run: df -h /
