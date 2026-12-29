@@ -98,16 +98,17 @@ export function Picture({
   };
 
   return (
-    <figure className="picture" data-at={at ?? "still"}>
+    // No figure: its name would be its caption, and all of that would be read twice.
+    <div className="picture" data-at={at ?? "still"}>
       <div className="picture-stage" ref={stage} inert aria-hidden="true">
         <Draw at={at} />
       </div>
-      <figcaption>
+      <div className="picture-caption">
         <Button onClick={press}>
           <Labels shown={shown} steps={steps} isStill={isStill} />
         </Button>
         <Stops count={steps.length} at={at} />
-        <p className="picture-line">
+        <div className="picture-line">
           <span role="status" aria-live={isUnasked ? "off" : "polite"}>
             {at === undefined ? says : steps[at]?.says}
           </span>
@@ -117,9 +118,9 @@ export function Picture({
               {line}
             </span>
           ))}
-        </p>
-      </figcaption>
-    </figure>
+        </div>
+      </div>
+    </div>
   );
 }
 

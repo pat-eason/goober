@@ -145,7 +145,7 @@
 
   /* A picture can be taller than the window here. What happens in it, and the way to
      stop it, stay in view. */
-  .picture > figcaption {
+  .picture-caption {
     position: sticky;
     /* The screen has room around what scrolls in it. */
     inset-block-end: calc(-1 * var(--pad-screen));

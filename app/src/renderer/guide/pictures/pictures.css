@@ -6,7 +6,6 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  margin: 0;
 }
 
 /* A little darker than the page, as the window is around its panels. */
@@ -29,7 +28,7 @@
 }
 
 /* The button, what happens, and how far it is. */
-.picture > figcaption {
+.picture-caption {
   container: caption / inline-size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
