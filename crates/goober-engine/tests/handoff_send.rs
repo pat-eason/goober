@@ -677,6 +677,26 @@ fn another_folder_while_it_waits() {
     }
 }
 
+/// The start looks once more, because this is after the tool was found to be in its folder.
+#[test]
+fn another_folder_while_the_program_ends() {
+    let mut bench = Bench::new("claude");
+    let (one, mut tool) = bench.at_work();
+    let shown = bench.desk.preview(BRIEF);
+    let send = waits(&mut bench, &shown, &one);
+    let put_back = bench.replace_folder_at_its_end(&mut tool, false);
+    tool.done();
+    bench.until_reason(&send, "folder_changed");
+    assert_eq!(bench.desk.yard.get(&one)["state"], "parked");
+    assert_eq!(bench.started(), 1);
+    put_back();
+    let gone = bench.go(&send);
+    assert_eq!(gone["send"]["state"], "sent", "{gone}");
+    let next = Tool::of(&bench.desk.yard, &gone["run"]);
+    assert_eq!(got(&next), text(&shown["text"]));
+    is_whole(&mut bench);
+}
+
 /// It did not go, says why, and nothing is left of it that says that somebody was asked.
 fn is_returned(bench: &mut Bench, send: &str, why: &str) {
     let returned = ("returned_to_draft".to_owned(), Some(why.to_owned()));

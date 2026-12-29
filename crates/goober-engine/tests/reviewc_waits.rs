@@ -700,6 +700,27 @@ fn another_folder_at_the_last_moment() {
     assert_eq!(bench.started(), 1);
 }
 
+/// It is replaced once nothing but the start can notice, so that one looks too.
+#[test]
+fn another_folder_while_the_program_ends() {
+    for is_link in [true, false] {
+        let mut bench = Bench::new("claude");
+        let (one, mut tool) = bench.done();
+        let comment = bench.say("a.ts", 1, "x", "One.");
+        let shown = bench.preview(&[&comment], &run(&one));
+        let put_back = bench.replace_folder_at_its_end(&mut tool, is_link);
+        assert_eq!(bench.send_refused(&shown), "folder_changed");
+        assert_eq!(bench.desk.yard.get(&one)["state"], "parked");
+        assert_eq!(bench.started(), 1);
+        assert_eq!(bench.state(&comment), "draft");
+        put_back();
+        let shown = bench.preview(&[&comment], &run(&one));
+        let sent = bench.send(&shown);
+        let next = Tool::of(&bench.desk.yard, &sent["run"]);
+        assert!(got(&next).ends_with("One."));
+    }
+}
+
 /// A command in its terminal says that it is another conversation, so nobody is
 /// certain any more which one it is. No text waits for whichever is named next.
 #[test]

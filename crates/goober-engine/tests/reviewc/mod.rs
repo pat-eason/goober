@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 
 use goober_agents::registry;
 use serde_json::{Value, json};
@@ -220,22 +221,47 @@ impl Bench {
     /// Put another folder where that of the project is, or a link to one. Gives what puts
     /// the first one back.
     pub fn replace_folder(&mut self, is_link: bool) -> impl FnOnce() + use<> {
+        let (moves, put_back) = self.other_folder(is_link);
+        for [from, to] in moves {
+            fs::rename(from, to).expect("renames");
+        }
+        put_back
+    }
+
+    /// The same, done by the program of this tool while it ends. So it comes after
+    /// everything that is looked at before a program is ended.
+    pub fn replace_folder_at_its_end(
+        &mut self,
+        tool: &mut Tool,
+        is_link: bool,
+    ) -> impl FnOnce() + use<> {
+        let (moves, put_back) = self.other_folder(is_link);
+        tool.order(json!({"moves_at_end": moves}));
+        put_back
+    }
+
+    /// Another folder beside that of the project, or a link to one. Gives what has to be
+    /// moved where, and what puts the first one back after that.
+    fn other_folder(&self, is_link: bool) -> ([[PathBuf; 2]; 2], impl FnOnce() + use<>) {
         let folder = self.desk.folder.clone();
         let beside = |name: &str| folder.with_file_name(name);
         let (away, other) = (beside("away"), beside("other"));
-        fs::rename(&folder, &away).expect("renames");
-        fs::create_dir(&other).expect("creates");
         match is_link {
-            true => symlink(&other, &folder).expect("links"),
-            false => fs::rename(&other, &folder).expect("renames"),
-        }
-        move || {
-            match is_link {
-                true => fs::remove_file(&folder).expect("removes"),
-                false => fs::rename(&folder, &other).expect("renames"),
+            true => {
+                fs::create_dir(beside("elsewhere")).expect("creates");
+                symlink(beside("elsewhere"), &other).expect("links");
             }
-            fs::rename(&away, &folder).expect("renames");
+            false => fs::create_dir(&other).expect("creates"),
         }
+        let moves = [
+            [folder.clone(), away.clone()],
+            [other.clone(), folder.clone()],
+        ];
+        let put_back = move || {
+            fs::rename(&folder, &other).expect("renames");
+            fs::rename(&away, &folder).expect("renames");
+        };
+        (moves, put_back)
     }
 
     /// The run has finished, and this waits because its folder is another one. The tool
